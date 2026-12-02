@@ -15,7 +15,7 @@ go to MiniMax, Codex and Antigravity (agy).
 | 2 | Spec and plan: what exactly is required, which files, what "done" means | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | Fable 5.2, medium |
 | 3 | Plan critique, one round (only for big, money or security stations) | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | — |
 | 4 | Write the code | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | gemini hydrogen 4, high (agy) |
-| 5 | Write the tests (when MiniMax wrote the code) | gemini hydrogen 4 | agy (`agy-delegate`) | — |
+| 5 | Write the tests | gemini hydrogen 4 when MiniMax wrote the code; MiniMax 3.1 flash when hydrogen wrote it | agy (`agy-delegate`) / OpenCode (`opencode-delegate`) | — |
 | 6 | Gates | none (scripted) | see below | — |
 | 7 | Review | gpt-6.2-sol, medium effort, with the four guard skills | Codex (`codex-delegate`, `--read-only`) | — |
 | 7b | Debate on review findings (money and security stations only) | second model, e.g. argon | `debate-review` skill, agy lane | — |
@@ -77,5 +77,4 @@ worked and what did not, and this document is revised with the owner's decisions
 
 ## Open points
 
-- Who writes the tests when the code was written by the fallback (hydrogen 4) instead of MiniMax.
 - The exact CLI id for "astra 6.2".
