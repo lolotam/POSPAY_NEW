@@ -75,6 +75,21 @@ answered correctly and changed no file.
 Not yet verified: the effort suffix for MiniMax on opencode 2.x (`provider/model#variant`).
 OpenCode lists no non-flash MiniMax 3.1 on the coding plan, so stage 1 uses the flash model.
 
+## Briefs
+
+To save the implementers' quota, every brief starts from the code graph instead of letting the model
+explore the repository from scratch:
+
+1. Run `graphify update .` after pulling, so line numbers are current.
+2. Query the graph for the station's symbols and files (`graphify query`, `graphify explain`, or the
+   `graphify` MCP tools) with a narrow question and a budget of about 1500 tokens.
+3. Paste the result (node names, files and line numbers) and the matching `GRAPH_REPORT.md` community
+   lines into the brief, under a "Where the code is" heading.
+4. Tell the implementer to read only those files first and to widen the search only if they are not
+   enough.
+
+`graphify-out/` is local and never committed.
+
 ## Operating rules
 
 - The reviewer is never from the same model family as the code writer.

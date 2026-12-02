@@ -116,6 +116,25 @@ returns the session scoped to the current company. Roles and permissions live in
 - Postinstall applies `patch-package` patches and `scripts/patch-next-app-route-context.js`; keep them in
   mind when a Next.js internal behaves unexpectedly.
 
+### Code graph (graphify)
+
+`graphify-out/graph.json` is a local, gitignored code graph. For "where is X", "what calls Y" or "how
+do A and B connect", query it before broad searching, then read only the lines it points to. Keep
+queries narrow (a symbol or file name); a broad one matches thousands of nodes and gets truncated.
+
+```
+graphify query "<question>" --budget 1500
+graphify path "<symbol A>" "<symbol B>"
+graphify explain "<symbol>"
+graphify update .        # after pulling or merging: re-reads code only, no LLM, no token cost
+```
+
+`.mcp.json` registers the same graph as the `graphify` MCP server (`python -m graphify.serve`; needs
+the `mcp` Python package). Prefer its tools (`query_graph`, `get_node`, `get_neighbors`,
+`shortest_path`) over the CLI when they are loaded. Line numbers go stale after code changes until
+`graphify update .` runs. For a single known lookup, `grep` is cheaper. When delegating, put the
+relevant graph output in the brief (see `docs/pospay/PIPELINE.md`, "Briefs").
+
 ### Project documents
 
 `docs/pospay/` holds the working documents: `PIPELINE.md` (delivery stages and model routing),
