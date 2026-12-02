@@ -2,7 +2,8 @@
 
 The visual language of the PosPay web app and landing page. The tokens live in
 `src/app/pospay-theme.css`; the living preview is the `/design-system` route (development only,
-or with `DESIGN_SYSTEM_PREVIEW=1`).
+or with `DESIGN_SYSTEM_PREVIEW=1`). It is served on the landing host and on `localhost`; the
+middleware sends the same path on the app host or a tenant subdomain elsewhere.
 
 Status: phase 1. The tokens and the preview exist. No product screen uses them yet; see
 [Rollout](#rollout).
@@ -11,8 +12,8 @@ Status: phase 1. The tokens and the preview exist. No product screen uses them y
 
 1. **Ink does the work, vermilion points.** Text and primary buttons are ink. The accent marks one
    thing per view: the selected tab, the active filter, the focus ring, a link, a progress bar.
-2. **Quiet surfaces.** White cards on a light grey canvas, one-pixel borders, shadows only where
-   something floats.
+2. **Quiet surfaces.** White cards on a light grey canvas and one-pixel borders. Cards carry a
+   hairline shadow; anything stronger is for things that float.
 3. **Dense but calm.** 32px controls and 13px text suit a cashier or an accountant who looks at the
    screen all day.
 4. **Two directions, one layout.** Every component works in Arabic (right to left) and English
@@ -83,7 +84,7 @@ rings 3:1.
 | Danger on danger soft | 5.33 | 5.96 |
 | Info on info soft | 5.30 | 6.34 |
 | Border strong on surface | 3.33 | 3.53 |
-| Focus ring on canvas | 4.28 | 6.39 |
+| Focus ring on canvas | 4.28 | 5.83 |
 
 `--pp-border` is a divider, not a control edge, and is below 3:1 on purpose.
 
@@ -120,10 +121,10 @@ values where a size must be exact.
 | `--pp-radius-lg` | 12px | Cards, popups |
 | `--pp-radius-xl` | 16px | Dialogs, large panels |
 | `--pp-shadow-xs` | hairline | Cards, secondary buttons |
-| `--pp-shadow-sm` | small | Sticky bars |
+| `--pp-shadow-sm` | small | Reserved for sticky bars; not used yet |
 | `--pp-shadow-md` | medium | Menus, popovers, toasts |
 | `--pp-shadow-lg` | large | Dialogs |
-| `--pp-space` | 4px | The unit: gaps and paddings are multiples of it |
+| `--pp-space` | 4px | The unit for layout gaps and paddings. Inside a control, 6px is also used |
 | `--pp-control-sm` / `-md` / `-lg` | 28 / 32 / 40px | Control heights |
 
 ## Motion
@@ -131,12 +132,13 @@ values where a size must be exact.
 | Token | Value | Use |
 |---|---|---|
 | `--pp-duration-fast` | 120ms | Hover and press colour changes |
-| `--pp-duration` | 200ms | Sidebar, collapsible, tab indicator |
-| `--pp-duration-slow` | 320ms | Dialog and panel entrances |
+| `--pp-duration` | 200ms | Sidebar width, collapsible height |
+| `--pp-duration-slow` | 320ms | Reserved for dialog and panel entrances; not used yet |
 | `--pp-ease` | `cubic-bezier(0.2, 0, 0, 1)` | Movement between two states |
-| `--pp-ease-out` | `cubic-bezier(0.16, 1, 0.3, 1)` | Things entering |
+| `--pp-ease-out` | `cubic-bezier(0.16, 1, 0.3, 1)` | Reserved for things entering; not used yet |
 
-Animate `opacity` and `transform`, and `width` only for the sidebar. The global
+Animate `opacity` and `transform`; `width` only for the sidebar and `height` only for a
+collapsible panel. The global
 `prefers-reduced-motion` rule in `globals.css` already shortens every animation and transition.
 
 ## Components
@@ -147,10 +149,11 @@ page in `node_modules/@ui-sdk/react/docs/components/` before using it.
 | Component | Source | Notes |
 |---|---|---|
 | Button | `@ui-sdk/react/button` | `data-variant`: `primary`, `accent`, `secondary`, `ghost`, `danger`. `data-size`: `sm`, default, `lg`. One primary per view. |
-| Input, Textarea, Field | `@ui-sdk/react/input`, `textarea`, `field` | Always inside a `Field` with a `FieldLabel`. |
+| Input, Textarea, Field | `@ui-sdk/react/input`, `textarea`, `field` | Inside a `Field` with a `FieldLabel` in forms. A lone search box may use `aria-label` instead, as the top bar does. |
 | Select, Checkbox, Switch, Segmented control | `@ui-sdk/react/*` | Segmented control for filters with two to four choices. |
-| Tabs | `src/components/pospay/PageTabs.tsx` | Underline style with an icon; the selected tab gets a 2px accent line. |
-| Dialog, Menu, Tooltip, Toast | `@ui-sdk/react/*` | Pass a `Button` through `render` to style a trigger. |
+| Tabs | `src/components/pospay/PageTabs.tsx` | Underline style with an icon; the selected tab gets a 2px accent line. Pass `panels` so each tab owns its content. |
+| Dialog, Menu, Tooltip | `@ui-sdk/react/*` | Pass a `Button` through `render` to style a trigger. |
+| Toast | `@ui-sdk/react/toast` | One `ToastRegion` at the root; call `toast.success()` and its siblings from handlers. |
 | Badge | `src/components/pospay/Badge.tsx` | Tones: `neutral`, `accent`, `success`, `warning`, `danger`, `info`. Status needs a word, not colour alone. |
 | Card, Stat card | `src/components/pospay/Card.tsx`, `StatCard.tsx` | Surface, 1px border, 12px radius, 16px padding. |
 | Table | plain `<table>` in a `Card` | 12px uppercase header on surface 2, 40px rows, money at the inline end in tabular numbers. |
@@ -159,7 +162,8 @@ page in `node_modules/@ui-sdk/react/docs/components/` before using it.
 
 - Its default `type` is `button`. A form's submit button must say `type="submit"`.
 - It stays pending while a Promise returned from `onClick` is unsettled.
-- It swallows an error thrown in `onClick`; handle errors inside the handler.
+- It catches an error thrown in `onClick` and exposes it as `state.error`; nothing reaches an error
+  boundary, so handle the failure in the handler or read that state.
 
 ## App shell
 
