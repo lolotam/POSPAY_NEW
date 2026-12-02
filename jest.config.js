@@ -8,10 +8,13 @@ module.exports = {
     '\\.(css|less|scss|sass)$': 'identity-obj-proxy',
   },
   transform: {
-    '^.+\\.tsx?$': ['ts-jest', {
+    '^.+\\.[tj]sx?$': ['ts-jest', {
       tsconfig: 'tsconfig.json',
     }],
   },
+  // @ui-sdk/react and @ui-sdk/core ship ESM, so their files have to reach the
+  // transformer for the CommonJS Jest runtime.
+  transformIgnorePatterns: ['/node_modules/(?!@ui-sdk/(?:react|core)/)'],
   testMatch: [
     '**/__tests__/**/*.[jt]s?(x)',
     '**/?(*.)+(spec|test).[jt]s?(x)',
