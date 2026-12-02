@@ -13,3 +13,8 @@
 - الجلسة التي تكلّم المالك هي المنسّق: تكتب الـ briefs، تشغّل البوابات، تراجع، وتعمل الـ commit. المنفّذون (OpenCode وagy وCodex) لا يعملون commit أبداً.
 - مهارات التفويض موجودة في `.claude/skills/` (delegate-skills). المراجعة تكون بـ `--read-only`.
 - لو اختلفت هذه التعليمات مع `docs/pospay/PIPELINE.md`، الوثيقة هي المرجع؛ وأي تغيير فيها يكون بقرار المالك.
+
+## ui-sdk
+
+- قبل استخدام ui-sdk: اتبع مهارة `ui-sdk` إن كانت مثبّتة، واقرأ `node_modules/@ui-sdk/react/docs/llms.txt`.
+- لبناء مكوّن جديد: ابحث أيضاً في `node_modules/@ui-sdk/react/docs/core.md` حسب العناوين، واقرأ `rendering.md` الموجود بجانبه.

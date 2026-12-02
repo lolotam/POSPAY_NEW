@@ -45,6 +45,8 @@
     "@aws-sdk/client-s3": "^3.1181.0",
     "@google/generative-ai": "^0.24.1",
     "@react-three/fiber": "^9.5.0",
+    "@ui-sdk/core": "^0.1.0-beta.23",
+    "@ui-sdk/react": "^0.1.0-beta.23",
     "bcryptjs": "^3.0.3",
     "bwip-js": "^4.8.0",
     "class-variance-authority": "^0.7.1",
