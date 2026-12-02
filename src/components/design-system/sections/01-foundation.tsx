@@ -43,7 +43,7 @@ const SHADOW_TOKENS = ['--pp-shadow-xs', '--pp-shadow-sm', '--pp-shadow-md', '--
 
 const SPACING = [4, 8, 12, 16, 24, 32]
 
-function useTokenValues(theme: string) {
+function useTokenValues(theme: string | undefined) {
   const [values, setValues] = useState<Record<string, string>>({})
 
   useEffect(() => {
@@ -59,7 +59,7 @@ function useTokenValues(theme: string) {
   return values
 }
 
-export function FoundationSection({ t, theme }: { t: PreviewStrings; theme: 'light' | 'dark' }) {
+export function FoundationSection({ t, theme }: { t: PreviewStrings; theme?: 'light' | 'dark' }) {
   const values = useTokenValues(theme)
 
   return (
@@ -73,8 +73,12 @@ export function FoundationSection({ t, theme }: { t: PreviewStrings; theme: 'lig
             <div key={token} className="overflow-hidden rounded-pp-md border border-pp-border bg-pp-surface">
               <div className="h-[44px] w-full" style={{ backgroundColor: `var(${token})` }} />
               <div className="p-[8px]">
-                <p className="truncate text-pp-xs font-medium text-pp-fg">{token}</p>
-                <p className="truncate text-pp-2xs text-pp-fg-muted">{values[token] || '—'}</p>
+                <p className="truncate text-pp-xs font-medium text-pp-fg">
+                  <bdi dir="ltr">{token}</bdi>
+                </p>
+                <p className="truncate text-pp-2xs text-pp-fg-muted">
+                  <bdi dir="ltr">{values[token] || '—'}</bdi>
+                </p>
               </div>
             </div>
           ))}
@@ -89,9 +93,13 @@ export function FoundationSection({ t, theme }: { t: PreviewStrings; theme: 'lig
               key={entry.token}
               className="flex flex-wrap items-baseline justify-between gap-[12px] border-b border-pp-border py-[8px] last:border-b-0"
             >
-              <span className={cn('text-pp-fg', entry.className)}>{t.foundation.sample} 124.500</span>
+              <span className={cn('text-pp-fg', entry.className)}>
+                {t.foundation.sample} <bdi dir="ltr">124.500</bdi>
+              </span>
               <span className="text-pp-xs text-pp-fg-muted">
-                {entry.token} · {entry.size}
+                <bdi dir="ltr">
+                  {entry.token} · {entry.size}
+                </bdi>
               </span>
             </div>
           ))}
@@ -108,8 +116,12 @@ export function FoundationSection({ t, theme }: { t: PreviewStrings; theme: 'lig
                   className="size-[48px] border border-pp-border bg-pp-surface-2"
                   style={{ borderRadius: `var(${token})` }}
                 />
-                <p className="mt-[8px] text-pp-2xs text-pp-fg-muted">{token}</p>
-                <p className="text-pp-2xs text-pp-fg-muted">{values[token] || '—'}</p>
+                <p className="mt-[8px] text-pp-2xs text-pp-fg-muted">
+                  <bdi dir="ltr">{token}</bdi>
+                </p>
+                <p className="text-pp-2xs text-pp-fg-muted">
+                  <bdi dir="ltr">{values[token] || '—'}</bdi>
+                </p>
               </div>
             ))}
           </div>
@@ -124,8 +136,12 @@ export function FoundationSection({ t, theme }: { t: PreviewStrings; theme: 'lig
                   className="size-[48px] rounded-pp-md bg-pp-surface"
                   style={{ boxShadow: `var(${token})` }}
                 />
-                <p className="mt-[8px] text-pp-2xs text-pp-fg-muted">{token}</p>
-                <p className="text-pp-2xs text-pp-fg-muted">{values[token] || '—'}</p>
+                <p className="mt-[8px] text-pp-2xs text-pp-fg-muted">
+                  <bdi dir="ltr">{token}</bdi>
+                </p>
+                <p className="text-pp-2xs text-pp-fg-muted">
+                  <bdi dir="ltr">{values[token] || '—'}</bdi>
+                </p>
               </div>
             ))}
           </div>

@@ -95,6 +95,7 @@ export interface PreviewStrings {
     menuView: string
     menuDuplicate: string
     menuVoid: string
+    tabPanelBody: string
   }
   data: {
     cards: string
@@ -159,12 +160,13 @@ export interface PreviewStrings {
     tabInvoices: string
     tabStock: string
     tabCustomers: string
+    tabPanelBody: string
   }
   sample: {
     railModules: { id: string; label: string }[]
     railUtilities: { id: string; label: string }[]
     user: { name: string; initials: string }
-    sections: { title: string; items: { href: string; label: string; count?: number; children?: { href: string; label: string }[] }[] }[]
+    sections: { id: string; title: string; items: { href: string; label: string; count?: number; children?: { href: string; label: string }[] }[] }[]
     customers: { name: string; company: string; email: string; phone: string; since: string; balance: string }[]
     invoices: { number: string; customer: string; date: string; status: BadgeTone; statusLabel: string; amount: string }[]
   }
@@ -265,6 +267,7 @@ const en: PreviewStrings = {
     menuView: 'View invoice',
     menuDuplicate: 'Duplicate invoice',
     menuVoid: 'Void invoice',
+    tabPanelBody: 'This panel belongs to the tab you chose.',
   },
   data: {
     cards: 'Cards',
@@ -272,7 +275,7 @@ const en: PreviewStrings = {
     cardBody: 'Twelve invoices were closed in this shift. The drawer counted 24.500 KWD more than the register.',
     statCards: 'Stat cards',
     revenue: 'Revenue today',
-    revenueValue: '1.284.500 KWD',
+    revenueValue: '1,284.500 KWD',
     revenueDelta: '12.4% over last Monday',
     invoicesStat: 'Invoices today',
     invoicesStatValue: '128',
@@ -329,6 +332,7 @@ const en: PreviewStrings = {
     tabInvoices: 'Invoices',
     tabStock: 'Stock',
     tabCustomers: 'Customers',
+    tabPanelBody: 'This panel belongs to the tab you chose.',
   },
   sample: {
     railModules: [
@@ -345,10 +349,12 @@ const en: PreviewStrings = {
     user: { name: 'Waleed Mohamed', initials: 'WM' },
     sections: [
       {
+        id: 'workspace',
         title: 'Workspace',
         items: [{ href: '/dashboard', label: 'Dashboard' }],
       },
       {
+        id: 'selling',
         title: 'Selling',
         items: [
           {
@@ -364,6 +370,7 @@ const en: PreviewStrings = {
         ],
       },
       {
+        id: 'stock',
         title: 'Stock',
         items: [
           {
@@ -378,6 +385,7 @@ const en: PreviewStrings = {
         ],
       },
       {
+        id: 'manage',
         title: 'Manage',
         items: [
           { href: '/accounting', label: 'Accounting', count: 4 },
@@ -418,7 +426,7 @@ const en: PreviewStrings = {
       { number: 'INV-2040', customer: 'Omar Al-Farsi', date: '03 Dec 2026', status: 'neutral', statusLabel: 'Draft', amount: '318.750 KWD' },
       { number: 'INV-2039', customer: 'Fatima Al-Rashid', date: '02 Dec 2026', status: 'danger', statusLabel: 'Overdue', amount: '5.006 KWD' },
       { number: 'INV-2038', customer: 'Nadia Al-Sabah', date: '02 Dec 2026', status: 'warning', statusLabel: 'Due today', amount: '64.250 KWD' },
-      { number: 'INV-2037', customer: 'Omar Al-Farsi', date: '01 Dec 2026', status: 'info', statusLabel: 'In review', amount: '1.284.000 KWD' },
+      { number: 'INV-2037', customer: 'Omar Al-Farsi', date: '01 Dec 2026', status: 'info', statusLabel: 'In review', amount: '1,284.000 KWD' },
     ],
   },
 }
@@ -518,6 +526,7 @@ const ar: PreviewStrings = {
     menuView: 'عرض الفاتورة',
     menuDuplicate: 'نسخ الفاتورة',
     menuVoid: 'إلغاء الفاتورة',
+    tabPanelBody: 'هذه اللوحة تخص التبويب الذي اخترته.',
   },
   data: {
     cards: 'البطاقات',
@@ -525,7 +534,7 @@ const ar: PreviewStrings = {
     cardBody: 'أُغلقت اثنتا عشرة فاتورة في هذه الوردية، وعدّ الدرج مبلغاً أكبر من الصندوق بـ 24.500 د.ك.',
     statCards: 'بطاقات الأرقام',
     revenue: 'إيرادات اليوم',
-    revenueValue: '1.284.500 د.ك',
+    revenueValue: '1,284.500 د.ك',
     revenueDelta: 'أعلى من يوم الاثنين الماضي بـ 12.4%',
     invoicesStat: 'فواتير اليوم',
     invoicesStatValue: '128',
@@ -582,6 +591,7 @@ const ar: PreviewStrings = {
     tabInvoices: 'الفواتير',
     tabStock: 'المخزون',
     tabCustomers: 'العملاء',
+    tabPanelBody: 'هذه اللوحة تخص التبويب الذي اخترته.',
   },
   sample: {
     railModules: [
@@ -598,10 +608,12 @@ const ar: PreviewStrings = {
     user: { name: 'وليد محمد', initials: 'وم' },
     sections: [
       {
+        id: 'workspace',
         title: 'مساحة العمل',
         items: [{ href: '/dashboard', label: 'لوحة المعلومات' }],
       },
       {
+        id: 'selling',
         title: 'المبيعات',
         items: [
           {
@@ -617,6 +629,7 @@ const ar: PreviewStrings = {
         ],
       },
       {
+        id: 'stock',
         title: 'المخزون',
         items: [
           {
@@ -631,6 +644,7 @@ const ar: PreviewStrings = {
         ],
       },
       {
+        id: 'manage',
         title: 'الإدارة',
         items: [
           { href: '/accounting', label: 'المحاسبة', count: 4 },
@@ -671,7 +685,7 @@ const ar: PreviewStrings = {
       { number: 'INV-2040', customer: 'عمر الفارس', date: '03 ديسمبر 2026', status: 'neutral', statusLabel: 'مسودة', amount: '318.750 د.ك' },
       { number: 'INV-2039', customer: 'فاطمة الراشد', date: '02 ديسمبر 2026', status: 'danger', statusLabel: 'متأخرة', amount: '5.006 د.ك' },
       { number: 'INV-2038', customer: 'ندى الصباح', date: '02 ديسمبر 2026', status: 'warning', statusLabel: 'تستحق اليوم', amount: '64.250 د.ك' },
-      { number: 'INV-2037', customer: 'عمر الفارس', date: '01 ديسمبر 2026', status: 'info', statusLabel: 'قيد المراجعة', amount: '1.284.000 د.ك' },
+      { number: 'INV-2037', customer: 'عمر الفارس', date: '01 ديسمبر 2026', status: 'info', statusLabel: 'قيد المراجعة', amount: '1,284.000 د.ك' },
     ],
   },
 }

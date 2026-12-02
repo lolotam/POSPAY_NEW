@@ -18,8 +18,6 @@ export function CardHeader({ className, children }: CardProps) {
   return <div className={cn('mb-[12px] flex items-start justify-between gap-[12px]', className)}>{children}</div>
 }
 
-// tailwind-merge reads every text-pp-* utility as a colour and drops the size,
-// so the parts that carry a size and a colour join their classes instead.
 export function CardTitle({ className, children }: CardProps) {
   return <h3 className={cn('text-pp-lg font-semibold text-pp-fg', className)}>{children}</h3>
 }

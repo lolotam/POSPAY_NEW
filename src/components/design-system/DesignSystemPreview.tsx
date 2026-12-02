@@ -1,9 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from '@ui-sdk/react/toast'
-import { useTheme } from '@/components/providers/ThemeProvider'
 import { ThemeScope } from './ThemeScope'
 import { ButtonsSection } from './sections/02-buttons'
 import { DataSection } from './sections/05-data'
@@ -16,12 +15,22 @@ import { strings } from './strings'
 
 export function DesignSystemPreview({ fontClassName }: { fontClassName?: string }) {
   const [dir, setDir] = useState<'ltr' | 'rtl'>('ltr')
-  const { resolvedTheme, setTheme } = useTheme()
+  const [colorScheme, setColorScheme] = useState<'light' | 'dark' | undefined>(undefined)
   const t = dir === 'rtl' ? strings.ar : strings.en
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setColorScheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light')
+  }, [])
 
   return (
     <main className="mx-auto w-full max-w-[1440px] px-[24px] pb-[64px]">
-      <ThemeScope dir={dir} lang={dir === 'rtl' ? 'ar' : 'en'} fontClassName={fontClassName} />
+      <ThemeScope
+        dir={dir}
+        lang={dir === 'rtl' ? 'ar' : 'en'}
+        fontClassName={fontClassName}
+        colorScheme={colorScheme}
+      />
 
       <div className="sticky top-0 z-20 -mx-[24px] flex flex-wrap items-center justify-between gap-[12px] border-b border-pp-border bg-pp-bg px-[24px] py-[12px]">
         <h1 className="text-pp-xl font-semibold text-pp-fg">{t.toolbar.title}</h1>
@@ -31,9 +40,9 @@ export function DesignSystemPreview({ fontClassName }: { fontClassName?: string 
             <span className="text-pp-xs text-pp-fg-muted">{t.toolbar.theme}</span>
             <SegmentedControl
               aria-label={t.toolbar.theme}
-              value={resolvedTheme}
+              value={colorScheme ?? 'light'}
               onValueChange={(value) => {
-                if (value === 'light' || value === 'dark') setTheme(value)
+                if (value === 'light' || value === 'dark') setColorScheme(value)
               }}
             >
               <SegmentedControlIndicator />
@@ -60,7 +69,7 @@ export function DesignSystemPreview({ fontClassName }: { fontClassName?: string 
       </div>
 
       <div className="flex flex-col gap-[40px] pt-[32px]">
-        <FoundationSection t={t} theme={resolvedTheme} />
+        <FoundationSection t={t} theme={colorScheme} />
         <ButtonsSection t={t} />
         <FormsSection t={t} />
         <NavigationSection t={t} />

@@ -327,7 +327,7 @@ html[data-theme="pospay"] :is(h1, h2, h3, h4) {
 
   html[data-theme="pospay"] [data-slot="button"][data-variant="secondary"] {
     background-color: var(--pp-surface);
-    border-color: var(--pp-border);
+    border-color: var(--pp-border-strong);
     box-shadow: var(--pp-shadow-xs);
     color: var(--pp-fg);
   }
@@ -422,8 +422,15 @@ html[data-theme="pospay"] :is(h1, h2, h3, h4) {
 
   html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
     background-color: var(--pp-surface);
-    border-color: var(--pp-border-strong);
     border-radius: var(--pp-radius-md);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[data-invalid] {
+    border-color: var(--pp-danger);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[data-invalid]:focus-visible {
+    outline: 2px solid var(--pp-danger);
   }
 
   html[data-theme="pospay"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {

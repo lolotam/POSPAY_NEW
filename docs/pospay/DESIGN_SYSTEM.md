@@ -224,6 +224,8 @@ phone and tablet behaviour above when the shell is wired into the app.
 - Numbers, money and dates stay left to right inside Arabic text; do not reverse digit order.
 - Phone numbers, emails, codes and other left-to-right strings go in `<bdi dir="ltr">`; without it a
   number with spaces or a leading `+` is reordered in an Arabic line.
+- Do not wrap an amount together with its Arabic currency (`124.500 د.ك`) in `<bdi dir="ltr">`: the
+  currency would jump to the wrong side. Plain text already puts the number first.
 
 The app has no translation layer yet. The preview switches language with its own dictionary
 (`src/components/design-system/strings.ts`).

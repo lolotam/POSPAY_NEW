@@ -2,27 +2,35 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { Boxes, Info, LayoutGrid, MoreHorizontal, Receipt, Users } from 'lucide-react'
 import { Badge } from '@/components/pospay/Badge'
-import { Card } from '@/components/pospay/Card'
+import { Card, CardBody, CardTitle } from '@/components/pospay/Card'
 import { PageTabs } from '@/components/pospay/PageTabs'
 import type { PreviewStrings } from '../strings'
 
 export function NavigationSection({ t }: { t: PreviewStrings }) {
+  const tabs = [
+    { value: 'overview', label: t.navigation.overview, icon: LayoutGrid },
+    { value: 'invoices', label: t.navigation.invoices, icon: Receipt },
+    { value: 'stock', label: t.navigation.stock, icon: Boxes },
+    { value: 'customers', label: t.navigation.customers, icon: Users },
+  ]
+
+  const panels = Object.fromEntries(
+    tabs.map((tab) => [
+      tab.value,
+      <Card key={tab.value}>
+        <CardTitle>{tab.label}</CardTitle>
+        <CardBody>{t.navigation.tabPanelBody}</CardBody>
+      </Card>,
+    ]),
+  )
+
   return (
     <section className="flex flex-col gap-[20px]">
       <h2 className="text-pp-2xl font-semibold text-pp-fg">{t.sections.navigation}</h2>
 
       <Card className="flex flex-col gap-[12px]">
         <h3 className="text-pp-lg font-semibold text-pp-fg">{t.navigation.tabs}</h3>
-        <PageTabs
-          ariaLabel={t.navigation.tabsLabel}
-          defaultValue="overview"
-          tabs={[
-            { value: 'overview', label: t.navigation.overview, icon: LayoutGrid },
-            { value: 'invoices', label: t.navigation.invoices, icon: Receipt },
-            { value: 'stock', label: t.navigation.stock, icon: Boxes },
-            { value: 'customers', label: t.navigation.customers, icon: Users },
-          ]}
-        />
+        <PageTabs ariaLabel={t.navigation.tabsLabel} defaultValue="overview" tabs={tabs} panels={panels} />
       </Card>
 
       <Card className="flex flex-col gap-[12px]">

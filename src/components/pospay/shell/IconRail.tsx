@@ -15,6 +15,7 @@ export interface IconRailProps {
   modules: RailEntry[]
   activeId: string
   onSelect?: (id: string) => void
+  onUtilitySelect?: (id: string) => void
   utilities?: RailEntry[]
   user?: { name: string; initials: string }
   className?: string
@@ -26,7 +27,15 @@ const iconButton = cn(
   'hover:bg-pp-surface-2 hover:text-pp-fg',
 )
 
-export function IconRail({ modules, activeId, onSelect, utilities = [], user, className }: IconRailProps) {
+export function IconRail({
+  modules,
+  activeId,
+  onSelect,
+  onUtilitySelect,
+  utilities = [],
+  user,
+  className,
+}: IconRailProps) {
   return (
     <div
       className={cn(
@@ -64,7 +73,7 @@ export function IconRail({ modules, activeId, onSelect, utilities = [], user, cl
       <div className="flex flex-col items-center gap-[4px]">
         {utilities.map((entry) => (
           <Tooltip key={entry.id} type="label">
-            <TooltipTrigger className={iconButton} onClick={() => onSelect?.(entry.id)}>
+            <TooltipTrigger className={iconButton} onClick={() => onUtilitySelect?.(entry.id)}>
               <entry.icon aria-hidden="true" className="size-[18px]" />
             </TooltipTrigger>
             <TooltipContent side="end" sideOffset={8}>

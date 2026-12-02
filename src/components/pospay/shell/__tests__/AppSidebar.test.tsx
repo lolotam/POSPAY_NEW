@@ -4,6 +4,7 @@ import { AppSidebar, type AppSidebarProps, type NavSection } from '@/components/
 
 const sections: NavSection[] = [
   {
+    id: 'main',
     title: 'Main',
     items: [
       { href: '/dashboard', label: 'Dashboard', icon: Home },
@@ -18,6 +19,7 @@ const sections: NavSection[] = [
     ],
   },
   {
+    id: 'system',
     title: 'System',
     items: [
       { href: '/settings', label: 'Settings', icon: Settings },

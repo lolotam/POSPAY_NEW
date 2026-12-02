@@ -1,4 +1,6 @@
-import { Fragment, type ReactNode } from 'react'
+'use client'
+
+import { Fragment, useEffect, useRef, type ReactNode } from 'react'
 import { Input } from '@ui-sdk/react/input'
 import { ChevronRight, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -21,11 +23,27 @@ export function TopBar({
   breadcrumbs,
   breadcrumbLabel,
   searchLabel,
-  searchShortcut = 'Ctrl K',
+  searchShortcut,
   actions,
   className,
 }: TopBarProps) {
   const lastIndex = breadcrumbs.length - 1
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!searchShortcut) return
+
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'k') return
+      if (!event.ctrlKey && !event.metaKey) return
+
+      event.preventDefault()
+      searchRef.current?.focus()
+    }
+
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
+  }, [searchShortcut])
 
   return (
     <header
@@ -55,10 +73,17 @@ export function TopBar({
           aria-hidden="true"
           className="pointer-events-none absolute start-[10px] top-1/2 size-[14px] -translate-y-1/2 text-pp-fg-muted"
         />
-        <Input aria-label={searchLabel} placeholder={searchLabel} className="h-[32px] ps-[32px] pe-[56px] text-pp-sm" />
-        <kbd className="pointer-events-none absolute end-[6px] top-1/2 -translate-y-1/2 rounded-pp-sm border border-pp-border bg-pp-surface-2 px-[5px] py-[1px] font-mono text-pp-2xs text-pp-fg-muted">
-          {searchShortcut}
-        </kbd>
+        <Input
+          ref={searchRef}
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          className="h-[32px] ps-[32px] pe-[56px] text-pp-sm"
+        />
+        {searchShortcut ? (
+          <kbd className="pointer-events-none absolute end-[6px] top-1/2 -translate-y-1/2 rounded-pp-sm border border-pp-border bg-pp-surface-2 px-[5px] py-[1px] font-mono text-pp-2xs text-pp-fg-muted">
+            {searchShortcut}
+          </kbd>
+        ) : null}
       </div>
 
       <div className="flex items-center justify-end gap-[8px]">{actions}</div>

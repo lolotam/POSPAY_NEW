@@ -16,11 +16,13 @@ export interface NavItem {
 }
 
 export interface NavSection {
+  id: string
   title: string
   items: NavItem[]
 }
 
 export interface AppSidebarProps {
+  id?: string
   title: string
   sections: NavSection[]
   activeHref: string
@@ -134,6 +136,7 @@ function NavGroup({
 }
 
 export function AppSidebar({
+  id,
   title,
   sections,
   activeHref,
@@ -146,6 +149,7 @@ export function AppSidebar({
 }: AppSidebarProps) {
   return (
     <aside
+      id={id}
       className={cn(
         'h-full shrink-0 overflow-hidden border-e border-pp-border bg-pp-surface',
         'transition-[width] duration-[var(--pp-duration)] ease-[var(--pp-ease)]',
@@ -175,7 +179,7 @@ export function AppSidebar({
 
         <nav className="flex-1 overflow-y-auto px-[8px] pb-[12px]">
           {sections.map((section) => (
-            <NavGroup key={section.title} section={section} activeHref={activeHref} onNavigate={onNavigate} />
+            <NavGroup key={section.id} section={section} activeHref={activeHref} onNavigate={onNavigate} />
           ))}
         </nav>
       </div>
