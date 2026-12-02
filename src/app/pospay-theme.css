@@ -94,7 +94,7 @@
 }
 
 .dark {
-  --pp-bg: #0c1322;
+  --pp-bg: #080d18;
   --pp-surface: #141d30;
   --pp-surface-2: #1c2740;
   --pp-surface-3: #26324d;
@@ -104,7 +104,7 @@
   --pp-fg-soft: #c5ccd8;
   --pp-fg-muted: #98a3b5;
 
-  --pp-border: #26324a;
+  --pp-border: #2e3b56;
   --pp-border-strong: #66738e;
 
   --pp-primary: #eef1f6;

@@ -40,7 +40,7 @@ Use the role, not the hex. Tailwind utilities are the token name without the das
 
 | Role | Token | Light | Dark | Use |
 |---|---|---|---|---|
-| Canvas | `--pp-bg` | `#f7f8fa` | `#0c1322` | Page background |
+| Canvas | `--pp-bg` | `#f7f8fa` | `#080d18` | Page background |
 | Surface | `--pp-surface` | `#ffffff` | `#141d30` | Cards, sidebar, top bar, inputs, popups |
 | Surface 2 | `--pp-surface-2` | `#f1f3f7` | `#1c2740` | Hover, selected row, table header |
 | Surface 3 | `--pp-surface-3` | `#e7eaf0` | `#26324d` | Pressed, track of a progress bar |
@@ -48,7 +48,7 @@ Use the role, not the hex. Tailwind utilities are the token name without the das
 | Text | `--pp-fg` | `#182033` | `#eef1f6` | Body and headings |
 | Text soft | `--pp-fg-soft` | `#3f4a5f` | `#c5ccd8` | Secondary text |
 | Text muted | `--pp-fg-muted` | `#596579` | `#98a3b5` | Hints, placeholders, table headers |
-| Border | `--pp-border` | `#e3e6ec` | `#26324a` | Dividers, card edges |
+| Border | `--pp-border` | `#e3e6ec` | `#2e3b56` | Dividers, card edges |
 | Border strong | `--pp-border-strong` | `#848da0` | `#66738e` | Edges of inputs and other controls |
 | Primary | `--pp-primary` / `-fg` | `#182033` / `#ffffff` | `#eef1f6` / `#111b2e` | The main action of a view |
 | Accent | `--pp-accent` / `-fg` | `#d64020` / `#ffffff` | `#f0643e` / `#111b2e` | Selection, links, focus ring, brand |
@@ -73,7 +73,7 @@ rings 3:1.
 | Text on surface | 16.24 | 14.86 |
 | Text soft on surface | 8.91 | 10.42 |
 | Text muted on surface | 5.90 | 6.60 |
-| Text muted on canvas | 5.55 | 7.28 |
+| Text muted on canvas | 5.55 | 7.62 |
 | Text muted on surface 2 | 5.31 | 5.83 |
 | Primary text on primary | 16.24 | 15.20 |
 | Accent text on accent | 4.55 | 5.41 |
@@ -84,7 +84,7 @@ rings 3:1.
 | Danger on danger soft | 5.33 | 5.96 |
 | Info on info soft | 5.30 | 6.34 |
 | Border strong on surface | 3.33 | 3.53 |
-| Focus ring on canvas | 4.28 | 5.83 |
+| Focus ring on canvas | 4.28 | 6.10 |
 
 `--pp-border` is a divider, not a control edge, and is below 3:1 on purpose.
 
