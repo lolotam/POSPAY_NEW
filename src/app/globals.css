@@ -5,6 +5,87 @@
 /* Configure dark mode to use class selector instead of media query */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ===== UI-SDK TRIAL PARITY CORRECTIONS =====
+ * The ui-sdk stylesheet styles every element that carries a `data-slot`, so the
+ * migrated Button, Input and Label roots pick up declarations PosPay never
+ * had: a border, a background, a fill colour, a pointer cursor, a gap and
+ * padding. These corrections restore the pre-migration computed styles.
+ *
+ * They live in the `components` layer, after the ui-sdk import, so Tailwind's
+ * utilities still win, and they are scoped to the private `data-pospay-*`
+ * markers the wrappers put on their roots.
+ */
+@layer components {
+  [data-slot="button"][data-pospay-button] {
+    /* The wrapper's buttons have no border of their own; only the `outline`
+       variant adds one, through a Tailwind utility. */
+    border-width: 0;
+    border-color: currentcolor;
+    /* Ghost and link buttons are transparent, not filled with the SDK's
+       background, and they inherit their colour. */
+    background-color: transparent;
+    color: inherit;
+    /* The size utilities own the padding and the gap; `icon` has neither. */
+    padding-inline: 0;
+    gap: normal;
+    cursor: default;
+    user-select: inherit;
+  }
+
+  [data-slot="button"][data-pospay-button]:hover:not([data-disabled]) {
+    background-color: transparent;
+  }
+
+  [data-slot="button"][data-pospay-button][data-disabled] {
+    cursor: default;
+  }
+
+  [data-slot="input"][data-pospay-input] {
+    min-width: auto;
+    color: inherit;
+  }
+
+  [data-slot="button"][data-pospay-button]:focus-visible,
+  [data-slot="input"][data-pospay-input]:focus-visible {
+    /* The SDK draws its own focus outline. The wrappers keep the native focus
+       ring out of the way with `focus-visible:outline-none`, so the outline
+       falls back to the user agent's values, as it did before the migration. */
+    outline-width: revert;
+    outline-color: revert;
+    outline-offset: revert;
+  }
+}
+
+/* The coarse-pointer corrections join the SDK's own `ui-sdk` sublayer, inside
+ * the `components` layer. A plain `components` rule sits outside the sublayer
+ * the SDK declares, so it cannot reliably win against the rules it undoes;
+ * here it competes on specificity and source order only. Tailwind's utilities
+ * still come after this layer, so the wrapper's own utilities keep winning. */
+@layer components {
+  @layer ui-sdk {
+    /* On a touch screen the SDK turns every `button[data-slot]` into a
+       positioned element with a 44px hit area: an `::after` overlay that
+       reaches past the button's edges. PosPay's buttons never had either. Their
+       geometry comes from the wrapper's own sizes, and a press outside the
+       visible button must not activate it. Tailwind's `relative` utility still
+       wins over the `position` correction, because utilities come after this
+       layer, so the loading overlay keeps its positioning context. */
+    @media (pointer: coarse) {
+      [data-slot="button"][data-pospay-button] {
+        position: static;
+      }
+
+      button[data-slot="button"][data-pospay-button][data-pospay-button]::after {
+        /* The attribute is repeated because the SDK's own overlay selector is
+           more specific than a single attribute: it lists the slots it skips
+           inside a `:not()`. Repeating the marker matches every button and
+           wins. */
+        content: none;
+      }
+    }
+  }
+}
+
 :root {
   /* Odoo action colors */
   --primary: #0d6efd;
