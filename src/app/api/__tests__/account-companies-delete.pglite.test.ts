@@ -1,0 +1,334 @@
+/** @jest-environment node */
+// Regression tests for AC4: deletion credit written inside the delete transaction (2026-12-01).
+import fs from 'node:fs'
+import Module from 'node:module'
+import path from 'node:path'
+import type { PGlite as PGliteType } from '@electric-sql/pglite'
+import bcrypt from 'bcryptjs'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
+import * as schema from '@/lib/db/schema'
+
+const { PGlite } = (
+  Module as unknown as {
+    _load: (request: string, parent: unknown, isMain: boolean) => typeof import('@electric-sql/pglite')
+  }
+)._load(require.resolve('@electric-sql/pglite'), null, false)
+
+type PgQueryConfig = {
+  text: string
+  values?: unknown[]
+  rowMode?: 'array'
+  types?: unknown
+}
+
+const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
+const TENANT_ID = '22222222-2222-4222-8222-222222222222'
+const TIER_ID = '33333333-3333-4333-8333-333333333331'
+const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
+const TEST_PASSWORD = 'test-password-123'
+const DAY_MS = 86_400_000
+
+let pglite: PGliteType
+let testDb: ReturnType<typeof drizzle<typeof schema>>
+let shouldFailTenantDelete = false
+// Runs just before the route's tenant lock, standing in for a concurrent delete that won the race.
+let beforeTenantLock: (() => Promise<void>) | null = null
+
+function getTestDb() {
+  if (!testDb) {
+    throw new Error('PGlite testDb is not initialized yet')
+  }
+  return testDb
+}
+
+async function runPgliteQuery(queryOrText: string | PgQueryConfig, values?: unknown[], interceptTenantDelete = false) {
+  if (!pglite) {
+    throw new Error('PGlite instance is not initialized yet')
+  }
+  const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+  if (interceptTenantDelete && shouldFailTenantDelete && text.includes('DELETE FROM tenants WHERE id')) {
+    throw new Error('Simulated tenant delete failure')
+  }
+  if (interceptTenantDelete && beforeTenantLock && text.includes('FROM tenants WHERE id = $1 FOR UPDATE')) {
+    await beforeTenantLock()
+  }
+
+  const params =
+    values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+  const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+
+  const res = await pglite.query(
+    text,
+    params,
+    rowMode === 'array' ? { rowMode: 'array' } : undefined
+  )
+
+  return {
+    rows: res.rows,
+    rowCount: res.rows.length > 0 ? res.rows.length : (res.affectedRows ?? 0),
+    fields: res.fields,
+    command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
+  }
+}
+
+jest.mock('@/lib/db', () => {
+  const dbProxy = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        const instance = getTestDb() as unknown as Record<string | symbol, unknown>
+        const value = instance[prop]
+        return typeof value === 'function' ? value.bind(instance) : value
+      },
+    }
+  )
+
+  return {
+    db: dbProxy,
+    withTenant: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      cb(getTestDb())
+    ),
+    withTenantTransaction: jest.fn(async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+      getTestDb().transaction(cb as Parameters<ReturnType<typeof drizzle>['transaction']>[0])
+    ),
+    withoutTenant: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(getTestDb())),
+  }
+})
+
+jest.mock('@/lib/auth/account-auth', () => ({
+  accountAuth: jest.fn(async () => ({
+    user: {
+      accountId: ACCOUNT_ID,
+      email: 'owner@example.com',
+    },
+  })),
+}))
+
+jest.mock('@/lib/files/storage', () => ({
+  deleteTenantFiles: jest.fn(async () => 0),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  broadcastAccountChange: jest.fn(),
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('pg', () => ({
+  Pool: jest.fn().mockImplementation(() => ({
+    on: jest.fn(),
+    connect: jest.fn(async () => ({
+      query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>
+        runPgliteQuery(queryOrText, values, true),
+      release: () => {},
+    })),
+  })),
+}))
+
+import { DELETE as companiesDelete } from '@/app/api/account/companies/route'
+
+function buildDeleteRequest(tenantId: string, password: string): NextRequest {
+  return new NextRequest('http://localhost/api/account/companies', {
+    method: 'DELETE',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tenantId, password }),
+  })
+}
+
+describe('DELETE /api/account/companies (AC4: credit written inside the delete transaction, 2026-12-01)', () => {
+  let originalAdminUrl: string | undefined
+
+  beforeAll(async () => {
+    originalAdminUrl = process.env.DATABASE_URL_ADMIN
+    if (!process.env.DATABASE_URL_ADMIN && !process.env.DATABASE_URL) {
+      process.env.DATABASE_URL_ADMIN = 'postgres://pglite-mock'
+    }
+
+    pglite = new PGlite()
+
+    const drizzleClient = {
+      query: (queryOrText: string | PgQueryConfig, values?: unknown[]) =>
+        runPgliteQuery(queryOrText, values, false),
+      release: () => {},
+    }
+
+    const drizzleDir = path.join(process.cwd(), 'drizzle')
+    const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
+    const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+      entries: Array<{ tag: string }>
+    }
+
+    for (const entry of journal.entries) {
+      const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
+      const rawSql = fs.readFileSync(sqlPath, 'utf8')
+      const statements = rawSql
+        .split('--> statement-breakpoint')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+
+      for (const piece of statements) {
+        await pglite.exec(piece)
+      }
+    }
+
+    testDb = drizzle(drizzleClient as never, { schema })
+
+    const passwordHash = await bcrypt.hash(TEST_PASSWORD, 4)
+
+    await testDb.insert(schema.accounts).values({
+      id: ACCOUNT_ID,
+      email: 'owner@example.com',
+      passwordHash,
+      fullName: 'Company Owner',
+      phone: '+96550000001',
+    })
+
+    await testDb.insert(schema.pricingTiers).values({
+      id: TIER_ID,
+      name: 'standard',
+      displayName: 'Standard',
+      priceMonthly: '20.00',
+      priceYearly: '200.00',
+    })
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalAdminUrl === undefined) {
+      delete process.env.DATABASE_URL_ADMIN
+    } else {
+      process.env.DATABASE_URL_ADMIN = originalAdminUrl
+    }
+    if (pglite) {
+      await pglite.close()
+    }
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    shouldFailTenantDelete = false
+    beforeTenantLock = null
+
+    await pglite.exec(`
+      BEGIN;
+      SET LOCAL session_replication_role = 'replica';
+      DELETE FROM account_subscription_credits;
+      DELETE FROM account_tenants;
+      DELETE FROM subscriptions;
+      DELETE FROM tenant_usage;
+      DELETE FROM tenants;
+      COMMIT;
+    `)
+  })
+
+  async function seedOwnedCompanyWithActiveSubscription() {
+    const periodEnd = new Date(Date.now() + 10 * DAY_MS)
+
+    await testDb.insert(schema.tenants).values({
+      id: TENANT_ID,
+      name: 'Test Company',
+      slug: 'test-company-ac4',
+      email: 'company@example.com',
+      primaryOwnerId: ACCOUNT_ID,
+    })
+
+    await testDb.insert(schema.accountTenants).values({
+      accountId: ACCOUNT_ID,
+      tenantId: TENANT_ID,
+      role: 'owner',
+      isOwner: true,
+      isActive: true,
+    })
+
+    await testDb.insert(schema.subscriptions).values({
+      id: SUBSCRIPTION_ID,
+      tenantId: TENANT_ID,
+      billingAccountId: ACCOUNT_ID,
+      tierId: TIER_ID,
+      status: 'active',
+      billingCycle: 'monthly',
+      currentPeriodStart: new Date(),
+      currentPeriodEnd: periodEnd,
+    })
+
+    return { periodEnd }
+  }
+
+  it('AC4: deletes company, writes one paid credit row, and second DELETE does not add another credit', async () => {
+    const { periodEnd } = await seedOwnedCompanyWithActiveSubscription()
+    const expectedRemainingDays = Math.max(0, Math.ceil((periodEnd.getTime() - Date.now()) / DAY_MS))
+
+    const firstRes = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    const firstBody = await firstRes.json()
+    expect({ status: firstRes.status, body: firstBody }).toEqual({
+      status: 200,
+      body: { success: true },
+    })
+
+    const creditsAfterFirst = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(creditsAfterFirst).toHaveLength(1)
+    expect(creditsAfterFirst[0].type).toBe('paid')
+    expect(creditsAfterFirst[0].remainingDays).toBe(expectedRemainingDays)
+    expect(creditsAfterFirst[0].tierId).toBe(TIER_ID)
+
+    const tenantAfterFirst = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.id, TENANT_ID),
+    })
+    expect(tenantAfterFirst).toBeUndefined()
+
+    const secondRes = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(secondRes.status).not.toBe(200)
+
+    const creditsAfterSecond = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(creditsAfterSecond).toHaveLength(1)
+  })
+
+  it('AC4: rolls back credit when delete transaction fails and leaves tenant intact', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+    shouldFailTenantDelete = true
+
+    const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(res.status).toBe(500)
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(credits).toHaveLength(0)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.id, TENANT_ID),
+    })
+    expect(tenant).toBeDefined()
+    expect(tenant?.id).toBe(TENANT_ID)
+  })
+
+  it('AC4: company removed by a concurrent delete before the lock returns 404 and writes no credit', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+    // PGlite has one connection, so this runs inside the route's transaction; it models the
+    // state a losing request sees once the winning delete has committed.
+    beforeTenantLock = async () => {
+      await pglite.query('DELETE FROM tenants WHERE id = $1', [TENANT_ID])
+    }
+
+    const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    const body = await res.json()
+    expect({ status: res.status, code: body.code }).toEqual({ status: 404, code: 'COMPANY_NOT_FOUND' })
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(credits).toHaveLength(0)
+  })
+})

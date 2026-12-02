@@ -1,0 +1,255 @@
+import { NextRequest, NextResponse } from 'next/server'
+import * as crypto from 'crypto'
+import { auth } from '@/lib/auth'
+import { db } from '@/lib/db'
+import { tenants, staffInvites, users } from '@/lib/db/schema'
+import { eq, and, isNull, gt } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
+import { createSeedData } from '@/lib/setup/create-seed-data'
+import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { logError } from '@/lib/ai/error-logger'
+import { sendStaffInviteEmail } from '@/lib/email/system-email'
+import { validateBody } from '@/lib/validation/helpers'
+import { setupCompleteSchema } from '@/lib/validation/schemas/settings'
+import { requireQuota } from '@/lib/db/storage-quota'
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const session = await auth()
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const { slug } = await params
+
+    const parsed = await validateBody(request, setupCompleteSchema)
+    if (!parsed.success) return parsed.response
+    const body = parsed.data
+
+    // Execute everything in a transaction with FOR UPDATE lock to prevent double-submission
+    const transactionResult = await db.transaction(async (tx) => {
+      // Set tenant context for RLS
+      await tx.execute(
+        sql`SELECT set_config('app.tenant_id', '', true)`
+      )
+
+      // Find and lock the tenant row to prevent concurrent setup
+      const [tenant] = await tx
+        .select()
+        .from(tenants)
+        .where(eq(tenants.slug, slug))
+        .for('update')
+
+      if (!tenant) {
+        throw new Error('NOT_FOUND')
+      }
+
+      // Set the actual tenant context for RLS before querying tenant-scoped tables
+      await tx.execute(
+        sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`
+      )
+
+      // Verify the user is an owner of this tenant
+      const ownerUser = await tx.query.users.findFirst({
+        where: and(
+          eq(users.id, session.user.id),
+          eq(users.tenantId, tenant.id),
+          eq(users.isActive, true)
+        ),
+      })
+
+      if (!ownerUser || ownerUser.role !== 'owner') {
+        throw new Error('FORBIDDEN')
+      }
+
+      // Check if setup is already completed (inside transaction with lock)
+      if (tenant.setupCompletedAt) {
+        throw new Error('ALREADY_COMPLETED')
+      }
+
+      // Check storage quota before creating seed data
+      const quotaError = await requireQuota(tenant.id, 'essential')
+      if (quotaError) throw new Error('QUOTA_EXCEEDED')
+
+      // Build wizard data from validated body
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const bodyAny = body as any
+      const wizardData: SetupWizardData = {
+        taxRate: body.taxRate,
+        taxInclusive: body.taxInclusive,
+        logoUrl: body.logoUrl || '',
+        timezone: body.timezone,
+        coaTemplate: (body.coaTemplate || 'numbered') as 'numbered' | 'unnumbered',
+        fiscalYearStart: body.fiscalYearStart,
+        fiscalYearEnd: body.fiscalYearEnd,
+        fiscalYearName: body.fiscalYearName,
+        selectedCategories: (body.selectedCategories || []) as string[],
+        numberOfTables: body.numberOfTables,
+        tableAreas: bodyAny.tableAreas,
+        selectedServiceGroups: bodyAny.selectedServiceGroups,
+        defaultLaborRate: body.defaultLaborRate,
+        warehouses: bodyAny.warehouses,
+        warehouseName: body.warehouseName || 'Main Warehouse',
+        costCenters: bodyAny.costCenters,
+        defaultCostCenter: body.defaultCostCenter,
+        bankAccounts: body.bankAccounts
+          ?.filter(ba => ba.accountName) // Skip entries with no account name
+          .map(ba => ({
+            accountName: ba.accountName || '',
+            bankName: ba.bankName || '',
+            accountNumber: ba.accountNumber || '',
+            branchCode: ba.branchCode,
+            isDefault: ba.isDefault || false,
+          })),
+        accountOverrides: body.accountOverrides,
+        paymentMethods: body.paymentMethods || ['cash'],
+        posProfileName: body.posProfileName || 'Default POS',
+        receiptFormat: body.receiptFormat || '80mm',
+        posWarehouseName: body.posWarehouseName,
+        posCostCenter: body.posCostCenter,
+      }
+
+      const seedResult = await createSeedData(
+        tx,
+        tenant.id,
+        tenant.businessType, // Always use tenant's actual business type
+        wizardData,
+        tenant.currency,
+        ownerUser.id
+      )
+
+      // Process user invitations after setup data is created.
+      // Every email goes through the invite flow (no direct add for existing
+      // accounts), so nobody joins a tenant without accepting an invite.
+      const invitedEmails: string[] = []
+      if (body.users) {
+        const usersData = body.users
+
+        for (const userData of usersData) {
+          const email = userData.email?.toLowerCase().trim()
+          if (!email) continue
+          const userRole = userData.role || 'cashier' // Default role if missing
+
+          // Check if user already exists in this tenant
+          const existingUser = await tx.query.users.findFirst({
+            where: and(eq(users.email, email), eq(users.tenantId, tenant.id)),
+          })
+
+          if (existingUser) {
+            // User already exists in this tenant, skip
+            continue
+          }
+
+          if (userData.sendInvite !== false) {
+            invitedEmails.push(email)
+            // Invites are per-tenant: skip if this tenant already has a pending
+            // invite for the email (never merge tenants into another tenant's token)
+            const existingInvite = await tx.query.staffInvites.findFirst({
+              where: and(
+                eq(staffInvites.email, email),
+                isNull(staffInvites.acceptedAt),
+                gt(staffInvites.expiresAt, new Date()),
+                sql`${staffInvites.tenantAssignments} @> ${JSON.stringify([{ tenantId: tenant.id }])}::jsonb`
+              ),
+            })
+
+            if (existingInvite) {
+              continue // Already invited
+            }
+
+            // Generate new invite token
+            const token = crypto.randomBytes(32).toString('hex')
+            const expiresAt = new Date()
+            expiresAt.setDate(expiresAt.getDate() + 7)
+
+            await tx.insert(staffInvites).values({
+              email: email,
+              token,
+              tenantAssignments: [{ tenantId: tenant.id, role: userRole }],
+              invitedBy: session.user.accountId || session.user.id,
+              expiresAt,
+            })
+          }
+        }
+      }
+
+      return { seedResult, tenant, invitedEmails }
+    })
+
+    // Post-transaction: send invitation emails
+    const failedInvites: string[] = []
+    if (body.users) {
+      const usersData = body.users
+
+      for (const userData of usersData) {
+        const email = userData.email?.toLowerCase().trim()
+        if (!email || userData.sendInvite === false) continue
+
+        // Only email addresses that were put through the invite flow above
+        if (!transactionResult.invitedEmails.includes(email)) continue
+
+        // Find the latest invite for this email
+        const invite = await db.query.staffInvites.findFirst({
+          where: and(
+            eq(staffInvites.email, email),
+            isNull(staffInvites.acceptedAt),
+            gt(staffInvites.expiresAt, new Date()),
+            sql`${staffInvites.tenantAssignments} @> ${JSON.stringify([{ tenantId: transactionResult.tenant.id }])}::jsonb`
+          ),
+          orderBy: (staffInvites, { desc }) => [desc(staffInvites.createdAt)],
+        })
+
+        if (invite) {
+          const inviteUrl = `${process.env.NEXTAUTH_URL || ''}/invite/${invite.token}`
+          try {
+            await sendStaffInviteEmail({
+              email: email,
+              inviterName: session.user?.name || 'A team member',
+              companyName: transactionResult.tenant?.name || 'the company',
+              role: userData.role || 'cashier',
+              inviteUrl,
+            })
+          } catch (emailError) {
+            logError('api/c/[slug]/setup/complete/invite-email', emailError)
+            failedInvites.push(email)
+            // Don't fail the setup if email fails
+          }
+        }
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      warehouseId: transactionResult.seedResult.warehouseId,
+      posProfileId: transactionResult.seedResult.posProfileId,
+      ...(failedInvites.length > 0 && { failedInvites }),
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+
+    if (message === 'NOT_FOUND') {
+      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+    }
+    if (message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Only the business owner can complete setup' }, { status: 403 })
+    }
+    if (message === 'ALREADY_COMPLETED') {
+      return NextResponse.json({ error: 'Setup already completed' }, { status: 400 })
+    }
+    if (message === 'QUOTA_EXCEEDED') {
+      return NextResponse.json({ error: 'Storage quota exceeded. Please upgrade your plan.' }, { status: 402 })
+    }
+
+    // Log detailed error for debugging
+    console.error('Setup transaction failed:', error)
+
+    logError('api/c/[slug]/setup/complete', error)
+    return NextResponse.json(
+      { error: 'Setup failed. Please try again. Details have been logged.' },
+      { status: 500 }
+    )
+  }
+}

@@ -1,0 +1,101 @@
+/**
+ * Wallet reservations for card checkouts that apply wallet credit.
+ *
+ * /api/payhere/checkout stores the wallet portion on a pending payhere_transactions row, and the
+ * notify webhook debits it only after the card payment succeeds. Until then those funds are
+ * "reserved": other checkouts and wallet-paid upgrades must not count them as spendable.
+ */
+
+import type * as dbModule from '@/lib/db'
+import { accounts, payhereTransactions } from '@/lib/db/schema'
+import { and, eq, sql } from 'drizzle-orm'
+
+export type Tx = Parameters<Parameters<typeof dbModule.db.transaction>[0]>[0]
+
+// Nothing moves abandoned 'pending' rows to 'cancelled', and expiring a reservation before a late
+// payment completes would hand out unpaid credit, so the window errs long.
+export const WALLET_RESERVATION_WINDOW_HOURS = 24
+
+// numeric(12,2) strings -> integer minor units, so the arithmetic below is exact.
+function toCents(value: string | null | undefined): number {
+  return Math.round(Number(value || 0) * 100)
+}
+
+// The one definition of "pending": a card checkout still awaiting its webhook and not yet expired.
+// Compared against the DB clock only (created_at is written by defaultNow()).
+function isPendingCheckout() {
+  return and(
+    eq(payhereTransactions.status, 'pending'),
+    sql`${payhereTransactions.createdAt} > now() - make_interval(hours => ${WALLET_RESERVATION_WINDOW_HOURS}::int)`,
+  )
+}
+
+/** Response body for a plan change or checkout refused because a card payment is still pending. */
+export function paymentInProgressBody(retryAfterSeconds: number) {
+  return {
+    error: 'A payment for this subscription is already in progress',
+    code: 'PAYMENT_IN_PROGRESS' as const,
+    retryAfterSeconds,
+  }
+}
+
+/** Takes the account row lock (FOR UPDATE); lock order is always account first, then subscription. */
+export async function lockAccount(tx: Tx, accountId: string): Promise<void> {
+  await tx.select({ id: accounts.id }).from(accounts)
+    .where(eq(accounts.id, accountId))
+    .for('update')
+}
+
+/**
+ * Locks the account row (FOR UPDATE) inside the caller's transaction and returns the wallet amount
+ * still free to spend: balance minus pending, unexpired reservations of OTHER subscriptions.
+ *
+ * Pending rows of the same subscription are not subtracted: mutating callers refuse while one is
+ * pending (hasPendingCheckout), and the read-only preview must not hide funds the change could use.
+ * Lock order for every transaction touching both rows: account first, then subscription; call this
+ * before locking or updating the subscription.
+ */
+export async function getFreeWalletAmount(
+  tx: Tx,
+  accountId: string,
+  subscriptionId: string
+): Promise<number> {
+  const [account] = await tx
+    .select({ walletBalance: accounts.walletBalance })
+    .from(accounts)
+    .where(eq(accounts.id, accountId))
+    .for('update')
+  if (!account) return 0
+
+  const [reserved] = await tx
+    .select({ total: sql<string>`coalesce(sum(${payhereTransactions.walletCreditApplied}), 0)::text` })
+    .from(payhereTransactions)
+    .where(and(
+      eq(payhereTransactions.accountId, accountId),
+      isPendingCheckout(),
+      sql`${payhereTransactions.subscriptionId} is distinct from ${subscriptionId}`,
+    ))
+
+  const freeCents = toCents(account.walletBalance) - toCents(reserved?.total)
+  return Math.max(freeCents, 0) / 100
+}
+
+/**
+ * Whether a card checkout for this subscription is still pending. The caller must already hold the
+ * account lock, otherwise a concurrent checkout can slip in between this check and the caller's write.
+ * expiresInSeconds is computed in SQL (DB clock) as the time until the newest pending row expires.
+ */
+export async function hasPendingCheckout(
+  tx: Tx,
+  subscriptionId: string
+): Promise<{ pending: false } | { pending: true; expiresInSeconds: number }> {
+  const [row] = await tx
+    .select({
+      expiresInSeconds: sql<number | null>`ceil(extract(epoch from (max(${payhereTransactions.createdAt}) + make_interval(hours => ${WALLET_RESERVATION_WINDOW_HOURS}::int) - now())))::int`,
+    })
+    .from(payhereTransactions)
+    .where(and(eq(payhereTransactions.subscriptionId, subscriptionId), isPendingCheckout()))
+
+  if (row?.expiresInSeconds == null) return { pending: false }
+  return { pending: true, expiresInSeconds: row.expiresInSeconds }
+}

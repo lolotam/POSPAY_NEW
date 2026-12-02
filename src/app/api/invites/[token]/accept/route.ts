@@ -1,0 +1,288 @@
+import { NextResponse } from 'next/server'
+import { db } from '@/lib/db'
+import { staffInvites, tenants, accounts, users, accountTenants } from '@/lib/db/schema'
+import { eq, and, isNull, gt, sql } from 'drizzle-orm'
+import bcrypt from 'bcryptjs'
+import { logError } from '@/lib/ai/error-logger'
+import { validatePasswordStrength } from '@/lib/utils/validation'
+import { validateBody } from '@/lib/validation'
+import { acceptInviteSchema } from '@/lib/validation/schemas/auth'
+
+// Rate limiting map for accept attempts
+const rateLimitMap = new Map<string, { count: number; firstRequest: number }>()
+const RATE_LIMIT_WINDOW = 60 * 1000 // 1 minute
+const RATE_LIMIT_MAX = 5 // Max 5 attempts per minute per token
+let acceptLastCleanup = Date.now()
+const CLEANUP_INTERVAL = 5 * 60 * 1000 // 5 minutes
+
+// One body for every "wrong mode / wrong details" failure so the response never
+// reveals whether an account exists for the invite email.
+const GENERIC_ACCEPT_ERROR =
+  "We couldn't accept this invite with those details. If you already have an account, choose 'I already have an account' and enter its password. Otherwise choose 'I'm new here'."
+
+// Valid bcryptjs hash (cost 12, same as real password hashes) of a random
+// throwaway string. Compared against when there is nothing real to compare so
+// the bcrypt cost is paid either way. Not a secret.
+const DUMMY_PASSWORD_HASH = '$2b$12$Ulr9mLZK8He0JwnKZ0zT4.RGZPMofw/x1OiwKYYVOAtRXndzNM/a.'
+
+// Thrown inside the "I'm new here" transaction to roll everything back, including the invite.
+class LinkedUserAcceptError extends Error {}
+
+function genericAcceptFailure() {
+  return NextResponse.json({ error: GENERIC_ACCEPT_ERROR }, { status: 400 })
+}
+
+function findAccountByEmail(email: string) {
+  return db.query.accounts.findFirst({ where: eq(accounts.email, email) })
+}
+
+// Always runs exactly one bcrypt.compare, against a dummy hash when the account
+// is missing or has no password hash.
+async function verifyAccountPassword(password: string, passwordHash: string | null | undefined) {
+  return bcrypt.compare(password, passwordHash || DUMMY_PASSWORD_HASH)
+}
+
+// POST /api/invites/[token]/accept - Accept invite
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ token: string }> }
+) {
+  try {
+    const { token } = await params
+
+    // Periodically clean expired entries to prevent memory leaks
+    const now = Date.now()
+    if (now - acceptLastCleanup > CLEANUP_INTERVAL) {
+      acceptLastCleanup = now
+      for (const [key, entry] of rateLimitMap) {
+        if (now - entry.firstRequest > RATE_LIMIT_WINDOW) rateLimitMap.delete(key)
+      }
+    }
+
+    // Rate limiting by token to prevent brute force
+    const rateLimitKey = `accept:${token.substring(0, 8)}`
+    const rateLimit = rateLimitMap.get(rateLimitKey)
+
+    if (rateLimit) {
+      if (now - rateLimit.firstRequest < RATE_LIMIT_WINDOW) {
+        if (rateLimit.count >= RATE_LIMIT_MAX) {
+          return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 })
+        }
+        rateLimit.count++
+      } else {
+        rateLimitMap.set(rateLimitKey, { count: 1, firstRequest: now })
+      }
+    } else {
+      rateLimitMap.set(rateLimitKey, { count: 1, firstRequest: now })
+    }
+
+    const parsed = await validateBody(request, acceptInviteSchema)
+    if (!parsed.success) return parsed.response
+
+    const { fullName, password } = parsed.data
+
+    // Find invite
+    const invite = await db.query.staffInvites.findFirst({
+      where: and(
+        eq(staffInvites.token, token),
+        isNull(staffInvites.acceptedAt),
+        gt(staffInvites.expiresAt, new Date())
+      ),
+    })
+
+    if (!invite) {
+      return NextResponse.json({ error: 'Invalid or expired invite' }, { status: 400 })
+    }
+
+    // Create memberships and user records
+    const assignments = invite.tenantAssignments as Array<{ tenantId: string; role: string }>
+
+    // The mode comes from the request body, never from the account lookup, so
+    // the status, body and bcrypt work cannot reveal whether an account exists.
+    const isNewStaffRequest = Boolean(fullName)
+
+    if (!isNewStaffRequest) {
+      if (!password) {
+        return NextResponse.json({ error: 'Password is required' }, { status: 400 })
+      }
+
+      const existingAccount = await findAccountByEmail(invite.email)
+
+      // The invite token is shared with the inviter, so it must not be enough
+      // to join as an existing account: prove ownership of the account first.
+      const passwordValid = await verifyAccountPassword(password, existingAccount?.passwordHash)
+      if (!existingAccount || !passwordValid) {
+        return genericAcceptFailure()
+      }
+
+      // Existing account flow: create user + accountTenants (original behavior)
+      await db.transaction(async (tx) => {
+        for (const assignment of assignments) {
+          // Set tenant context for RLS
+          await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+
+          // Create user record for this tenant
+          const existingUser = await tx.query.users.findFirst({
+            where: and(
+              eq(users.email, existingAccount.email),
+              eq(users.tenantId, assignment.tenantId)
+            ),
+          })
+
+          if (existingUser) {
+            if (!existingUser.isActive) {
+              await tx.update(users)
+                .set({
+                  isActive: true,
+                  role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                })
+                .where(eq(users.id, existingUser.id))
+            }
+          } else {
+            await tx.insert(users).values({
+              tenantId: assignment.tenantId,
+              accountId: existingAccount.id,
+              email: existingAccount.email,
+              passwordHash: existingAccount.passwordHash,
+              fullName: existingAccount.fullName,
+              role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+              isActive: true,
+            })
+          }
+
+          // Create or reactivate account-tenant membership
+          const existingMembership = await tx.query.accountTenants.findFirst({
+            where: and(
+              eq(accountTenants.accountId, existingAccount.id),
+              eq(accountTenants.tenantId, assignment.tenantId)
+            ),
+          })
+
+          if (existingMembership) {
+            if (!existingMembership.isActive) {
+              await tx.update(accountTenants)
+                .set({
+                  isActive: true,
+                  role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                  acceptedAt: new Date(),
+                })
+                .where(eq(accountTenants.id, existingMembership.id))
+            }
+          } else {
+            await tx.insert(accountTenants).values({
+              accountId: existingAccount.id,
+              tenantId: assignment.tenantId,
+              role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+              isOwner: false,
+              isActive: true,
+              invitedBy: invite.invitedBy,
+              acceptedAt: new Date(),
+            })
+          }
+        }
+
+        // Mark invite as accepted
+        await tx.update(staffInvites)
+          .set({ acceptedAt: new Date() })
+          .where(eq(staffInvites.id, invite.id))
+      })
+    } else {
+      if (!fullName || !password) {
+        return NextResponse.json({
+          error: 'Full name and password are required for new staff members',
+        }, { status: 400 })
+      }
+
+      // Validate and hash before looking up the account so that neither the
+      // error nor the timing depends on whether an account exists.
+      const passwordError = validatePasswordStrength(password)
+      if (passwordError) {
+        return NextResponse.json({ error: passwordError }, { status: 400 })
+      }
+
+      const passwordHash = await bcrypt.hash(password, 12)
+
+      // "I'm new here" must not attach to an existing account.
+      if (await findAccountByEmail(invite.email)) {
+        return genericAcceptFailure()
+      }
+
+      // Create users directly without account/accountTenants
+      try {
+        await db.transaction(async (tx) => {
+          for (const assignment of assignments) {
+            // Set tenant context for RLS
+            await tx.execute(sql`SELECT set_config('app.tenant_id', ${assignment.tenantId}, true)`)
+
+            // Check if user already exists for this tenant
+            const existingUser = await tx.query.users.findFirst({
+              where: and(
+                eq(users.email, invite.email),
+                eq(users.tenantId, assignment.tenantId)
+              ),
+            })
+
+            if (existingUser) {
+              // A linked row's password belongs to its account; refuse so nothing is overwritten
+              if (existingUser.accountId) throw new LinkedUserAcceptError()
+              if (!existingUser.isActive) {
+                await tx.update(users)
+                  .set({
+                    isActive: true,
+                    passwordHash,
+                    fullName: fullName.trim(),
+                    role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                  })
+                  .where(eq(users.id, existingUser.id))
+              }
+            } else {
+              // Create user directly — no account, no accountTenants
+              await tx.insert(users).values({
+                tenantId: assignment.tenantId,
+                accountId: null,
+                email: invite.email,
+                passwordHash,
+                fullName: fullName.trim(),
+                role: assignment.role as 'owner' | 'manager' | 'cashier' | 'technician',
+                isActive: true,
+              })
+            }
+          }
+
+          // Mark invite as accepted
+          await tx.update(staffInvites)
+            .set({ acceptedAt: new Date() })
+            .where(eq(staffInvites.id, invite.id))
+        })
+      } catch (error) {
+        if (error instanceof LinkedUserAcceptError) return genericAcceptFailure()
+        throw error
+      }
+    }
+
+    // Get tenant names for response
+    const tenantDetails = await Promise.all(
+      assignments.map(async (a) => {
+        const tenant = await db.query.tenants.findFirst({
+          where: eq(tenants.id, a.tenantId),
+        })
+        return {
+          tenantId: a.tenantId,
+          tenantName: tenant?.name || 'Unknown',
+          tenantSlug: tenant?.slug,
+          role: a.role,
+        }
+      })
+    )
+
+    return NextResponse.json({
+      success: true,
+      message: 'Invite accepted successfully',
+      email: invite.email,
+      companies: tenantDetails,
+    })
+  } catch (error) {
+    logError('api/invites/[token]/accept', error)
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+  }
+}

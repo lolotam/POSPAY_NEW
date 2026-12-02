@@ -1,0 +1,468 @@
+/** @jest-environment node */
+
+const mockGetSharedPool = jest.fn()
+
+jest.mock('../pool', () => ({
+  getSharedPool: () => mockGetSharedPool(),
+  closeSharedPool: jest.fn(),
+}))
+
+import { sql } from 'drizzle-orm'
+import {
+  __resetAppRoleCheckForTests,
+  withoutTenant,
+  withTenant,
+  withTenantTransaction,
+} from '../tenant-context'
+
+interface RecordedQuery {
+  sql: string
+  params?: unknown[]
+}
+
+// BEGIN/COMMIT/ROLLBACK are sent by drizzle's transaction wrapper (lowercase, params []).
+function createFakePool() {
+  const queries: RecordedQuery[] = []
+  const release = jest.fn()
+  const client = {
+    query: jest.fn(async (sql: string | { text: string }, params?: unknown[]) => {
+      queries.push({ sql: typeof sql === 'string' ? sql : sql.text, params })
+      return { rows: [] }
+    }),
+    release,
+  }
+  const pool = {
+    connect: jest.fn(async () => client),
+  }
+  return { pool, client, queries, release }
+}
+
+describe('withTenant role-name validation and transaction lifecycle', () => {
+  const ORIGINAL_ENV = process.env
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    process.env = { ...ORIGINAL_ENV }
+    delete process.env.DATABASE_APP_ROLE
+  })
+
+  afterAll(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  it('throws Invalid DATABASE_APP_ROLE and rolls back when DATABASE_APP_ROLE is unsafe', async () => {
+    process.env.DATABASE_APP_ROLE = 'bad;drop'
+    const { pool, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    const callback = jest.fn()
+
+    await expect(withTenant('tenant-123', callback)).rejects.toThrow(
+      'Invalid DATABASE_APP_ROLE'
+    )
+
+    expect(callback).not.toHaveBeenCalled()
+    expect(queries.map((q) => q.sql)).toEqual([
+      'begin',
+      "SELECT set_config('app.tenant_id', $1, true)",
+      'rollback',
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('sets LOCAL ROLE, sets app.tenant_id, runs callback, and commits for a valid role', async () => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    const { pool, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    const result = await withTenant('tenant-abc', async () => 'ok')
+
+    expect(result).toBe('ok')
+    expect(queries).toEqual([
+      { sql: 'begin', params: [] },
+      { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-abc'] },
+      { sql: 'SET LOCAL ROLE app_user', params: undefined },
+      { sql: 'commit', params: [] },
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('issues ROLLBACK and releases the client when the callback throws', async () => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    const { pool, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    await expect(
+      withTenant('tenant-err', async () => {
+        throw new Error('callback boom')
+      })
+    ).rejects.toThrow('callback boom')
+
+    expect(queries.map((q) => q.sql)).toEqual([
+      'begin',
+      "SELECT set_config('app.tenant_id', $1, true)",
+      'SET LOCAL ROLE app_user',
+      'rollback',
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not switch role when DATABASE_APP_ROLE is unset (RLS depends on the login role; see F6)', async () => {
+    const { pool, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    const result = await withTenant('tenant-no-role', async () => 'ok')
+
+    expect(result).toBe('ok')
+    expect(queries).toEqual([
+      { sql: 'begin', params: [] },
+      { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-no-role'] },
+      { sql: 'commit', params: [] },
+    ])
+    expect(queries.some((q) => q.sql.includes('SET LOCAL ROLE'))).toBe(false)
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('withTenantTransaction sets LOCAL ROLE, sets app.tenant_id, passes raw client, and commits', async () => {
+    process.env.DATABASE_APP_ROLE = 'app_user'
+    const { pool, client, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    let receivedClient: unknown
+    const result = await withTenantTransaction('tenant-tx', async (_db, rawClient) => {
+      receivedClient = rawClient
+      return 'tx-ok'
+    })
+
+    expect(result).toBe('tx-ok')
+    expect(receivedClient).toBe(client)
+    expect(queries).toEqual([
+      { sql: 'begin', params: [] },
+      { sql: "SELECT set_config('app.tenant_id', $1, true)", params: ['tenant-tx'] },
+      { sql: 'SET LOCAL ROLE app_user', params: undefined },
+      { sql: 'commit', params: [] },
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('withTenant and withTenantTransaction production guard', () => {
+  const ORIGINAL_ENV = process.env
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  test.each([
+    {
+      label: 'withTenant when DATABASE_APP_ROLE is unset',
+      appRole: undefined,
+      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+    },
+    {
+      label: 'withTenantTransaction when DATABASE_APP_ROLE is unset',
+      appRole: undefined,
+      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+    },
+    {
+      label: 'withTenant when DATABASE_APP_ROLE is empty string',
+      appRole: '',
+      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+    },
+    {
+      label: 'withTenantTransaction when DATABASE_APP_ROLE is empty string',
+      appRole: '',
+      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+    },
+  ])(
+    'rejects $label in production before acquiring a pool client',
+    async ({ appRole, invoke }) => {
+      const envCopy: NodeJS.ProcessEnv = { ...ORIGINAL_ENV, NODE_ENV: 'production' }
+      if (appRole === undefined) {
+        delete envCopy.DATABASE_APP_ROLE
+      } else {
+        envCopy.DATABASE_APP_ROLE = appRole
+      }
+      process.env = envCopy
+
+      const { pool, queries } = createFakePool()
+      mockGetSharedPool.mockReturnValue(pool)
+      const callback = jest.fn()
+
+      await expect(invoke(callback)).rejects.toThrow(
+        /DATABASE_APP_ROLE must be set in production/
+      )
+
+      expect(callback).not.toHaveBeenCalled()
+      expect(pool.connect).not.toHaveBeenCalled()
+      expect(queries).toEqual([])
+    }
+  )
+
+  it('resolves withTenant in production when DATABASE_APP_ROLE is set and switches role', async () => {
+    process.env = {
+      ...ORIGINAL_ENV,
+      NODE_ENV: 'production',
+      DATABASE_APP_ROLE: 'app_user',
+    }
+
+    const { pool, client, queries, release } = createFakePool()
+    ;(client.query as jest.Mock).mockImplementation(
+      async (query: string | { text: string }, params?: unknown[]) => {
+        const sql = typeof query === 'string' ? query : query.text
+        queries.push({ sql, params })
+        return sql.includes('FROM pg_roles')
+          ? { rows: [{ rolsuper: false, rolbypassrls: false }] }
+          : { rows: [] }
+      }
+    )
+    mockGetSharedPool.mockReturnValue(pool)
+
+    const result = await withTenant('tenant-prod', async () => 'ok')
+
+    expect(result).toBe('ok')
+    expect(pool.connect).toHaveBeenCalledTimes(1)
+    expect(queries.map((q) => q.sql)).toEqual([
+      'begin',
+      "SELECT set_config('app.tenant_id', $1, true)",
+      'SET LOCAL ROLE app_user',
+      'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+      'commit',
+    ])
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('production DATABASE_APP_ROLE privilege check', () => {
+  const ORIGINAL_ENV = process.env
+
+  function setupMockedPool(pgRolesRows: Array<{ rolsuper: boolean; rolbypassrls: boolean }>) {
+    const { pool, client, queries, release } = createFakePool()
+    ;(client.query as jest.Mock).mockImplementation(
+      async (query: string | { text: string }, params?: unknown[]) => {
+        const sql = typeof query === 'string' ? query : query.text
+        queries.push({ sql, params })
+        return sql.includes('FROM pg_roles') ? { rows: pgRolesRows } : { rows: [] }
+      }
+    )
+    mockGetSharedPool.mockReturnValue(pool)
+    return { pool, queries, release }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    __resetAppRoleCheckForTests()
+    process.env = {
+      ...ORIGINAL_ENV,
+      NODE_ENV: 'production',
+      DATABASE_APP_ROLE: 'app_user',
+    }
+  })
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV
+    __resetAppRoleCheckForTests()
+  })
+
+  test.each([
+    {
+      fnName: 'withTenant',
+      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      scenario: 'has BYPASSRLS',
+      pgRolesRows: [{ rolsuper: false, rolbypassrls: true }],
+      errorPattern: /superuser or has BYPASSRLS/,
+    },
+    {
+      fnName: 'withTenant',
+      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      scenario: 'is a superuser',
+      pgRolesRows: [{ rolsuper: true, rolbypassrls: false }],
+      errorPattern: /superuser or has BYPASSRLS/,
+    },
+    {
+      fnName: 'withTenant',
+      invoke: (cb: jest.Mock) => withTenant('tenant-prod', cb),
+      scenario: 'is missing from pg_roles',
+      pgRolesRows: [],
+      errorPattern: /was not found in pg_roles/,
+    },
+    {
+      fnName: 'withTenantTransaction',
+      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      scenario: 'has BYPASSRLS',
+      pgRolesRows: [{ rolsuper: false, rolbypassrls: true }],
+      errorPattern: /superuser or has BYPASSRLS/,
+    },
+    {
+      fnName: 'withTenantTransaction',
+      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      scenario: 'is a superuser',
+      pgRolesRows: [{ rolsuper: true, rolbypassrls: false }],
+      errorPattern: /superuser or has BYPASSRLS/,
+    },
+    {
+      fnName: 'withTenantTransaction',
+      invoke: (cb: jest.Mock) => withTenantTransaction('tenant-prod', cb),
+      scenario: 'is missing from pg_roles',
+      pgRolesRows: [],
+      errorPattern: /was not found in pg_roles/,
+    },
+  ])(
+    '$fnName rejects when DATABASE_APP_ROLE $scenario',
+    async ({ invoke, pgRolesRows, errorPattern }) => {
+      const { queries, release } = setupMockedPool(pgRolesRows)
+      const callback = jest.fn()
+
+      await expect(invoke(callback)).rejects.toThrow(errorPattern)
+
+      expect(callback).not.toHaveBeenCalled()
+      expect(queries.map((q) => q.sql)).toEqual([
+        'begin',
+        "SELECT set_config('app.tenant_id', $1, true)",
+        'SET LOCAL ROLE app_user',
+        'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+        'rollback',
+      ])
+      expect(release).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('does not cache a failed pg_roles check across consecutive withTenant calls', async () => {
+    const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: true }])
+    const callback = jest.fn()
+
+    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(
+      /superuser or has BYPASSRLS/
+    )
+    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(
+      /superuser or has BYPASSRLS/
+    )
+
+    expect(callback).not.toHaveBeenCalled()
+    expect(queries.filter((q) => q.sql.includes('FROM pg_roles'))).toHaveLength(2)
+  })
+
+  it('caches a successful pg_roles check across consecutive withTenant calls', async () => {
+    const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }])
+
+    await expect(withTenant('tenant-prod', async () => 'first')).resolves.toBe('first')
+    await expect(withTenant('tenant-prod', async () => 'second')).resolves.toBe('second')
+
+    expect(queries.filter((q) => q.sql.includes('FROM pg_roles'))).toHaveLength(1)
+  })
+})
+
+describe('nested db.transaction inside the tenant transaction', () => {
+  const ORIGINAL_ENV = process.env
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    process.env = { ...ORIGINAL_ENV, DATABASE_APP_ROLE: 'app_user' }
+  })
+
+  afterEach(() => {
+    process.env = ORIGINAL_ENV
+  })
+
+  const isBareCommitOrRollback = (statement: string) =>
+    /^(commit|rollback)$/i.test(statement.trim())
+
+  const statements = (queries: RecordedQuery[]) => queries.map((q) => q.sql.trim().toLowerCase())
+
+  const runners = [
+    {
+      label: 'withTenant',
+      run: (cb: Parameters<typeof withTenant>[1]) => withTenant('tenant-nested', cb),
+    },
+    {
+      label: 'withTenantTransaction',
+      run: (cb: Parameters<typeof withTenant>[1]) =>
+        withTenantTransaction('tenant-nested', (db) => cb(db)),
+    },
+    {
+      label: 'withoutTenant',
+      run: (cb: Parameters<typeof withTenant>[1]) => withoutTenant(cb),
+    },
+  ]
+
+  test.each(runners)(
+    '$label uses a SAVEPOINT for a nested transaction and commits only once at the end',
+    async ({ run }) => {
+      const { pool, queries, release } = createFakePool()
+      mockGetSharedPool.mockReturnValue(pool)
+
+      await run(async (db) => {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`select 1`)
+        })
+        await db.execute(sql`select 2`)
+      })
+
+      const sent = statements(queries)
+      const finalCommit = sent.lastIndexOf('commit')
+      expect(finalCommit).toBe(sent.length - 1)
+      expect(sent.slice(0, finalCommit).filter(isBareCommitOrRollback)).toEqual([])
+      expect(sent.filter((s) => s === 'commit')).toHaveLength(1)
+      expect(sent.some((s) => s.startsWith('savepoint '))).toBe(true)
+      expect(sent.some((s) => s.startsWith('release savepoint '))).toBe(true)
+      expect(sent.indexOf('select 2')).toBeGreaterThan(sent.findIndex((s) => s.startsWith('release savepoint ')))
+      expect(release).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  test.each(runners)(
+    '$label keeps the outer transaction when a nested transaction throws and the caller recovers',
+    async ({ run }) => {
+      const { pool, queries, release } = createFakePool()
+      mockGetSharedPool.mockReturnValue(pool)
+
+      await run(async (db) => {
+        await expect(
+          db.transaction(async () => {
+            throw new Error('inner boom')
+          })
+        ).rejects.toThrow('inner boom')
+        await db.execute(sql`select after_inner_failure`)
+      })
+
+      const sent = statements(queries)
+      const finalCommit = sent.lastIndexOf('commit')
+      expect(finalCommit).toBe(sent.length - 1)
+      expect(sent.slice(0, finalCommit).filter(isBareCommitOrRollback)).toEqual([])
+      expect(sent.some((s) => s.startsWith('rollback to savepoint '))).toBe(true)
+      expect(sent.indexOf('select after_inner_failure')).toBeGreaterThan(
+        sent.findIndex((s) => s.startsWith('rollback to savepoint '))
+      )
+      expect(release).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('keeps the tenant GUC and app role set before the callback and still rolls back on an outer error', async () => {
+    const { pool, queries, release } = createFakePool()
+    mockGetSharedPool.mockReturnValue(pool)
+
+    await expect(
+      withTenant('tenant-outer-err', async (db) => {
+        await db.transaction(async (tx) => {
+          await tx.execute(sql`select 1`)
+        })
+        throw new Error('outer boom')
+      })
+    ).rejects.toThrow('outer boom')
+
+    const sent = statements(queries)
+    expect(sent.slice(0, 3)).toEqual([
+      'begin',
+      "select set_config('app.tenant_id', $1, true)",
+      'set local role app_user',
+    ])
+    expect(sent[sent.length - 1]).toBe('rollback')
+    expect(sent.slice(0, -1).filter(isBareCommitOrRollback)).toEqual([])
+    expect(sent).not.toContain('commit')
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+})

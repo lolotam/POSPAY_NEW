@@ -1,0 +1,142 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { jwtVerify } from 'jose'
+import bcrypt from 'bcryptjs'
+import { withTenant } from '@/lib/db'
+import { users } from '@/lib/db/schema'
+import { eq, and, or, isNull, lt } from 'drizzle-orm'
+import { logError } from '@/lib/ai/error-logger'
+import { checkRateLimit, recordRateLimitAttempt, RESET_PASSWORD_RATE_LIMIT } from '@/lib/auth/rate-limit'
+import { getClientIp } from '@/lib/http/client-ip'
+import { validateBody } from '@/lib/validation'
+import { staffResetPasswordSchema } from '@/lib/validation/schemas/auth'
+import { STAFF_PASSWORD_RESET_AUDIENCE } from '@/lib/auth/token-audience'
+
+export async function POST(request: NextRequest) {
+  try {
+    const ip = getClientIp((name) => request.headers.get(name)) || 'unknown'
+
+    // Database-backed rate limiting by IP
+    const rateLimitResult = await checkRateLimit(ip, RESET_PASSWORD_RATE_LIMIT)
+    if (rateLimitResult.limited) {
+      return NextResponse.json(
+        { error: 'Too many attempts. Please try again later.' },
+        { status: 429 }
+      )
+    }
+
+    await recordRateLimitAttempt(ip, RESET_PASSWORD_RATE_LIMIT)
+
+    const parsed = await validateBody(request, staffResetPasswordSchema)
+    if (!parsed.success) return parsed.response
+
+    const { token, newPassword } = parsed.data
+
+    // Verify the JWT token
+    const secret = process.env.NEXTAUTH_SECRET
+    if (!secret) {
+      throw new Error('NEXTAUTH_SECRET not configured')
+    }
+
+    let payload: { userId?: string; email?: string; tenantId?: string; purpose?: string; iat?: number }
+    try {
+      const result = await jwtVerify(token, new TextEncoder().encode(secret), {
+        audience: STAFF_PASSWORD_RESET_AUDIENCE,
+        algorithms: ['HS256'],
+      })
+      payload = result.payload as typeof payload
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid or expired reset link. Please request a new one.' },
+        { status: 400 }
+      )
+    }
+
+    // Validate token purpose
+    if (payload.purpose !== 'staff-password-reset' || !payload.userId || !payload.email || !payload.tenantId || typeof payload.iat !== 'number') {
+      return NextResponse.json(
+        { error: 'Invalid reset link. Please request a new one.' },
+        { status: 400 }
+      )
+    }
+    const iat = payload.iat
+
+    // Look up the user via RLS
+    const user = await withTenant(payload.tenantId, async (tdb) => {
+      return tdb.query.users.findFirst({
+        where: and(
+          eq(users.id, payload.userId!),
+          eq(users.isActive, true)
+        ),
+      })
+    })
+
+    if (!user) {
+      return NextResponse.json(
+        { error: 'User not found. Please request a new reset link.' },
+        { status: 400 }
+      )
+    }
+
+    // Verify the email matches
+    if (user.email !== payload.email) {
+      return NextResponse.json(
+        { error: 'Invalid reset link. Please request a new one.' },
+        { status: 400 }
+      )
+    }
+
+    // A linked login's password belongs to the account; writing it here would drift from the account
+    if (user.accountId) {
+      return NextResponse.json(
+        { error: 'This login uses your account. Reset your password from the account "Forgot password" page (/forgot-password).' },
+        { status: 400 }
+      )
+    }
+
+    // Reject links issued before the last password change (tokens are valid for 1h)
+    if (user.passwordChangedAt && iat * 1000 <= user.passwordChangedAt.getTime()) {
+      return NextResponse.json(
+        { error: 'Invalid or expired reset link. Please request a new one.' },
+        { status: 400 }
+      )
+    }
+
+    // Hash the new password
+    const passwordHash = await bcrypt.hash(newPassword, 12)
+
+    // Single-use link: the update only applies if the password has not changed since this token
+    // was issued (iat is in seconds, so compare against the exact issue instant). Concurrent
+    // or repeated use of the same link matches zero rows.
+    const updated = await withTenant(payload.tenantId, async (tdb) => {
+      return tdb.update(users)
+        .set({ passwordHash, passwordChangedAt: new Date() })
+        .where(and(
+          eq(users.id, user.id),
+          isNull(users.accountId),
+          or(
+            isNull(users.passwordChangedAt),
+            lt(users.passwordChangedAt, new Date(iat * 1000))
+          )
+        ))
+        .returning({ id: users.id })
+    })
+
+    if (updated.length === 0) {
+      return NextResponse.json(
+        { error: 'Invalid or expired reset link. Please request a new one.' },
+        { status: 400 }
+      )
+    }
+
+    return NextResponse.json({
+      success: true,
+      message: 'Password has been reset successfully. You can now sign in with your new password.',
+    })
+  } catch (error) {
+    logError('api/auth/staff-reset-password', error)
+    return NextResponse.json(
+      { error: 'Failed to reset password. Please try again.' },
+      { status: 500 }
+    )
+  }
+}

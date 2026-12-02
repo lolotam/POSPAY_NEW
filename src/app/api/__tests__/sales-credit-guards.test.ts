@@ -1,0 +1,405 @@
+/** @jest-environment node */
+import crypto from 'crypto'
+import { NextRequest } from 'next/server'
+import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { withTenant } from '@/lib/db'
+import { sales, customers, customerCreditTransactions } from '@/lib/db/schema'
+import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { requireQuota } from '@/lib/db/storage-quota'
+import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { POST as createSale } from '@/app/api/sales/route'
+import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
+
+jest.mock('@/lib/auth', () => ({
+  authWithCompany: jest.fn(),
+  resolveUserIdRequired: jest.fn(),
+}))
+
+jest.mock('@/lib/db', () => ({
+  withTenant: jest.fn(),
+  db: {},
+}))
+
+jest.mock('@/lib/accounting/validate-config', () => ({
+  requireAccountingConfig: jest.fn(),
+}))
+
+jest.mock('@/lib/accounting/auto-post', () => ({
+  postSaleToGL: jest.fn(),
+  postGiftCardSaleToGL: jest.fn(),
+  postPaymentToGL: jest.fn(),
+  postCreditPaymentToGL: jest.fn(),
+}))
+
+jest.mock('@/lib/db/storage-quota', () => ({
+  requireQuota: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/error-logger', () => ({
+  logError: jest.fn(),
+}))
+
+jest.mock('@/lib/websocket/broadcast', () => ({
+  logAndBroadcast: jest.fn(),
+}))
+
+jest.mock('@/lib/utils/tax-recalculate', () => ({
+  recalculateDocumentTax: jest.fn(),
+}))
+
+const mockAuthWithCompany = authWithCompany as jest.Mock
+const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
+const mockWithTenant = withTenant as jest.Mock
+const mockRequireAccountingConfig = requireAccountingConfig as jest.Mock
+const mockRequireQuota = requireQuota as jest.Mock
+const mockRecalculateDocumentTax = recalculateDocumentTax as jest.Mock
+
+function buildSession() {
+  return {
+    user: {
+      id: crypto.randomUUID(),
+      email: 'cashier@example.com',
+      name: 'Cashier User',
+      role: 'owner',
+      tenantId: crypto.randomUUID(),
+      tenantSlug: 'test-tenant',
+      tenantName: 'Test Tenant',
+      businessType: 'retail',
+      aiEnabled: false,
+      isSuperAdmin: false,
+      isOwner: true,
+      accountId: crypto.randomUUID(),
+      mode: 'company' as const,
+    },
+  }
+}
+
+describe('Sales and payment store-credit guards', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    const session = buildSession()
+    mockAuthWithCompany.mockResolvedValue(session)
+    mockResolveUserIdRequired.mockResolvedValue(session.user.id)
+    mockRequireAccountingConfig.mockResolvedValue(null)
+    mockRequireQuota.mockResolvedValue(null)
+    mockRecalculateDocumentTax.mockResolvedValue({ taxBreakdown: null, totalTax: 0 })
+  })
+
+  // Regression: E-2 walk-in sale cannot use store credit or add overpayment to store credit without a customer
+  describe('E-2: POST /api/sales requires customerId for store credit', () => {
+    function setupSaleDbMocks() {
+      const warehouseId = crypto.randomUUID()
+      const itemId = crypto.randomUUID()
+      const transactionSpy = jest.fn()
+      const insertSpy = jest.fn()
+
+      const selectChain = {
+        from: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockResolvedValue([]),
+      }
+
+      mockWithTenant.mockImplementation(
+        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            query: {
+              warehouses: {
+                findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
+              },
+              items: {
+                findMany: jest.fn().mockResolvedValue([
+                  { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
+                ]),
+                findFirst: jest.fn().mockResolvedValue({
+                  id: itemId,
+                  name: 'Test Item',
+                  trackStock: false,
+                }),
+              },
+              heldSales: {
+                findMany: jest.fn().mockResolvedValue([]),
+              },
+            },
+            select: jest.fn(() => selectChain),
+            transaction: transactionSpy,
+            insert: insertSpy,
+          })
+      )
+
+      return { warehouseId, itemId, transactionSpy, insertSpy }
+    }
+
+    it('rejects sale with creditAmount > 0 and no customerId with 400 and performs no db writes', async () => {
+      const { warehouseId, itemId, transactionSpy, insertSpy } = setupSaleDbMocks()
+
+      const request = new NextRequest('http://localhost/api/sales', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          warehouseId,
+          cartItems: [{ itemId, name: 'Test Item', quantity: 1, unitPrice: 100 }],
+          paymentMethod: 'cash',
+          subtotal: 100,
+          total: 100,
+          amountPaid: 80,
+          creditAmount: 20,
+        }),
+      })
+
+      const response = await createSale(request)
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body).toEqual({ error: 'A customer is required to use or add store credit' })
+      expect(transactionSpy).not.toHaveBeenCalled()
+      expect(insertSpy).not.toHaveBeenCalled()
+    })
+
+    it('rejects sale with addOverpaymentToCredit true, an overpayment, and no customerId with 400 and performs no db writes', async () => {
+      const { warehouseId, itemId, transactionSpy, insertSpy } = setupSaleDbMocks()
+
+      const request = new NextRequest('http://localhost/api/sales', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          warehouseId,
+          cartItems: [{ itemId, name: 'Test Item', quantity: 1, unitPrice: 100 }],
+          paymentMethod: 'cash',
+          subtotal: 100,
+          total: 100,
+          amountPaid: 120,
+          creditAmount: 0,
+          addOverpaymentToCredit: true,
+        }),
+      })
+
+      const response = await createSale(request)
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body).toEqual({ error: 'A customer is required to use or add store credit' })
+      expect(transactionSpy).not.toHaveBeenCalled()
+      expect(insertSpy).not.toHaveBeenCalled()
+    })
+  })
+
+  // Regression: E-1 payment on a walk-in sale (customerId null) cannot use store credit
+  describe('E-1: POST /api/sales/[id]/payments requires customer on sale to use credit', () => {
+    it('rejects payment using credit when loaded sale has customerId null', async () => {
+      const saleId = crypto.randomUUID()
+
+      mockWithTenant.mockImplementation(
+        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+              const tx = {
+                select: jest.fn(() => ({
+                  from: jest.fn(() => ({
+                    where: jest.fn(() => ({
+                      for: jest.fn().mockResolvedValue([
+                        {
+                          id: saleId,
+                          customerId: null,
+                          total: '100.00',
+                          status: 'pending',
+                          invoiceNo: 'INV-001',
+                          costCenterId: null,
+                        },
+                      ]),
+                    })),
+                  })),
+                })),
+                query: {
+                  payments: { findMany: jest.fn().mockResolvedValue([]) },
+                },
+              }
+              return txCb(tx)
+            },
+          })
+      )
+
+      const request = new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          amount: 0,
+          method: 'cash',
+          creditAmount: 25,
+        }),
+      })
+
+      const response = await addSalePayment(request, {
+        params: Promise.resolve({ id: saleId }),
+      })
+
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body).toEqual({ error: 'A customer is required to use or add store credit' })
+    })
+  })
+
+  // Regression: E-3 (payments route) locked customer balance must be checked inside the transaction
+  describe('E-3: POST /api/sales/[id]/payments checks locked customer credit balance', () => {
+    it('rejects payment when locked customer balance is below creditAmount', async () => {
+      const saleId = crypto.randomUUID()
+      const customerId = crypto.randomUUID()
+
+      mockWithTenant.mockImplementation(
+        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+              const tx = {
+                select: jest.fn(() => ({
+                  from: jest.fn((table: unknown) => ({
+                    where: jest.fn(() => ({
+                      for: jest.fn().mockImplementation(async () => {
+                        if (table === sales) {
+                          return [
+                            {
+                              id: saleId,
+                              customerId,
+                              total: '100.00',
+                              status: 'pending',
+                              invoiceNo: 'INV-002',
+                              costCenterId: null,
+                            },
+                          ]
+                        }
+                        if (table === customers) {
+                          return [{ id: customerId, balance: '10.00' }]
+                        }
+                        return []
+                      }),
+                    })),
+                  })),
+                })),
+                query: {
+                  payments: { findMany: jest.fn().mockResolvedValue([]) },
+                },
+              }
+              return txCb(tx)
+            },
+          })
+      )
+
+      const request = new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          amount: 0,
+          method: 'cash',
+          creditAmount: 50,
+        }),
+      })
+
+      const response = await addSalePayment(request, {
+        params: Promise.resolve({ id: saleId }),
+      })
+
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body).toEqual({ error: 'Insufficient customer credit balance' })
+    })
+  })
+
+  // Regression: E-3 race — POST /api/sales re-checks credit against the row-locked balance
+  describe('E-3 race: POST /api/sales re-checks credit against the row-locked balance', () => {
+    it('returns 400 and does not insert customerCreditTransactions when locked balance drops below creditAmount', async () => {
+      const warehouseId = crypto.randomUUID()
+      const itemId = crypto.randomUUID()
+      const customerId = crypto.randomUUID()
+      const saleId = crypto.randomUUID()
+
+      const selectChain = {
+        from: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockResolvedValue([]),
+      }
+
+      const txInsertSpy = jest.fn((table: unknown) => ({
+        values: jest.fn(() => {
+          if (table === sales) {
+            return {
+              returning: jest.fn().mockResolvedValue([{ id: saleId, invoiceNo: 'INV-000001' }]),
+            }
+          }
+          return Promise.resolve(undefined)
+        }),
+      }))
+
+      mockWithTenant.mockImplementation(
+        async (_tenantId: string, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            query: {
+              warehouses: {
+                findFirst: jest.fn().mockResolvedValue({ id: warehouseId, isActive: true }),
+              },
+              customers: {
+                // Pre-transaction unlocked read passes with balance 100.00 >= 50
+                findFirst: jest.fn().mockResolvedValue({
+                  id: customerId,
+                  name: 'Concurrent Customer',
+                  balance: '100.00',
+                }),
+              },
+              items: {
+                findMany: jest.fn().mockResolvedValue([
+                  { id: itemId, name: 'Test Item', costPrice: '50', trackStock: false },
+                ]),
+                findFirst: jest.fn().mockResolvedValue({
+                  id: itemId,
+                  name: 'Test Item',
+                  trackStock: false,
+                }),
+              },
+              heldSales: {
+                findMany: jest.fn().mockResolvedValue([]),
+              },
+            },
+            select: jest.fn(() => selectChain),
+            transaction: async (txCb: (tx: unknown) => Promise<unknown>) => {
+              const tx = {
+                execute: jest.fn().mockResolvedValue(undefined),
+                select: jest.fn(() => ({
+                  from: jest.fn((table: unknown) => ({
+                    where: jest.fn(() => {
+                      if (table === customers) {
+                        return {
+                          // Locked read inside transaction sees concurrent spend (10.00 < 50)
+                          for: jest.fn().mockResolvedValue([{ id: customerId, balance: '10.00' }]),
+                        }
+                      }
+                      return Promise.resolve([{ maxNo: null }])
+                    }),
+                  })),
+                })),
+                insert: txInsertSpy,
+              }
+              return txCb(tx)
+            },
+          })
+      )
+
+      const request = new NextRequest('http://localhost/api/sales', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          warehouseId,
+          customerId,
+          cartItems: [{ itemId, name: 'Test Item', quantity: 1, unitPrice: 100 }],
+          paymentMethod: 'cash',
+          subtotal: 100,
+          total: 100,
+          amountPaid: 50,
+          creditAmount: 50,
+        }),
+      })
+
+      const response = await createSale(request)
+      expect(response.status).toBe(400)
+      const body = await response.json()
+      expect(body).toEqual({ error: 'Insufficient customer credit balance' })
+      expect(txInsertSpy).not.toHaveBeenCalledWith(customerCreditTransactions)
+    })
+  })
+})
