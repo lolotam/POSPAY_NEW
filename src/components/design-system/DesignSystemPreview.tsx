@@ -1,66 +1,83 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@ui-sdk/react/button'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from '@ui-sdk/react/dialog'
-import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
-import { Input } from '@ui-sdk/react/input'
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
+import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from '@ui-sdk/react/toast'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { ThemeScope } from './ThemeScope'
+import { ButtonsSection } from './sections/02-buttons'
+import { DataSection } from './sections/05-data'
+import { FormsSection } from './sections/03-forms'
+import { FoundationSection } from './sections/01-foundation'
+import { NavigationSection } from './sections/04-navigation'
+import { OverlaysSection } from './sections/06-overlays'
+import { ShellSection } from './sections/07-shell'
+import { strings } from './strings'
 
 export function DesignSystemPreview({ fontClassName }: { fontClassName?: string }) {
   const [dir, setDir] = useState<'ltr' | 'rtl'>('ltr')
   const { resolvedTheme, setTheme } = useTheme()
+  const t = dir === 'rtl' ? strings.ar : strings.en
 
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-8">
+    <main className="mx-auto w-full max-w-[1440px] px-[24px] pb-[64px]">
       <ThemeScope dir={dir} lang={dir === 'rtl' ? 'ar' : 'en'} fontClassName={fontClassName} />
-      <div className="flex gap-2">
-        <Button data-variant="secondary" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
-          Theme: {resolvedTheme}
-        </Button>
-        <Button data-variant="secondary" onClick={() => setDir(dir === 'ltr' ? 'rtl' : 'ltr')}>
-          Direction: {dir}
-        </Button>
+
+      <div className="sticky top-0 z-20 -mx-[24px] flex flex-wrap items-center justify-between gap-[12px] border-b border-pp-border bg-pp-bg px-[24px] py-[12px]">
+        <h1 className="text-pp-xl font-semibold text-pp-fg">{t.toolbar.title}</h1>
+
+        <div className="flex flex-wrap items-center gap-[16px]">
+          <div className="flex items-center gap-[8px]">
+            <span className="text-pp-xs text-pp-fg-muted">{t.toolbar.theme}</span>
+            <SegmentedControl
+              aria-label={t.toolbar.theme}
+              value={resolvedTheme}
+              onValueChange={(value) => {
+                if (value === 'light' || value === 'dark') setTheme(value)
+              }}
+            >
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="light">{t.toolbar.light}</SegmentedControlItem>
+              <SegmentedControlItem value="dark">{t.toolbar.dark}</SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+
+          <div className="flex items-center gap-[8px]">
+            <span className="text-pp-xs text-pp-fg-muted">{t.toolbar.language}</span>
+            <SegmentedControl
+              aria-label={t.toolbar.language}
+              value={dir}
+              onValueChange={(value) => {
+                if (value === 'ltr' || value === 'rtl') setDir(value)
+              }}
+            >
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="ltr">{t.toolbar.english}</SegmentedControlItem>
+              <SegmentedControlItem value="rtl">{t.toolbar.arabic}</SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+        </div>
       </div>
 
-      <section className="flex flex-wrap items-center gap-2 rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
-        <Button data-variant="primary">Primary</Button>
-        <Button data-variant="accent">Accent</Button>
-        <Button data-variant="secondary">Secondary</Button>
-        <Button data-variant="ghost">Ghost</Button>
-        <Button data-variant="danger">Danger</Button>
-        <Button data-variant="primary" data-size="sm">Small</Button>
-        <Button data-variant="primary" data-size="lg">Large</Button>
-        <Button data-variant="primary" disabled>Disabled</Button>
-        <button className="rounded-pp-md bg-pp-accent-soft px-3 py-1 text-pp-xs text-pp-accent-soft-fg">Tailwind button</button>
-      </section>
+      <div className="flex flex-col gap-[40px] pt-[32px]">
+        <FoundationSection t={t} theme={resolvedTheme} />
+        <ButtonsSection t={t} />
+        <FormsSection t={t} />
+        <NavigationSection t={t} />
+        <DataSection t={t} />
+        <OverlaysSection t={t} />
+        <ShellSection t={t} />
+      </div>
 
-      <section className="rounded-pp-lg border border-pp-border bg-pp-surface p-4 shadow-pp-xs">
-        <Field name="customer">
-          <FieldLabel>Customer name</FieldLabel>
-          <Input placeholder="اسم العميل / Customer" />
-          <FieldDescription>Shown on the invoice.</FieldDescription>
-        </Field>
-      </section>
-
-      <Dialog>
-        <DialogTrigger render={<Button data-variant="primary" />}>Open dialog</DialogTrigger>
-        <DialogBackdrop />
-        <DialogContent>
-          <DialogTitle>Close the shift?</DialogTitle>
-          <DialogDescription>Cash in drawer: 124.500 KWD</DialogDescription>
-          <DialogClose render={<Button data-variant="primary" />}>Done</DialogClose>
-        </DialogContent>
-      </Dialog>
+      <ToastRegion>
+        {() => (
+          <Toast>
+            <ToastTitle />
+            <ToastDescription />
+            <ToastClose aria-label={t.buttons.close} />
+          </Toast>
+        )}
+      </ToastRegion>
     </main>
   )
 }

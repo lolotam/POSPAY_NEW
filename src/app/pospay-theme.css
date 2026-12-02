@@ -365,9 +365,59 @@ html[data-theme="pospay"] :is(h1, h2, h3, h4) {
     padding-inline: 16px;
   }
 
+  html[data-theme="pospay"] [data-slot="button"][aria-label]:has(> svg:only-child) {
+    padding-inline: 0;
+    width: var(--pp-control-md);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-size="sm"][aria-label]:has(> svg:only-child) {
+    width: var(--pp-control-sm);
+  }
+
   html[data-theme="pospay"] [data-slot="button"]:disabled {
     cursor: not-allowed;
     opacity: 0.5;
+  }
+
+  /* web.css underlines every link; navigation rows are not prose. */
+  html[data-theme="pospay"] nav a {
+    text-decoration-line: none;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-list"] {
+    border-bottom: 1px solid var(--pp-border);
+    gap: 4px;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"] {
+    font-size: var(--pp-text-sm);
+    font-weight: 500;
+    gap: 6px;
+    height: 36px;
+    padding-inline: 12px;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"][data-selected] {
+    border-bottom-color: var(--pp-accent);
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"]:hover:not([data-disabled]) {
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab-icon"] {
+    display: inline-flex;
+  }
+
+  html[data-theme="pospay"] [data-slot="collapsible-panel"] {
+    height: var(--collapsible-panel-height);
+    overflow: hidden;
+    transition: height var(--pp-duration) var(--pp-ease);
+  }
+
+  html[data-theme="pospay"] [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) {
+    height: 0;
   }
 
   html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {

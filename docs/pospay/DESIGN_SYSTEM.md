@@ -1,0 +1,216 @@
+# PosPay design system
+
+The visual language of the PosPay web app and landing page. The tokens live in
+`src/app/pospay-theme.css`; the living preview is the `/design-system` route (development only,
+or with `DESIGN_SYSTEM_PREVIEW=1`).
+
+Status: phase 1. The tokens and the preview exist. No product screen uses them yet; see
+[Rollout](#rollout).
+
+## Principles
+
+1. **Ink does the work, vermilion points.** Text and primary buttons are ink. The accent marks one
+   thing per view: the selected tab, the active filter, the focus ring, a link, a progress bar.
+2. **Quiet surfaces.** White cards on a light grey canvas, one-pixel borders, shadows only where
+   something floats.
+3. **Dense but calm.** 32px controls and 13px text suit a cashier or an accountant who looks at the
+   screen all day.
+4. **Two directions, one layout.** Every component works in Arabic (right to left) and English
+   without a second stylesheet.
+
+## How the theme is applied
+
+- `--pp-*` tokens are defined on `:root` and `.dark`. They change nothing by themselves.
+- The look applies under `html[data-theme="pospay"]`. `ThemeScope`
+  (`src/components/design-system/ThemeScope.tsx`) sets that attribute, `dir` and `lang` on `<html>`.
+  It must be `<html>`: ui-sdk dialogs, menus and toasts render outside the page's wrapper elements.
+- Inside the scope, `--ui-*` (the ui-sdk stylesheet's tokens) are mapped to `--pp-*`, so ui-sdk parts
+  and Tailwind classes share one source.
+- Dark mode is the existing `.dark` class from `ThemeProvider`. Never write `dark:` colour variants;
+  use the `pp` utilities and they follow the theme.
+- The inherited `globals.css` styles bare elements (`button`, `input`, `th`, `h1`…) outside any
+  cascade layer. Inside the scope those properties are handed back with `revert-layer`. That block
+  goes away when the legacy rules do.
+
+## Colour
+
+Use the role, not the hex. Tailwind utilities are the token name without the dashes:
+`bg-pp-surface`, `text-pp-fg-muted`, `border-pp-border`.
+
+| Role | Token | Light | Dark | Use |
+|---|---|---|---|---|
+| Canvas | `--pp-bg` | `#f7f8fa` | `#0c1322` | Page background |
+| Surface | `--pp-surface` | `#ffffff` | `#141d30` | Cards, sidebar, top bar, inputs, popups |
+| Surface 2 | `--pp-surface-2` | `#f1f3f7` | `#1c2740` | Hover, selected row, table header |
+| Surface 3 | `--pp-surface-3` | `#e7eaf0` | `#26324d` | Pressed, track of a progress bar |
+| Paper | `--pp-paper` | `#fbf7f1` | `#111b2e` | Landing-page sections |
+| Text | `--pp-fg` | `#182033` | `#eef1f6` | Body and headings |
+| Text soft | `--pp-fg-soft` | `#3f4a5f` | `#c5ccd8` | Secondary text |
+| Text muted | `--pp-fg-muted` | `#596579` | `#98a3b5` | Hints, placeholders, table headers |
+| Border | `--pp-border` | `#e3e6ec` | `#26324a` | Dividers, card edges |
+| Border strong | `--pp-border-strong` | `#848da0` | `#66738e` | Edges of inputs and other controls |
+| Primary | `--pp-primary` / `-fg` | `#182033` / `#ffffff` | `#eef1f6` / `#111b2e` | The main action of a view |
+| Accent | `--pp-accent` / `-fg` | `#d64020` / `#ffffff` | `#f0643e` / `#111b2e` | Selection, links, focus ring, brand |
+| Accent soft | `--pp-accent-soft` / `-soft-fg` | `#fdece7` / `#a92f18` | `#3a1c18` / `#f8a38b` | Active nav icon, accent badge |
+| Success | `--pp-success` / `-soft` | `#1c7c57` / `#e4f4ec` | `#4ccb96` / `#12322a` | Paid, completed, in stock |
+| Warning | `--pp-warning` / `-soft` | `#8f5a06` / `#fbf0d9` | `#e5b04a` / `#33280f` | Due soon, low stock |
+| Danger | `--pp-danger` / `-soft` | `#be123c` / `#fde7ec` | `#fb7185` / `#3b1422` | Errors, destructive actions, overdue |
+| Info | `--pp-info` / `-soft` | `#3159c7` / `#e8edfb` | `#8aa6f2` / `#18244a` | Neutral status, draft |
+| Gold | `--pp-gold` | `#d99a3a` | `#d99a3a` | Decoration on the landing page only |
+
+Accent and danger are both warm. They are kept apart by hue (orange-red against crimson) and by
+use: the accent never marks an error, and a destructive button always carries a verb ("Delete",
+"Void"), never colour alone.
+
+### Contrast
+
+Computed with the WCAG 2 formula from the token values. Text needs 4.5:1, control edges and focus
+rings 3:1.
+
+| Pair | Light | Dark |
+|---|---|---|
+| Text on surface | 16.24 | 14.86 |
+| Text soft on surface | 8.91 | 10.42 |
+| Text muted on surface | 5.90 | 6.60 |
+| Text muted on canvas | 5.55 | 7.28 |
+| Text muted on surface 2 | 5.31 | 5.83 |
+| Primary text on primary | 16.24 | 15.20 |
+| Accent text on accent | 4.55 | 5.41 |
+| Accent on surface | 4.55 | 5.29 |
+| Accent soft text on accent soft | 5.90 | 7.80 |
+| Success on success soft | 4.53 | 6.79 |
+| Warning on warning soft | 5.11 | 7.33 |
+| Danger on danger soft | 5.33 | 5.96 |
+| Info on info soft | 5.30 | 6.34 |
+| Border strong on surface | 3.33 | 3.53 |
+| Focus ring on canvas | 4.28 | 6.39 |
+
+`--pp-border` is a divider, not a control edge, and is below 3:1 on purpose.
+
+## Typography
+
+- **Latin:** Inter. **Arabic:** IBM Plex Sans Arabic. Both are SIL Open Font License. The stack is
+  `--pp-font-sans`; the browser picks the Arabic face per glyph, so mixed text needs no markup.
+- Numbers that line up (money, quantities, stat cards) use `tabular-nums`.
+- Money is written with three decimals for KWD: `124.500 KWD`, `124.500 د.ك`.
+
+| Token | Size | Use |
+|---|---|---|
+| `--pp-text-2xs` | 11px | Section titles in the sidebar (uppercase), keyboard hints |
+| `--pp-text-xs` | 12px | Badges, table headers, captions |
+| `--pp-text-sm` | 13px | Controls, navigation, table cells: the default UI size |
+| `--pp-text-md` | 14px | Body text |
+| `--pp-text-lg` | 16px | Card titles |
+| `--pp-text-xl` | 18px | Page titles |
+| `--pp-text-2xl` | 22px | Section headings |
+| `--pp-text-3xl` | 28px | Stat-card numbers |
+| `--pp-text-4xl` | 36px | Landing sub-headings |
+
+Weights: 400 body, 500 controls and navigation, 600 headings and numbers. The sizes are px because
+the inherited root font size is 14px, which makes Tailwind's rem scale 12.5% smaller than its names
+(`p-4` is 14px, `text-sm` is 12.25px). Use the `text-pp-*` utilities for type, and arbitrary px
+values where a size must be exact.
+
+## Shape, depth, spacing
+
+| Token | Value | Use |
+|---|---|---|
+| `--pp-radius-sm` | 6px | Chips, menu items |
+| `--pp-radius-md` | 8px | Buttons, inputs, nav items |
+| `--pp-radius-lg` | 12px | Cards, popups |
+| `--pp-radius-xl` | 16px | Dialogs, large panels |
+| `--pp-shadow-xs` | hairline | Cards, secondary buttons |
+| `--pp-shadow-sm` | small | Sticky bars |
+| `--pp-shadow-md` | medium | Menus, popovers, toasts |
+| `--pp-shadow-lg` | large | Dialogs |
+| `--pp-space` | 4px | The unit: gaps and paddings are multiples of it |
+| `--pp-control-sm` / `-md` / `-lg` | 28 / 32 / 40px | Control heights |
+
+## Motion
+
+| Token | Value | Use |
+|---|---|---|
+| `--pp-duration-fast` | 120ms | Hover and press colour changes |
+| `--pp-duration` | 200ms | Sidebar, collapsible, tab indicator |
+| `--pp-duration-slow` | 320ms | Dialog and panel entrances |
+| `--pp-ease` | `cubic-bezier(0.2, 0, 0, 1)` | Movement between two states |
+| `--pp-ease-out` | `cubic-bezier(0.16, 1, 0.3, 1)` | Things entering |
+
+Animate `opacity` and `transform`, and `width` only for the sidebar. The global
+`prefers-reduced-motion` rule in `globals.css` already shortens every animation and transition.
+
+## Components
+
+Interactive parts come from `@ui-sdk/react/*` (see `AGENTS.md`, section `ui-sdk`). Read the part's
+page in `node_modules/@ui-sdk/react/docs/components/` before using it.
+
+| Component | Source | Notes |
+|---|---|---|
+| Button | `@ui-sdk/react/button` | `data-variant`: `primary`, `accent`, `secondary`, `ghost`, `danger`. `data-size`: `sm`, default, `lg`. One primary per view. |
+| Input, Textarea, Field | `@ui-sdk/react/input`, `textarea`, `field` | Always inside a `Field` with a `FieldLabel`. |
+| Select, Checkbox, Switch, Segmented control | `@ui-sdk/react/*` | Segmented control for filters with two to four choices. |
+| Tabs | `src/components/pospay/PageTabs.tsx` | Underline style with an icon; the selected tab gets a 2px accent line. |
+| Dialog, Menu, Tooltip, Toast | `@ui-sdk/react/*` | Pass a `Button` through `render` to style a trigger. |
+| Badge | `src/components/pospay/Badge.tsx` | Tones: `neutral`, `accent`, `success`, `warning`, `danger`, `info`. Status needs a word, not colour alone. |
+| Card, Stat card | `src/components/pospay/Card.tsx`, `StatCard.tsx` | Surface, 1px border, 12px radius, 16px padding. |
+| Table | plain `<table>` in a `Card` | 12px uppercase header on surface 2, 40px rows, money at the inline end in tabular numbers. |
+
+### ui-sdk Button behaviour to remember
+
+- Its default `type` is `button`. A form's submit button must say `type="submit"`.
+- It stays pending while a Promise returned from `onClick` is unsettled.
+- It swallows an error thrown in `onClick`; handle errors inside the handler.
+
+## App shell
+
+```
+┌────┬──────────────┬──────────────────────────────┬──────────┐
+│rail│ sidebar      │ top bar                      │ detail   │
+│52px│ 240px        │ 52px high                    │ panel    │
+│    │ collapsible  ├──────────────────────────────┤ 320px    │
+│    │              │ page tabs                    │ optional │
+│    │              │ content                      │          │
+└────┴──────────────┴──────────────────────────────┴──────────┘
+```
+
+- **Icon rail** (`shell/IconRail.tsx`): one icon per module, each named by a tooltip. The active
+  module is accent soft. Help, notifications and the user sit at the bottom.
+- **Sidebar** (`shell/AppSidebar.tsx`): the pages of the active module in titled sections. A section
+  collapses; an item can hold a nested list. Collapsing the sidebar hides it and gives the width to
+  the content.
+- **Top bar** (`shell/TopBar.tsx`): breadcrumb at the start, search in the centre, actions at the end.
+- **Detail panel** (`shell/DetailPanel.tsx`): the selected record, beside the list it came from.
+- `shell/AppShell.tsx` arranges them and holds no navigation data. Phase 2 feeds it from
+  `src/lib/navigation/module-sidebar.ts`; permissions and module visibility stay in that file.
+
+## Right to left
+
+- Set `dir="rtl"` and `lang="ar"` on `<html>`. ui-sdk reads the direction from the page.
+- Use logical properties only: `ps-`, `pe-`, `ms-`, `me-`, `start-`, `end-`, `border-s`, `border-e`,
+  `text-start`, `text-end`. Never `left`, `right`, `ml-`, `pr-`, `text-left`.
+- Icons that mean "forward" or "back" (chevrons, arrows) flip with `rtl:-scale-x-100`. Icons of
+  things (a cart, a clock, a check) do not.
+- Numbers, money and dates stay left to right inside Arabic text; do not reverse digit order.
+- Phone numbers, emails, codes and other left-to-right strings go in `<bdi dir="ltr">`; without it a
+  number with spaces or a leading `+` is reordered in an Arabic line.
+
+The app has no translation layer yet. The preview switches language with its own dictionary
+(`src/components/design-system/strings.ts`).
+
+## Do and don't
+
+- Do use `pp` utilities and ui-sdk parts for anything new.
+- Do join classes with `cn` from `src/lib/utils.ts`. It knows that `text-pp-sm` is a size and
+  `text-pp-fg` a colour; plain `tailwind-merge` drops one of them.
+- Do give every control a name: a `FieldLabel`, visible text, or `aria-label` on an icon button.
+- Don't write a hex colour, a `dark:` colour variant or a physical direction in a component.
+- Don't use the accent for a second action in the same view, or for errors.
+- Don't hand-write a `role=` attribute for something ui-sdk ships.
+- Don't add a rule for a bare element (`button { … }`) to any stylesheet.
+
+## Rollout
+
+Phase 1 changes no product screen. Phase 2, after the owner approves the preview, moves the scope to
+the tenant app, rebuilds the shell under `src/app/c/[slug]`, and restyles `src/components/ui` through
+these tokens. Screens with raw HTML controls follow in stations per module; the plan will be a
+separate document in this folder.
