@@ -2,6 +2,7 @@ import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 import { Loader2 } from 'lucide-react'
+import { Button as UiSdkButton } from '@ui-sdk/react/button'
 
 const buttonVariants = cva(
   'inline-flex items-center justify-center whitespace-nowrap rounded text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60',
@@ -49,32 +50,85 @@ export interface ButtonProps
   rightIcon?: React.ReactNode
 }
 
-const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, fullWidth, loading, leftIcon, rightIcon, children, disabled, ...props }, ref) => {
-    const isDisabled = disabled || loading
-    
-    return (
-      <button
-        className={cn(buttonVariants({ variant, size, fullWidth, className }), loading && 'relative')}
-        ref={ref}
-        disabled={isDisabled}
-        aria-disabled={isDisabled}
-        {...props}
-      >
-        {loading && (
-          <span className="absolute inset-0 flex items-center justify-center">
-            <Loader2 className="h-4 w-4 animate-spin" />
-          </span>
-        )}
-        <span className={cn('inline-flex items-center justify-center gap-2', loading && 'invisible')}>
-          {leftIcon && <span className="flex-shrink-0">{leftIcon}</span>}
-          {children}
-          {rightIcon && <span className="flex-shrink-0">{rightIcon}</span>}
+/**
+ * Options the SDK owns. They are not part of the PosPay Button contract, so a
+ * caller that spreads an object holding them must not reach the SDK internals.
+ */
+type SdkOnlyButtonOptions = {
+  focusableWhenDisabled?: boolean
+  pendingAnnouncement?: string
+  debug?: boolean
+  render?: unknown
+}
+
+const Button = React.forwardRef<HTMLButtonElement, ButtonProps>((rawProps, ref) => {
+  const {
+    className,
+    variant,
+    size,
+    fullWidth,
+    loading,
+    leftIcon,
+    rightIcon,
+    children,
+    disabled,
+    type,
+    onClick,
+    'aria-disabled': ariaDisabled,
+    focusableWhenDisabled: _focusableWhenDisabled,
+    pendingAnnouncement: _pendingAnnouncement,
+    debug: _debug,
+    render: _render,
+    ...props
+  } = rawProps as ButtonProps & SdkOnlyButtonOptions
+
+  const isDisabled = disabled || loading
+
+  return (
+    <UiSdkButton
+      {...props}
+      ref={ref}
+      type={type ?? 'submit'}
+      disabled={isDisabled}
+      aria-disabled={ariaDisabled ?? isDisabled}
+      pendingAnnouncement=""
+      data-pospay-button=""
+      className={cn(buttonVariants({ variant, size, fullWidth, className }), loading && 'relative')}
+      // The caller's handler goes straight onto the native button, outside the
+      // SDK's action runner, so a thrown error reaches `window.onerror` the way
+      // it did before the migration, and a returned Promise stays the
+      // caller's. The SDK keeps its own press handler: it refuses a press
+      // while the button is disabled or pending, and stops the form from
+      // submitting through it.
+      render={(nativeProps, state) => {
+        const { onClick: sdkPress, ...rest } = nativeProps
+        return (
+          <button
+            {...rest}
+            onClick={(event) => {
+              sdkPress?.(event)
+              if (state.disabled || state.pending || event.nativeEvent.defaultPrevented) {
+                return
+              }
+              onClick?.(event)
+            }}
+          />
+        )
+      }}
+    >
+      {loading && (
+        <span className="absolute inset-0 flex items-center justify-center">
+          <Loader2 className="h-4 w-4 animate-spin" />
         </span>
-      </button>
-    )
-  }
-)
+      )}
+      <span className={cn('inline-flex items-center justify-center gap-2', loading && 'invisible')}>
+        {leftIcon && <span className="flex-shrink-0">{leftIcon}</span>}
+        {children}
+        {rightIcon && <span className="flex-shrink-0">{rightIcon}</span>}
+      </span>
+    </UiSdkButton>
+  )
+})
 Button.displayName = 'Button'
 
 export { Button, buttonVariants }
