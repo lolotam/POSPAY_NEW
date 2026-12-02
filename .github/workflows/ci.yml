@@ -60,7 +60,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx tsc --noEmit --incremental false -p .
+      # tsc compares file contents, not timestamps, so a restored build info file is safe to reuse.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pospay-ci/tsc
+          key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: |
+            tsc-${{ runner.os }}-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
+      - run: npx tsc --noEmit --incremental --tsBuildInfoFile ~/.cache/pospay-ci/tsc/tsbuildinfo -p .
 
   lint:
     needs: changes
@@ -74,7 +81,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx eslint .
+      # Content strategy: a fresh checkout resets timestamps, so the cache must key on file contents.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pospay-ci/eslint
+          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-${{ github.sha }}
+          restore-keys: |
+            eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-
+      - run: npx eslint . --cache --cache-strategy content --cache-location ~/.cache/pospay-ci/eslint/
       - run: npm run validate:migrations
 
   # Tests use PGlite (in-process Postgres); no database service or secrets are needed.
