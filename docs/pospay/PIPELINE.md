@@ -18,7 +18,7 @@ go to MiniMax, Codex and Antigravity (agy).
 | 5 | Write the tests | gemini hydrogen 4 when MiniMax wrote the code; MiniMax 3.1 flash when hydrogen wrote it | agy (`agy-delegate`) / OpenCode (`opencode-delegate`) | — |
 | 6 | Gates | none (scripted) | see below | — |
 | 7 | Review | gpt-6.2-sol, medium effort, with the four guard skills | Codex (`codex-delegate`, `--read-only`) | — |
-| 7b | Debate on review findings (money and security stations only) | argon (`gemini-pro-orchestrator-argon`), agy Ultra account | `debate-review` skill, agy lane | — |
+| 7b | Debate on review findings (money and security stations only) | gemini carbon 4, high (`gemini-4-carbon-high`), agy Ultra account | `debate-review` skill, agy lane | — |
 | 8 | Fix review findings | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | see escalation |
 
 Advisor for the orchestrator: Fable 5.2, medium effort.
@@ -59,7 +59,7 @@ After each fix round, rerun the stage 6 gates.
 
 ## Verified model ids (smoke-tested 2026-12-02)
 
-Each was run once through its relay in read-only mode on the same three-question brief; all six
+Each was run once through its relay in read-only mode on the same three-question brief; all seven
 answered correctly and changed no file.
 
 | Owner's name | CLI id | CLI version |
@@ -69,7 +69,8 @@ answered correctly and changed no file.
 | MiniMax 3.1 flash | `minimax-coding-plan/MiniMax-M3.1-Flash` | opencode 2.4.1 |
 | gemini hydrogen 4 | `gemini-4-hydrogen-high` (also `-medium`, `-low`, `-xhigh`) | agy 1.5.22 |
 | Fable 5.2 | `claude-fable-5-2` (Claude Code subagent, `model: fable`) | Claude Code |
-| argon | `gemini-pro-orchestrator-argon` (listed only on the agy Ultra account; no effort variants) | agy 1.5.22 |
+| gemini carbon 4 | `gemini-4-carbon-high` (also `-medium`, `-low`; listed only on the agy Ultra account) | agy 1.5.22 |
+| argon (not used) | `gemini-pro-orchestrator-argon` (agy Ultra account only; no effort variants) | agy 1.5.22 |
 
 Not yet verified: the effort suffix for MiniMax on opencode 2.x (`provider/model#variant`).
 OpenCode lists no non-flash MiniMax 3.1 on the coding plan, so stage 1 uses the flash model.
@@ -94,4 +95,5 @@ worked and what did not, and this document is revised with the owner's decisions
 
 ## Open points
 
-- The stage 7b debate needs the agy Ultra account signed in; Pro accounts do not list argon.
+- The stage 7b debate needs the agy Ultra account signed in; Pro accounts do not list carbon.
+  The owner replaced argon with carbon for this stage on 2026-12-02.
