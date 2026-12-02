@@ -376,8 +376,12 @@ function NewCompanyForm() {
       // The layout then redirects to setup if setup isn't completed yet.
       if (data.slug) {
         const baseDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN
+        // Local dev serves tenant subdomains over plain HTTP on :3000 (same rule as src/app/account/page.tsx).
+        const isDev = baseDomain === 'localhost'
+        const protocol = isDev ? 'http' : 'https'
+        const port = isDev ? ':3000' : ''
         window.location.href = baseDomain
-          ? `https://${data.slug}.${baseDomain}/login`
+          ? `${protocol}://${data.slug}.${baseDomain}${port}/login`
           : `/c/${data.slug}/login`
       } else {
         router.push('/account')
