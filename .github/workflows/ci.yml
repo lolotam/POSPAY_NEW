@@ -1,5 +1,7 @@
 name: CI
 
+# No paths-ignore: `ci-gate` must report on every pull request so it can be a required check.
+# The `changes` job decides whether the code jobs run.
 on:
   pull_request:
   push:
@@ -13,9 +15,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gates:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  changes:
+    name: detect code changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Only a pull request may skip the code jobs; every push to main runs them.
+      # Fails closed: an unknown base or any git error counts as code. --no-renames makes a file
+      # moved from src/ into docs/ show its deleted source path.
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          code=true
+          files="$(mktemp)"
+          if [ "$EVENT" = "pull_request" ] && [ -n "$BASE" ] \
+            && git diff --no-renames --name-only -z "$BASE" "$HEAD_SHA" > "$files"; then
+            code=false
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                docs/*|*.md) ;;
+                *) code=true; break ;;
+              esac
+            done < "$files"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  typecheck:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,12 +60,65 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Type check
-        run: npx tsc --noEmit --incremental false -p .
-      - name: Lint
-        run: npx eslint .
-      - name: Migration numbering
-        run: npm run validate:migrations
-      # Tests use PGlite (in-process Postgres); no database service or secrets are needed.
-      - name: Tests
-        run: npx jest --ci
+      - run: npx tsc --noEmit --incremental false -p .
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx eslint .
+      - run: npm run validate:migrations
+
+  # Tests use PGlite (in-process Postgres); no database service or secrets are needed.
+  test:
+    name: test ${{ matrix.shard }}/3
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx jest --ci --shard=${{ matrix.shard }}/3
+
+  # The one check to require in branch protection: green when the code jobs pass, or when a
+  # pull request touches documentation only.
+  ci-gate:
+    name: ci-gate
+    needs: [changes, typecheck, lint, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          echo "changes=$CHANGES typecheck=$TYPECHECK lint=$LINT test=$TEST code=$CODE"
+          [ "$CHANGES" = "success" ] || exit 1
+          if [ "$CODE" = "true" ]; then
+            [ "$TYPECHECK" = "success" ] && [ "$LINT" = "success" ] && [ "$TEST" = "success" ]
+          elif [ "$CODE" = "false" ]; then
+            [ "$TYPECHECK" = "skipped" ] && [ "$LINT" = "skipped" ] && [ "$TEST" = "skipped" ]
+          else
+            exit 1
+          fi
