@@ -200,6 +200,13 @@ phone width first, then add room.
 - Use Tailwind's `md:` (768px) and `xl:` (1280px) variants for these steps. Media queries measure
   rem against the browser default, not the 14px root, so these two keep their usual pixel values.
 
+- Mobile first: write the phone layout without a variant, then add `md:` and `xl:`.
+- A component that lives in different widths (a card in a grid, the detail panel, a table) adapts
+  with a container query (`@container` on the parent, `@md:` on the child), not the viewport.
+- No fixed widths on content; use `min-w-0`, `max-w-*`, `flex-1` and grid tracks with `minmax()`.
+  Fixed pixel sizes are for controls, icons and the shell frames only.
+- Full-height areas use `dvh`, not `vh`: mobile browsers change the viewport when their bars hide.
+
 Status: the phase 1 preview and shell frames are built for desktop width. Phase 2 implements the
 phone and tablet behaviour above when the shell is wired into the app.
 

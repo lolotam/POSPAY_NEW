@@ -31,6 +31,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - لا تمرير أفقي للصفحة على أي حجم، وأهداف اللمس لا تقل عن 44 بكسل على الموبايل والتابلت.
 - قواعد التخطيط لكل حجم (الشريط الجانبي، الجداول، لوحة التفاصيل) في `docs/pospay/DESIGN_SYSTEM.md`،
   قسم "Responsive".
+- عند بناء أو مراجعة أي شاشة استخدم مهارة `responsive-design` (مهارة عامة عند المالك في
+  `~/.claude/skills/responsive-design`): mobile-first، container queries للمكوّنات، قيم مرنة بدل
+  العرض الثابت، `dvh` بدل `vh` للارتفاع الكامل على الموبايل.
 
 ## Project
 
