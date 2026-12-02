@@ -15,10 +15,10 @@ go to MiniMax, Codex and Antigravity (agy).
 | 2 | Spec and plan: what exactly is required, which files, what "done" means | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | Fable 5.2, medium |
 | 3 | Plan critique, one round (only for big, money or security stations) | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | — |
 | 4 | Write the code | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | gemini hydrogen 4, high (agy) |
-| 5 | Write the tests (when MiniMax wrote the code) | gemini hydrogen 4 | agy (`agy-delegate`) | — |
+| 5 | Write the tests | gemini hydrogen 4 when MiniMax wrote the code; MiniMax 3.1 flash when hydrogen wrote it | agy (`agy-delegate`) / OpenCode (`opencode-delegate`) | — |
 | 6 | Gates | none (scripted) | see below | — |
 | 7 | Review | gpt-6.2-sol, medium effort, with the four guard skills | Codex (`codex-delegate`, `--read-only`) | — |
-| 7b | Debate on review findings (money and security stations only) | second model, e.g. argon | `debate-review` skill, agy lane | — |
+| 7b | Debate on review findings (money and security stations only) | argon (`gemini-pro-orchestrator-argon`), agy Ultra account | `debate-review` skill, agy lane | — |
 | 8 | Fix review findings | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | see escalation |
 
 Advisor for the orchestrator: Fable 5.2, medium effort.
@@ -57,6 +57,23 @@ in `.claude/skills/` for its lanes.
 
 After each fix round, rerun the stage 6 gates.
 
+## Verified model ids (smoke-tested 2026-12-02)
+
+Each was run once through its relay in read-only mode on the same three-question brief; all six
+answered correctly and changed no file.
+
+| Owner's name | CLI id | CLI version |
+|---|---|---|
+| astra 6.2 | `gpt-6.2-astra` (`--model`, `--effort medium`) | codex-cli 0.172.0 |
+| sol 6.2 | `gpt-6.2-sol` | codex-cli 0.172.0 |
+| MiniMax 3.1 flash | `minimax-coding-plan/MiniMax-M3.1-Flash` | opencode 2.4.1 |
+| gemini hydrogen 4 | `gemini-4-hydrogen-high` (also `-medium`, `-low`, `-xhigh`) | agy 1.5.22 |
+| Fable 5.2 | `claude-fable-5-2` (Claude Code subagent, `model: fable`) | Claude Code |
+| argon | `gemini-pro-orchestrator-argon` (listed only on the agy Ultra account; no effort variants) | agy 1.5.22 |
+
+Not yet verified: the effort suffix for MiniMax on opencode 2.x (`provider/model#variant`).
+OpenCode lists no non-flash MiniMax 3.1 on the coding plan, so stage 1 uses the flash model.
+
 ## Operating rules
 
 - The reviewer is never from the same model family as the code writer.
@@ -77,5 +94,4 @@ worked and what did not, and this document is revised with the owner's decisions
 
 ## Open points
 
-- Who writes the tests when the code was written by the fallback (hydrogen 4) instead of MiniMax.
-- The exact CLI id for "astra 6.2".
+- The stage 7b debate needs the agy Ultra account signed in; Pro accounts do not list argon.
