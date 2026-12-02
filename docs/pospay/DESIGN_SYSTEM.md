@@ -183,6 +183,26 @@ page in `node_modules/@ui-sdk/react/docs/components/` before using it.
 - `shell/AppShell.tsx` arranges them and holds no navigation data. Phase 2 feeds it from
   `src/lib/navigation/module-sidebar.ts`; permissions and module visibility stay in that file.
 
+## Responsive
+
+Owner rule (2026-12-03): every screen works on a phone, a tablet and a desktop. Design for the
+phone width first, then add room.
+
+| Size | Width | Shell | Content |
+|---|---|---|---|
+| Phone (iPhone) | below 768px | Rail and sidebar leave the page; one menu button in the top bar opens them as a drawer over the content. Search collapses to an icon. The detail panel opens as a full-width sheet. | One column. A table becomes a list of cards, or scrolls inside its own card; the page never scrolls sideways. Stat cards stack. |
+| Tablet (iPad) | 768px to 1279px | Rail stays. The sidebar starts collapsed and opens over the content. The detail panel overlays the content from the inline end. | Two columns where it helps. Tables keep their columns and may hide the least important ones. |
+| Desktop | 1280px and up | Rail, sidebar, content and detail panel side by side, as in the diagram above. | Full tables and multi-column forms. |
+
+- Touch targets are at least 44px on phone and tablet. The 28px and 32px controls keep their look
+  there and get a larger hit area; primary actions use the 40px size.
+- Check each screen at 390px, 820px, 1024px and 1440px, in both directions, before it is shown.
+- Use Tailwind's `md:` (768px) and `xl:` (1280px) variants for these steps. Media queries measure
+  rem against the browser default, not the 14px root, so these two keep their usual pixel values.
+
+Status: the phase 1 preview and shell frames are built for desktop width. Phase 2 implements the
+phone and tablet behaviour above when the shell is wired into the app.
+
 ## Right to left
 
 - Set `dir="rtl"` and `lang="ar"` on `<html>`. ui-sdk reads the direction from the page.
