@@ -39,10 +39,13 @@ export function ThemeScope({ dir = 'ltr', lang = 'en', fontClassName, colorSchem
 
     const root = document.documentElement
     const hadDark = root.classList.contains('dark')
+    const hadLight = root.classList.contains('light')
     root.classList.toggle('dark', colorScheme === 'dark')
+    root.classList.toggle('light', colorScheme === 'light')
 
     return () => {
       root.classList.toggle('dark', hadDark)
+      root.classList.toggle('light', hadLight)
     }
   }, [colorScheme])
 

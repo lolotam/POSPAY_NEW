@@ -267,6 +267,11 @@ html[data-theme="pospay"]:is(.dark, .light) :is(input, textarea)::placeholder {
   color: var(--pp-fg-muted);
 }
 
+/* next/font gives Inter a local Arial fallback, and Arial has Arabic glyphs: put Plex first for Arabic. */
+html[data-theme="pospay"]:lang(ar) {
+  --pp-font-sans: var(--font-plex-arabic, "IBM Plex Sans Arabic"), var(--font-inter, "Inter"), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 html[data-theme="pospay"] table {
   font-size: revert-layer;
 }

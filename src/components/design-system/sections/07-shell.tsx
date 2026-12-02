@@ -70,6 +70,7 @@ export function ShellSection({ t }: { t: PreviewStrings }) {
   const [activeModule, setActiveModule] = useState('selling')
   const [activeHref, setActiveHref] = useState('/selling/pos')
   const [panelOpen, setPanelOpen] = useState(true)
+  const panelButtonRef = useRef<HTMLButtonElement>(null)
   const [customerIndex, setCustomerIndex] = useState(0)
   const sidebarToggleRef = useRef<HTMLButtonElement>(null)
 
@@ -102,8 +103,8 @@ export function ShellSection({ t }: { t: PreviewStrings }) {
 
   const panels = {
     overview: (
-      <div className="flex flex-col gap-[16px]">
-        <div className="grid gap-[12px] md:grid-cols-3">
+      <div className="@container flex flex-col gap-[16px]">
+        <div className="grid gap-[12px] @[640px]:grid-cols-3">
           <StatCard
             label={t.data.revenue}
             value={t.data.revenueValue}
@@ -191,6 +192,7 @@ export function ShellSection({ t }: { t: PreviewStrings }) {
                   if (next) sidebarToggleRef.current?.focus()
                 }}
                 newSaleLabel={t.shell.newSale}
+                onNewSale={() => setActiveHref('/selling/pos')}
                 collapseLabel={t.shell.toggleSidebar}
                 onNavigate={setActiveHref}
               />
@@ -214,6 +216,7 @@ export function ShellSection({ t }: { t: PreviewStrings }) {
                       <PanelLeft aria-hidden="true" className="size-[16px] rtl:-scale-x-100" />
                     </Button>
                     <Button
+                      ref={panelButtonRef}
                       data-variant="ghost"
                       aria-label={t.shell.panelLabel}
                       onClick={() => setPanelOpen(true)}
@@ -237,7 +240,10 @@ export function ShellSection({ t }: { t: PreviewStrings }) {
                       data-variant="ghost"
                       data-size="sm"
                       className="w-full justify-center"
-                      onClick={() => setPanelOpen(false)}
+                      onClick={() => {
+                        setPanelOpen(false)
+                        panelButtonRef.current?.focus()
+                      }}
                     >
                       {t.shell.closePanel}
                     </Button>
