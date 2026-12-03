@@ -50,21 +50,9 @@ export function WarehouseSelector({
   const [open, setOpen] = useState(false)
 
   const fetchIdRef = useRef(0)
-  const valueRef = useRef(value)
-  const requiredRef = useRef(required)
-  const onChangeRef = useRef(onChange)
-
-  useEffect(() => {
-    valueRef.current = value
-  }, [value])
-
-  useEffect(() => {
-    requiredRef.current = required
-  }, [required])
-
-  useEffect(() => {
-    onChangeRef.current = onChange
-  }, [onChange])
+  // The warehouse id this component already auto-selected for the current empty
+  // value, so the same state never calls onChange twice.
+  const autoSelectedRef = useRef<string | null>(null)
 
   const fetchWarehouses = useCallback(async () => {
     const requestId = ++fetchIdRef.current
@@ -83,11 +71,6 @@ export function WarehouseSelector({
         if (requestId !== fetchIdRef.current) return
 
         setWarehouses(data)
-
-        // Auto-select if only one warehouse and required
-        if (data.length === 1 && requiredRef.current && !valueRef.current) {
-          onChangeRef.current(data[0].id)
-        }
       } else {
         console.error(`Error fetching warehouses (${res.status})`)
       }
@@ -108,6 +91,21 @@ export function WarehouseSelector({
       fetchIdRef.current += 1
     }
   }, [fetchWarehouses])
+
+  // Auto-select the only warehouse when required. Derived from the latest value,
+  // required flag and loaded list, so it also runs when the caller sets value back
+  // to null after the list has loaded, and never twice for the same state.
+  useEffect(() => {
+    if (value) {
+      autoSelectedRef.current = null
+      return
+    }
+    if (loading || !required || warehouses.length !== 1) return
+    const onlyId = warehouses[0].id
+    if (autoSelectedRef.current === onlyId) return
+    autoSelectedRef.current = onlyId
+    onChange(onlyId)
+  }, [value, required, loading, warehouses, onChange])
 
   const selectedWarehouse = warehouses.find((w) => w.id === value)
 
@@ -159,6 +157,8 @@ export function WarehouseSelector({
       >
         <SelectTrigger
           disabled={disabled || loading}
+          aria-label={placeholder}
+          aria-required={required || undefined}
           className={cn(
             'w-full flex items-center justify-between gap-2 border rounded-pp-md transition-all text-start',
             sizeClasses[size],

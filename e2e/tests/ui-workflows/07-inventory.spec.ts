@@ -28,51 +28,50 @@ async function waitForCompilation(page: Page, timeout = 30_000): Promise<void> {
 
 /**
  * Select a warehouse using the custom WarehouseSelector component.
- * The component is a button that opens a dropdown with warehouse options.
+ * ui-sdk renders the trigger as a combobox named by its placeholder and each
+ * warehouse row as an option inside the open listbox.
  */
 async function selectWarehouse(
   page: Page,
   label: string,
   warehouseNamePart: string,
 ): Promise<boolean> {
-  // Find the label container and then the selector button near it
+  // Find the label container and then the selector trigger near it
   const labelEl = page.locator('label, div').filter({ hasText: new RegExp(label, 'i') }).first()
   if (!await labelEl.isVisible({ timeout: 3_000 }).catch(() => false)) return false
 
-  // The WarehouseSelector renders a button inside a relative div
-  // Find the button containing placeholder text or warehouse icon next to the label
+  // The WarehouseSelector trigger is a combobox inside a relative div
   const container = labelEl.locator('..') // parent
-  const selectorBtn = container.locator('button').filter({
-    hasText: /select|warehouse/i,
-  }).first().or(
-    container.locator('button').first()
-  )
+  const trigger = container.getByRole('combobox').first()
 
-  if (!await selectorBtn.isVisible({ timeout: 3_000 }).catch(() => false)) return false
+  if (!await trigger.isVisible({ timeout: 3_000 }).catch(() => false)) return false
 
   // Click to open the dropdown
-  await selectorBtn.click()
-  await page.waitForTimeout(500)
+  await trigger.click()
+  const listbox = page.getByRole('listbox')
+  await listbox.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => false)
 
-  // Look for the dropdown options — they're absolutely positioned buttons
-  const dropdownOption = page.locator('button').filter({
-    hasText: new RegExp(warehouseNamePart, 'i'),
-  })
-  if (await dropdownOption.first().isVisible({ timeout: 3_000 }).catch(() => false)) {
-    await dropdownOption.first().click()
-    await page.waitForTimeout(300)
+  // Look for the warehouse row inside the open list — ui-sdk renders rows as options
+  const namedOption = listbox.getByRole('option', {
+    name: new RegExp(warehouseNamePart, 'i'),
+  }).first()
+  if (await namedOption.isVisible({ timeout: 3_000 }).catch(() => false)) {
+    const chosen = (await namedOption.textContent())?.trim() ?? ''
+    await namedOption.click()
+    await expect(trigger).toContainText(chosen.split('(')[0].trim(), { timeout: 5_000 })
     return true
   }
 
-  // If no match by name, try clicking the first non-"None" warehouse in the dropdown
-  const allDropdownBtns = page.locator('.absolute button, [class*="z-20"] button')
-  const count = await allDropdownBtns.count()
+  // If no match by name, pick the first non-"None" warehouse row in the open list
+  const allOptions = listbox.getByRole('option')
+  const count = await allOptions.count()
   for (let i = 0; i < count; i++) {
-    const btn = allDropdownBtns.nth(i)
-    const text = await btn.textContent()
+    const row = allOptions.nth(i)
+    const text = await row.textContent()
     if (text && !text.includes('None') && (text.includes('WH-') || text.includes('Warehouse') || text.includes('Main') || text.includes('Branch'))) {
-      await btn.click()
-      await page.waitForTimeout(300)
+      const chosen = text.trim()
+      await row.click()
+      await expect(trigger).toContainText(chosen.split('(')[0].trim(), { timeout: 5_000 })
       return true
     }
   }
@@ -154,20 +153,23 @@ test.describe('UI — Inventory: Stock Transfers via UI', () => {
           selected = await selectWarehouse(page, 'From Warehouse', 'WH-')
         }
         if (!selected) {
-          // Fallback: click the first WarehouseSelector button and pick first option
-          const firstSelectorBtn = page.locator('button').filter({
-            hasText: /select source warehouse/i,
+          // Fallback: open the source warehouse trigger and pick its first option
+          const firstTrigger = page.getByRole('combobox', {
+            name: /select source warehouse/i,
           }).first()
-          if (await firstSelectorBtn.isVisible()) {
-            await firstSelectorBtn.click()
-            await page.waitForTimeout(500)
-            // Click first warehouse option
-            const options = page.locator('.absolute button, [class*="z-20"] button')
+          if (await firstTrigger.isVisible()) {
+            await firstTrigger.click()
+            const listbox = page.getByRole('listbox')
+            await listbox.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => false)
+            // Click first warehouse option row
+            const options = listbox.getByRole('option')
             const count = await options.count()
             for (let i = 0; i < count; i++) {
               const text = await options.nth(i).textContent()
               if (text && !text.includes('None')) {
+                const chosen = text.trim()
                 await options.nth(i).click()
+                await expect(firstTrigger).toContainText(chosen.split('(')[0].trim(), { timeout: 5_000 })
                 break
               }
             }
@@ -188,20 +190,23 @@ test.describe('UI — Inventory: Stock Transfers via UI', () => {
           selected = await selectWarehouse(page, 'To Warehouse', 'WH-')
         }
         if (!selected) {
-          // Fallback: click the destination warehouse selector
-          const destBtn = page.locator('button').filter({
-            hasText: /select destination warehouse/i,
+          // Fallback: open the destination warehouse trigger
+          const destTrigger = page.getByRole('combobox', {
+            name: /select destination warehouse/i,
           }).first()
-          if (await destBtn.isVisible()) {
-            await destBtn.click()
-            await page.waitForTimeout(500)
-            // Click second warehouse option (since first is likely already selected as source)
-            const options = page.locator('.absolute button, [class*="z-20"] button')
+          if (await destTrigger.isVisible()) {
+            await destTrigger.click()
+            const listbox = page.getByRole('listbox')
+            await listbox.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => false)
+            // Click last warehouse option row (the first is likely the source already)
+            const options = listbox.getByRole('option')
             const count = await options.count()
             for (let i = count - 1; i >= 0; i--) {
               const text = await options.nth(i).textContent()
               if (text && !text.includes('None')) {
+                const chosen = text.trim()
                 await options.nth(i).click()
+                await expect(destTrigger).toContainText(chosen.split('(')[0].trim(), { timeout: 5_000 })
                 break
               }
             }

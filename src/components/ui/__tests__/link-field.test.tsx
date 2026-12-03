@@ -420,6 +420,153 @@ describe('LinkField on ui-sdk Combobox', () => {
     expect(onChange.mock.calls[1][1]).toBe(opt1)
   })
 
+  it('restores the original option and label on Escape after the text was deleted and a no-result search was typed', async () => {
+    const user = userEvent.setup()
+    const opt1: LinkFieldOption = {
+      value: 'item-1',
+      label: 'Brake Pad',
+      sublabel: 'SKU-100',
+      data: { price: 25 },
+    }
+    const fetchOptions = jest
+      .fn<Promise<LinkFieldOption[]>, [string]>()
+      .mockImplementation(async (query: string) => (query === '' ? [opt1] : []))
+    const onChange = jest.fn()
+
+    function Controlled() {
+      const [value, setValue] = React.useState('')
+      return (
+        <LinkField
+          value={value}
+          onChange={(nextValue, option) => {
+            onChange(nextValue, option)
+            setValue(nextValue)
+          }}
+          fetchOptions={fetchOptions}
+        />
+      )
+    }
+
+    render(<Controlled />)
+    const input = screen.getByRole('combobox') as HTMLInputElement
+
+    // Select a row
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.click(await screen.findByRole('option', { name: /Brake Pad/ }))
+    expect(onChange.mock.calls).toHaveLength(1)
+    expect(onChange.mock.calls[0][0]).toBe('item-1')
+    expect(onChange.mock.calls[0][1]).toBe(opt1)
+    await waitFor(() => {
+      expect(input.value).toBe('Brake Pad')
+    })
+
+    // Delete the text -> ui-sdk clears the single selection right away
+    await user.clear(input)
+    expect(onChange.mock.calls).toHaveLength(2)
+    expect(onChange.mock.calls[1]).toHaveLength(2)
+    expect(onChange.mock.calls[1][0]).toBe('')
+    expect(onChange.mock.calls[1][1]).toBeUndefined()
+
+    // Type a search that returns nothing
+    await user.type(input, 'zzz')
+    await waitFor(() => {
+      expect(screen.getByText('No results found')).toBeInTheDocument()
+    })
+
+    // Escape restores the original selection with exactly one onChange call
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(input.value).toBe('Brake Pad')
+    })
+    expect(onChange.mock.calls).toHaveLength(3)
+    expect(onChange.mock.calls[2]).toHaveLength(2)
+    expect(onChange.mock.calls[2][0]).toBe('item-1')
+    expect(onChange.mock.calls[2][1]).toBe(opt1)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('does not call onChange on Escape when the value was never cleared', async () => {
+    const user = userEvent.setup()
+    const opt1: LinkFieldOption = { value: 'item-1', label: 'Brake Pad' }
+    const fetchOptions = jest
+      .fn<Promise<LinkFieldOption[]>, [string]>()
+      .mockImplementation(async (query: string) => (query === '' ? [opt1] : []))
+    const onChange = jest.fn()
+
+    function Controlled() {
+      const [value, setValue] = React.useState('')
+      return (
+        <LinkField
+          value={value}
+          onChange={(nextValue, option) => {
+            onChange(nextValue, option)
+            setValue(nextValue)
+          }}
+          fetchOptions={fetchOptions}
+        />
+      )
+    }
+
+    render(<Controlled />)
+    const input = screen.getByRole('combobox') as HTMLInputElement
+
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.click(await screen.findByRole('option', { name: /Brake Pad/ }))
+    expect(onChange.mock.calls).toHaveLength(1)
+
+    await user.click(input)
+    await user.type(input, 'zzz')
+    await waitFor(() => {
+      expect(screen.getByText('No results found')).toBeInTheDocument()
+    })
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => {
+      expect(input.value).toBe('Brake Pad')
+    })
+    expect(onChange.mock.calls).toHaveLength(1)
+  })
+
+  it('calls fetchOptions with the trimmed query while onCreateNew still gets the raw text', async () => {
+    const user = userEvent.setup()
+    const oil: LinkFieldOption = { value: 'oil', label: 'Oil Change' }
+    const fetchOptions = jest
+      .fn<Promise<LinkFieldOption[]>, [string]>()
+      .mockImplementation(async (query: string) => (query === 'Oil Change' ? [oil] : []))
+    const onCreateNew = jest.fn()
+
+    render(
+      <LinkField
+        value=""
+        onChange={jest.fn()}
+        fetchOptions={fetchOptions}
+        onCreateNew={onCreateNew}
+        createLabel="New service"
+      />,
+    )
+
+    const input = screen.getByRole('combobox') as HTMLInputElement
+    await user.click(input)
+
+    // ' Oil Change ' searches 'Oil Change' and the exact-match rule sees the option
+    await user.type(input, ' Oil Change ')
+    await waitFor(() => {
+      expect(fetchOptions).toHaveBeenCalledWith('Oil Change')
+    })
+    expect(await screen.findByRole('option', { name: 'Oil Change' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /New service/ })).not.toBeInTheDocument()
+
+    // Raw text still reaches onCreateNew
+    await user.clear(input)
+    await user.type(input, '  New Service  ')
+    await waitFor(() => {
+      expect(fetchOptions).toHaveBeenCalledWith('New Service')
+    })
+    await user.click(await screen.findByRole('option', { name: /New service/ }))
+    expect(onCreateNew).toHaveBeenCalledTimes(1)
+    expect(onCreateNew).toHaveBeenCalledWith('  New Service  ')
+  })
+
   describe('keyboard (owner decision 2026-12-03, option A: ui-sdk standard behaviour)', () => {
     it('navigates options + create with arrows and selects or creates on Enter', async () => {
       jest.useFakeTimers()

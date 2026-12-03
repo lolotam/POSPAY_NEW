@@ -111,6 +111,30 @@ export function AsyncCreatableSelect({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const suppressCreateQueryRef = useRef(false)
   const itemPressHandledRef = useRef(false)
+  // The option that was selected before the user started editing the text. ui-sdk
+  // clears a single selection as soon as the text is deleted and restores it on
+  // Escape, so the original object has to outlive the cleared value: the label is
+  // restored from it and Escape re-sends the original onChange arguments.
+  const preservedOptionRef = useRef<AsyncSelectOption | null>(initialSelectedOption)
+  const typingClearRef = useRef(false)
+  const escapeRestoredRef = useRef(false)
+
+  useEffect(() => {
+    if (!value) {
+      // An empty value coming from our own typing clear is restorable by Escape;
+      // an empty value set from outside means there is nothing to restore.
+      if (!typingClearRef.current) {
+        preservedOptionRef.current = null
+      }
+      typingClearRef.current = false
+      return
+    }
+    if (initialSelectedOption && initialSelectedOption.value === value) {
+      preservedOptionRef.current = initialSelectedOption
+    } else if (preservedOptionRef.current?.value !== value) {
+      preservedOptionRef.current = null
+    }
+  }, [value, initialSelectedOption])
 
   const clearDebounce = useCallback(() => {
     if (debounceTimerRef.current) {
@@ -163,10 +187,13 @@ export function AsyncCreatableSelect({
 
   const displayLabel = selectedOption?.label || ''
 
-  const normalizedQuery = search.trim().toLowerCase()
+  // fetchOptions is called with the trimmed text, so the exact-match rule and the
+  // pending/result comparisons use the same trimmed form.
+  const trimmedSearch = search.trim()
+  const normalizedQuery = trimmedSearch.toLowerCase()
   const isPendingNonEmpty =
-    search.length > 0 && (debouncing || loading || fetchedQuery !== search)
-  const resultsForCurrentQuery = fetchedQuery === search ? options : []
+    trimmedSearch.length > 0 && (debouncing || loading || fetchedQuery !== trimmedSearch)
+  const resultsForCurrentQuery = fetchedQuery === trimmedSearch ? options : []
   const hasExactMatch = resultsForCurrentQuery.some(
     (opt) => opt.label.trim().toLowerCase() === normalizedQuery,
   )
@@ -193,6 +220,10 @@ export function AsyncCreatableSelect({
       if (selectedOption && selectedOption.value === v) {
         return selectedOption.label
       }
+      const preserved = preservedOptionRef.current
+      if (preserved && preserved.value === v) {
+        return preserved.label
+      }
       return options.find((opt) => opt.value === v)?.label ?? v
     },
     [options, selectedOption],
@@ -211,6 +242,7 @@ export function AsyncCreatableSelect({
         onOpenChange={(nextOpen, details) => {
           setIsOpen(nextOpen)
           if (nextOpen) {
+            escapeRestoredRef.current = false
             if (details.reason !== 'input-change') {
               clearDebounce()
               setSearch('')
@@ -232,6 +264,20 @@ export function AsyncCreatableSelect({
                 return
               }
             }
+            if (details.reason === 'escape-key') {
+              // Escape restores the selection ui-sdk cleared while typing; keep the
+              // original option so the label survives an empty result set.
+              const preserved = preservedOptionRef.current
+              const restored = escapeRestoredRef.current
+              escapeRestoredRef.current = false
+              clearDebounce()
+              setSearch('')
+              if (preserved && (restored || preserved.value === value)) {
+                setSelectedOption(preserved)
+                setInputQuery(preserved.label)
+              }
+              return
+            }
             clearDebounce()
             setSearch('')
             setInputQuery(value ? displayLabel : '')
@@ -249,7 +295,7 @@ export function AsyncCreatableSelect({
             debounceTimerRef.current = setTimeout(() => {
               debounceTimerRef.current = null
               setDebouncing(false)
-              void doFetch(nextQuery)
+              void doFetch(nextQuery.trim())
             }, 300)
           } else if (details.reason === 'clear-press') {
             clearDebounce()
@@ -275,19 +321,36 @@ export function AsyncCreatableSelect({
             return
           }
           if (nextValue === null) {
-            setSelectedOption(null)
             if (details.reason === 'clear-press') {
+              preservedOptionRef.current = null
+              typingClearRef.current = false
+              setSelectedOption(null)
               setInputQuery('')
               setSearch('')
+            } else {
+              // The text was deleted: ui-sdk clears the value but Escape brings it
+              // back, so keep the original option and remember that this clear came
+              // from typing rather than from the caller.
+              if (!preservedOptionRef.current && selectedOption) {
+                preservedOptionRef.current = selectedOption
+              }
+              typingClearRef.current = true
+              setSelectedOption(null)
             }
             onChange('', null)
             return
           }
           const matched =
             options.find((opt) => opt.value === nextValue) ??
-            (selectedOption && selectedOption.value === nextValue ? selectedOption : null)
+            (selectedOption && selectedOption.value === nextValue ? selectedOption : null) ??
+            (preservedOptionRef.current?.value === nextValue ? preservedOptionRef.current : null)
           if (matched) {
             clearDebounce()
+            preservedOptionRef.current = matched
+            typingClearRef.current = false
+            if (details.reason === 'escape-key') {
+              escapeRestoredRef.current = true
+            }
             setSelectedOption(matched)
             setInputQuery(matched.label)
             setSearch('')

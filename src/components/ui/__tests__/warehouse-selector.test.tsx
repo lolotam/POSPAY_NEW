@@ -162,6 +162,68 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
+  it('re-runs the required single-result auto-select when value is set back to null, without firing twice for the same state', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [twoWarehouses[0]],
+    })
+    const onChange = jest.fn()
+
+    const { rerender } = render(
+      <WarehouseSelector value={null} onChange={onChange} required />,
+    )
+
+    await waitFor(() => {
+      expect(onChange.mock.calls).toEqual([['wh-1']])
+    })
+
+    // Caller applies the auto-selected id -> no second call
+    rerender(<WarehouseSelector value="wh-1" onChange={onChange} required />)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    // Caller sets value back to null after the list has loaded -> auto-select runs again
+    rerender(<WarehouseSelector value={null} onChange={onChange} required />)
+    await waitFor(() => {
+      expect(onChange.mock.calls).toEqual([['wh-1'], ['wh-1']])
+    })
+
+    // Same state again (new onChange identity, value still null) -> no extra call
+    rerender(<WarehouseSelector value={null} onChange={jest.fn()} required />)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('names the Select trigger with the placeholder and exposes aria-required', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => twoWarehouses,
+    })
+
+    const { rerender } = render(
+      <WarehouseSelector
+        value={null}
+        onChange={jest.fn()}
+        placeholder="Select source warehouse"
+        required
+      />,
+    )
+
+    const trigger = await screen.findByRole('combobox', { name: 'Select source warehouse' })
+    expect(trigger).toHaveAttribute('aria-required', 'true')
+
+    rerender(
+      <WarehouseSelector
+        value={null}
+        onChange={jest.fn()}
+        placeholder="Select destination warehouse"
+      />,
+    )
+    const optional = await screen.findByRole('combobox', { name: 'Select destination warehouse' })
+    expect(optional).not.toHaveAttribute('aria-required')
+  })
+
   it('ignores stale GET responses and reads latest value ref before single-result auto-select', async () => {
     const firstReq = createDeferred<Response>()
     const secondReq = createDeferred<Response>()

@@ -89,6 +89,33 @@ export function LinkField({
   const suppressCreateQueryRef = useRef(false)
   const itemPressHandledRef = useRef(false)
   const selectedOptionRef = useRef<LinkFieldOption | null>(null)
+  // ui-sdk clears a single selection as soon as the text is deleted and restores
+  // it on Escape, so the option that was selected before the user started editing
+  // has to outlive the cleared value: Escape restores its label and re-sends the
+  // original onChange arguments.
+  const preservedOptionRef = useRef<LinkFieldOption | null>(null)
+  const clearedRestoreRef = useRef<{ value: string; label: string } | null>(null)
+  const typingClearRef = useRef(false)
+  const escapeRestoredRef = useRef(false)
+
+  useEffect(() => {
+    if (!value) {
+      // An empty value from our own typing clear is restorable by Escape; an empty
+      // value set from outside means there is nothing to restore.
+      if (!typingClearRef.current) {
+        preservedOptionRef.current = null
+        clearedRestoreRef.current = null
+      }
+      typingClearRef.current = false
+      return
+    }
+    if (preservedOptionRef.current && preservedOptionRef.current.value !== value) {
+      preservedOptionRef.current = null
+    }
+    if (clearedRestoreRef.current && clearedRestoreRef.current.value !== value) {
+      clearedRestoreRef.current = null
+    }
+  }, [value])
 
   const clearDebounce = useCallback(() => {
     if (debounceTimerRef.current) {
@@ -129,10 +156,13 @@ export function LinkField({
     [fetchOptions],
   )
 
-  const normalizedQuery = search.trim().toLowerCase()
+  // fetchOptions is called with the trimmed text, so the exact-match rule and the
+  // pending/result comparisons use the same trimmed form.
+  const trimmedSearch = search.trim()
+  const normalizedQuery = trimmedSearch.toLowerCase()
   const isPendingNonEmpty =
-    search.length > 0 && (debouncing || loading || fetchedQuery !== search)
-  const resultsForCurrentQuery = fetchedQuery === search ? options : []
+    trimmedSearch.length > 0 && (debouncing || loading || fetchedQuery !== trimmedSearch)
+  const resultsForCurrentQuery = fetchedQuery === trimmedSearch ? options : []
   const hasExactMatch = resultsForCurrentQuery.some(
     (opt) => opt.label.trim().toLowerCase() === normalizedQuery,
   )
@@ -159,6 +189,14 @@ export function LinkField({
       if (v === value && selectedLabel) {
         return selectedLabel
       }
+      const preserved = preservedOptionRef.current
+      if (preserved && preserved.value === v) {
+        return preserved.label
+      }
+      const snapshot = clearedRestoreRef.current
+      if (snapshot && snapshot.value === v) {
+        return snapshot.label
+      }
       return options.find((opt) => opt.value === v)?.label ?? v
     },
     [options, selectedLabel, value],
@@ -177,6 +215,7 @@ export function LinkField({
         onOpenChange={(nextOpen, details) => {
           setIsOpen(nextOpen)
           if (nextOpen) {
+            escapeRestoredRef.current = false
             if (details.reason !== 'input-change') {
               clearDebounce()
               setSearch('')
@@ -206,6 +245,25 @@ export function LinkField({
                 return
               }
             }
+            if (details.reason === 'escape-key') {
+              // Escape restores the selection ui-sdk cleared while typing; keep the
+              // original label so it survives an empty result set.
+              const preserved = preservedOptionRef.current
+              const snapshot = clearedRestoreRef.current
+              const restored = escapeRestoredRef.current
+              escapeRestoredRef.current = false
+              clearDebounce()
+              setSearch('')
+              const label = preserved?.label ?? snapshot?.label
+              if (
+                label &&
+                (restored || preserved?.value === value || snapshot?.value === value)
+              ) {
+                setSelectedLabel(label)
+                setInputQuery(label)
+              }
+              return
+            }
             clearDebounce()
             setSearch('')
             setInputQuery(value ? selectedLabel : '')
@@ -223,7 +281,7 @@ export function LinkField({
             debounceTimerRef.current = setTimeout(() => {
               debounceTimerRef.current = null
               setDebouncing(false)
-              doFetch(nextQuery)
+              doFetch(nextQuery.trim())
             }, 300)
           } else if (details.reason === 'clear-press') {
             clearDebounce()
@@ -249,25 +307,62 @@ export function LinkField({
             return
           }
           if (nextValue === null) {
-            selectedOptionRef.current = null
-            setSelectedLabel('')
             if (details.reason === 'clear-press') {
+              selectedOptionRef.current = null
+              preservedOptionRef.current = null
+              clearedRestoreRef.current = null
+              typingClearRef.current = false
+              setSelectedLabel('')
               setInputQuery('')
               setSearch('')
+            } else {
+              // The text was deleted: ui-sdk clears the value but Escape brings it
+              // back, so keep the original option (or at least its label) and
+              // remember that this clear came from typing, not from the caller.
+              if (!preservedOptionRef.current && selectedOptionRef.current) {
+                preservedOptionRef.current = selectedOptionRef.current
+              }
+              if (selectedLabel) {
+                clearedRestoreRef.current = { value, label: selectedLabel }
+              }
+              typingClearRef.current = true
+              selectedOptionRef.current = null
+              setSelectedLabel('')
             }
             onChange('', undefined)
             return
           }
-          const matched = options.find((opt) => opt.value === nextValue)
+          const matched =
+            options.find((opt) => opt.value === nextValue) ??
+            (preservedOptionRef.current?.value === nextValue ? preservedOptionRef.current : null)
           if (matched) {
             clearDebounce()
             selectedOptionRef.current = matched
+            preservedOptionRef.current = matched
+            clearedRestoreRef.current = null
+            typingClearRef.current = false
+            if (details.reason === 'escape-key') {
+              escapeRestoredRef.current = true
+            }
             setSelectedLabel(matched.label)
             setInputQuery(matched.label)
             setSearch('')
             onChange(matched.value, matched)
           } else if (nextValue === value && selectedLabel) {
             onChange(nextValue, { value: nextValue, label: selectedLabel })
+          } else if (clearedRestoreRef.current?.value === nextValue) {
+            // Escape restore for a value whose original option object is unknown
+            const restored = { value: nextValue, label: clearedRestoreRef.current.label }
+            clearDebounce()
+            selectedOptionRef.current = restored
+            preservedOptionRef.current = restored
+            clearedRestoreRef.current = null
+            typingClearRef.current = false
+            escapeRestoredRef.current = true
+            setSelectedLabel(restored.label)
+            setInputQuery(restored.label)
+            setSearch('')
+            onChange(nextValue, restored)
           }
         }}
       >
