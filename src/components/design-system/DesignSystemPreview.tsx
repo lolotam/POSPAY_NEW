@@ -13,7 +13,7 @@ import { OverlaysSection } from './sections/06-overlays'
 import { ShellSection } from './sections/07-shell'
 import { strings } from './strings'
 
-export function DesignSystemPreview({ fontClassName }: { fontClassName?: string }) {
+export function DesignSystemPreview() {
   const [dir, setDir] = useState<'ltr' | 'rtl'>('ltr')
   const [colorScheme, setColorScheme] = useState<'light' | 'dark' | undefined>(undefined)
   const t = dir === 'rtl' ? strings.ar : strings.en
@@ -28,7 +28,6 @@ export function DesignSystemPreview({ fontClassName }: { fontClassName?: string 
       <ThemeScope
         dir={dir}
         lang={dir === 'rtl' ? 'ar' : 'en'}
-        fontClassName={fontClassName}
         colorScheme={colorScheme}
       />
 

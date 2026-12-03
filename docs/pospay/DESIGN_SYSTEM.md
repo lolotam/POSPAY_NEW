@@ -5,8 +5,8 @@ The visual language of the PosPay web app and landing page. The tokens live in
 or with `DESIGN_SYSTEM_PREVIEW=1`). It is served on the landing host and on `localhost`; the
 middleware sends the same path on the app host or a tenant subdomain elsewhere.
 
-Status: phase 1. The tokens and the preview exist. No product screen uses them yet; see
-[Rollout](#rollout).
+Status: phase 1. The tokens and the preview exist. Product screens carry the scope when
+`NEXT_PUBLIC_POSPAY_PHASE2=1`; see [Rollout](#rollout).
 
 ## Principles
 
@@ -22,16 +22,31 @@ Status: phase 1. The tokens and the preview exist. No product screen uses them y
 ## How the theme is applied
 
 - `--pp-*` tokens are defined on `:root` and `.dark`. They change nothing by themselves.
-- The look applies under `html[data-theme="pospay"]`. `ThemeScope`
-  (`src/components/design-system/ThemeScope.tsx`) sets that attribute, `dir` and `lang` on `<html>`.
-  It must be `<html>`: ui-sdk dialogs, menus and toasts render outside the page's wrapper elements.
+- The look applies under `html[data-theme="pospay"]`. The boot script in the root layout and
+  `ProductThemeScope` (`src/components/providers/ProductThemeScope.tsx`) own that attribute:
+  product screens carry the scope when the flag is on, and the preview always carries it.
+  `ThemeScope` (`src/components/design-system/ThemeScope.tsx`) owns the preview's `dir`, `lang`
+  and colour scheme only. The attribute must be on `<html>`: ui-sdk dialogs, menus and toasts
+  render outside the page's wrapper elements.
 - Inside the scope, `--ui-*` (the ui-sdk stylesheet's tokens) are mapped to `--pp-*`, so ui-sdk parts
   and Tailwind classes share one source.
 - Dark mode is the existing `.dark` class from `ThemeProvider`. Never write `dark:` colour variants;
   use the `pp` utilities and they follow the theme.
 - The inherited `globals.css` styles bare elements (`button`, `input`, `th`, `h1`…) outside any
-  cascade layer. Inside the scope those properties are handed back with `revert-layer`. That block
-  goes away when the legacy rules do.
+  cascade layer. Those rules are limited to the legacy scope with
+  `:where(html:not([data-theme="pospay"]))`, which adds no specificity, so each rule keeps the weight
+  of the bare selector it replaces. Inside the scope, token-based defaults in Tailwind's base layer
+  take their place, written with `:where()` so a utility class or a ui-sdk part always wins.
+- Inside the scope the legacy variables (`--page-bg`, `--content-bg`, `--sidebar-*`, `--navbar-*`,
+  the shadcn HSL channels) point at `--pp-*` values, so unmigrated screens take the new palette.
+  Hard-coded Tailwind palette classes (`bg-white`, `text-gray-*`, `bg-blue-*`) do not; the module
+  sweeps replace them.
+- Activation: `src/lib/navigation/product-theme.ts` decides which routes carry the scope
+  (`/design-system` always; `/c/*`, `/sys-control/*` and tenant subdomains when
+  `NEXT_PUBLIC_POSPAY_PHASE2=1`). A boot script in the root layout applies it before the first paint,
+  and `ProductThemeScope` keeps it in step on client navigation. "Always" means the preview route
+  always carries the scope when it is reachable; the route itself answers 404 in production unless
+  `DESIGN_SYSTEM_PREVIEW=1`.
 
 ## Colour
 
@@ -92,6 +107,11 @@ rings 3:1.
 
 - **Latin:** Inter. **Arabic:** IBM Plex Sans Arabic. Both are SIL Open Font License. The stack is
   `--pp-font-sans`; the browser picks the Arabic face per glyph, so mixed text needs no markup.
+- The Arabic face is `"PosPay Arabic"`: the Arabic subset of Plex served from
+  `public/fonts/ibm-plex-sans-arabic/`, with an Arabic-only `unicode-range`. It goes first in the
+  stack. Do not load Plex through `next/font/google`: that also emits a Latin face, which takes Latin
+  text away from Inter, and Inter cannot go first because next/font gives it an Arial fallback that
+  has Arabic glyphs.
 - Numbers that line up (money, quantities, stat cards) use `tabular-nums`.
 - Money is written with three decimals for KWD: `124.500 KWD`, `124.500 د.ك`.
 
@@ -194,12 +214,15 @@ phone width first, then add room.
 
 | Size | Width | Shell | Content |
 |---|---|---|---|
-| Phone (iPhone) | below 768px | Rail and sidebar leave the page; one menu button in the top bar opens them as a drawer over the content. Search collapses to an icon. The detail panel opens as a full-width sheet. | One column. A table becomes a list of cards, or scrolls inside its own card; the page never scrolls sideways. Stat cards stack. |
+| Phone (iPhone) | below 768px | Rail and sidebar leave the page; one menu button in the top bar opens them as a drawer over the content. Search collapses to an icon. The detail panel opens as a full-width sheet. | One column. Every table keeps all its columns and scrolls sideways inside its own box, with smaller text (cells 12px, headers 11px, no wrapping); never a list of cards. The page itself never scrolls sideways. Stat cards stack. |
 | Tablet (iPad) | 768px to 1279px | Rail stays. The sidebar starts collapsed and opens over the content. The detail panel overlays the content from the inline end. | Two columns where it helps. Tables keep their columns and may hide the least important ones. |
 | Desktop | 1280px and up | Rail, sidebar, content and detail panel side by side, as in the diagram above. | Full tables and multi-column forms. |
 
 - Touch targets are at least 44px on phone and tablet. The 28px and 32px controls keep their look
   there and get a larger hit area; primary actions use the 40px size.
+- P2.1 applies the phone table rule to bare tables in the scoped base layer: the table scrolls inside
+  its own box, the cells are 12px, the headers 11px and nothing wraps. `ResponsiveTable` and
+  `data-table` keep their own behaviour until P2.4 gives them the same scroll mode.
 - Check each screen at 390px, 820px, 1024px and 1440px, in both directions, before it is shown.
 - Use Tailwind's `md:` (768px) and `xl:` (1280px) variants for these steps. Media queries measure
   rem against the browser default, not the 14px root, so these two keep their usual pixel values.

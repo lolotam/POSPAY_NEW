@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { edgeDb } from '@/lib/edge-db'
 import { getClientIp } from '@/lib/http/client-ip'
+import { DEFAULT_BASE_DOMAIN, RESERVED_SUBDOMAINS } from '@/lib/navigation/product-theme'
 
 // Domain configuration from environment
-const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'retailsmarterp.com'
+const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || DEFAULT_BASE_DOMAIN
 const LANDING_DOMAIN = process.env.NEXT_PUBLIC_LANDING_DOMAIN || 'www.retailsmarterp.com'
 const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN || 'app.retailsmarterp.com'
 
@@ -14,12 +15,9 @@ const SENSITIVE_PARAMS = ['password', 'pwd', 'pass', 'secret', 'token', 'apikey'
 // Routes where we should be extra careful about sensitive data in URLs
 const AUTH_ROUTES = ['/login', '/register', '/reset-password', '/forgot-password']
 
-// Reserved subdomains (cannot be used for tenants)
-const RESERVED_SUBDOMAINS = new Set([
-  'www', 'app', 'api', 'admin', 'test', 'staging', 'dev',
-  'mail', 'email', 'blog', 'support', 'help', 'status',
-  'dashboard', 'account', 'login', 'register', 'billing'
-])
+// Reserved subdomains (cannot be used for tenants). The list lives with the
+// product scope, which decides the same thing for `data-theme`.
+const RESERVED_SUBDOMAIN_SET = new Set(RESERVED_SUBDOMAINS)
 
 /** Check if an origin URL belongs to one of our subdomains */
 function isOurOrigin(origin: string): boolean {
@@ -146,7 +144,7 @@ export async function middleware(request: NextRequest) {
     if (cleanHost === baseDomain) return null // Root domain
     if (cleanHost.endsWith(`.${baseDomain}`)) {
       const subdomain = cleanHost.replace(`.${baseDomain}`, '')
-      if (subdomain && !RESERVED_SUBDOMAINS.has(subdomain)) {
+      if (subdomain && !RESERVED_SUBDOMAIN_SET.has(subdomain)) {
         return subdomain
       }
     }
@@ -338,6 +336,9 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     // Match all paths except static files, API routes, SSE endpoint, etc.
-    '/((?!api|ws|_events|_internal|_next/static|_next/image|favicon.ico|uploads|images|public|icons|sw\\.js|manifest\\.webmanifest).*)',
+    // `fonts` is excluded too: the font files under `public/fonts/` are served
+    // from the same origin on every host, and rewriting them to `/c/<slug>/…`
+    // on a tenant subdomain would 404 and drop the Arabic face.
+    '/((?!api|ws|_events|_internal|_next/static|_next/image|favicon.ico|uploads|images|fonts|public|icons|sw\\.js|manifest\\.webmanifest).*)',
   ],
 }

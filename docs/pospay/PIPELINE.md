@@ -14,12 +14,12 @@ go to MiniMax, Codex and Antigravity (agy).
 | 1 | Explore the code: which files and tables the station touches | MiniMax 3.1 | OpenCode (`opencode-delegate`, `--read-only`) | — |
 | 2 | Spec and plan: what exactly is required, which files, what "done" means | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | Fable 5.2, medium |
 | 3 | Plan critique, one round (only for big, money or security stations) | astra 6.2, medium effort | Codex (`codex-delegate`, `--read-only`) | — |
-| 4 | Write the code | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | gemini hydrogen 4, high (agy) |
+| 4 | Write the code | MiniMax 3.1 flash, default effort | OpenCode (`opencode-delegate`) | gemini hydrogen 4, high (agy) |
 | 5 | Write the tests | gemini hydrogen 4 when MiniMax wrote the code; MiniMax 3.1 flash when hydrogen wrote it | agy (`agy-delegate`) / OpenCode (`opencode-delegate`) | — |
 | 6 | Gates | none (scripted) | see below | — |
 | 7 | Review | gpt-6.2-sol, medium effort, with the four guard skills | Codex (`codex-delegate`, `--read-only`) | — |
 | 7b | Debate on review findings (money and security stations only) | gemini carbon 4, high (`gemini-4-carbon-high`), agy Ultra account | `debate-review` skill, agy lane | — |
-| 8 | Fix review findings | MiniMax 3.1 flash, high effort | OpenCode (`opencode-delegate`) | see escalation |
+| 8 | Fix review findings | MiniMax 3.1 flash, default effort | OpenCode (`opencode-delegate`) | see escalation |
 
 Advisor for the orchestrator: Fable 5.2, medium effort.
 
@@ -49,7 +49,7 @@ in `.claude/skills/` for its lanes.
 
 ### Stage 8 escalation
 
-1. MiniMax 3.1 flash (high) fixes the findings.
+1. MiniMax 3.1 flash (default effort) fixes the findings.
 2. If there are too many findings, or MiniMax does not fix them well, gemini hydrogen 4 (agy) takes
    over.
 3. If hydrogen also fails, Sonnet 5.5 (medium) fixes them. The owner has authorized this step in
@@ -72,7 +72,7 @@ answered correctly and changed no file.
 | gemini carbon 4 | `gemini-4-carbon-high` (also `-medium`, `-low`; listed only on the agy Ultra account) | agy 1.5.22 |
 | argon (not used) | `gemini-pro-orchestrator-argon` (agy Ultra account only; no effort variants) | agy 1.5.22 |
 
-Not yet verified: the effort suffix for MiniMax on opencode 2.x (`provider/model#variant`).
+MiniMax on opencode 2.x takes no effort suffix: `minimax-coding-plan/MiniMax-M3.1-Flash#high` fails at once with `Variant unavailable` (2026-12-03). Dispatch it without `--variant`; MiniMax 3.1 flash therefore runs at its default effort, and no effort variant is set for this model.
 OpenCode lists no non-flash MiniMax 3.1 on the coding plan, so stage 1 uses the flash model.
 
 ## Briefs
