@@ -236,6 +236,28 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
   })
 })
 
+function observeAssertiveWrites() {
+  const assertiveAnnouncer = document.querySelector('[data-ui-sdk-announcer="assertive"]') as HTMLElement
+  const writes: string[] = []
+  const collectAddedText = (records: MutationRecord[]) => {
+    for (const record of records) {
+      for (const node of Array.from(record.addedNodes)) {
+        if (node.textContent) {
+          writes.push(node.textContent)
+        }
+      }
+    }
+  }
+  const observer = new MutationObserver(collectAddedText)
+  observer.observe(assertiveAnnouncer, { childList: true, characterData: true, subtree: true })
+  return {
+    assertiveAnnouncer,
+    writes,
+    flush: () => collectAddedText(observer.takeRecords()),
+    disconnect: () => observer.disconnect(),
+  }
+}
+
 describe('Toast announcements and close button accessibility (regression)', () => {
   it('announces each toast assertively once across all four types and gives the close button an accessible name', () => {
     jest.useFakeTimers()
@@ -303,6 +325,88 @@ describe('Toast announcements and close button accessibility (regression)', () =
     }
   })
 
+  it('announces once when remounted before the SDK deferred announcement fires and keeps content accessible', async () => {
+    jest.useFakeTimers()
+    const { unmount } = render(<ToastContainer />)
+
+    act(() => {
+      toast.info('Early remount notification', 0)
+    })
+
+    const { assertiveAnnouncer, writes, flush, disconnect } = observeAssertiveWrites()
+
+    // Remount BEFORE the SDK flushes its deferred announcement (~100ms).
+    await act(async () => {
+      jest.advanceTimersByTime(50)
+    })
+    expect(assertiveAnnouncer.textContent).toBe('')
+    unmount()
+
+    const { unmount: unmountSecond } = render(<ToastContainer />)
+    await act(async () => {
+      jest.advanceTimersByTime(300)
+    })
+    flush()
+    expect(writes).toEqual(['Early remount notification'])
+
+    // Verify visible text and Dismiss button remain in the accessibility tree (no aria-hidden ancestor).
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    const visibleText = within(region).getByText('Early remount notification')
+    expect(visibleText.closest('[aria-hidden="true"]')).toBeNull()
+    const dismissButton = within(region).getByRole('button', { name: 'Dismiss notification' })
+    expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
+
+    // Remount AFTER delivery: still announced once, and content/button remain accessible.
+    unmountSecond()
+    render(<ToastContainer />)
+    await act(async () => {
+      jest.advanceTimersByTime(500)
+    })
+    flush()
+    expect(writes).toEqual(['Early remount notification'])
+
+    const thirdRegion = screen.getByRole('region', { name: 'Notifications' })
+    const thirdText = within(thirdRegion).getByText('Early remount notification')
+    expect(thirdText.closest('[aria-hidden="true"]')).toBeNull()
+    const thirdDismiss = within(thirdRegion).getByRole('button', { name: 'Dismiss notification' })
+    expect(thirdDismiss.closest('[aria-hidden="true"]')).toBeNull()
+    expect(within(thirdRegion).getByRole('listitem', { name: 'Early remount notification' })).toBeInTheDocument()
+
+    disconnect()
+  })
+
+  it('announces once when remounted after SDK flush but before live-region text is written', async () => {
+    jest.useFakeTimers()
+    const { unmount } = render(<ToastContainer />)
+
+    act(() => {
+      toast.info('Mid-flight notification', 0)
+    })
+
+    const { assertiveAnnouncer, writes, flush, disconnect } = observeAssertiveWrites()
+
+    // Advance past flushAnnouncements (~100ms) but before announce() writes text (~200ms).
+    await act(async () => {
+      jest.advanceTimersByTime(150)
+    })
+    expect(assertiveAnnouncer.textContent).toBe('')
+    unmount()
+
+    render(<ToastContainer />)
+    await act(async () => {
+      jest.advanceTimersByTime(350)
+    })
+    flush()
+    disconnect()
+    expect(writes).toEqual(['Mid-flight notification'])
+
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    const visibleText = within(region).getByText('Mid-flight notification')
+    expect(visibleText.closest('[aria-hidden="true"]')).toBeNull()
+    const dismissButton = within(region).getByRole('button', { name: 'Dismiss notification' })
+    expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
+  })
+
   it('does not re-announce an existing record on ToastContainer remount, while announcing a new toast once', async () => {
     jest.useFakeTimers()
     const { unmount } = render(<ToastContainer />)
@@ -311,36 +415,30 @@ describe('Toast announcements and close button accessibility (regression)', () =
       toast.info('Persisted notification', 0)
     })
 
-    const assertiveAnnouncer = document.querySelector('[data-ui-sdk-announcer="assertive"]') as HTMLElement
-    const writes: string[] = []
-    const collectAddedText = (records: MutationRecord[]) => {
-      for (const record of records) {
-        for (const node of Array.from(record.addedNodes)) {
-          if (node.textContent) {
-            writes.push(node.textContent)
-          }
-        }
-      }
-    }
-    const observer = new MutationObserver(collectAddedText)
-    observer.observe(assertiveAnnouncer, { childList: true, characterData: true, subtree: true })
+    const { writes, flush, disconnect } = observeAssertiveWrites()
 
     await act(async () => {
       jest.advanceTimersByTime(250)
     })
-    collectAddedText(observer.takeRecords())
+    flush()
     expect(writes).toEqual(['Persisted notification'])
 
-    // Remount with the same store record still active: visible, but not re-announced.
+    // Remount with the same store record still active: visible, accessible, and not re-announced.
     unmount()
     render(<ToastContainer />)
     const remountedRegion = screen.getByRole('region', { name: 'Notifications' })
-    expect(within(remountedRegion).getByText('Persisted notification')).toBeInTheDocument()
+    const persistedText = within(remountedRegion).getByText('Persisted notification')
+    expect(persistedText).toBeInTheDocument()
+    expect(persistedText.closest('[aria-hidden="true"]')).toBeNull()
+    const dismissButton = within(remountedRegion).getByRole('button', { name: 'Dismiss notification' })
+    expect(dismissButton).toBeInTheDocument()
+    expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
+    expect(within(remountedRegion).getByRole('listitem', { name: 'Persisted notification' })).toBeInTheDocument()
 
     await act(async () => {
       jest.advanceTimersByTime(500)
     })
-    collectAddedText(observer.takeRecords())
+    flush()
     expect(writes).toEqual(['Persisted notification'])
 
     // A new toast added after remount is announced once.
@@ -350,7 +448,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
     await act(async () => {
       jest.advanceTimersByTime(250)
     })
-    collectAddedText(observer.takeRecords())
+    flush()
     expect(writes).toEqual(['Persisted notification', 'After remount'])
 
     // Removing a record from the store clears its module-level entry so a reused id is announced again.
@@ -367,8 +465,8 @@ describe('Toast announcements and close button accessibility (regression)', () =
     await act(async () => {
       jest.advanceTimersByTime(250)
     })
-    collectAddedText(observer.takeRecords())
-    observer.disconnect()
+    flush()
+    disconnect()
     expect(writes).toEqual(['Persisted notification', 'After remount', 'Persisted notification'])
   })
 })

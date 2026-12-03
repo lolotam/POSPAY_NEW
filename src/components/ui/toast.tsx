@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import {
   Toast as SdkToast,
@@ -52,9 +53,127 @@ export const useToastStore = create<ToastStore>((set) => ({
 }))
 
 const announcedToastSignatures = new Map<string, string>()
+const reconciledToastSignatures = new Map<string, string>()
+const deliveredListeners = new Set<() => void>()
+const hookedAnnouncers = new WeakSet<Element>()
+let announcerBodyObserver: MutationObserver | null = null
 
 function toastSignature(t: Pick<Toast, 'type' | 'message'>) {
   return `${t.type}\0${t.message}`
+}
+
+function joinSentences(texts: string[]): string {
+  return texts.reduce(
+    (all, text) => (all ? `${all}${/[.!?…。！？]$/u.test(all) ? ' ' : '. '}${text}` : text),
+    '',
+  )
+}
+
+/**
+ * Matches a delivered live-region string back to reconciled, unannounced store
+ * records in SDK announcement order (newest first, falling back to oldest for
+ * identical single messages).
+ */
+function matchDeliveredToasts(deliveredText: string, candidates: Toast[]): Toast[] {
+  const trimmed = deliveredText.trim()
+  if (!trimmed || candidates.length === 0) return []
+
+  const exactSingle = candidates.find((t) => t.message.trim() === trimmed)
+  if (exactSingle) return [exactSingle]
+
+  const newestFirst = [...candidates].reverse()
+  if (joinSentences(newestFirst.map((t) => t.message.trim())) === trimmed) {
+    return candidates
+  }
+
+  function findSubset(idx: number, built: string, chosen: Toast[]): Toast[] | null {
+    if (built === trimmed) return chosen
+    if (idx >= newestFirst.length || built.length >= trimmed.length) return null
+
+    // Prefer older matching records first when newer duplicates were queued later.
+    const withoutCurrent = findSubset(idx + 1, built, chosen)
+    if (withoutCurrent) return withoutCurrent
+
+    const msg = newestFirst[idx].message.trim()
+    const nextBuilt = built
+      ? `${built}${/[.!?…。！？]$/u.test(built) ? ' ' : '. '}${msg}`
+      : msg
+    const boundary = trimmed[nextBuilt.length]
+    if (
+      trimmed.startsWith(nextBuilt) &&
+      (nextBuilt.length === trimmed.length || boundary === '.' || boundary === ' ')
+    ) {
+      return findSubset(idx + 1, nextBuilt, [...chosen, newestFirst[idx]])
+    }
+    return null
+  }
+
+  return findSubset(0, '', []) ?? []
+}
+
+function markDeliveredAnnouncement(deliveredText: string) {
+  const candidates = useToastStore.getState().toasts.filter((t) => {
+    const signature = toastSignature(t)
+    return (
+      reconciledToastSignatures.get(t.id) === signature &&
+      announcedToastSignatures.get(t.id) !== signature &&
+      t.message.trim().length > 0
+    )
+  })
+
+  const matched = matchDeliveredToasts(deliveredText, candidates)
+  if (matched.length === 0) return
+
+  for (const t of matched) {
+    announcedToastSignatures.set(t.id, toastSignature(t))
+  }
+  for (const listener of deliveredListeners) {
+    listener()
+  }
+}
+
+function hookAnnouncerNode(node: Element) {
+  if (hookedAnnouncers.has(node)) return
+  hookedAnnouncers.add(node)
+
+  const protoDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')
+  if (!protoDesc?.get || !protoDesc?.set) return
+
+  // Intercept in the exact tick the SDK writes live-region text so remounts
+  // before or between deferred timers cannot double-announce or drop delivery.
+  Object.defineProperty(node, 'textContent', {
+    configurable: true,
+    get() {
+      return protoDesc.get!.call(this)
+    },
+    set(value: string) {
+      protoDesc.set!.call(this, value)
+      if (typeof value === 'string' && value.trim()) {
+        markDeliveredAnnouncement(value)
+      }
+    },
+  })
+}
+
+function ensureAnnouncerObserver() {
+  if (typeof document === 'undefined') return
+  document.querySelectorAll('[data-ui-sdk-announcer]').forEach(hookAnnouncerNode)
+  if (!announcerBodyObserver && document.body && typeof MutationObserver !== 'undefined') {
+    announcerBodyObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const added of Array.from(record.addedNodes)) {
+          if (added.nodeType === 1) {
+            const el = added as Element
+            if (el.hasAttribute('data-ui-sdk-announcer')) {
+              hookAnnouncerNode(el)
+            }
+            el.querySelectorAll('[data-ui-sdk-announcer]').forEach(hookAnnouncerNode)
+          }
+        }
+      }
+    })
+    announcerBodyObserver.observe(document.body, { childList: true })
+  }
 }
 
 // Clear module-level announcement tracking whenever a record leaves the store.
@@ -63,6 +182,11 @@ useToastStore.subscribe((state) => {
   for (const id of announcedToastSignatures.keys()) {
     if (!activeIds.has(id)) {
       announcedToastSignatures.delete(id)
+    }
+  }
+  for (const id of reconciledToastSignatures.keys()) {
+    if (!activeIds.has(id)) {
+      reconciledToastSignatures.delete(id)
     }
   }
 })
@@ -106,6 +230,7 @@ function reconcileToasts(
   storeToasts: Toast[],
   suppressStoreRemoval: Set<string>,
   suppressedAnnouncementIds: Set<string>,
+  awaitingExternalDeliveryIds: Set<string>,
 ) {
   const storeIds = new Set(storeToasts.map((t) => t.id))
   const sdkMap = new Map(sdkToaster.toasts().map((t) => [t.id, t]))
@@ -113,6 +238,7 @@ function reconcileToasts(
   for (const sdkToast of sdkToaster.toasts()) {
     if (!storeIds.has(sdkToast.id)) {
       suppressedAnnouncementIds.delete(sdkToast.id)
+      awaitingExternalDeliveryIds.delete(sdkToast.id)
       suppressStoreRemoval.add(sdkToast.id)
       try {
         sdkToaster.dismiss(sdkToast.id)
@@ -127,11 +253,18 @@ function reconcileToasts(
     const existing = sdkMap.get(t.id)
     if (!existing) {
       if (announcedToastSignatures.get(t.id) === signature) {
-        // Already announced by an earlier mount; render visibly without re-announcing.
+        // Already delivered by an earlier mount; render visibly without re-announcing.
         suppressedAnnouncementIds.add(t.id)
+        awaitingExternalDeliveryIds.delete(t.id)
       } else {
         suppressedAnnouncementIds.delete(t.id)
-        announcedToastSignatures.set(t.id, signature)
+        if (reconciledToastSignatures.get(t.id) === signature) {
+          // An earlier mount already reconciled this record and may still deliver it.
+          awaitingExternalDeliveryIds.add(t.id)
+        } else {
+          awaitingExternalDeliveryIds.delete(t.id)
+          reconciledToastSignatures.set(t.id, signature)
+        }
       }
       sdkToaster[t.type](t.message, {
         id: t.id,
@@ -146,7 +279,8 @@ function reconcileToasts(
       })
     } else if (existing.title !== t.message || existing.type !== t.type) {
       suppressedAnnouncementIds.delete(t.id)
-      announcedToastSignatures.set(t.id, signature)
+      awaitingExternalDeliveryIds.delete(t.id)
+      reconciledToastSignatures.set(t.id, signature)
       sdkToaster.update(t.id, {
         title: t.message,
         type: t.type,
@@ -186,12 +320,45 @@ export function ToastContainer() {
   const removeToast = useToastStore((state) => state.removeToast)
   const [sdkToaster] = useState(() => createToaster<React.ReactNode>())
   const [suppressedAnnouncementIds] = useState(() => new Set<string>())
+  const [awaitingExternalDeliveryIds] = useState(() => new Set<string>())
+  const [, setAnnouncementTick] = useState(0)
   const align = usePanelAlign('legacy', 'right', 'end')
   const suppressStoreRemovalRef = useRef(new Set<string>())
 
   useLayoutEffect(() => {
-    reconcileToasts(sdkToaster, toasts, suppressStoreRemovalRef.current, suppressedAnnouncementIds)
-  }, [sdkToaster, toasts, suppressedAnnouncementIds])
+    const onDelivered = () => {
+      let changed = false
+      const currentToasts = useToastStore.getState().toasts
+      for (const id of awaitingExternalDeliveryIds) {
+        const storeToast = currentToasts.find((t) => t.id === id)
+        if (storeToast && announcedToastSignatures.get(id) === toastSignature(storeToast)) {
+          suppressedAnnouncementIds.add(id)
+          awaitingExternalDeliveryIds.delete(id)
+          changed = true
+        }
+      }
+      if (changed) {
+        flushSync(() => {
+          setAnnouncementTick((tick) => tick + 1)
+        })
+      }
+    }
+    deliveredListeners.add(onDelivered)
+    return () => {
+      deliveredListeners.delete(onDelivered)
+    }
+  }, [awaitingExternalDeliveryIds, suppressedAnnouncementIds])
+
+  useLayoutEffect(() => {
+    ensureAnnouncerObserver()
+    reconcileToasts(
+      sdkToaster,
+      toasts,
+      suppressStoreRemovalRef.current,
+      suppressedAnnouncementIds,
+      awaitingExternalDeliveryIds,
+    )
+  }, [sdkToaster, toasts, suppressedAnnouncementIds, awaitingExternalDeliveryIds])
 
   const durationById = new Map(toasts.map((t) => [t.id, t.duration]))
 
@@ -208,9 +375,12 @@ export function ToastContainer() {
         const toastType = (item.type in iconMap ? item.type : 'info') as ToastType
         const Icon = iconMap[toastType]
         const duration = durationById.get(item.id)
+        const isSuppressed = suppressedAnnouncementIds.has(item.id)
+        const titleId = `toast-title-${item.id}`
 
         return (
           <SdkToast
+            aria-labelledby={isSuppressed ? titleId : undefined}
             className={cn(
               'flex flex-nowrap items-center gap-2 px-3 py-2 rounded border shadow-lg animate-slide-in pointer-events-auto',
               colorMap[toastType],
@@ -218,11 +388,21 @@ export function ToastContainer() {
           >
             <ToastExpiryTimer id={item.id} duration={duration} onExpire={removeToast} />
             <Icon size={16} className={cn('shrink-0', iconColorMap[toastType])} aria-hidden="true" />
-            <SdkToastTitle
-              render={<p />}
-              aria-hidden={suppressedAnnouncementIds.has(item.id) ? 'true' : undefined}
-              className="m-0 flex-1 text-xs font-medium"
-            />
+            {isSuppressed ? (
+              <>
+                <SdkToastTitle render={<span />} style={{ display: 'none' }}>
+                  {''}
+                </SdkToastTitle>
+                <p id={titleId} className="m-0 flex-1 text-xs font-medium">
+                  {item.title}
+                </p>
+              </>
+            ) : (
+              <SdkToastTitle
+                render={<p />}
+                className="m-0 flex-1 text-xs font-medium"
+              />
+            )}
             <SdkToastClose
               aria-label="Dismiss notification"
               onMouseDown={(e) => e.preventDefault()}
