@@ -416,52 +416,49 @@ export async function clickLink(page: Page, name: string): Promise<void> {
 // Toast / Notification Helpers
 // ──────────────────────────────────────────
 
-export async function waitForToast(page: Page, textPattern?: string | RegExp): Promise<void> {
-  // App uses custom Zustand toast system with role="alert" in a fixed-position container
-  const toastSelector = '[role="alert"]'
-  const toast = textPattern
-    ? page.locator(toastSelector).filter({
-        hasText: typeof textPattern === 'string' ? textPattern : undefined,
-      })
-    : page.locator(toastSelector)
+type ToastType = 'success' | 'error' | 'warning' | 'info'
 
-  await toast.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {
-    // Toast might have auto-dismissed already — not a hard failure
+function getToastItems(page: Page, type?: ToastType) {
+  const selector = type ? `[data-slot="toast"][data-type="${type}"]` : '[data-slot="toast"]'
+  return page.getByRole('region', { name: 'Notifications' }).locator(selector)
+}
+
+export async function waitForToast(page: Page, textPattern?: string | RegExp): Promise<void> {
+  // App uses ui-sdk ToastRegion ("Notifications") backed by the Zustand toast store
+  const toasts = getToastItems(page)
+
+  if (textPattern !== undefined) {
+    await expect(toasts.filter({ hasText: textPattern }).first()).toBeVisible({ timeout: 10_000 })
+    return
+  }
+
+  await toasts.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {
+    // Optional wait without expected text; cleanup stays separate in dismissAllToasts
   })
 }
 
-export async function expectToastSuccess(page: Page): Promise<void> {
-  await waitForToast(page)
-  // Dismiss any visible toast alerts by clicking their close (X) button
-  const toasts = page.locator('[role="alert"]')
-  const count = await toasts.count()
-  for (let i = 0; i < count; i++) {
-    try {
-      const t = toasts.nth(i)
-      if (await t.isVisible()) {
-        const closeBtn = t.locator('button').first()
-        if (await closeBtn.isVisible({ timeout: 300 }).catch(() => false)) {
-          await closeBtn.click().catch(() => {})
-        }
-      }
-    } catch { /* toast may have auto-dismissed */ }
-  }
-  // Brief wait for toast removal animation
-  await page.waitForTimeout(500)
+export async function expectToastSuccess(page: Page, text?: string | RegExp): Promise<void> {
+  const successToasts = getToastItems(page, 'success')
+  const target = text !== undefined ? successToasts.filter({ hasText: text }) : successToasts
+  await expect(target.first()).toBeVisible({ timeout: 10_000 })
+  // Clear every visible toast, as the old helper did, so a later check must be
+  // met by a new toast and cannot reuse this action's one.
+  await dismissAllToasts(page)
+  await expect(successToasts).toHaveCount(0, { timeout: 5_000 })
 }
 
 /**
- * Dismiss all currently visible toasts.
+ * Best-effort dismissal for currently visible toasts (optionally filtered by type).
  * Call before interacting with buttons that might be occluded.
  */
-export async function dismissAllToasts(page: Page): Promise<void> {
-  const toasts = page.locator('[role="alert"]')
+export async function dismissAllToasts(page: Page, type?: ToastType): Promise<void> {
+  const toasts = getToastItems(page, type)
   const count = await toasts.count()
-  for (let i = 0; i < count; i++) {
+  for (let i = count - 1; i >= 0; i--) {
     try {
       const t = toasts.nth(i)
       if (await t.isVisible()) {
-        const closeBtn = t.locator('button').first()
+        const closeBtn = t.getByRole('button', { name: 'Dismiss notification' })
         if (await closeBtn.isVisible({ timeout: 200 }).catch(() => false)) {
           await closeBtn.click().catch(() => {})
         }

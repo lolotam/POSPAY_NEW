@@ -1,7 +1,16 @@
 'use client'
 
 import * as React from 'react'
-import { useEffect, useRef, useCallback } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import {
+  Dialog as SdkDialog,
+  DialogBackdrop as SdkDialogBackdrop,
+  DialogClose as SdkDialogClose,
+  DialogContent as SdkDialogContent,
+  DialogDescription as SdkDialogDescription,
+  DialogTitle as SdkDialogTitle,
+} from '@ui-sdk/react/dialog'
+import { Button as SdkButton } from '@ui-sdk/react/button'
 import {
   AlertTriangle,
   CheckCircle,
@@ -49,6 +58,116 @@ const variantConfig = {
 }
 
 // ============================================
+// SHARED DIALOG FOCUS LIFECYCLE
+// ============================================
+
+/**
+ * Manages opener focus capture and initial/final focus resolution for
+ * controlled Dialog overlays without delayed focus timers.
+ */
+function useDialogLifecycle(
+  isOpen: boolean,
+  initialFocusRef?: React.RefObject<HTMLElement | null>,
+) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
+
+  const [prevOpen, setPrevOpen] = useState(isOpen)
+  const [preserveInitialFocus, setPreserveInitialFocus] = useState(false)
+
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen)
+    if (!isOpen) {
+      setPreserveInitialFocus(false)
+    }
+  }
+
+  // Capture the active opener before React's commit phase runs child autoFocus.
+  useInsertionEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !contentRef.current?.contains(active)
+      ) {
+        openerRef.current = active
+      } else {
+        openerRef.current = null
+      }
+    }
+    wasOpenRef.current = isOpen
+  }, [isOpen])
+
+  // Preserve React commit-phase autoFocus without letting ui-sdk select() typed text.
+  const setContentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      contentRef.current = el
+      if (!el || !isOpen || initialFocusRef) return
+      const active = el.ownerDocument.activeElement
+      if (active instanceof HTMLElement && active !== el && el.contains(active)) {
+        setPreserveInitialFocus(true)
+      }
+    },
+    [isOpen, initialFocusRef],
+  )
+
+  useEffect(() => {
+    if (!isOpen) {
+      openerRef.current = null
+    }
+  }, [isOpen])
+
+  const resolveInitialFocus = useCallback((): HTMLElement | undefined => {
+    const content = contentRef.current
+    if (!content) return undefined
+
+    if (initialFocusRef) {
+      const target = initialFocusRef.current
+      if (target && !target.hasAttribute('disabled')) {
+        return target
+      }
+      return content
+    }
+
+    // Honour explicit DOM autofocus attributes first.
+    const domAutoFocus = content.querySelector<HTMLElement>('[autofocus], [data-autofocus]')
+    if (domAutoFocus) {
+      return domAutoFocus
+    }
+
+    // Preserve a child focused by React's commit-phase autoFocus.
+    const active = content.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== content && content.contains(active)) {
+      return active
+    }
+
+    const focusableElements = content.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )
+    for (const element of focusableElements) {
+      if (!element.hasAttribute('aria-hidden')) {
+        return element
+      }
+    }
+
+    return content
+  }, [initialFocusRef])
+
+  const resolveFinalFocus = useCallback((): HTMLElement | undefined => {
+    const opener = openerRef.current
+    return opener && opener.isConnected ? opener : undefined
+  }, [])
+
+  return {
+    setContentRef,
+    initialFocus: preserveInitialFocus ? ('none' as const) : resolveInitialFocus,
+    resolveFinalFocus,
+  }
+}
+
+// ============================================
 // BASE DIALOG COMPONENT
 // ============================================
 
@@ -65,7 +184,12 @@ export interface DialogProps {
   className?: string
 }
 
-export function Dialog({
+interface InternalDialogProps extends DialogProps {
+  initialFocusRef?: React.RefObject<HTMLElement | null>
+  preventClose?: boolean
+}
+
+function DialogBase({
   isOpen,
   onClose,
   title,
@@ -76,99 +200,68 @@ export function Dialog({
   closeOnBackdrop = true,
   closeOnEscape = true,
   className,
-}: DialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null)
-
-  // Lock body scroll when open
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = 'unset'
-    }
-    return () => {
-      document.body.style.overflow = 'unset'
-    }
-  }, [isOpen])
-
-  // Handle escape key
-  useEffect(() => {
-    if (!closeOnEscape) return
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape)
-    }
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [isOpen, onClose, closeOnEscape])
-
-  // Focus trap
-  useEffect(() => {
-    if (isOpen && dialogRef.current) {
-      const focusableElements = dialogRef.current.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
-      if (focusableElements.length > 0) {
-        focusableElements[0].focus()
-      }
-    }
-  }, [isOpen])
-
-  if (!isOpen) return null
+  initialFocusRef,
+  preventClose = false,
+}: InternalDialogProps) {
+  const { setContentRef, initialFocus, resolveFinalFocus } = useDialogLifecycle(
+    isOpen,
+    initialFocusRef,
+  )
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={title ? 'dialog-title' : undefined}
-      aria-describedby={description ? 'dialog-description' : undefined}
+    <SdkDialog
+      open={isOpen}
+      modal
+      closeOnOutsidePress={closeOnBackdrop}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (preventClose) {
+            details.cancel()
+            return
+          }
+          if (details.reason === 'swipe' || details.reason === 'back') {
+            details.cancel()
+            return
+          }
+          if (details.reason === 'outside-press' && !closeOnBackdrop) {
+            details.cancel()
+            return
+          }
+          if (details.reason === 'escape-key' && !closeOnEscape) {
+            details.cancel()
+            return
+          }
+          onClose()
+        }
+      }}
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/50 transition-opacity"
-        onClick={closeOnBackdrop ? onClose : undefined}
-        aria-hidden="true"
-      />
-
-      {/* Dialog panel */}
-      <div
-        ref={dialogRef}
+      <SdkDialogBackdrop className="fixed inset-0 z-50 bg-black/50 transition-opacity" />
+      <SdkDialogContent
+        ref={setContentRef}
+        initialFocus={initialFocus}
+        finalFocus={resolveFinalFocus}
         className={cn(
-          'relative bg-white dark:bg-gray-800 rounded shadow-xl w-full',
-          'transform transition-all',
+          'fixed inset-0 z-50 m-auto h-fit bg-white dark:bg-gray-800 rounded shadow-xl border-0 p-0 gap-0',
+          'w-[calc(100%-2rem)] transform transition-all',
           modalSizes[size],
-          className
+          className,
         )}
       >
         {/* Header */}
         {(title || showCloseButton) && (
           <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
             {title && (
-              <h2
-                id="dialog-title"
-                className="text-base font-semibold text-gray-900 dark:text-white"
-              >
+              <SdkDialogTitle className="m-0 text-base font-semibold text-gray-900 dark:text-white">
                 {title}
-              </h2>
+              </SdkDialogTitle>
             )}
             {showCloseButton && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              <SdkDialogClose
+                className="h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
                 aria-label="Close dialog"
               >
-                <X size={18} />
-              </button>
+                <X size={18} className="size-[18px]" aria-hidden="true" />
+              </SdkDialogClose>
             )}
           </div>
         )}
@@ -176,20 +269,21 @@ export function Dialog({
         {/* Description (if no children) */}
         {description && !children && (
           <div className="px-4 py-3">
-            <p
-              id="dialog-description"
-              className="text-sm text-gray-600 dark:text-gray-300"
-            >
+            <SdkDialogDescription className="m-0 text-sm text-gray-600 dark:text-gray-300">
               {description}
-            </p>
+            </SdkDialogDescription>
           </div>
         )}
 
         {/* Content */}
         {children}
-      </div>
-    </div>
+      </SdkDialogContent>
+    </SdkDialog>
   )
+}
+
+export function Dialog(props: DialogProps) {
+  return <DialogBase {...props} />
 }
 
 // ============================================
@@ -221,7 +315,7 @@ export function DialogFooter({
     <div
       className={cn(
         'flex justify-end gap-2 px-4 py-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 rounded-b-lg',
-        className
+        className,
       )}
     >
       {children}
@@ -266,20 +360,15 @@ export function ConfirmDialog({
   const config = variantConfig[variant]
   const Icon = config.icon
 
-  // Focus cancel button when opened
-  useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => cancelButtonRef.current?.focus(), 0)
-    }
-  }, [isOpen])
-
   return (
-    <Dialog
+    <DialogBase
       isOpen={isOpen}
       onClose={isProcessing ? () => {} : onClose}
       title={title}
       closeOnBackdrop={!isProcessing}
       closeOnEscape={!isProcessing}
+      preventClose={isProcessing}
+      initialFocusRef={cancelButtonRef}
     >
       <DialogContent>
         <div className="flex items-start gap-3">
@@ -287,34 +376,44 @@ export function ConfirmDialog({
             {icon || <Icon size={20} />}
           </div>
           <div className="flex-1 pt-0.5">
-            <p className="text-sm text-gray-700 dark:text-gray-300">{message}</p>
+            <SdkDialogDescription className="m-0 text-sm text-gray-700 dark:text-gray-300">
+              {message}
+            </SdkDialogDescription>
           </div>
         </div>
       </DialogContent>
 
       <DialogFooter>
-        <button
+        <SdkButton
           ref={cancelButtonRef}
           type="button"
-          onClick={onClose}
+          data-pospay-button=""
+          pendingAnnouncement=""
+          onClick={() => {
+            onClose()
+          }}
           disabled={isProcessing}
-          className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="h-auto px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {cancelText}
-        </button>
-        <button
+        </SdkButton>
+        <SdkButton
           type="button"
-          onClick={onConfirm}
+          data-pospay-button=""
+          pendingAnnouncement=""
+          onClick={() => {
+            onConfirm()
+          }}
           disabled={isProcessing}
           className={cn(
-            'px-3 py-1.5 text-sm text-white rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2',
-            config.buttonClass
+            'h-auto border-0 px-3 py-1.5 text-sm text-white rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2',
+            config.buttonClass,
           )}
         >
           {isProcessing ? 'Processing...' : confirmText}
-        </button>
+        </SdkButton>
       </DialogFooter>
-    </Dialog>
+    </DialogBase>
   )
 }
 
@@ -367,22 +466,28 @@ export function AlertDialog({
             {icon || <Icon size={20} />}
           </div>
           <div className="flex-1 pt-0.5">
-            <p className="text-sm text-gray-700 dark:text-gray-300">{message}</p>
+            <SdkDialogDescription className="m-0 text-sm text-gray-700 dark:text-gray-300">
+              {message}
+            </SdkDialogDescription>
           </div>
         </div>
       </DialogContent>
 
       <DialogFooter>
-        <button
+        <SdkButton
           type="button"
-          onClick={onClose}
+          data-pospay-button=""
+          pendingAnnouncement=""
+          onClick={() => {
+            onClose()
+          }}
           className={cn(
-            'px-3 py-1.5 text-sm text-white rounded transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2',
-            config.buttonClass
+            'h-auto border-0 px-3 py-1.5 text-sm text-white rounded transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2',
+            config.buttonClass,
           )}
         >
           {buttonText}
-        </button>
+        </SdkButton>
       </DialogFooter>
     </Dialog>
   )
@@ -426,17 +531,18 @@ export function FormDialog({
       e.preventDefault()
       onSubmit(e)
     },
-    [onSubmit]
+    [onSubmit],
   )
 
   return (
-    <Dialog
+    <DialogBase
       isOpen={isOpen}
       onClose={processing ? () => {} : onClose}
       title={title}
       size={size}
       closeOnBackdrop={!processing}
       closeOnEscape={!processing}
+      preventClose={processing}
       className={className}
     >
       <form onSubmit={handleSubmit}>
@@ -446,25 +552,31 @@ export function FormDialog({
 
         {showFooter && (
           <DialogFooter>
-            <button
+            <SdkButton
               type="button"
-              onClick={onClose}
+              data-pospay-button=""
+              pendingAnnouncement=""
+              onClick={() => {
+                onClose()
+              }}
               disabled={processing}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {cancelText}
-            </button>
-            <button
+            </SdkButton>
+            <SdkButton
               type="submit"
+              data-pospay-button=""
+              pendingAnnouncement=""
               disabled={processing || submitDisabled}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+              className="h-auto border-0 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
             >
               {processing ? 'Saving...' : submitText}
-            </button>
+            </SdkButton>
           </DialogFooter>
         )}
       </form>
-    </Dialog>
+    </DialogBase>
   )
 }
 

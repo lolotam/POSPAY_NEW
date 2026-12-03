@@ -1,8 +1,167 @@
 'use client'
 
-import { useEffect, useRef, useId, useState, useCallback } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
+import {
+  Dialog as SdkDialog,
+  DialogBackdrop as SdkDialogBackdrop,
+  DialogClose as SdkDialogClose,
+  DialogContent as SdkDialogContent,
+  DialogTitle as SdkDialogTitle,
+} from '@ui-sdk/react/dialog'
+import {
+  Drawer as SdkDrawer,
+  DrawerBackdrop as SdkDrawerBackdrop,
+  DrawerClose as SdkDrawerClose,
+  DrawerContent as SdkDrawerContent,
+  DrawerTitle as SdkDrawerTitle,
+} from '@ui-sdk/react/drawer'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+// ============================================
+// SHARED OVERLAY LIFECYCLE
+// ============================================
+
+/**
+ * Manages bounded exit retention, opener focus capture, and initial focus
+ * resolution for controlled Modal and Drawer overlays.
+ */
+function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const autoFocusTargetRef = useRef<HTMLElement | null>(null)
+  const wasOpenForOpenerRef = useRef(false)
+
+  const [prevOpen, setPrevOpen] = useState(isOpen)
+  const [isExiting, setIsExiting] = useState(false)
+  const [preserveInitialFocus, setPreserveInitialFocus] = useState(false)
+
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen)
+    setIsExiting(!isOpen)
+    // A quick reopen during the exit keeps the children and the field that had
+    // focus. ui-sdk would select a filled input it focuses, so it is told to
+    // leave focus alone and the effect below focuses that field without selecting.
+    setPreserveInitialFocus(isOpen && isExiting)
+  }
+
+  // Capture the active opener before React's layout effects run child autoFocus.
+  useInsertionEffect(() => {
+    if (isOpen && !wasOpenForOpenerRef.current) {
+      const active = document.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        !contentRef.current?.contains(active)
+      ) {
+        openerRef.current = active
+      } else {
+        openerRef.current = null
+      }
+    }
+    wasOpenForOpenerRef.current = isOpen
+  }, [isOpen])
+
+  // If React commit-phase autoFocus already focused a child field, tell ui-sdk
+  // initialFocus='none' before its microtask runs so it keeps the user's caret
+  // and selection untouched instead of calling select() on typed text.
+  const setContentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      contentRef.current = el
+      if (!el || !isOpen) return
+      const active = el.ownerDocument.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== el &&
+        active !== closeButtonRef.current &&
+        el.contains(active)
+      ) {
+        autoFocusTargetRef.current = active
+        setPreserveInitialFocus(true)
+      }
+    },
+    [isOpen],
+  )
+
+  useEffect(() => {
+    if (!isOpen || !preserveInitialFocus) return
+    const content = contentRef.current
+    if (!content) return
+    const active = content.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== content && content.contains(active)) return
+    const kept = autoFocusTargetRef.current
+    // Same order as resolveInitialFocus: the kept field, else the X, else the dialog.
+    const target =
+      kept && kept.isConnected && content.contains(kept) ? kept : (closeButtonRef.current ?? content)
+    target.focus({ preventScroll: true })
+  }, [isOpen, preserveInitialFocus])
+
+  useEffect(() => {
+    if (!isOpen && !isExiting) {
+      openerRef.current = null
+      autoFocusTargetRef.current = null
+    }
+  }, [isOpen, isExiting])
+
+  useEffect(() => {
+    if (!isExiting) return
+    const timer = setTimeout(() => {
+      setIsExiting(false)
+    }, exitDelayMs)
+    return () => clearTimeout(timer)
+  }, [isExiting, exitDelayMs])
+
+  const resolveInitialFocus = useCallback((): HTMLElement | undefined => {
+    const content = contentRef.current
+    if (!content) return undefined
+
+    // Honour explicit DOM autofocus attributes first.
+    const domAutoFocus = content.querySelector<HTMLElement>('[autofocus], [data-autofocus]')
+    if (domAutoFocus) {
+      autoFocusTargetRef.current = domAutoFocus
+      return domAutoFocus
+    }
+
+    // React strips the DOM `autofocus` attribute and focuses during commitMount;
+    // preserve that target instead of pulling focus to the header close button.
+    const active = content.ownerDocument.activeElement
+    if (
+      active instanceof HTMLElement &&
+      active !== content &&
+      active !== closeButtonRef.current &&
+      content.contains(active)
+    ) {
+      autoFocusTargetRef.current = active
+      return active
+    }
+
+    // On quick reopen during exit, children stayed mounted so React does not
+    // re-run autoFocus; restore to the originally auto-focused child if intact.
+    if (
+      autoFocusTargetRef.current &&
+      autoFocusTargetRef.current.isConnected &&
+      content.contains(autoFocusTargetRef.current)
+    ) {
+      return autoFocusTargetRef.current
+    }
+
+    return closeButtonRef.current ?? content
+  }, [])
+
+  const resolveFinalFocus = useCallback((): HTMLElement | undefined => {
+    const opener = openerRef.current
+    return opener && opener.isConnected ? opener : undefined
+  }, [])
+
+  return {
+    setContentRef,
+    closeButtonRef,
+    isExiting,
+    initialFocus: preserveInitialFocus ? ('none' as const) : resolveInitialFocus,
+    resolveFinalFocus,
+  }
+}
 
 // ============================================
 // MODAL TYPES
@@ -55,129 +214,74 @@ export function Modal({
   className,
   disableAnimation = false,
 }: ModalProps) {
-  const modalRef = useRef<HTMLDivElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const titleId = useId()
-
-  // Animation states
-  const [isVisible, setIsVisible] = useState(false)
-  const [isAnimating, setIsAnimating] = useState(false)
-
-  // Handle open/close with animation
-  useEffect(() => {
-    if (isOpen) {
-      // Opening
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsVisible(true)
-      document.body.style.overflow = 'hidden'
-      // Trigger animation on next frame
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          setIsAnimating(true)
-        })
-      })
-      // Focus close button after animation
-      setTimeout(() => closeButtonRef.current?.focus(), 150)
-    } else {
-      // Closing
-      setIsAnimating(false)
-      // Wait for animation to complete before hiding
-      const timer = setTimeout(() => {
-        setIsVisible(false)
-        document.body.style.overflow = 'unset'
-      }, disableAnimation ? 0 : 200)
-      return () => clearTimeout(timer)
-    }
-
-    return () => {
-      document.body.style.overflow = 'unset'
-    }
-  }, [isOpen, disableAnimation])
-
-  // Handle escape key
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape)
-    }
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [isOpen, onClose])
-
-  // Handle backdrop click
-  const handleBackdropClick = useCallback((e: React.MouseEvent) => {
-    if (closeOnBackdrop && e.target === e.currentTarget) {
-      onClose()
-    }
-  }, [closeOnBackdrop, onClose])
-
-  // Don't render if not visible
-  if (!isVisible) return null
+  const {
+    setContentRef,
+    closeButtonRef,
+    isExiting,
+    initialFocus,
+    resolveFinalFocus,
+  } = useOverlayLifecycle(isOpen, disableAnimation ? 0 : 200)
 
   return (
-    <div
-      className={cn(
-        'fixed inset-0 z-50 flex items-center justify-center p-4',
-        'transition-opacity duration-200',
-        isAnimating ? 'opacity-100' : 'opacity-0'
-      )}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={handleBackdropClick}
+    <SdkDialog
+      open={isOpen}
+      modal
+      closeOnOutsidePress={closeOnBackdrop}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (details.reason === 'swipe' || details.reason === 'back') {
+            details.cancel()
+            return
+          }
+          if (details.reason === 'outside-press' && !closeOnBackdrop) {
+            details.cancel()
+            return
+          }
+          onClose()
+        }
+      }}
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/50"
-        aria-hidden="true"
-      />
-
-      {/* Modal */}
-      <div
-        ref={modalRef}
+      <SdkDialogBackdrop
         className={cn(
-          'relative bg-white dark:bg-gray-800 rounded-md shadow-xl w-full',
-          'max-h-[90vh] flex flex-col',
-          'transition-all duration-200',
-          isAnimating
-            ? 'opacity-100 translate-y-0'
-            : 'opacity-0 translate-y-4',
-          sizeClasses[size],
-          // Mobile full width with small margins
-          'mx-2 sm:mx-4',
-          className
+          'bg-black/50',
+          !disableAnimation &&
+            'transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0',
         )}
+      />
+      <SdkDialogContent
+        ref={setContentRef}
+        keepMounted={isExiting}
+        initialFocus={initialFocus}
+        finalFocus={resolveFinalFocus}
         onClick={(e) => e.stopPropagation()}
+        className={cn(
+          'fixed inset-0 z-50 m-auto bg-white dark:bg-gray-800 rounded-md shadow-xl border-0 p-0 gap-0 overflow-hidden',
+          'w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] h-fit max-h-[90vh] flex flex-col',
+          !disableAnimation
+            ? 'transition-all duration-200 data-starting-style:opacity-0 data-starting-style:translate-y-4 data-ending-style:opacity-0 data-ending-style:translate-y-4'
+            : 'transition-none',
+          sizeClasses[size],
+          className,
+        )}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <h2
-            id={titleId}
-            className="text-base font-semibold text-gray-900 dark:text-white pr-8"
-          >
+          <SdkDialogTitle className="m-0 text-base font-semibold text-gray-900 dark:text-white pr-8">
             {title}
-          </h2>
+          </SdkDialogTitle>
           {showCloseButton && (
-            <button
+            <SdkDialogClose
               ref={closeButtonRef}
-              onClick={onClose}
-              className="absolute top-3 right-3 p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="absolute top-3 right-3 h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
               aria-label="Close dialog"
             >
-              <X size={18} aria-hidden="true" />
-            </button>
+              <X size={18} className="size-[18px]" aria-hidden="true" />
+            </SdkDialogClose>
           )}
         </div>
 
         {/* Content - scrollable */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
           {children}
         </div>
 
@@ -187,8 +291,8 @@ export function Modal({
             {footer}
           </div>
         )}
-      </div>
-    </div>
+      </SdkDialogContent>
+    </SdkDialog>
   )
 }
 
@@ -269,109 +373,70 @@ export function Drawer({
   footer,
   className,
 }: DrawerProps) {
-  const titleId = useId()
-  const [isVisible, setIsVisible] = useState(false)
-  const [isAnimating, setIsAnimating] = useState(false)
-
-  useEffect(() => {
-    if (isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsVisible(true)
-      document.body.style.overflow = 'hidden'
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          setIsAnimating(true)
-        })
-      })
-    } else {
-      setIsAnimating(false)
-      const timer = setTimeout(() => {
-        setIsVisible(false)
-        document.body.style.overflow = 'unset'
-      }, 200)
-      return () => clearTimeout(timer)
-    }
-
-    return () => {
-      document.body.style.overflow = 'unset'
-    }
-  }, [isOpen])
-
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape)
-    }
-
-    return () => {
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [isOpen, onClose])
-
-  if (!isVisible) return null
+  const {
+    setContentRef,
+    closeButtonRef,
+    isExiting,
+    initialFocus,
+    resolveFinalFocus,
+  } = useOverlayLifecycle(isOpen, 200)
 
   return (
-    <div
-      className={cn(
-        'fixed inset-0 z-50',
-        'transition-opacity duration-200',
-        isAnimating ? 'opacity-100' : 'opacity-0'
-      )}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
+    <SdkDrawer
+      open={isOpen}
+      modal
+      closeOnOutsidePress
+      side={position}
+      onOpenChange={(nextOpen, details) => {
+        if (!nextOpen) {
+          if (details.reason === 'swipe' || details.reason === 'back') {
+            details.cancel()
+            return
+          }
+          onClose()
+        }
+      }}
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/50"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer panel */}
-      <div
+      <SdkDrawerBackdrop className="bg-black/50" />
+      <SdkDrawerContent
+        ref={setContentRef}
+        keepMounted={isExiting}
+        initialFocus={initialFocus}
+        finalFocus={resolveFinalFocus}
         className={cn(
-          'fixed inset-y-0 w-full bg-white dark:bg-gray-800 shadow-xl flex flex-col',
-          'transition-transform duration-200 ease-out',
+          'w-full h-full max-h-none bg-white dark:bg-gray-800 shadow-xl border-0 p-0 gap-0 flex flex-col',
           drawerSizes[size],
-          position === 'left' ? 'left-0' : 'right-0',
-          position === 'left'
-            ? (isAnimating ? 'translate-x-0' : '-translate-x-full')
-            : (isAnimating ? 'translate-x-0' : 'translate-x-full'),
-          className
+          className,
         )}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h2 id={titleId} className="text-base font-semibold text-gray-900 dark:text-white">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
+          <SdkDrawerTitle className="m-0 text-base font-semibold text-gray-900 dark:text-white">
             {title}
-          </h2>
+          </SdkDrawerTitle>
           {showCloseButton && (
-            <button
-              onClick={onClose}
-              className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+            <SdkDrawerClose
+              ref={closeButtonRef}
+              className="h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
               aria-label="Close drawer"
             >
-              <X size={18} />
-            </button>
+              <X size={18} className="size-[18px]" aria-hidden="true" />
+            </SdkDrawerClose>
           )}
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto px-4 py-3">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+          <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
             {footer}
           </div>
         )}
-      </div>
-    </div>
+      </SdkDrawerContent>
+    </SdkDrawer>
   )
 }
