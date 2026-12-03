@@ -11,6 +11,9 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { customerCreditSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
+import { addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET credit history for a customer
 export async function GET(
@@ -94,10 +97,21 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { amount, type, notes, referenceType, referenceId } = parsed.data
 
-    const transactionAmount = amount
-
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+      const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
+      if (!parsedAmount.ok) {
+        return NextResponse.json(
+          { error: `Credit amount is not valid for ${currency}: ${parsedAmount.reason}` },
+          { status: 400 },
+        )
+      }
+      const transactionAmountStr = parsedAmount.value
+      const absAmountStr = transactionAmountStr.startsWith('-')
+        ? transactionAmountStr.slice(1)
+        : transactionAmountStr
+
       // Create transaction with row-level locking to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock customer row and get current balance (RLS scopes to tenant)
@@ -111,26 +125,26 @@ export async function POST(
           throw new Error('Customer not found')
         }
 
-        const currentBalance = parseFloat(customer.balance)
+        const currentBalanceStr = roundMoney(customer.balance || '0', currency)
 
         // Calculate new balance based on type (using locked row's balance)
-        let newBalance: number
+        let newBalanceStr: string
         if (type === 'add' || type === 'refund' || type === 'overpayment') {
-          newBalance = currentBalance + Math.abs(transactionAmount)
+          newBalanceStr = addMoney(currentBalanceStr, absAmountStr, currency)
         } else if (type === 'use') {
-          if (Math.abs(transactionAmount) > currentBalance) {
+          if (compareMoney(absAmountStr, currentBalanceStr, currency) > 0) {
             throw new Error('Insufficient credit balance')
           }
-          newBalance = currentBalance - Math.abs(transactionAmount)
+          newBalanceStr = subMoney(currentBalanceStr, absAmountStr, currency)
         } else {
           // type === 'adjustment'
-          newBalance = currentBalance + transactionAmount // Can be positive or negative
+          newBalanceStr = addMoney(currentBalanceStr, transactionAmountStr, currency)
         }
 
         // Update customer balance
         await tx.update(customers)
           .set({
-            balance: String(newBalance),
+            balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(customers.id, customerId))
@@ -140,8 +154,8 @@ export async function POST(
           tenantId: session!.user.tenantId,
           customerId,
           type,
-          amount: String(Math.abs(transactionAmount)),
-          balanceAfter: String(newBalance),
+          amount: toDbAmount(absAmountStr, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
           referenceType,
           referenceId: referenceId || null,
           notes: notes || null,
@@ -154,14 +168,14 @@ export async function POST(
             transactionId: transaction.id,
             customerId,
             type: type as 'add' | 'refund' | 'overpayment' | 'use' | 'adjustment',
-            amount: transactionAmount,
+            amount: Number(transactionAmountStr),
             notes: notes || undefined,
           })
         } catch (glErr) {
           console.warn('[GL] Failed to post customer credit GL entry:', glErr)
         }
 
-        return { transaction, newBalance }
+        return { transaction, newBalance: newBalanceStr }
       })
 
       // Broadcast the change
@@ -169,7 +183,7 @@ export async function POST(
 
       return NextResponse.json({
         transaction: result.transaction,
-        newBalance: String(result.newBalance),
+        newBalance: result.newBalance,
       })
     })
   } catch (error) {

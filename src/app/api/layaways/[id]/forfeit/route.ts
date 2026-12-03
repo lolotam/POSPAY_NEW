@@ -3,7 +3,9 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { layaways, customers, customerCreditTransactions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, parseMoneyInput, percentOf, subMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postLayawayForfeitToGL } from '@/lib/accounting/auto-post'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -13,6 +15,16 @@ import { validateBody } from '@/lib/validation'
 import { layawayForfeitSchema } from '@/lib/validation/schemas/layaways'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // POST forfeit a layaway (customer doesn't complete)
 export async function POST(
@@ -58,37 +70,44 @@ export async function POST(
       }
     }
 
-    const paidAmount = parseCurrency(layaway.paidAmount)
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-    // Calculate refund amount
-    let calculatedRefund = 0
+    const paidAmount = moneyText(layaway.paidAmount, currency)
+
+    // Calculate refund amount. The refund percentage is a percentage, not money.
+    let calculatedRefund = '0'
     if (refundAmount !== undefined && refundAmount !== null) {
       // Use direct refund amount if provided
-      calculatedRefund = roundCurrency(refundAmount)
+      const refundError = moneyError('Refund amount', refundAmount, currency)
+      if (refundError) {
+        return { error: NextResponse.json({ error: refundError }, { status: 400 }) }
+      }
+      calculatedRefund = moneyText(refundAmount, currency)
     } else if (refundPercentage > 0) {
       // Calculate from percentage
-      calculatedRefund = roundCurrency(paidAmount * (refundPercentage / 100))
+      calculatedRefund = percentOf(paidAmount, refundPercentage, currency)
     }
 
     // Validate refund amount
-    if (calculatedRefund < 0) {
+    if (compareMoney(calculatedRefund, '0', currency) < 0) {
       return {
         error: NextResponse.json({ error: 'Refund amount cannot be negative' }, { status: 400 })
       }
     }
-    if (calculatedRefund > paidAmount) {
+    if (compareMoney(calculatedRefund, paidAmount, currency) > 0) {
       return {
         error: NextResponse.json({
-          error: `Refund amount cannot exceed paid amount (${paidAmount.toFixed(2)})`
+          error: `Refund amount cannot exceed paid amount (${moneyText(paidAmount, currency)})`
         }, { status: 400 })
       }
     }
 
-    const forfeitedAmount = roundCurrency(paidAmount - calculatedRefund)
+    const forfeitedAmount = subMoney(paidAmount, calculatedRefund, currency)
 
     // Handle refund if customer exists and refund is requested
     let refundProcessed = false
-    if (calculatedRefund > 0 && layaway.customerId && refundToCredit) {
+    if (compareMoney(calculatedRefund, '0', currency) > 0 && layaway.customerId && refundToCredit) {
       // Lock customer row and update credit balance
       const [customer] = await tx
         .select()
@@ -97,15 +116,15 @@ export async function POST(
         .for('update')
 
       if (customer) {
-        const newBalance = roundCurrency(parseCurrency(customer.balance) + calculatedRefund)
+        const newBalance = addMoney(customer.balance, calculatedRefund, currency)
 
         // Create credit transaction
         await tx.insert(customerCreditTransactions).values({
           tenantId: session.user.tenantId,
           customerId: layaway.customerId,
           type: 'refund',
-          amount: calculatedRefund.toString(),
-          balanceAfter: newBalance.toString(),
+          amount: toDbAmount(calculatedRefund, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
           referenceType: 'layaway',
           referenceId: layaway.id,
           notes: `Refund from forfeited layaway ${layaway.layawayNo}${reason ? ` - ${reason}` : ''}`,
@@ -115,7 +134,7 @@ export async function POST(
         // Update customer balance
         await tx.update(customers)
           .set({
-            balance: newBalance.toString(),
+            balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(customers.id, layaway.customerId))
@@ -132,11 +151,11 @@ export async function POST(
     }
 
     // Post GL for the forfeited portion (Dr Advance Received, Cr Revenue)
-    if (forfeitedAmount > 0) {
+    if (compareMoney(forfeitedAmount, '0', currency) > 0) {
       await postLayawayForfeitToGL(tx, session.user.tenantId, {
         layawayId: id,
         layawayNo: layaway.layawayNo,
-        forfeitedAmount,
+        forfeitedAmount: moneyNumber(forfeitedAmount, currency),
         customerId: layaway.customerId || '',
       })
     }
@@ -145,7 +164,7 @@ export async function POST(
     await tx.update(layaways)
       .set({
         status: 'forfeited',
-        cancellationReason: reason || `Forfeited. Paid: ${paidAmount.toFixed(2)}, Refunded: ${calculatedRefund.toFixed(2)}, Forfeited: ${forfeitedAmount.toFixed(2)}`,
+        cancellationReason: reason || `Forfeited. Paid: ${moneyText(paidAmount, currency)}, Refunded: ${moneyText(calculatedRefund, currency)}, Forfeited: ${moneyText(forfeitedAmount, currency)}`,
         cancelledAt: new Date(),
         updatedAt: new Date(),
       })
@@ -159,9 +178,9 @@ export async function POST(
           status: 'forfeited',
         },
         summary: {
-          totalPaid: paidAmount.toFixed(2),
-          refundAmount: calculatedRefund.toFixed(2),
-          forfeitedAmount: forfeitedAmount.toFixed(2),
+          totalPaid: moneyText(paidAmount, currency),
+          refundAmount: moneyText(calculatedRefund, currency),
+          forfeitedAmount: moneyText(forfeitedAmount, currency),
           refundProcessed,
           refundToCredit: refundProcessed,
         },

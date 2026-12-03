@@ -10,6 +10,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { myAdvancesListSchema, createMyAdvanceSchema } from '@/lib/validation/schemas/hr'
+import { mulDivMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET current user's advances
 export async function GET(request: NextRequest) {
@@ -75,6 +78,7 @@ export async function POST(request: NextRequest) {
     const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Find own employee profile
       const profile = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.userId, session.user.id),
@@ -84,7 +88,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'No employee profile found for your account' }, { status: 404 })
       }
 
-      const installmentAmount = Math.round((requestedAmount / recoveryInstallments) * 100) / 100
+      const requestedText = toAmountText(requestedAmount)
+      const installmentAmount = mulDivMoney(requestedText, '1', String(recoveryInstallments), currency)
 
       // withTenant already runs in a transaction, so the advisory lock lasts until the insert commits
       const advanceNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.employeeAdvance)
@@ -97,11 +102,11 @@ export async function POST(request: NextRequest) {
           employeeProfileId: profile.id,
           userId: session.user.id,
           employeeName: session.user.name || 'Unknown',
-          requestedAmount: String(requestedAmount),
-          balanceAmount: '0',
+          requestedAmount: toDbAmount(requestedText, currency, { integerDigits: 11 }),
+          balanceAmount: toDbAmount('0', currency, { integerDigits: 11 }),
           recoveryMethod,
           recoveryInstallments,
-          recoveryAmountPerInstallment: String(installmentAmount),
+          recoveryAmountPerInstallment: toDbAmount(installmentAmount, currency, { integerDigits: 11 }),
           purpose: purpose || null,
           reason: reason || null,
           status: 'pending_approval',

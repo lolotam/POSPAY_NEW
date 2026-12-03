@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { getStockBalance } from '@/lib/reports/inventory'
 
 export async function GET(request: NextRequest) {
@@ -21,7 +22,8 @@ export async function GET(request: NextRequest) {
   const belowReorder = belowReorderParam === 'true' ? true : undefined
 
   const result = await withTenant(tenantId, async (db) => {
-    return getStockBalance(db, tenantId, { categoryId, belowReorder })
+    const currency = await getTenantCurrency(db, tenantId)
+    return getStockBalance(db, tenantId, { categoryId, belowReorder }, currency)
   })
 
   return NextResponse.json(result)

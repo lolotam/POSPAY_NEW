@@ -7,8 +7,9 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { logError } from '@/lib/ai/error-logger'
@@ -305,6 +306,19 @@ export async function POST(request: NextRequest) {
 
       // Calculate totals from services and parts
       const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the rates are checked against it: a third decimal
+      // is refused for a two-decimal currency and accepted for a three-decimal one.
+      for (const service of services) {
+        const parsed = parseMoneyInput(toAmountText(service.rate), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `Rate is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+      }
+
       const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
@@ -340,7 +354,7 @@ export async function POST(request: NextRequest) {
             serviceTypeId: s.serviceTypeId || null,
             description: s.description || null,
             hours: String(s.hours),
-            rate: String(s.rate),
+            rate: toDbAmount(s.rate, currency, { integerDigits: 11 }),
             amount: toDbAmount(mulMoney(s.hours, s.rate, currency), currency, { integerDigits: 11 }),
           }))
         )

@@ -8,10 +8,14 @@ import { postPurchaseToGL, postVoidToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { parseSerialNumberInput, checkDuplicateSerials } from '@/lib/inventory/serial-numbers'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { addMoney, compareMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET single purchase with items
 export async function GET(
@@ -144,6 +148,9 @@ export async function PUT(
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
 
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+
       // Get current purchase with lock to prevent concurrent cancellation (RLS filters by tenant)
       const [currentPurchase] = await tx
         .select()
@@ -179,8 +186,8 @@ export async function PUT(
       }
 
       // Reverse supplier balance with audit trail (only if invoice was submitted - draft never updated balance)
-      const unpaidAmount = Math.round((parseFloat(currentPurchase.total) - parseFloat(currentPurchase.paidAmount)) * 100) / 100
-      if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && unpaidAmount > 0) {
+      const unpaidStr = subMoney(currentPurchase.total, currentPurchase.paidAmount, currency)
+      if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && compareMoney(unpaidStr, '0', currency) > 0) {
         // Get current supplier balance BEFORE update
         const [currentSupplier] = await tx
           .select({ balance: suppliers.balance })
@@ -188,11 +195,11 @@ export async function PUT(
           .where(eq(suppliers.id, currentPurchase.supplierId))
           .for('update')
 
-        const previousBalance = parseFloat(currentSupplier?.balance || '0')
-        const newBalance = Math.round((previousBalance - unpaidAmount) * 100) / 100
+        const previousBalanceStr = currentSupplier?.balance || '0'
+        const newBalanceStr = subMoney(previousBalanceStr, unpaidStr, currency)
 
         await tx.update(suppliers)
-          .set({ balance: newBalance.toString() })
+          .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
           .where(eq(suppliers.id, currentPurchase.supplierId))
 
         // Create audit record
@@ -200,9 +207,9 @@ export async function PUT(
           tenantId: session.user.tenantId,
           supplierId: currentPurchase.supplierId,
           type: 'cancel',
-          amount: (-unpaidAmount).toString(),
-          previousBalance: previousBalance.toString(),
-          newBalance: newBalance.toString(),
+          amount: toDbAmount(subMoney('0', unpaidStr, currency), currency, { integerDigits: 11 }),
+          previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
+          newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
           referenceType: 'purchase',
           referenceId: currentPurchase.id,
           notes: `Purchase ${currentPurchase.purchaseNo} cancelled - unpaid balance reversed`,
@@ -279,7 +286,7 @@ export async function PUT(
               let reversedCost: number
               if (newStockAfterReversal > 0) {
                 reversedCost = Math.max(0,
-                  Math.round(((currentCost * currentStockBeforeReversal) - (purchasePrice * qty)) / newStockAfterReversal * 100) / 100
+                  moneyNumber(((currentCost * currentStockBeforeReversal) - (purchasePrice * qty)) / newStockAfterReversal, currency)
                 )
               } else {
                 reversedCost = 0
@@ -335,7 +342,7 @@ export async function PUT(
           .from(purchaseItems)
           .where(eq(purchaseItems.purchaseId, id))
 
-        // Build a map of itemId → total invoice qty to reverse
+        // Build a map of itemId Ã¢â€ â€™ total invoice qty to reverse
         const reverseMap = new Map<string, number>()
         for (const ii of invoiceItemsList) {
           if (ii.itemId) {
@@ -436,13 +443,16 @@ export async function PUT(
     return NextResponse.json(result.data)
   }
 
-  // Handle submit (draft → pending): update supplier balance + stock
+  // Handle submit (draft Ã¢â€ â€™ pending): update supplier balance + stock
   if (status === 'pending') {
     let result
     try {
       result = await withAuthTenantTransaction(async (session, tx) => {
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
+
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
 
       // Pre-validate accounting config before GL posting
       const acctError = await requireAccountingConfig(null, session.user.tenantId, 'purchase')
@@ -497,15 +507,17 @@ export async function PUT(
         purchaseTaxBreakdown = taxResult.taxBreakdown
       } else {
         // Manual flat tax fallback
-        subtotal = 0
-        taxAmount = 0
-        for (const item of purchaseItemsList) {
-          subtotal += parseFloat(item.quantity) * parseFloat(item.unitPrice)
-          taxAmount += parseFloat(item.tax)
-        }
-        subtotal = Math.round(subtotal * 100) / 100
-        taxAmount = Math.round(taxAmount * 100) / 100
-        total = Math.round((subtotal + taxAmount) * 100) / 100
+        const subtotalStr = sumMoney(
+          purchaseItemsList.map((item) => mulMoney(item.unitPrice, item.quantity, currency)),
+          currency,
+        )
+        const taxStr = sumMoney(
+          purchaseItemsList.map((item) => moneyText(item.tax, currency)),
+          currency,
+        )
+        subtotal = Number(subtotalStr)
+        taxAmount = Number(taxStr)
+        total = Number(addMoney(subtotalStr, taxStr, currency))
       }
 
       // Update supplier balance with audit trail (increase what we owe them)
@@ -517,11 +529,12 @@ export async function PUT(
           .where(eq(suppliers.id, currentPurchase.supplierId))
           .for('update')
 
-        const previousBalance = parseFloat(currentSupplier?.balance || '0')
-        const newBalance = Math.round((previousBalance + total) * 100) / 100
+        const previousBalanceStr = currentSupplier?.balance || '0'
+        const totalStr = moneyText(total, currency)
+        const newBalanceStr = addMoney(previousBalanceStr, totalStr, currency)
 
         await tx.update(suppliers)
-          .set({ balance: newBalance.toString() })
+          .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
           .where(eq(suppliers.id, currentPurchase.supplierId))
 
         // Create audit record
@@ -529,9 +542,9 @@ export async function PUT(
           tenantId: session.user.tenantId,
           supplierId: currentPurchase.supplierId,
           type: 'purchase',
-          amount: total.toString(),
-          previousBalance: previousBalance.toString(),
-          newBalance: newBalance.toString(),
+          amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
+          previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
+          newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
           referenceType: 'purchase',
           referenceId: currentPurchase.id,
           notes: `Purchase ${currentPurchase.purchaseNo} submitted`,
@@ -647,9 +660,9 @@ export async function PUT(
               const oldStock = existingStock ? parseFloat(existingStock.currentStock) : 0
               // Weighted average: (oldCost * oldStock + newCost * newQty) / (oldStock + newQty)
               const totalStock = oldStock + qty
-              const totalValue = Math.round(((oldCostPrice * oldStock) + (newPurchasePrice * qty)) * 100) / 100
+              const totalValue = moneyNumber(((oldCostPrice * oldStock) + (newPurchasePrice * qty)), currency)
               const weightedAvgCost = totalStock > 0
-                ? Math.round(totalValue / totalStock * 100) / 100
+                ? moneyNumber(totalValue / totalStock, currency)
                 : newPurchasePrice
 
               await tx.update(itemsTable)
@@ -714,10 +727,10 @@ export async function PUT(
       const [updated] = await tx.update(purchases)
         .set({
           status: 'pending',
-          subtotal: subtotal.toString(),
-          taxAmount: taxAmount.toString(),
-          taxBreakdown: purchaseTaxBreakdown,
-          total: total.toString(),
+          subtotal: toDbAmount(moneyText(subtotal, currency), currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(moneyText(taxAmount, currency), currency, { integerDigits: 11 }),
+          taxBreakdown: purchaseTaxBreakdown ? toTaxBreakdownJson(purchaseTaxBreakdown) : null,
+          total: toDbAmount(moneyText(total, currency), currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
         .where(eq(purchases.id, id))
@@ -875,6 +888,9 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the number of decimals of every amount.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Get current purchase with lock (RLS filters by tenant)
     const [currentPurchase] = await tx
       .select()
@@ -895,8 +911,7 @@ export async function DELETE(
     }
 
     // Reverse supplier balance with audit trail (only if submitted, not draft)
-    const total = parseFloat(currentPurchase.total)
-    if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && total > 0) {
+    if (currentPurchase.status !== 'draft' && currentPurchase.supplierId && compareMoney(currentPurchase.total, '0', currency) > 0) {
       // Get current supplier balance BEFORE update
       const [currentSupplier] = await tx
         .select({ balance: suppliers.balance })
@@ -904,11 +919,11 @@ export async function DELETE(
         .where(eq(suppliers.id, currentPurchase.supplierId))
         .for('update')
 
-      const previousBalance = parseFloat(currentSupplier?.balance || '0')
-      const newBalance = Math.round((previousBalance - total) * 100) / 100
+      const previousBalanceStr = currentSupplier?.balance || '0'
+      const newBalanceStr = subMoney(previousBalanceStr, currentPurchase.total, currency)
 
       await tx.update(suppliers)
-        .set({ balance: newBalance.toString() })
+        .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
         .where(eq(suppliers.id, currentPurchase.supplierId))
 
       // Create audit record
@@ -916,9 +931,9 @@ export async function DELETE(
         tenantId: session.user.tenantId,
         supplierId: currentPurchase.supplierId,
         type: 'delete',
-        amount: (-total).toString(),
-        previousBalance: previousBalance.toString(),
-        newBalance: newBalance.toString(),
+        amount: toDbAmount(subMoney('0', currentPurchase.total, currency), currency, { integerDigits: 11 }),
+        previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
+        newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
         referenceType: 'purchase',
         referenceId: currentPurchase.id,
         notes: `Purchase ${currentPurchase.purchaseNo} deleted - balance reversed`,

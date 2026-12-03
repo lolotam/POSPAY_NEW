@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { logError } from '@/lib/ai/error-logger'
 import { sql } from 'drizzle-orm'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +30,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Count total vehicle inventory items added in the period (new leads/listings)
       const inventoryResult = await db.execute(sql`
         SELECT COUNT(*) AS count
@@ -71,7 +75,8 @@ export async function GET(request: NextRequest) {
           AND s.is_return = false
       `)
       const totalSales = Number((salesResult.rows || [])[0]?.count) || 0
-      const totalSalesValue = Number((salesResult.rows || [])[0]?.totalValue) || 0
+      // Money: the value of the sold vehicles, at the tenant's currency decimals.
+      const totalSalesValue = moneyNumber(Number((salesResult.rows || [])[0]?.totalValue) || 0, currency)
 
       // Count vehicles currently available (pipeline)
       const availableResult = await db.execute(sql`
@@ -96,7 +101,8 @@ export async function GET(request: NextRequest) {
         { stage: 'Completed Sales', count: totalSales, value: totalSalesValue },
       ]
 
-      // Conversion rates
+      // Conversion rates. Percentages, not money: they keep one decimal and are never
+      // rounded at the currency's decimals.
       const testDriveRate = totalInventoryAdded > 0
         ? ((totalTestDrives / totalInventoryAdded) * 100)
         : 0

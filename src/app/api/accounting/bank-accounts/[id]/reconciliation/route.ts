@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { bankAccounts, bankTransactions } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
+import { addMoney, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -26,6 +28,9 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every amount.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
@@ -50,14 +55,15 @@ export async function GET(
       let unmatchedCount = 0
       let matchedCount = 0
       let reconciledCount = 0
-      let totalStatementDebit = 0
-      let totalStatementCredit = 0
-      let unmatchedDebitTotal = 0
-      let unmatchedCreditTotal = 0
+      // The totals are money: they are added exactly, at the currency's decimals.
+      let totalStatementDebit = '0'
+      let totalStatementCredit = '0'
+      let unmatchedDebitTotal = '0'
+      let unmatchedCreditTotal = '0'
 
       for (const row of statusCounts) {
-        const debit = Number(row.totalDebit)
-        const credit = Number(row.totalCredit)
+        const debit = row.totalDebit
+        const credit = row.totalCredit
 
         if (row.status === 'unmatched') {
           unmatchedCount = row.count
@@ -69,11 +75,11 @@ export async function GET(
           reconciledCount = row.count
         }
 
-        totalStatementDebit += debit
-        totalStatementCredit += credit
+        totalStatementDebit = addMoney(totalStatementDebit, debit, currency)
+        totalStatementCredit = addMoney(totalStatementCredit, credit, currency)
       }
 
-      const statementBalance = String(totalStatementCredit - totalStatementDebit)
+      const statementBalance = subMoney(totalStatementCredit, totalStatementDebit, currency)
 
       return NextResponse.json({
         bankAccountId: id,
@@ -83,8 +89,8 @@ export async function GET(
         matchedCount,
         reconciledCount,
         totalTransactions: unmatchedCount + matchedCount + reconciledCount,
-        unmatchedDebitTotal: String(unmatchedDebitTotal),
-        unmatchedCreditTotal: String(unmatchedCreditTotal),
+        unmatchedDebitTotal,
+        unmatchedCreditTotal,
       })
     })
   } catch (error) {

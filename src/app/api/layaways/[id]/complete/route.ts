@@ -6,8 +6,12 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
-import { parseCurrency, roundCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, mulMoney, subMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { roundDecimalValue } from '@/lib/utils/round'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { authWithCompany } from '@/lib/auth'
@@ -88,6 +92,9 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Layaway not found' }, { status: 404 }) }
     }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     if (layaway.status !== 'active' && layaway.status !== 'fully_paid') {
       return {
         error: NextResponse.json({
@@ -96,12 +103,13 @@ export async function POST(
       }
     }
 
-    // Verify all payments have been made (balance due should be 0 or very close)
-    const balanceDue = parseCurrency(layaway.balanceDue)
-    if (balanceDue > 0.01) {
+    // Verify all payments have been made (balance due should be 0 or very close).
+    // The tolerance is a money amount, not a percentage.
+    const balanceDue = moneyText(layaway.balanceDue, currency)
+    if (compareMoney(balanceDue, '0.01', currency) > 0) {
       return {
         error: NextResponse.json({
-          error: `Layaway has outstanding balance of ${balanceDue.toFixed(2)}. All payments must be made before completing.`
+          error: `Layaway has outstanding balance of ${moneyText(balanceDue, currency)}. All payments must be made before completing.`
         }, { status: 400 })
       }
     }
@@ -212,7 +220,8 @@ export async function POST(
     const insufficientItems: string[] = []
     for (const item of layawayItemsData) {
       if (!item.itemId) continue
-      const quantity = parseCurrency(item.quantity)
+      // A quantity is not money.
+      const quantity = parseFloat(item.quantity)
       const [itemRecord] = await tx
         .select({ id: itemsTable.id, trackStock: itemsTable.trackStock })
         .from(itemsTable)
@@ -249,21 +258,18 @@ export async function POST(
     // Calculate per-item tax using template system for the sale
     const lineItems = layawayItemsData.map(item => ({
       itemId: item.itemId,
-      lineTotal: parseCurrency(item.quantity) * parseCurrency(item.unitPrice),
+      lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
     }))
     const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
 
     // Use template values if available, otherwise use stored layaway values
     const saleTaxBreakdown = taxCalcResult.taxBreakdown
-    const saleSubtotal = (taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
-      ? taxCalcResult.subtotal.toString()
-      : layaway.subtotal
-    const saleTaxAmount = (taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
-      ? taxCalcResult.totalTax.toString()
-      : layaway.taxAmount
-    const saleTotal = (taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
-      ? roundCurrency(taxCalcResult.subtotal + taxCalcResult.totalTax).toString()
-      : layaway.total
+    const hasTemplateTax = !!(taxCalcResult.taxBreakdown && taxCalcResult.taxBreakdown.length > 0)
+    const saleSubtotal = hasTemplateTax ? moneyText(taxCalcResult.subtotal, currency) : moneyText(layaway.subtotal, currency)
+    const saleTaxAmount = hasTemplateTax ? moneyText(taxCalcResult.totalTax, currency) : moneyText(layaway.taxAmount, currency)
+    const saleTotal = hasTemplateTax
+      ? addMoney(taxCalcResult.subtotal, taxCalcResult.totalTax, currency)
+      : moneyText(layaway.total, currency)
 
     // Create sale from layaway
     const saleResult = await tx.insert(sales).values({
@@ -271,11 +277,11 @@ export async function POST(
       invoiceNo,
       customerId: layaway.customerId,
       warehouseId,
-      subtotal: saleSubtotal,
-      taxAmount: saleTaxAmount,
-      taxBreakdown: saleTaxBreakdown,
-      total: saleTotal,
-      paidAmount: layaway.paidAmount, // All paid
+      subtotal: toDbAmount(saleSubtotal, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(saleTaxAmount, currency, { integerDigits: 11 }),
+      taxBreakdown: toTaxBreakdownJson(saleTaxBreakdown ?? null),
+      total: toDbAmount(saleTotal, currency, { integerDigits: 11 }),
+      paidAmount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }), // All paid
       paymentMethod: 'cash', // Mark as completed via layaway
       status: 'completed',
       notes: `Converted from layaway ${layaway.layawayNo}`,
@@ -284,14 +290,18 @@ export async function POST(
     const newSale = (saleResult as typeof sales.$inferSelect[])[0]
 
     // Create sale items and update stock
-    let totalCOGS = 0
+    let totalCOGS = '0'
     for (let idx = 0; idx < layawayItemsData.length; idx++) {
       const item = layawayItemsData[idx]
-      const quantity = parseCurrency(item.quantity)
+      // A quantity is not money.
+      const quantity = parseFloat(item.quantity)
       const perItem = taxCalcResult.perItemTax[idx]
       const itemTaxAmount = perItem ? perItem.taxAmount : 0
-      const itemLineTotal = parseCurrency(item.quantity) * parseCurrency(item.unitPrice)
-      const itemTaxRate = itemLineTotal > 0 ? roundCurrency((itemTaxAmount / itemLineTotal) * 100) : 0
+      const itemLineTotal = mulMoney(item.quantity, item.unitPrice, currency)
+      // The tax rate is a percentage, not money.
+      const itemTaxRate = Number(itemLineTotal) > 0
+        ? roundDecimalValue((itemTaxAmount / Number(itemLineTotal)) * 100, 2)
+        : 0
 
       // Create sale item with per-item tax
       await tx.insert(saleItems).values({
@@ -299,12 +309,12 @@ export async function POST(
         saleId: newSale.id,
         itemId: item.itemId,
         itemName: item.itemName,
-        quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        taxRate: itemTaxRate.toString(),
-        taxAmount: itemTaxAmount.toString(),
-        taxBreakdown: perItem?.taxBreakdown || null,
-        total: item.total,
+        quantity: item.quantity, // A quantity is not money
+        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+        taxRate: String(itemTaxRate),
+        taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
+        taxBreakdown: toTaxBreakdownJson(perItem?.taxBreakdown ?? null),
+        total: toDbAmount(item.total, currency, { integerDigits: 11 }),
       })
 
       // Update stock if item exists and tracks stock
@@ -316,7 +326,7 @@ export async function POST(
 
         // Accumulate COGS from item cost prices
         if (itemRecord?.costPrice) {
-          totalCOGS += roundCurrency(parseCurrency(itemRecord.costPrice) * quantity)
+          totalCOGS = addMoney(totalCOGS, mulMoney(itemRecord.costPrice, quantity, currency), currency)
         }
 
         if (itemRecord?.trackStock) {
@@ -330,8 +340,9 @@ export async function POST(
             ))
             .for('update')
 
-          // Check if sufficient stock exists before deducting
-          const currentStock = existingStock ? parseCurrency(existingStock.currentStock) : 0
+          // Check if sufficient stock exists before deducting.
+          // A stock level is a quantity, not money.
+          const currentStock = existingStock ? parseFloat(existingStock.currentStock) : 0
           if (currentStock < quantity) {
             throw new Error(
               `Insufficient stock for item "${item.itemName}". Available: ${currentStock}, Required: ${quantity}`
@@ -368,7 +379,7 @@ export async function POST(
     await tx.insert(payments).values({
       tenantId: session.user.tenantId,
       saleId: newSale.id,
-      amount: layaway.paidAmount,
+      amount: toDbAmount(layaway.paidAmount, currency, { integerDigits: 11 }),
       method: 'cash', // Summary payment method
       reference: `Layaway payments from ${layaway.layawayNo}`,
       receivedBy: session.user.id,
@@ -380,13 +391,13 @@ export async function POST(
       saleId: newSale.id,
       invoiceNumber: invoiceNo,
       saleDate: new Date().toISOString().split('T')[0],
-      subtotal: parseCurrency(saleSubtotal),
-      tax: parseCurrency(saleTaxAmount),
+      subtotal: moneyNumber(saleSubtotal, currency),
+      tax: moneyNumber(saleTaxAmount, currency),
       discount: 0,
-      total: parseCurrency(saleTotal),
-      amountPaid: parseCurrency(layaway.paidAmount),
+      total: moneyNumber(saleTotal, currency),
+      amountPaid: moneyNumber(layaway.paidAmount, currency),
       creditAmount: 0,
-      costOfGoodsSold: totalCOGS,
+      costOfGoodsSold: moneyNumber(totalCOGS, currency),
       paymentMethod: 'cash',
       customerId: layaway.customerId || null,
       taxBreakdown: saleTaxBreakdownForGL,

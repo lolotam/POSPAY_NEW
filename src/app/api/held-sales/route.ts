@@ -9,6 +9,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { heldSalesListSchema, createHeldSaleSchema } from '@/lib/validation/schemas/held-sales'
+import { toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // Default expiration time in hours
 const DEFAULT_EXPIRATION_HOURS = 24
@@ -79,6 +82,12 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const normalizedCartItems = cartItems.map((item) => ({
+        ...item,
+        unitPrice: moneyText(toAmountText(item.unitPrice), currency),
+        total: moneyText(toAmountText(item.total), currency),
+      }))
       // Variables for denormalized fields
       let resolvedCustomerName = customerName
       let resolvedVehiclePlate = vehiclePlate
@@ -137,8 +146,8 @@ export async function POST(request: NextRequest) {
           customerName: resolvedCustomerName || null,
           vehiclePlate: resolvedVehiclePlate || null,
           vehicleDescription: resolvedVehicleDescription || null,
-          cartItems: cartItems,
-          subtotal: String(subtotal || 0),
+          cartItems: normalizedCartItems,
+          subtotal: toDbAmount(toAmountText(subtotal || 0), currency, { integerDigits: 11 }),
           notes: notes || null,
           heldBy: userId,
           expiresAt: expiresAt,

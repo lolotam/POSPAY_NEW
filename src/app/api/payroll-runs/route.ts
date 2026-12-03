@@ -11,6 +11,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { payrollRunsListSchema, createPayrollRunSchema } from '@/lib/validation/schemas/hr'
+import { addMoney, roundMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function GET(request: NextRequest) {
   try {
@@ -83,6 +86,7 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenantTransaction(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Generate run number
       const monthStr = String(payrollMonth).padStart(2, '0')
       const runNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.payrollRun, `PR-${payrollYear}-${monthStr}-`)
@@ -122,11 +126,11 @@ export async function POST(request: NextRequest) {
       }
 
       // Generate salary slips for each eligible employee
-      let totalGross = 0
-      let totalDed = 0
-      let totalEmployer = 0
-      let totalNet = 0
-      let totalComm = 0
+      let totalGross = roundMoney('0', currency)
+      let totalDed = roundMoney('0', currency)
+      let totalEmployer = roundMoney('0', currency)
+      let totalNet = roundMoney('0', currency)
+      let totalComm = roundMoney('0', currency)
       let slipCount = 0
       const warnings: string[] = []
 
@@ -172,13 +176,13 @@ export async function POST(request: NextRequest) {
               endDate,
               totalWorkingDays: String(totalWorkingDays),
               paymentDays: String(totalWorkingDays),
-              baseSalary: String(computed.baseSalary),
-              grossPay: String(computed.grossPay),
-              totalDeductions: String(computed.totalDeductions),
-              totalEmployerContributions: String(computed.totalEmployerContributions),
-              netPay: String(computed.netPay),
-              commissionAmount: String(computed.commissionAmount),
-              advanceDeduction: String(computed.advanceDeduction),
+              baseSalary: toDbAmount(toAmountText(computed.baseSalary), currency, { integerDigits: 11 }),
+              grossPay: toDbAmount(toAmountText(computed.grossPay), currency, { integerDigits: 11 }),
+              totalDeductions: toDbAmount(toAmountText(computed.totalDeductions), currency, { integerDigits: 11 }),
+              totalEmployerContributions: toDbAmount(toAmountText(computed.totalEmployerContributions), currency, { integerDigits: 11 }),
+              netPay: toDbAmount(toAmountText(computed.netPay), currency, { integerDigits: 11 }),
+              commissionAmount: toDbAmount(toAmountText(computed.commissionAmount), currency, { integerDigits: 11 }),
+              advanceDeduction: toDbAmount(toAmountText(computed.advanceDeduction), currency, { integerDigits: 11 }),
               salaryStructureId: computed.salaryStructureId,
               salaryStructureName: computed.salaryStructureName,
               payrollRunId: run.id,
@@ -197,7 +201,7 @@ export async function POST(request: NextRequest) {
                 componentType: c.componentType,
                 abbreviation: c.abbreviation,
                 formulaUsed: c.formulaUsed,
-                amount: String(c.amount),
+                amount: toDbAmount(toAmountText(c.amount), currency, { integerDigits: 11 }),
                 isStatutory: c.isStatutory,
                 doNotIncludeInTotal: c.doNotIncludeInTotal,
                 isPayableByEmployer: c.isPayableByEmployer,
@@ -206,11 +210,11 @@ export async function POST(request: NextRequest) {
             )
           }
 
-          totalGross += computed.grossPay
-          totalDed += computed.totalDeductions
-          totalEmployer += computed.totalEmployerContributions
-          totalNet += computed.netPay
-          totalComm += computed.commissionAmount
+          totalGross = addMoney(totalGross, toAmountText(computed.grossPay), currency)
+          totalDed = addMoney(totalDed, toAmountText(computed.totalDeductions), currency)
+          totalEmployer = addMoney(totalEmployer, toAmountText(computed.totalEmployerContributions), currency)
+          totalNet = addMoney(totalNet, toAmountText(computed.netPay), currency)
+          totalComm = addMoney(totalComm, toAmountText(computed.commissionAmount), currency)
 
           // Without a structure only commission reaches gross, so tell the caller the slip is probably incomplete
           if (computed.salaryStructureId === null) {
@@ -226,11 +230,11 @@ export async function POST(request: NextRequest) {
         .update(payrollRuns)
         .set({
           totalEmployees: slipCount,
-          totalGrossPay: String(Math.round(totalGross * 100) / 100),
-          totalDeductions: String(Math.round(totalDed * 100) / 100),
-          totalEmployerContributions: String(Math.round(totalEmployer * 100) / 100),
-          totalNetPay: String(Math.round(totalNet * 100) / 100),
-          totalCommissions: String(Math.round(totalComm * 100) / 100),
+          totalGrossPay: toDbAmount(totalGross, currency, { integerDigits: 13 }),
+          totalDeductions: toDbAmount(totalDed, currency, { integerDigits: 13 }),
+          totalEmployerContributions: toDbAmount(totalEmployer, currency, { integerDigits: 13 }),
+          totalNetPay: toDbAmount(totalNet, currency, { integerDigits: 13 }),
+          totalCommissions: toDbAmount(totalComm, currency, { integerDigits: 13 }),
           updatedAt: new Date(),
         })
         .where(eq(payrollRuns.id, run.id))

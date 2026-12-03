@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { recipesListSchema, createRecipeSchema } from '@/lib/validation/schemas/restaurant'
+import { mulMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all recipes for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -25,6 +27,7 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Build where clause (tenantId filter handled by RLS)
       const escaped = search ? escapeLikePattern(search) : ''
       const whereClause = search
@@ -63,18 +66,18 @@ export async function GET(request: NextRequest) {
 
       // Calculate totalCost for each recipe from ingredients
       const recipesWithCost = result.map(recipe => {
-        const totalCost = recipe.ingredients.reduce((sum, ingredient) => {
-          const ingredientCost = parseFloat(ingredient.ingredientItem?.costPrice || '0')
+        const lineCosts = recipe.ingredients.map(ingredient => {
+          const ingredientCost = ingredient.ingredientItem?.costPrice || '0'
           const qty = parseFloat(ingredient.quantity)
           const wastePercent = parseFloat(ingredient.wastePercentage || '0')
           // Adjust quantity for waste: effective qty = qty / (1 - waste%)
           const effectiveQty = wastePercent > 0 ? qty / (1 - wastePercent / 100) : qty
-          return sum + (ingredientCost * effectiveQty)
-        }, 0)
+          return mulMoney(ingredientCost, effectiveQty, currency)
+        })
 
         return {
           ...recipe,
-          totalCost: totalCost.toFixed(2),
+          totalCost: sumMoney(lineCosts, currency),
         }
       })
 

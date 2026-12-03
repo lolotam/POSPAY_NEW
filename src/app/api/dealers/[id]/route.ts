@@ -9,6 +9,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { updateDealerSchema } from '@/lib/validation/schemas/dealership'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 export async function GET(
   request: NextRequest,
@@ -49,12 +52,29 @@ export async function PUT(
     const body = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of the credit limit.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
       const fields = ['name', 'code', 'type', 'contactPerson', 'email', 'phone', 'address',
         'warehouseId', 'territory', 'status', 'contractStartDate', 'contractEndDate', 'notes'] as const
       for (const f of fields) { if ((body as Record<string, unknown>)[f] !== undefined) updateData[f] = (body as Record<string, unknown>)[f] || null }
       if (body.commissionRate !== undefined) updateData.commissionRate = body.commissionRate != null ? String(body.commissionRate) : null
-      if (body.creditLimit !== undefined) updateData.creditLimit = body.creditLimit != null ? String(body.creditLimit) : null
+      if (body.creditLimit !== undefined) {
+        // The currency is known now, so the credit limit is checked against it.
+        if (body.creditLimit == null) {
+          updateData.creditLimit = null
+        } else {
+          const parsed = parseMoneyInput(toAmountText(body.creditLimit), currency)
+          if (!parsed.ok) {
+            return NextResponse.json(
+              { error: `Credit limit is not valid for ${currency}: ${parsed.reason}` },
+              { status: 400 },
+            )
+          }
+          updateData.creditLimit = toDbAmount(parsed.value, currency, { integerDigits: 13 })
+        }
+      }
       if (body.paymentTermDays !== undefined) updateData.paymentTermDays = body.paymentTermDays
       if (body.isActive !== undefined) updateData.isActive = body.isActive
 
@@ -70,6 +90,10 @@ export async function PUT(
     })
   } catch (error) {
     logError('PUT /api/dealers/[id]', error)
+    // A credit limit that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to update dealer' }, { status: 500 })
   }
 }

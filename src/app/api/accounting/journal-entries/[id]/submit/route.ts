@@ -6,6 +6,8 @@ import { journalEntries, journalEntryItems, accountingSettings } from '@/lib/db/
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
@@ -29,6 +31,9 @@ export async function POST(
     const tenantId = session!.user.tenantId
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every amount posted here.
+      const currency = await getTenantCurrency(db, tenantId)
+
       const result = await db.transaction(async (tx) => {
         // Lock journal entry row to prevent double submit
         const [lockedEntry] = await tx.select().from(journalEntries).where(eq(journalEntries.id, id)).for('update')
@@ -49,8 +54,8 @@ export async function POST(
         // Create GL entries
         const glEntryInputs: GLEntryInput[] = entry.items.map(item => ({
           accountId: item.accountId,
-          debit: Number(item.debit || 0),
-          credit: Number(item.credit || 0),
+          debit: moneyNumber(item.debit || '0', currency),
+          credit: moneyNumber(item.credit || '0', currency),
           partyType: item.partyType,
           partyId: item.partyId,
           costCenterId: item.costCenterId,
@@ -64,6 +69,7 @@ export async function POST(
           voucherId: entry.id,
           voucherNumber: entry.entryNumber,
           fiscalYearId: settings?.currentFiscalYearId || null,
+          currency,
           entries: glEntryInputs,
         })
 

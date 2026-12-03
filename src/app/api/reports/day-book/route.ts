@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { glEntries, chartOfAccounts } from '@/lib/db/schema'
 import { eq, and, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,6 +28,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Fetch all GL entries within the date range with account info
       const entries = await db.select({
         id: glEntries.id,
@@ -46,16 +51,17 @@ export async function GET(request: NextRequest) {
         ))
         .orderBy(glEntries.postingDate, glEntries.voucherType, glEntries.createdAt)
 
-      // Calculate totals
-      let totalDebits = 0
-      let totalCredits = 0
+      // Calculate totals. The amounts are money: they are summed exactly and rounded
+      // at the tenant's currency decimals.
+      let totalDebits = '0'
+      let totalCredits = '0'
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data = entries.map((entry: any) => {
         const debit = Number(entry.debit)
         const credit = Number(entry.credit)
-        totalDebits += debit
-        totalCredits += credit
+        totalDebits = addMoney(totalDebits, toAmountText(debit), currency)
+        totalCredits = addMoney(totalCredits, toAmountText(credit), currency)
 
         return {
           id: entry.id,
@@ -64,36 +70,40 @@ export async function GET(request: NextRequest) {
           voucherNumber: entry.voucherNumber || '-',
           accountName: entry.accountName,
           accountNumber: entry.accountNumber,
-          debit: Math.round(debit * 100) / 100,
-          credit: Math.round(credit * 100) / 100,
+          debit: moneyNumber(debit, currency),
+          credit: moneyNumber(credit, currency),
           remarks: entry.remarks || '',
         }
       })
 
       // Group by voucher type for summary
-      const voucherTypeCounts = new Map<string, { count: number; debit: number; credit: number }>()
+      const voucherTypeCounts = new Map<string, { count: number; debit: string; credit: string }>()
       for (const entry of data) {
         const existing = voucherTypeCounts.get(entry.voucherType)
         if (existing) {
           existing.count++
-          existing.debit += entry.debit
-          existing.credit += entry.credit
+          existing.debit = addMoney(existing.debit, toAmountText(entry.debit), currency)
+          existing.credit = addMoney(existing.credit, toAmountText(entry.credit), currency)
         } else {
-          voucherTypeCounts.set(entry.voucherType, { count: 1, debit: entry.debit, credit: entry.credit })
+          voucherTypeCounts.set(entry.voucherType, {
+            count: 1,
+            debit: toAmountText(entry.debit),
+            credit: toAmountText(entry.credit),
+          })
         }
       }
 
       const voucherSummary = Array.from(voucherTypeCounts.entries()).map(([type, info]) => ({
         voucherType: type,
         count: info.count,
-        totalDebit: Math.round(info.debit * 100) / 100,
-        totalCredit: Math.round(info.credit * 100) / 100,
+        totalDebit: moneyNumber(info.debit, currency),
+        totalCredit: moneyNumber(info.credit, currency),
       }))
 
       return NextResponse.json({
         summary: {
-          totalDebits: Math.round(totalDebits * 100) / 100,
-          totalCredits: Math.round(totalCredits * 100) / 100,
+          totalDebits: moneyNumber(totalDebits, currency),
+          totalCredits: moneyNumber(totalCredits, currency),
           transactionCount: data.length,
         },
         voucherSummary,

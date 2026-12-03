@@ -4,7 +4,9 @@ import { layaways, layawayPayments, users } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
@@ -12,6 +14,16 @@ import { validateBody } from '@/lib/validation'
 import { layawayPaymentSchema } from '@/lib/validation/schemas/layaways'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // GET payments for a layaway
 export async function GET(
@@ -119,27 +131,38 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Layaway is not active' }, { status: 400 }) }
     }
 
-    const currentBalanceDue = parseCurrency(layaway.balanceDue)
-    const paymentAmount = roundCurrency(amount)
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-    // Account for floating point precision with small tolerance
-    if (paymentAmount > currentBalanceDue + 0.01) {
+    const amountError = moneyError('Payment amount', amount, currency)
+    if (amountError) {
+      return { error: NextResponse.json({ error: amountError }, { status: 400 }) }
+    }
+
+    const currentBalanceDue = moneyText(layaway.balanceDue, currency)
+    const paymentAmount = moneyText(amount, currency)
+
+    // Account for floating point precision with small tolerance.
+    // The tolerance is a money amount, not a percentage.
+    if (compareMoney(paymentAmount, addMoney(currentBalanceDue, '0.01', currency), currency) > 0) {
       return {
         error: NextResponse.json({
-          error: `Payment amount exceeds remaining balance. Maximum payment: ${currentBalanceDue.toFixed(2)}`
+          error: `Payment amount exceeds remaining balance. Maximum payment: ${moneyText(currentBalanceDue, currency)}`
         }, { status: 400 })
       }
     }
 
     // Clamp to remaining if very close (due to floating point)
-    const effectiveAmount = Math.min(paymentAmount, currentBalanceDue)
+    const effectiveAmount = compareMoney(paymentAmount, currentBalanceDue, currency) > 0
+      ? currentBalanceDue
+      : paymentAmount
     const effectiveMethod = (paymentMethod || 'cash') as 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card'
 
     // Create payment record
     const [payment] = await tx.insert(layawayPayments).values({
       tenantId: session.user.tenantId,
       layawayId: id,
-      amount: effectiveAmount.toString(),
+      amount: toDbAmount(effectiveAmount, currency, { integerDigits: 11 }),
       paymentMethod: effectiveMethod,
       reference: reference || null,
       receivedBy: session.user.id,
@@ -151,7 +174,7 @@ export async function POST(
         layawayId: id,
         layawayNo: layaway.layawayNo,
         paymentDate: new Date().toISOString().split('T')[0],
-        amount: effectiveAmount,
+        amount: moneyNumber(effectiveAmount, currency),
         paymentMethod: effectiveMethod,
         customerId: layaway.customerId,
         costCenterId: null,
@@ -161,18 +184,19 @@ export async function POST(
     }
 
     // Update layaway paidAmount, balanceDue, and status
-    const currentPaid = parseCurrency(layaway.paidAmount)
-    const newPaidAmount = roundCurrency(currentPaid + effectiveAmount)
-    const newBalanceDue = roundCurrency(parseCurrency(layaway.total) - newPaidAmount)
+    const currentPaid = moneyText(layaway.paidAmount, currency)
+    const newPaidAmount = addMoney(currentPaid, effectiveAmount, currency)
+    const newBalanceDue = subMoney(moneyText(layaway.total, currency), newPaidAmount, currency)
 
-    // Check if layaway is fully paid
-    const isFullyPaid = newBalanceDue <= 0.01
+    // Check if layaway is fully paid. The tolerance is a money amount, not a percentage.
+    const isFullyPaid = compareMoney(newBalanceDue, '0.01', currency) <= 0
     const newStatus = isFullyPaid ? 'fully_paid' : 'active'
+    const remainingBalance = compareMoney(newBalanceDue, '0', currency) > 0 ? newBalanceDue : '0'
 
     await tx.update(layaways)
       .set({
-        paidAmount: newPaidAmount.toString(),
-        balanceDue: Math.max(0, newBalanceDue).toString(),
+        paidAmount: toDbAmount(newPaidAmount, currency, { integerDigits: 11 }),
+        balanceDue: toDbAmount(remainingBalance, currency, { integerDigits: 11 }),
         status: newStatus,
         updatedAt: new Date(),
       })
@@ -182,8 +206,8 @@ export async function POST(
       data: {
         payment,
         layawayStatus: newStatus,
-        newPaidAmount: newPaidAmount.toFixed(2),
-        remaining: Math.max(0, newBalanceDue).toFixed(2),
+        newPaidAmount: moneyText(newPaidAmount, currency),
+        remaining: moneyText(remainingBalance, currency),
         autoCompleted: isFullyPaid,
       },
       tenantId: session.user.tenantId,

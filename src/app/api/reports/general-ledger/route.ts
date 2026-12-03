@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { glEntries, chartOfAccounts } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, subMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,6 +39,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get account info
       const [account] = await db.select({
         id: chartOfAccounts.id,
@@ -65,9 +70,9 @@ export async function GET(request: NextRequest) {
           sql`${glEntries.postingDate} < ${fromDate}`,
         ))
 
-      const openingDebit = Number(opening.totalDebit)
-      const openingCredit = Number(opening.totalCredit)
-      const openingBalance = openingDebit - openingCredit
+      const openingDebit = moneyNumber(opening.totalDebit, currency)
+      const openingCredit = moneyNumber(opening.totalCredit, currency)
+      const openingBalance = moneyNumber(subMoney(openingDebit, openingCredit, currency), currency)
 
       // GL entries within the date range
       const entries = await db.select({
@@ -89,33 +94,41 @@ export async function GET(request: NextRequest) {
         ))
         .orderBy(glEntries.postingDate, glEntries.createdAt)
 
-      // Build entries with running balance
-      let runningBalance = openingBalance
-      let totalDebit = 0
-      let totalCredit = 0
+      // Build entries with running balance. The amounts are money: the running
+      // balance and the totals are exact, at the tenant's currency decimals.
+      let runningBalance = toAmountText(openingBalance)
+      let totalDebit = '0'
+      let totalCredit = '0'
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data = entries.map((entry: any) => {
-        const debit = Number(entry.debit)
-        const credit = Number(entry.credit)
-        runningBalance += debit - credit
-        totalDebit += debit
-        totalCredit += credit
+        const debit = moneyNumber(entry.debit, currency)
+        const credit = moneyNumber(entry.credit, currency)
+        runningBalance = subMoney(
+          addMoney(runningBalance, toAmountText(debit), currency),
+          toAmountText(credit),
+          currency,
+        )
+        totalDebit = addMoney(totalDebit, toAmountText(debit), currency)
+        totalCredit = addMoney(totalCredit, toAmountText(credit), currency)
 
         return {
           id: entry.id,
           postingDate: entry.postingDate,
           voucherType: entry.voucherType,
           voucherNumber: entry.voucherNumber || '-',
-          debit: Math.round(debit * 100) / 100,
-          credit: Math.round(credit * 100) / 100,
-          balance: Math.round(runningBalance * 100) / 100,
+          debit,
+          credit,
+          balance: moneyNumber(runningBalance, currency),
           remarks: entry.remarks || '',
           partyType: entry.partyType || '',
         }
       })
 
-      const closingBalance = openingBalance + totalDebit - totalCredit
+      const closingBalance = moneyNumber(
+        subMoney(addMoney(openingBalance, totalDebit, currency), totalCredit, currency),
+        currency,
+      )
 
       return NextResponse.json({
         account: {
@@ -125,10 +138,10 @@ export async function GET(request: NextRequest) {
           rootType: account.rootType,
         },
         summary: {
-          openingBalance: Math.round(openingBalance * 100) / 100,
-          totalDebit: Math.round(totalDebit * 100) / 100,
-          totalCredit: Math.round(totalCredit * 100) / 100,
-          closingBalance: Math.round(closingBalance * 100) / 100,
+          openingBalance,
+          totalDebit: moneyNumber(totalDebit, currency),
+          totalCredit: moneyNumber(totalCredit, currency),
+          closingBalance,
         },
         data,
       })

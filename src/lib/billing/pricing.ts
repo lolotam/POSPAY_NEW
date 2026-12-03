@@ -2,7 +2,13 @@
  * Grandfather pricing helpers.
  * When a subscriber's locked-in price differs from the current tier price,
  * the subscriber is "grandfathered" — they keep their old price.
+ *
+ * The prices are platform billing money, so they live in the platform billing
+ * currency (owner decision 1.1) and are compared at its decimals.
  */
+
+import { compareMoney, isZeroMoney } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 export function getSubscriptionPrice(
   subscription: { subscribedPriceMonthly?: string | null; subscribedPriceYearly?: string | null },
@@ -37,7 +43,8 @@ export function isFreeSubscription(
 ): boolean {
   if (subscription.status === 'trial') return true
   if (!tier) return false
-  return getSubscriptionPrice(subscription, tier, billingCycle) === 0
+  // The price is money: zero is decided at the currency's decimals.
+  return isZeroMoney(getSubscriptionPrice(subscription, tier, billingCycle), PLATFORM_BILLING_CURRENCY)
 }
 
 export function isGrandfathered(
@@ -45,5 +52,6 @@ export function isGrandfathered(
   tier: { priceMonthly: string | null }
 ): boolean {
   if (!subscription.subscribedPriceMonthly) return false
-  return Number(subscription.subscribedPriceMonthly) !== Number(tier.priceMonthly)
+  // The prices are money: they are compared at the currency's decimals.
+  return compareMoney(subscription.subscribedPriceMonthly, tier.priceMonthly ?? '0', PLATFORM_BILLING_CURRENCY) !== 0
 }

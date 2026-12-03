@@ -9,17 +9,7 @@
 
 import { roundDecimal } from '@/lib/money'
 
-/**
- * The decimal text of a legacy float amount.
- *
- * A number that was computed with floats carries representation noise below the sixth
- * decimal; it is dropped here so the money module can read the amount exactly. An
- * amount that is already text is kept as it is.
- */
-export function toAmountText(value: number | string): string {
-  if (typeof value === 'string') return value
-  return String(Number(value.toFixed(6)))
-}
+export { toAmountText } from './money-values'
 
 /**
  * Rounds a plain decimal to a number of decimals, half away from zero.

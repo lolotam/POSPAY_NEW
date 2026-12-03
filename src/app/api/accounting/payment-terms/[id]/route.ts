@@ -3,6 +3,9 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentTerms } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePaymentTermSchema } from '@/lib/validation/schemas/accounting'
@@ -40,7 +43,25 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (body.dueDateBasedOn !== undefined) updateData.dueDateBasedOn = body.dueDateBasedOn
     if (body.creditDays !== undefined) updateData.creditDays = body.creditDays
     if (body.discountType !== undefined) updateData.discountType = body.discountType || null
-    if (body.discount !== undefined) updateData.discount = body.discount ? String(body.discount) : null
+    if (body.discount !== undefined) {
+      // The discount is a percentage or a money amount; `discountType` says which.
+      // Only the money one is rounded at the currency's decimals.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const discountType = body.discountType !== undefined ? body.discountType : undefined
+      if (body.discount === null || body.discount === '') {
+        updateData.discount = null
+      } else if (discountType === 'fixed') {
+        const parsedDiscount = readMoneyAmount(body.discount, currency)
+        if (parsedDiscount === null) {
+          return NextResponse.json({
+            error: 'The discount must have at most the decimals of the currency',
+          }, { status: 400 })
+        }
+        updateData.discount = toDbAmount(parsedDiscount, currency, { integerDigits: 11 })
+      } else {
+        updateData.discount = body.discount
+      }
+    }
     if (body.discountValidityDays !== undefined) updateData.discountValidityDays = body.discountValidityDays || null
     if (body.description !== undefined) updateData.description = body.description || null
     if (body.isActive !== undefined) updateData.isActive = body.isActive

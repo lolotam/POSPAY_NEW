@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { sql } from 'drizzle-orm'
+import { subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 
 export async function GET() {
   const result = await withAuthTenant(async (session, db) => {
@@ -9,6 +12,8 @@ export async function GET() {
     if (permError) return permError
 
     const tenantId = session.user.tenantId
+    // The currency of the tenant decides the decimals of every amount.
+    const currency = await getTenantCurrency(db, tenantId)
     const checks: {
       name: string
       status: 'pass' | 'warn' | 'fail'
@@ -27,14 +32,21 @@ export async function GET() {
         WHERE tenant_id = ${tenantId}
       `)
       const balanceCheck = (balanceResult as { rows?: Record<string, unknown>[] }).rows?.[0]
-      const imbalance = parseFloat(String(balanceCheck?.imbalance || '0'))
-      const totalDebit = parseFloat(String(balanceCheck?.total_debit || '0'))
-      const totalCredit = parseFloat(String(balanceCheck?.total_credit || '0'))
+      // The imbalance is money: it is compared exactly, at the currency's decimals.
+      const imbalanceText = subMoney(
+        String(balanceCheck?.total_debit || '0'),
+        String(balanceCheck?.total_credit || '0'),
+        currency
+      )
+      const imbalance = moneyNumber(imbalanceText, currency)
+      const totalDebit = moneyNumber(String(balanceCheck?.total_debit || '0'), currency)
+      const totalCredit = moneyNumber(String(balanceCheck?.total_credit || '0'), currency)
+      const balanced = Number(imbalanceText) === 0
 
       checks.push({
         name: 'Debit/Credit Balance',
-        status: Math.abs(imbalance) < 0.01 ? 'pass' : 'fail',
-        message: Math.abs(imbalance) < 0.01
+        status: balanced ? 'pass' : 'fail',
+        message: balanced
           ? `Balanced. Total debits: ${totalDebit.toLocaleString()}, Total credits: ${totalCredit.toLocaleString()}`
           : `IMBALANCED by ${imbalance.toLocaleString()}. Total debits: ${totalDebit.toLocaleString()}, Total credits: ${totalCredit.toLocaleString()}`,
         details: { totalDebit, totalCredit, imbalance },
@@ -57,7 +69,7 @@ export async function GET() {
         LEFT JOIN gl_entries gl ON gl.account_id = coa.id
         WHERE coa.tenant_id = ${tenantId} AND coa.is_group = false
         GROUP BY coa.id, coa.account_number, coa.name, coa.balance
-        HAVING ABS(coa.balance::numeric - (COALESCE(SUM(gl.debit::numeric), 0) - COALESCE(SUM(gl.credit::numeric), 0))) > 0.01
+        HAVING coa.balance::numeric - (COALESCE(SUM(gl.debit::numeric), 0) - COALESCE(SUM(gl.credit::numeric), 0)) <> 0
         ORDER BY ABS(coa.balance::numeric - (COALESCE(SUM(gl.debit::numeric), 0) - COALESCE(SUM(gl.credit::numeric), 0))) DESC
         LIMIT 20
       `)

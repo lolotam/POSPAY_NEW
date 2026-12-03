@@ -4,13 +4,15 @@ import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
 
 // Recalculate and update purchase order totals
-async function recalculateTotals(db: TenantDb, purchaseOrderId: string) {
+async function recalculateTotals(db: TenantDb, purchaseOrderId: string, currency: string) {
   const items = await db
     .select({
       total: purchaseOrderItems.total,
@@ -19,24 +21,18 @@ async function recalculateTotals(db: TenantDb, purchaseOrderId: string) {
     .from(purchaseOrderItems)
     .where(eq(purchaseOrderItems.purchaseOrderId, purchaseOrderId))
 
-  let subtotal = 0
-  let taxAmount = 0
-
-  items.forEach(item => {
-    const itemTotal = parseCurrency(item.total) - parseCurrency(item.tax)
-    subtotal += itemTotal
-    taxAmount += parseCurrency(item.tax)
-  })
-
-  subtotal = roundCurrency(subtotal)
-  taxAmount = roundCurrency(taxAmount)
-  const total = roundCurrency(subtotal + taxAmount)
+  // The totals are exact: the line total is the stored total without its flat tax.
+  const subtotal = sumMoney(
+    items.map(item => subMoney(item.total, item.tax, currency)),
+    currency,
+  )
+  const taxAmount = sumMoney(items.map(item => item.tax), currency)
 
   await db.update(purchaseOrders)
     .set({
-      subtotal: subtotal.toString(),
-      taxAmount: taxAmount.toString(),
-      total: total.toString(),
+      subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+      total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
     .where(eq(purchaseOrders.id, purchaseOrderId))
@@ -58,6 +54,9 @@ export async function PUT(
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
+
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
 
     // Verify purchase order exists and is editable (RLS filters by tenant)
     const [order] = await db
@@ -90,32 +89,37 @@ export async function PUT(
       if (quantity <= 0) {
         return { error: NextResponse.json({ error: 'Quantity must be greater than 0' }, { status: 400 }) }
       }
-      updateData.quantity = quantity.toString()
+      updateData.quantity = quantity.toString() // A quantity is not money
     }
 
     if (unitPrice !== undefined) {
       if (unitPrice < 0) {
         return { error: NextResponse.json({ error: 'Unit price cannot be negative' }, { status: 400 }) }
       }
-      updateData.unitPrice = unitPrice.toString()
+      updateData.unitPrice = toDbAmount(unitPrice, currency, { integerDigits: 11 })
     }
 
     if (tax !== undefined) {
-      updateData.tax = tax.toString()
+      updateData.tax = toDbAmount(tax, currency, { integerDigits: 11 })
     }
 
     // Calculate new total
-    const newQuantity = quantity !== undefined ? quantity : parseCurrency(existingItem.quantity)
-    const newUnitPrice = unitPrice !== undefined ? unitPrice : parseCurrency(existingItem.unitPrice)
-    const newTax = tax !== undefined ? tax : parseCurrency(existingItem.tax)
-    updateData.total = roundCurrency(newQuantity * newUnitPrice + newTax).toString()
+    // A quantity is not money.
+    const newQuantity = quantity !== undefined ? quantity : parseFloat(existingItem.quantity)
+    const newUnitPrice = unitPrice !== undefined ? unitPrice : moneyNumber(existingItem.unitPrice, currency)
+    const newTax = tax !== undefined ? moneyText(tax, currency) : moneyText(existingItem.tax, currency)
+    updateData.total = toDbAmount(
+      addMoney(mulMoney(newUnitPrice, newQuantity, currency), newTax, currency),
+      currency,
+      { integerDigits: 11 },
+    )
 
     const [updated] = await db.update(purchaseOrderItems)
       .set(updateData)
       .where(eq(purchaseOrderItems.id, itemId))
       .returning()
 
-    await recalculateTotals(db, id)
+    await recalculateTotals(db, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })
@@ -149,6 +153,9 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     // Verify purchase order exists and is editable (RLS filters by tenant)
     const [order] = await db
       .select()
@@ -175,7 +182,7 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    await recalculateTotals(db, id)
+    await recalculateTotals(db, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })

@@ -9,9 +9,15 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { addMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 
 // Recalculate and update purchase totals (dual mode: template or manual flat tax)
 async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: string) {
+  const currency = await getTenantCurrency(db, tenantId)
+
   const items = await db
     .select({
       itemId: purchaseItems.itemId,
@@ -25,38 +31,38 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseId: str
   // Try template-based tax calculation
   const lineItems = items.map(item => ({
     itemId: item.itemId,
-    lineTotal: parseFloat(item.quantity) * parseFloat(item.unitPrice),
+    lineTotal: moneyText(parseFloat(item.quantity) * parseFloat(item.unitPrice), currency),
   }))
   const taxResult = await recalculateDocumentTax(db, tenantId, lineItems, { type: 'purchase' })
 
   if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
-    // Template configured — use computed values
+    // Template configured Ã¢â‚¬â€ use computed values
     await db.update(purchases)
       .set({
-        subtotal: taxResult.subtotal.toString(),
-        taxAmount: taxResult.totalTax.toString(),
-        taxBreakdown: taxResult.taxBreakdown,
-        total: taxResult.total.toString(),
+        subtotal: toDbAmount(moneyText(taxResult.subtotal, currency), currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(moneyText(taxResult.totalTax, currency), currency, { integerDigits: 11 }),
+        taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+        total: toDbAmount(moneyText(taxResult.total, currency), currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
       .where(eq(purchases.id, purchaseId))
   } else {
-    // No template — use manual flat tax from items
-    let subtotal = 0
-    let taxAmount = 0
-    items.forEach(item => {
-      subtotal += parseFloat(item.quantity) * parseFloat(item.unitPrice)
-      taxAmount += parseFloat(item.tax)
-    })
-    subtotal = Math.round(subtotal * 100) / 100
-    taxAmount = Math.round(taxAmount * 100) / 100
+    // No template Ã¢â‚¬â€ use manual flat tax from items
+    const subtotal = sumMoney(
+      items.map((item) => moneyText(parseFloat(item.quantity) * parseFloat(item.unitPrice), currency)),
+      currency,
+    )
+    const taxAmount = sumMoney(
+      items.map((item) => moneyText(parseFloat(item.tax), currency)),
+      currency,
+    )
 
     await db.update(purchases)
       .set({
-        subtotal: subtotal.toString(),
-        taxAmount: taxAmount.toString(),
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
         taxBreakdown: null,
-        total: (Math.round((subtotal + taxAmount) * 100) / 100).toString(),
+        total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
       .where(eq(purchases.id, purchaseId))
@@ -134,6 +140,9 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // The currency of the tenant decides the number of decimals of every amount.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     // Verify purchase exists and is editable (RLS filters by tenant)
     const [purchase] = await db
       .select()
@@ -149,7 +158,7 @@ export async function POST(
     }
 
     const itemTax = Math.max(0, tax || 0)
-    const itemTotal = Math.round((quantity * unitPrice + itemTax) * 100) / 100
+    const itemTotal = moneyNumber((quantity * unitPrice + itemTax), currency)
 
     // Check for existing item with same itemId/name and price
     let existingItem: (typeof purchaseItems.$inferSelect)[] = []
@@ -179,14 +188,14 @@ export async function POST(
     if (existingItem.length > 0) {
       // Fix #19: Quantity uses 3 decimals (for fractional units like kg/litre), currency uses 2 decimals
       const newQuantity = Math.round((parseFloat(existingItem[0].quantity) + quantity) * 1000) / 1000
-      const newTax = Math.round((parseFloat(existingItem[0].tax) + itemTax) * 100) / 100
-      const newTotal = Math.round((newQuantity * unitPrice + newTax) * 100) / 100
+      const newTax = moneyNumber((parseFloat(existingItem[0].tax) + itemTax), currency)
+      const newTotal = moneyNumber((newQuantity * unitPrice + newTax), currency)
 
       await db.update(purchaseItems)
         .set({
           quantity: newQuantity.toString(),
-          tax: newTax.toString(),
-          total: newTotal.toString(),
+          tax: toDbAmount(newTax, currency, { integerDigits: 11 }),
+          total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
         })
         .where(eq(purchaseItems.id, existingItem[0].id))
     } else {
@@ -196,9 +205,9 @@ export async function POST(
         itemId: itemId || null,
         itemName,
         quantity: quantity.toString(),
-        unitPrice: unitPrice.toString(),
-        tax: itemTax.toString(),
-        total: itemTotal.toString(),
+        unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
+        tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+        total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
       })
     }
 

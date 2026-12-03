@@ -3,6 +3,8 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
@@ -19,6 +21,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session.user.tenantId
     const { paymentEntryReferenceIds } = parsed.data
 
+    // The currency of the tenant decides the decimals of every amount.
+    const currency = await getTenantCurrency(tx, tenantId)
+
     let unreconciled = 0
 
     for (const refId of paymentEntryReferenceIds) {
@@ -26,7 +31,8 @@ export async function POST(request: NextRequest) {
       const [ref] = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.id, refId))
       if (!ref) continue
 
-      const allocatedAmount = Number(ref.allocatedAmount)
+      // The reversal subtracts exactly the amount that was allocated.
+      const allocatedAmount = toDbAmount(ref.allocatedAmount, currency, { integerDigits: 13 })
 
       // Reverse payment entry amounts (only if PE-based)
       if (ref.paymentEntryId) {

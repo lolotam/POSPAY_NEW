@@ -3,6 +3,9 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentTerms } from '@/lib/db/schema'
 import { eq, asc, ilike, and, sql } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -53,6 +56,24 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { name, invoicePortion, dueDateBasedOn, creditDays, discountType, discount, discountValidityDays, description } = parsed.data
 
+    // The currency of the tenant decides the decimals of the discount when the
+    // discount is a fixed amount; a percentage discount is not money.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+    let discountValue: string | null = null
+    if (discount !== null && discount !== undefined && discount !== '') {
+      if (discountType === 'fixed') {
+        const parsedDiscount = readMoneyAmount(discount, currency)
+        if (parsedDiscount === null) {
+          return NextResponse.json({
+            error: 'The discount must have at most the decimals of the currency',
+          }, { status: 400 })
+        }
+        discountValue = toDbAmount(parsedDiscount, currency, { integerDigits: 11 })
+      } else {
+        discountValue = discount
+      }
+    }
+
     const [term] = await db.insert(paymentTerms).values({
       tenantId: session.user.tenantId,
       name,
@@ -60,7 +81,7 @@ export async function POST(request: NextRequest) {
       dueDateBasedOn,
       creditDays,
       discountType: discountType || null,
-      discount: discount ? String(discount) : null,
+      discount: discountValue,
       discountValidityDays: discountValidityDays || null,
       description: description || null,
     }).returning()

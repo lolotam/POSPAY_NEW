@@ -5,6 +5,7 @@ import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, account
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postPaymentEntryToGL, updateInvoiceOutstanding, createPaymentLedgerEntries } from '@/lib/accounting/payment-entry'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateParams } from '@/lib/validation/helpers'
@@ -26,6 +27,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const tenantId = session.user.tenantId
+
+    // The currency of the tenant decides the decimals of every amount written here.
+    const currency = await getTenantCurrency(tx, tenantId)
 
     // Fetch entry
     const [entry] = await tx.select().from(paymentEntries).where(eq(paymentEntries.id, id)).for('update')
@@ -80,11 +84,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // 1. Create GL entries
-    await postPaymentEntryToGL(tx, data)
+    await postPaymentEntryToGL(tx, data, currency)
 
     // 2. Update invoice outstanding amounts
     if (references.length > 0) {
-      await updateInvoiceOutstanding(tx, data.references)
+      await updateInvoiceOutstanding(tx, data.references, currency)
     }
 
     // 3. Create payment ledger entries
@@ -98,7 +102,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       defaultAdvancePaidAccountId: settings.defaultAdvancePaidAccountId,
       currentFiscalYearId: settings.currentFiscalYearId,
     } : null
-    await createPaymentLedgerEntries(tx, data, config)
+    await createPaymentLedgerEntries(tx, data, config, currency)
 
     // 4. Update entry status
     const [updated] = await tx.update(paymentEntries).set({

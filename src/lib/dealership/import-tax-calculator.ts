@@ -1,3 +1,6 @@
+import { addMoney, mulMoney, percentOf, sumMoney } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { toAmountText } from '@/lib/utils/money-values'
 import {
   DEFAULT_CID_RATES,
   DEFAULT_SURCHARGE_RATE,
@@ -131,49 +134,66 @@ function getLuxuryTaxRate(cifValueLkr: number, overrideRate?: number): number {
 export function calculateImportTax(input: ImportTaxInput): ImportTaxBreakdown {
   const overrides = input.overrides || {}
 
-  // Step 1: CIF calculation
+  // Step 1: CIF calculation (import tax stays in LKR by owner decision 1.2)
+  const cifValueOriginalStr = sumMoney(
+    [toAmountText(input.fobValue), toAmountText(input.freightCost), toAmountText(input.insuranceCost)],
+    PLATFORM_BILLING_CURRENCY,
+  )
   const cifValueOriginal = input.fobValue + input.freightCost + input.insuranceCost
-  const cifValueLkr = Math.round(cifValueOriginal * input.exchangeRate * 100) / 100
+  const cifValueLkrStr = mulMoney(cifValueOriginalStr, input.exchangeRate, PLATFORM_BILLING_CURRENCY)
+  const cifValueLkr = Number(cifValueLkrStr)
 
   // Step 2: Customs Import Duty (CID)
   const cidRate = getCidRate(input)
-  const customsImportDuty = Math.round(cifValueLkr * cidRate / 100 * 100) / 100
+  const customsImportDutyStr = percentOf(cifValueLkrStr, cidRate, PLATFORM_BILLING_CURRENCY)
+  const customsImportDuty = Number(customsImportDutyStr)
 
   // Step 3: Surcharge (percentage of CID)
   const surchargeRate = overrides.surchargeRate ?? DEFAULT_SURCHARGE_RATE
-  const surcharge = Math.round(customsImportDuty * surchargeRate / 100 * 100) / 100
+  const surchargeStr = percentOf(customsImportDutyStr, surchargeRate, PLATFORM_BILLING_CURRENCY)
+  const surcharge = Number(surchargeStr)
 
   // Step 4: Excise Duty
   const exciseDutyRate = getExciseDutyRate(input)
-  const exciseBase = cifValueLkr + customsImportDuty + surcharge
-  const exciseDuty = Math.round(exciseBase * exciseDutyRate / 100 * 100) / 100
+  const exciseBaseStr = sumMoney([cifValueLkrStr, customsImportDutyStr, surchargeStr], PLATFORM_BILLING_CURRENCY)
+  const exciseDutyStr = percentOf(exciseBaseStr, exciseDutyRate, PLATFORM_BILLING_CURRENCY)
+  const exciseDuty = Number(exciseDutyStr)
 
   // Step 5: Luxury Tax
   const luxuryTaxRate = getLuxuryTaxRate(cifValueLkr, overrides.luxuryTaxRate)
-  const luxuryTax = Math.round(cifValueLkr * luxuryTaxRate / 100 * 100) / 100
+  const luxuryTaxStr = percentOf(cifValueLkrStr, luxuryTaxRate, PLATFORM_BILLING_CURRENCY)
+  const luxuryTax = Number(luxuryTaxStr)
 
   // Step 6: PAL (Ports Authority Levy)
   const palRate = overrides.palRate ?? DEFAULT_PAL_RATE
-  const palCharge = Math.round(cifValueLkr * palRate / 100 * 100) / 100
+  const palChargeStr = percentOf(cifValueLkrStr, palRate, PLATFORM_BILLING_CURRENCY)
+  const palCharge = Number(palChargeStr)
 
   // Step 7: CESS
   const cessRate = overrides.cessRate ?? DEFAULT_CESS_RATE
-  const cessFee = Math.round((customsImportDuty + surcharge) * cessRate / 100 * 100) / 100
+  const cessFeeStr = percentOf(addMoney(customsImportDutyStr, surchargeStr, PLATFORM_BILLING_CURRENCY), cessRate, PLATFORM_BILLING_CURRENCY)
+  const cessFee = Number(cessFeeStr)
 
   // Step 8: VAT
   const vatRate = overrides.vatRate ?? DEFAULT_VAT_RATE
   const vatCifMarkup = overrides.vatCifMarkup ?? DEFAULT_VAT_CIF_MARKUP
-  const cifForVat = cifValueLkr * (100 + vatCifMarkup) / 100
-  const vatBase = cifForVat + customsImportDuty + surcharge + exciseDuty + luxuryTax + palCharge + cessFee
-  const vatAmount = Math.round(vatBase * vatRate / 100 * 100) / 100
+  const cifForVatStr = percentOf(cifValueLkrStr, 100 + vatCifMarkup, PLATFORM_BILLING_CURRENCY)
+  const vatBaseStr = sumMoney(
+    [cifForVatStr, customsImportDutyStr, surchargeStr, exciseDutyStr, luxuryTaxStr, palChargeStr, cessFeeStr],
+    PLATFORM_BILLING_CURRENCY,
+  )
+  const vatBase = Number(vatBaseStr)
+  const vatAmountStr = percentOf(vatBaseStr, vatRate, PLATFORM_BILLING_CURRENCY)
+  const vatAmount = Number(vatAmountStr)
 
   // Step 9: Totals
-  const totalTaxes = Math.round((
-    customsImportDuty + surcharge + exciseDuty + luxuryTax +
-    palCharge + cessFee + vatAmount
-  ) * 100) / 100
+  const totalTaxesStr = sumMoney(
+    [customsImportDutyStr, surchargeStr, exciseDutyStr, luxuryTaxStr, palChargeStr, cessFeeStr, vatAmountStr],
+    PLATFORM_BILLING_CURRENCY,
+  )
+  const totalTaxes = Number(totalTaxesStr)
 
-  const totalLandedCost = Math.round((cifValueLkr + totalTaxes) * 100) / 100
+  const totalLandedCost = Number(addMoney(cifValueLkrStr, totalTaxesStr, PLATFORM_BILLING_CURRENCY))
 
   return {
     fobValue: input.fobValue,

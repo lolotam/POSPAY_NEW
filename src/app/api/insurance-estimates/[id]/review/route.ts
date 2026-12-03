@@ -11,6 +11,9 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { reviewEstimateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // PUT record insurance review response
 export async function PUT(
@@ -43,6 +46,9 @@ export async function PUT(
     // Execute with RLS tenant context
     // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Lock and get estimate with items (RLS scopes to tenant)
       const [lockedEstimate] = await db
         .select()
@@ -100,7 +106,7 @@ export async function PUT(
 
           // E3: Handle approvedAmount - when status is approved/price_adjusted, ensure amount is set
           if (approvedAmount != null) {
-            updateData.approvedAmount = String(approvedAmount)
+            updateData.approvedAmount = toDbAmount(approvedAmount, currency, { integerDigits: 11 })
           } else if (['approved', 'price_adjusted'].includes(itemStatus!) && approvedAmount === undefined) {
             // E3: When changing to approved/price_adjusted without explicit amount,
             // fetch the item's original amount and use it as default
@@ -141,7 +147,7 @@ export async function PUT(
           sql`${insuranceEstimateItems.status} IN ('approved', 'price_adjusted')`
         ))
 
-      const approvedSubtotal = parseFloat(totalsResult?.approvedSubtotal || '0')
+      const approvedSubtotal = moneyText(totalsResult?.approvedSubtotal || '0', currency)
 
       // Fetch approved items for per-item template tax calculation
       const approvedItems = await db.query.insuranceEstimateItems.findMany({
@@ -152,7 +158,7 @@ export async function PUT(
       })
       const approvedLineItems = approvedItems.map(item => ({
         itemId: item.itemId,
-        lineTotal: parseFloat(item.approvedAmount || item.originalAmount),
+        lineTotal: moneyText(item.approvedAmount || item.originalAmount, currency),
       }))
       const approvedTaxResult = await recalculateDocumentTax(db, session.user.tenantId, approvedLineItems, { type: 'sales' })
       const approvedTaxAmount = approvedTaxResult.totalTax
@@ -163,9 +169,9 @@ export async function PUT(
       if (isUnreviewedUpdate) {
         await db.update(insuranceEstimates)
           .set({
-            approvedSubtotal: String(approvedSubtotal),
-            approvedTaxAmount: String(approvedTaxAmount),
-            approvedTotal: String(approvedTotal),
+            approvedSubtotal: toDbAmount(approvedSubtotal, currency, { integerDigits: 11 }),
+            approvedTaxAmount: toDbAmount(approvedTaxAmount, currency, { integerDigits: 11 }),
+            approvedTotal: toDbAmount(approvedTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(insuranceEstimates.id, estimateId))
@@ -175,9 +181,9 @@ export async function PUT(
             status,
             insuranceRemarks: insuranceRemarks || null,
             reviewedAt: status && ['approved', 'partially_approved', 'rejected'].includes(status) ? new Date() : null,
-            approvedSubtotal: String(approvedSubtotal),
-            approvedTaxAmount: String(approvedTaxAmount),
-            approvedTotal: String(approvedTotal),
+            approvedSubtotal: toDbAmount(approvedSubtotal, currency, { integerDigits: 11 }),
+            approvedTaxAmount: toDbAmount(approvedTaxAmount, currency, { integerDigits: 11 }),
+            approvedTotal: toDbAmount(approvedTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(insuranceEstimates.id, estimateId))
@@ -209,6 +215,11 @@ export async function PUT(
   } catch (error) {
     logError('api/insurance-estimates/[id]/review', error)
     const message = error instanceof Error ? error.message : ''
+
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })

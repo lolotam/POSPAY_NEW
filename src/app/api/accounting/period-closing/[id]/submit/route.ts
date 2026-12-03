@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenantTransaction } from '@/lib/db'
 import { periodClosingVouchers, fiscalYears, chartOfAccounts, glEntries } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm'
+import { addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { getProfitAndLoss } from '@/lib/accounting/reports'
 import { createGLEntries, type GLEntryInput } from '@/lib/accounting/gl'
@@ -30,6 +33,9 @@ export async function POST(
     if (quotaError) return quotaError
 
     const result = await withTenantTransaction(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every amount.
+      const currency = await getTenantCurrency(db, tenantId)
+
       // 1. Get the period closing voucher with FOR UPDATE lock
       const [voucher] = await db
         .select()
@@ -92,60 +98,63 @@ export async function POST(
       // For each expense account: Cr account for its debit balance (to zero it out)
       // The difference (net profit/loss) goes to the closing account
       const closingEntries: GLEntryInput[] = []
-      let totalClosingDebit = 0
-      let totalClosingCredit = 0
+      // The totals are money: they are added exactly, at the currency's decimals.
+      let totalClosingDebit = '0'
+      let totalClosingCredit = '0'
 
       for (const [accountId, balance] of balanceMap) {
-        const debit = Number(balance.totalDebit)
-        const credit = Number(balance.totalCredit)
+        const debit = balance.totalDebit
+        const credit = balance.totalCredit
         const rootType = accountRootTypeMap.get(accountId)
 
         if (rootType === 'income') {
           // Income accounts have natural credit balance (credit > debit)
           // To close: Dr income account for its net credit balance
-          const netCredit = Math.round((credit - debit) * 100) / 100
-          if (netCredit !== 0) {
-            if (netCredit > 0) {
+          const netCredit = subMoney(credit, debit, currency)
+          if (Number(netCredit) !== 0) {
+            if (Number(netCredit) > 0) {
               closingEntries.push({
                 accountId,
-                debit: netCredit,
+                debit: moneyNumber(netCredit, currency),
                 credit: 0,
                 remarks: 'Period closing - close income account',
               })
-              totalClosingDebit += netCredit
+              totalClosingDebit = addMoney(totalClosingDebit, netCredit, currency)
             } else {
               // Unusual case: income account has debit balance
+              const absolute = subMoney('0', netCredit, currency)
               closingEntries.push({
                 accountId,
                 debit: 0,
-                credit: Math.abs(netCredit),
+                credit: moneyNumber(absolute, currency),
                 remarks: 'Period closing - close income account',
               })
-              totalClosingCredit += Math.abs(netCredit)
+              totalClosingCredit = addMoney(totalClosingCredit, absolute, currency)
             }
           }
         } else if (rootType === 'expense') {
           // Expense accounts have natural debit balance (debit > credit)
           // To close: Cr expense account for its net debit balance
-          const netDebit = Math.round((debit - credit) * 100) / 100
-          if (netDebit !== 0) {
-            if (netDebit > 0) {
+          const netDebit = subMoney(debit, credit, currency)
+          if (Number(netDebit) !== 0) {
+            if (Number(netDebit) > 0) {
               closingEntries.push({
                 accountId,
                 debit: 0,
-                credit: netDebit,
+                credit: moneyNumber(netDebit, currency),
                 remarks: 'Period closing - close expense account',
               })
-              totalClosingCredit += netDebit
+              totalClosingCredit = addMoney(totalClosingCredit, netDebit, currency)
             } else {
               // Unusual case: expense account has credit balance
+              const absolute = subMoney('0', netDebit, currency)
               closingEntries.push({
                 accountId,
-                debit: Math.abs(netDebit),
+                debit: moneyNumber(absolute, currency),
                 credit: 0,
                 remarks: 'Period closing - close expense account',
               })
-              totalClosingDebit += Math.abs(netDebit)
+              totalClosingDebit = addMoney(totalClosingDebit, absolute, currency)
             }
           }
         }
@@ -156,21 +165,21 @@ export async function POST(
       // totalClosingCredit = sum of expense closings (crediting expense accounts)
       // If totalClosingDebit > totalClosingCredit => net profit => Cr closing account
       // If totalClosingCredit > totalClosingDebit => net loss => Dr closing account
-      const netDifference = Math.round((totalClosingDebit - totalClosingCredit) * 100) / 100
+      const netDifference = subMoney(totalClosingDebit, totalClosingCredit, currency)
 
-      if (netDifference > 0) {
+      if (Number(netDifference) > 0) {
         // Net profit: Credit the closing account (Retained Earnings)
         closingEntries.push({
           accountId: voucher.closingAccountId,
           debit: 0,
-          credit: netDifference,
+          credit: moneyNumber(netDifference, currency),
           remarks: 'Period closing - net profit to retained earnings',
         })
-      } else if (netDifference < 0) {
+      } else if (Number(netDifference) < 0) {
         // Net loss: Debit the closing account (Retained Earnings)
         closingEntries.push({
           accountId: voucher.closingAccountId,
-          debit: Math.abs(netDifference),
+          debit: moneyNumber(subMoney('0', netDifference, currency), currency),
           credit: 0,
           remarks: 'Period closing - net loss to retained earnings',
         })
@@ -187,6 +196,7 @@ export async function POST(
           voucherNumber: `PC-${fiscalYear.name}`,
           fiscalYearId: fiscalYear.id,
           skipFiscalYearValidation: true, // Period closing posts to the fiscal year being closed
+          currency,
           entries: closingEntries,
         })
       }
@@ -196,7 +206,9 @@ export async function POST(
         db,
         tenantId,
         fiscalYear.startDate,
-        fiscalYear.endDate
+        fiscalYear.endDate,
+        undefined,
+        currency
       )
 
       // 9. Mark the fiscal year as closed
@@ -212,7 +224,7 @@ export async function POST(
       const [updated] = await db.update(periodClosingVouchers)
         .set({
           status: 'submitted',
-          netProfitLoss: String(plReport.netProfit),
+          netProfitLoss: toDbAmount(plReport.netProfit, currency, { integerDigits: 13 }),
           submittedAt: new Date(),
           submittedBy: session!.user.id,
         })

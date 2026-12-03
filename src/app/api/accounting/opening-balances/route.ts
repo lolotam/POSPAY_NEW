@@ -5,8 +5,10 @@ import { withTenant, withTenantTransaction } from '@/lib/db'
 import { glEntries, chartOfAccounts, customers, suppliers, items, accountingSettings, warehouseStock, fiscalYears } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { createGLEntries, validateDoubleEntry, type GLEntryInput } from '@/lib/accounting/gl'
+import { createGLEntries, readMoneyAmount, validateDoubleEntry, type GLEntryInput } from '@/lib/accounting/gl'
+import { subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
@@ -163,6 +165,9 @@ export async function POST(request: NextRequest) {
     // Import from existing data (shortcut mode)
     if (importFromExisting) {
       const result = await withTenantTransaction(tenantId, async (db) => {
+        // The currency of the tenant decides the decimals of every amount.
+        const currency = await getTenantCurrency(db, tenantId)
+
         // Get accounting settings for default account IDs
         const [settings] = await db
           .select()
@@ -184,7 +189,7 @@ export async function POST(request: NextRequest) {
             })
             .from(customers)
 
-          const customerTotal = Number(customerBalances.totalBalance)
+          const customerTotal = moneyNumber(customerBalances.totalBalance, currency)
           if (customerTotal > 0) {
             openingEntries.push({
               accountId: settings.defaultReceivableAccountId,
@@ -210,7 +215,7 @@ export async function POST(request: NextRequest) {
             })
             .from(suppliers)
 
-          const supplierTotal = Number(supplierBalances.totalBalance)
+          const supplierTotal = moneyNumber(supplierBalances.totalBalance, currency)
           if (supplierTotal > 0) {
             openingEntries.push({
               accountId: settings.defaultPayableAccountId,
@@ -237,11 +242,11 @@ export async function POST(request: NextRequest) {
             .from(warehouseStock)
             .innerJoin(items, eq(warehouseStock.itemId, items.id))
 
-          const inventoryTotal = Number(inventoryValue.totalValue)
+          const inventoryTotal = moneyNumber(inventoryValue.totalValue, currency)
           if (inventoryTotal > 0) {
             openingEntries.push({
               accountId: settings.defaultStockAccountId,
-              debit: Math.round(inventoryTotal * 100) / 100,
+              debit: inventoryTotal,
               credit: 0,
               remarks: 'Opening balance - Inventory/Stock from current stock values',
             })
@@ -269,29 +274,26 @@ export async function POST(request: NextRequest) {
           throw new Error('NO_EQUITY_ACCOUNT')
         }
 
-        // Calculate the difference: total debits - total credits
-        let totalDebit = 0
-        let totalCredit = 0
-        for (const entry of openingEntries) {
-          totalDebit += Number(entry.debit || 0)
-          totalCredit += Number(entry.credit || 0)
-        }
+        // Calculate the difference: total debits - total credits. The sums are
+        // exact, at the currency's decimals.
+        const totalDebit = sumMoney(openingEntries.map((entry) => entry.debit || 0), currency)
+        const totalCredit = sumMoney(openingEntries.map((entry) => entry.credit || 0), currency)
 
-        const difference = Math.round((totalDebit - totalCredit) * 100) / 100
+        const difference = subMoney(totalDebit, totalCredit, currency)
 
-        if (difference > 0) {
+        if (Number(difference) > 0) {
           // More debits than credits -> Cr equity account
           openingEntries.push({
             accountId: equityAccount.id,
             debit: 0,
-            credit: difference,
+            credit: Number(difference),
             remarks: 'Opening balance - Owner\'s Capital / Equity (balancing entry)',
           })
-        } else if (difference < 0) {
+        } else if (Number(difference) < 0) {
           // More credits than debits -> Dr equity account
           openingEntries.push({
             accountId: equityAccount.id,
-            debit: Math.abs(difference),
+            debit: Math.abs(Number(difference)),
             credit: 0,
             remarks: 'Opening balance - Owner\'s Capital / Equity (balancing entry)',
           })
@@ -309,6 +311,7 @@ export async function POST(request: NextRequest) {
           voucherNumber: 'OB-AUTO',
           fiscalYearId,
           isOpening: true,
+          currency,
           entries: openingEntries,
         })
 
@@ -332,19 +335,31 @@ export async function POST(request: NextRequest) {
     }
 
     // Build GL entry inputs
-    const glEntryInputs: GLEntryInput[] = entries.map((entry) => ({
-      accountId: entry.accountId,
-      debit: entry.debit,
-      credit: entry.credit,
-      remarks: entry.remarks || 'Opening balance',
-    }))
-
     const result = await withTenantTransaction(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every amount.
+      const currency = await getTenantCurrency(db, tenantId)
+
+      // The amounts arrive as decimal text; an amount with more decimals than the
+      // currency has is refused instead of being rounded.
+      const glEntryInputs: GLEntryInput[] = []
+      for (const entry of entries) {
+        const debit = readMoneyAmount(entry.debit, currency)
+        const credit = readMoneyAmount(entry.credit, currency)
+        if (debit === null || credit === null) {
+          return NextResponse.json({
+            error: 'Each line needs an amount with at most the decimals of the currency',
+          }, { status: 400 })
+        }
+        glEntryInputs.push({
+          accountId: entry.accountId,
+          debit: moneyNumber(debit, currency),
+          credit: moneyNumber(credit, currency),
+          remarks: entry.remarks || 'Opening balance',
+        })
+      }
+
       // Validate double entry (debits must equal credits)
-      const validation = validateDoubleEntry(
-        glEntryInputs,
-        await getTenantCurrency(db, tenantId)
-      )
+      const validation = validateDoubleEntry(glEntryInputs, currency)
       if (!validation.valid) {
         return NextResponse.json({
           error: `Debits and credits must be equal. Difference: ${validation.difference}`,
@@ -369,6 +384,7 @@ export async function POST(request: NextRequest) {
         voucherNumber: 'OB-MANUAL',
         fiscalYearId,
         isOpening: true,
+        currency,
         entries: glEntryInputs,
       })
 

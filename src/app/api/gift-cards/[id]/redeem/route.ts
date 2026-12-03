@@ -5,7 +5,9 @@ import { withTenant } from '@/lib/db'
 import { giftCards, giftCardTransactions, sales } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency, subtractCurrency, currencyGte } from '@/lib/utils/currency'
+import { compareMoney, isZeroMoney, parseMoneyInput, subMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -33,10 +35,19 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { amount, saleId } = parsed.data
 
-    const redeemAmount = roundCurrency(amount)
-
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+      const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
+      if (!parsedAmount.ok) {
+        return NextResponse.json(
+          { error: `Redeem amount is not valid for ${currency}: ${parsedAmount.reason}` },
+          { status: 400 },
+        )
+      }
+      const redeemAmountStr = parsedAmount.value
+      const redeemAmount = Number(redeemAmountStr)
+
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current card
@@ -70,8 +81,8 @@ export async function POST(
         }
 
         // Check sufficient balance
-        const currentBalance = parseCurrency(currentCard.currentBalance)
-        if (!currencyGte(currentBalance, redeemAmount)) {
+        const currentBalanceStr = currentCard.currentBalance || '0'
+        if (compareMoney(currentBalanceStr, redeemAmountStr, currency) < 0) {
           throw new Error('INSUFFICIENT_BALANCE')
         }
 
@@ -86,15 +97,13 @@ export async function POST(
         }
 
         // Calculate new balance
-        const newBalance = subtractCurrency(currentBalance, redeemAmount)
-
-        // Fix #18: Use tolerance check for zero balance to handle floating-point edge cases
-        const newStatus = Math.abs(newBalance) < 0.01 ? 'used' : 'active'
+        const newBalanceStr = subMoney(currentBalanceStr, redeemAmountStr, currency)
+        const newStatus = isZeroMoney(newBalanceStr, currency) ? 'used' : 'active'
 
         // Update gift card balance
         const [updatedCard] = await tx.update(giftCards)
           .set({
-            currentBalance: String(newBalance),
+            currentBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
             status: newStatus,
           })
           .where(eq(giftCards.id, id))
@@ -105,8 +114,8 @@ export async function POST(
           tenantId: session!.user.tenantId,
           giftCardId: id,
           type: 'redemption',
-          amount: String(redeemAmount),
-          balanceAfter: String(newBalance),
+          amount: toDbAmount(redeemAmountStr, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
           saleId: saleId || null,
           createdBy: session!.user.id,
         }).returning()
@@ -127,9 +136,9 @@ export async function POST(
         return {
           card: updatedCard,
           transaction,
-          previousBalance: currentBalance,
+          previousBalance: Number(currentBalanceStr),
           amountRedeemed: redeemAmount,
-          newBalance,
+          newBalance: Number(newBalanceStr),
         }
       })
 

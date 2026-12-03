@@ -10,6 +10,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { customersListSchema, createCustomerSchema } from '@/lib/validation/schemas/customers'
+import { toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all customers for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -102,6 +105,7 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = creditLimit != null ? await getTenantCurrency(db, session.user.tenantId) : null
       // Check for duplicate phone number within tenant (RLS scopes the query)
       if (phone) {
         const normalizedPhone = phone.replace(/\s+/g, '').trim()
@@ -139,7 +143,7 @@ export async function POST(request: NextRequest) {
         taxId: taxId || null,
         taxExempt,
         businessType,
-        creditLimit: creditLimit != null ? String(creditLimit) : null,
+        creditLimit: creditLimit != null && currency ? toDbAmount(toAmountText(creditLimit), currency, { integerDigits: 11 }) : null,
         paymentTerms: paymentTerms || null,
         defaultPaymentMethod: defaultPaymentMethod || null,
         customerType,

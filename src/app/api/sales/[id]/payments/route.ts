@@ -5,7 +5,9 @@ import { db as rawDb, withTenant } from '@/lib/db'
 import { sales, payments, customers, customerCreditTransactions, paymentEntryReferences, paymentEntries, journalEntryItems, journalEntries } from '@/lib/db/schema'
 import { eq, and, isNotNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
@@ -13,6 +15,16 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addSalePaymentSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // GET payments for a sale
 export async function GET(
@@ -31,6 +43,11 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of the amounts below. The
+      // lookup is one query; when the database cannot answer it the request continues
+      // with the default currency and the write checks the amount against the column.
+      const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+
       // Get sale (RLS scopes to tenant)
       const sale = await db.query.sales.findFirst({
         where: eq(sales.id, saleId),
@@ -49,7 +66,7 @@ export async function GET(
       })
 
       const activePayments = salePayments.filter(p => !p.voidedAt)
-      const directPaid = roundCurrency(activePayments.reduce((sum, p) => sum + parseFloat(p.amount), 0))
+      const directPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
 
       // Fetch PE-based payment entry references for this sale
       const peRefs = await db
@@ -96,10 +113,14 @@ export async function GET(
         )
 
       // Compute totalPaid from all three sources
-      const peAllocated = roundCurrency(peRefs.reduce((sum, pe) => sum + parseFloat(pe.allocatedAmount), 0))
-      const jeAllocated = roundCurrency(jeRefs.reduce((sum, je) => sum + parseFloat(je.allocatedAmount), 0))
-      const totalPaid = roundCurrency(directPaid + peAllocated + jeAllocated)
-      const balanceDue = roundCurrency(Math.max(0, parseFloat(sale.total) - totalPaid))
+      const peAllocated = moneyNumber(sumMoney(peRefs.map(pe => pe.allocatedAmount), currency), currency)
+      const jeAllocated = moneyNumber(sumMoney(jeRefs.map(je => je.allocatedAmount), currency), currency)
+      const totalPaid = moneyNumber(sumMoney([directPaid, peAllocated, jeAllocated], currency), currency)
+      const saleTotal = moneyText(sale.total, currency)
+      const balanceDue = moneyNumber(
+        compareMoney(saleTotal, totalPaid, currency) > 0 ? subMoney(saleTotal, totalPaid, currency) : '0',
+        currency,
+      )
 
       return NextResponse.json({
         sale: {
@@ -179,9 +200,19 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
-      const cashCardAmount = amount
-      const creditUsed = creditAmount
-      const totalPayment = cashCardAmount + creditUsed
+      // The currency of the tenant decides the decimals of the amounts below. The
+      // lookup is one query; when the database cannot answer it the request continues
+      // with the default currency and the write checks the amount against the column.
+      const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+
+      for (const [name, value] of [['amount', amount], ['creditAmount', creditAmount]] as Array<[string, number]>) {
+        const error = moneyError(name, value, currency)
+        if (error) return NextResponse.json({ error }, { status: 400 })
+      }
+
+      const cashCardAmount = moneyNumber(amount, currency)
+      const creditUsed = moneyNumber(creditAmount, currency)
+      const totalPayment = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
 
       if (totalPayment <= 0) {
         return NextResponse.json({ error: 'Payment amount is required' }, { status: 400 })
@@ -211,8 +242,9 @@ export async function POST(
           where: eq(payments.saleId, saleId),
         })
         const activePayments = existingPayments.filter(p => !p.voidedAt)
-        const currentPaid = roundCurrency(activePayments.reduce((sum, p) => sum + parseFloat(p.amount), 0))
-        const balanceDue = roundCurrency(parseFloat(sale.total) - currentPaid)
+        const currentPaid = moneyNumber(sumMoney(activePayments.map(p => p.amount), currency), currency)
+        const saleTotal = moneyText(sale.total, currency)
+        const balanceDue = moneyNumber(subMoney(saleTotal, currentPaid, currency), currency)
 
         if (balanceDue <= 0) {
           throw new Error('ALREADY_PAID')
@@ -223,9 +255,11 @@ export async function POST(
           throw new Error(`OVERPAYMENT:${balanceDue}`)
         }
 
-        const newTotalPaid = roundCurrency(currentPaid + totalPayment)
-        const overpayment = roundCurrency(Math.max(0, newTotalPaid - parseFloat(sale.total)))
-        const isFullyPaid = newTotalPaid >= parseFloat(sale.total)
+        const newTotalPaid = moneyNumber(addMoney(currentPaid, totalPayment, currency), currency)
+        const overpayment = compareMoney(newTotalPaid, saleTotal, currency) > 0
+          ? moneyNumber(subMoney(newTotalPaid, saleTotal, currency), currency)
+          : 0
+        const isFullyPaid = compareMoney(newTotalPaid, saleTotal, currency) >= 0
 
         // Store credit can only be used or added against a customer account; without one the
         // payment would be recorded but never debited (or the overpayment would vanish)
@@ -241,7 +275,7 @@ export async function POST(
             .where(eq(customers.id, sale.customerId))
             .for('update') // Row-level lock prevents concurrent credit deductions
 
-          if (!lockedCustomer || parseFloat(lockedCustomer.balance) < creditUsed) {
+          if (!lockedCustomer || compareMoney(lockedCustomer.balance, creditUsed, currency) < 0) {
             throw new Error('Insufficient customer credit balance')
           }
         }
@@ -251,7 +285,7 @@ export async function POST(
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId,
-            amount: String(cashCardAmount),
+            amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
             method: method || 'cash',
             reference: reference || null,
             receivedBy: session.user.id,
@@ -263,7 +297,7 @@ export async function POST(
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId,
-            amount: String(creditUsed),
+            amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
             method: 'credit',
             reference: null,
             receivedBy: session.user.id,
@@ -279,20 +313,20 @@ export async function POST(
             .for('update') // Lock row to prevent concurrent balance modifications
 
           if (customer) {
-            let newBalance = parseFloat(customer.balance)
+            let newBalance = moneyNumber(customer.balance, currency)
 
             // Deduct credit if used (re-verify balance with locked row)
             if (creditUsed > 0) {
-              if (newBalance < creditUsed) {
+              if (compareMoney(newBalance, creditUsed, currency) < 0) {
                 throw new Error('Insufficient customer credit balance')
               }
-              newBalance -= creditUsed
+              newBalance = moneyNumber(subMoney(newBalance, creditUsed, currency), currency)
               await tx.insert(customerCreditTransactions).values({
                 tenantId: session.user.tenantId,
                 customerId: sale.customerId,
                 type: 'use',
-                amount: String(creditUsed),
-                balanceAfter: String(newBalance),
+                amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 referenceType: 'sale',
                 referenceId: saleId,
                 notes: `Payment for ${sale.invoiceNo}`,
@@ -302,13 +336,13 @@ export async function POST(
 
             // Add overpayment as credit (only if customer requested)
             if (overpayment > 0 && addOverpaymentToCredit) {
-              newBalance += overpayment
+              newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
               await tx.insert(customerCreditTransactions).values({
                 tenantId: session.user.tenantId,
                 customerId: sale.customerId,
                 type: 'overpayment',
-                amount: String(overpayment),
-                balanceAfter: String(newBalance),
+                amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
+                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 referenceType: 'sale',
                 referenceId: saleId,
                 notes: `Overpayment for ${sale.invoiceNo}`,
@@ -319,7 +353,7 @@ export async function POST(
             // Update customer balance
             await tx.update(customers)
               .set({
-                balance: String(newBalance),
+                balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 updatedAt: new Date(),
               })
               .where(eq(customers.id, sale.customerId))
@@ -332,7 +366,11 @@ export async function POST(
 
         await tx.update(sales)
           .set({
-            paidAmount: String(Math.min(newTotalPaid, parseFloat(sale.total))),
+            paidAmount: toDbAmount(
+              compareMoney(newTotalPaid, saleTotal, currency) > 0 ? saleTotal : newTotalPaid,
+              currency,
+              { integerDigits: 11 },
+            ),
             status: newStatus,
           })
           .where(eq(sales.id, saleId))
@@ -365,7 +403,12 @@ export async function POST(
 
         return {
           totalPaid: newTotalPaid,
-          balanceDue: roundCurrency(Math.max(0, parseFloat(sale.total) - newTotalPaid)),
+          balanceDue: moneyNumber(
+            compareMoney(saleTotal, newTotalPaid, currency) > 0
+              ? subMoney(saleTotal, newTotalPaid, currency)
+              : '0',
+            currency,
+          ),
           status: newStatus,
           customerId: sale.customerId,
         }

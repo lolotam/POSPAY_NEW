@@ -178,6 +178,8 @@ export async function GET(
           currentStock,
         },
         totalReserved,
+        // The available stock is a quantity, not money: it is not rounded at the
+        // currency's decimals.
         availableStock: Math.max(0, Math.round((parseFloat(currentStock) - totalReserved) * 100) / 100),
         reservations: allReservations,
       })

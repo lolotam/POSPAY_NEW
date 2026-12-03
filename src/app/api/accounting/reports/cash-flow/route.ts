@@ -7,6 +7,9 @@ import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { cashFlowQuerySchema } from '@/lib/validation/schemas/accounting'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, subMoney } from '@/lib/money'
 
 // Human-readable labels for voucher types
 const VOUCHER_TYPE_LABELS: Record<string, string> = {
@@ -34,6 +37,7 @@ export async function GET(request: NextRequest) {
 
     return await withTenant(session.user.tenantId, async (db) => {
       const tenantId = session.user.tenantId
+      const currency = await getTenantCurrency(db, tenantId)
 
       // Step 1: Find all cash and bank accounts for this tenant
       const cashBankAccounts = await db.select({
@@ -74,9 +78,16 @@ export async function GET(request: NextRequest) {
           sql`${glEntries.postingDate} < ${fromDate}`,
         ))
 
-      const openingBalance = Math.round(
-        (Number(openingResult.totalDebit) - Number(openingResult.totalCredit)) * 100
-      ) / 100
+      // Money: the opening balance is the exact difference of the two sums, at the
+      // tenant's currency decimals.
+      const openingBalance = moneyNumber(
+        subMoney(
+          moneyText(openingResult.totalDebit, currency),
+          moneyText(openingResult.totalCredit, currency),
+          currency,
+        ),
+        currency,
+      )
 
       // Step 3: Identify investing activity entries -- cash/bank entries whose
       // voucher also has a counterpart on a fixed_asset / CWIP / depreciation account.
@@ -94,7 +105,7 @@ export async function GET(request: NextRequest) {
         ))
         .groupBy(glEntries.voucherId)
 
-      let investingTotal = 0
+      let investingTotal = '0'
       const investingItems: { label: string; amount: number }[] = []
 
       if (investingVoucherIds.length > 0) {
@@ -113,14 +124,17 @@ export async function GET(request: NextRequest) {
             lte(glEntries.postingDate, toDate),
           ))
 
-        const investDebit = Number(investingResult.totalDebit)
-        const investCredit = Number(investingResult.totalCredit)
-        investingTotal = Math.round((investDebit - investCredit) * 100) / 100
+        // Money: the investing movement is the exact difference of the two sums.
+        investingTotal = subMoney(
+          moneyText(investingResult.totalDebit, currency),
+          moneyText(investingResult.totalCredit, currency),
+          currency,
+        )
 
-        if (investingTotal !== 0) {
+        if (compareMoney(investingTotal, 0, currency) !== 0) {
           investingItems.push({
-            label: investingTotal >= 0 ? 'Proceeds from Asset Sales' : 'Purchase of Fixed Assets',
-            amount: investingTotal,
+            label: compareMoney(investingTotal, 0, currency) > 0 ? 'Proceeds from Asset Sales' : 'Purchase of Fixed Assets',
+            amount: moneyNumber(investingTotal, currency),
           })
         }
       }
@@ -145,7 +159,7 @@ export async function GET(request: NextRequest) {
       // Exclude vouchers already classified as investing to prevent double-counting
       const financingVoucherIds = financingVoucherIdsRaw.filter((v) => !investVoucherIdSet.has(v.voucherId))
 
-      let financingTotal = 0
+      let financingTotal = '0'
       const financingItems: { label: string; amount: number }[] = []
 
       if (financingVoucherIds.length > 0) {
@@ -164,14 +178,17 @@ export async function GET(request: NextRequest) {
             lte(glEntries.postingDate, toDate),
           ))
 
-        const finDebit = Number(financingResult.totalDebit)
-        const finCredit = Number(financingResult.totalCredit)
-        financingTotal = Math.round((finDebit - finCredit) * 100) / 100
+        // Money: the financing movement is the exact difference of the two sums.
+        financingTotal = subMoney(
+          moneyText(financingResult.totalDebit, currency),
+          moneyText(financingResult.totalCredit, currency),
+          currency,
+        )
 
-        if (financingTotal !== 0) {
+        if (compareMoney(financingTotal, 0, currency) !== 0) {
           financingItems.push({
-            label: financingTotal >= 0 ? 'Capital / Equity Inflows' : 'Capital / Equity Withdrawals',
-            amount: financingTotal,
+            label: compareMoney(financingTotal, 0, currency) > 0 ? 'Capital / Equity Inflows' : 'Capital / Equity Withdrawals',
+            amount: moneyNumber(financingTotal, currency),
           })
         }
       }
@@ -205,43 +222,47 @@ export async function GET(request: NextRequest) {
         .groupBy(glEntries.voucherType)
 
       const operatingItems: { label: string; amount: number }[] = []
-      let operatingTotal = 0
+      let operatingTotal = '0'
 
       for (const entry of operatingEntries) {
-        const debit = Number(entry.totalDebit)
-        const credit = Number(entry.totalCredit)
-        // Debit on cash/bank = inflow (positive), Credit = outflow (negative)
-        const netAmount = Math.round((debit - credit) * 100) / 100
+        // Money: the net movement is the exact difference of the two sums.
+        const netAmount = subMoney(
+          moneyText(entry.totalDebit, currency),
+          moneyText(entry.totalCredit, currency),
+          currency,
+        )
 
-        if (netAmount === 0) continue
+        if (compareMoney(netAmount, 0, currency) === 0) continue
 
         const label = VOUCHER_TYPE_LABELS[entry.voucherType] || `Cash from ${entry.voucherType}`
-        operatingItems.push({ label, amount: netAmount })
-        operatingTotal += netAmount
+        operatingItems.push({ label, amount: moneyNumber(netAmount, currency) })
+        operatingTotal = addMoney(operatingTotal, netAmount, currency)
       }
 
-      operatingTotal = Math.round(operatingTotal * 100) / 100
-
       // Step 6: Calculate net cash flow and closing balance
-      const netCashFlow = Math.round((operatingTotal + investingTotal + financingTotal) * 100) / 100
-      const closingBalance = Math.round((openingBalance + netCashFlow) * 100) / 100
+      const netCashFlow = addMoney(
+        addMoney(operatingTotal, investingTotal, currency),
+        financingTotal,
+        currency,
+      )
+      const closingBalance = addMoney(openingBalance, netCashFlow, currency)
 
       return NextResponse.json({
         operating: {
           items: operatingItems,
-          total: operatingTotal,
+          total: moneyNumber(operatingTotal, currency),
         },
         investing: {
           items: investingItems,
-          total: investingTotal,
+          total: moneyNumber(investingTotal, currency),
         },
         financing: {
           items: financingItems,
-          total: financingTotal,
+          total: moneyNumber(financingTotal, currency),
         },
-        netCashFlow,
+        netCashFlow: moneyNumber(netCashFlow, currency),
         openingBalance,
-        closingBalance,
+        closingBalance: moneyNumber(closingBalance, currency),
         filters: { fromDate, toDate },
       })
     })

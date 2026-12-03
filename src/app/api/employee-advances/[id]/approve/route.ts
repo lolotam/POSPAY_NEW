@@ -10,6 +10,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { approveAdvanceSchema } from '@/lib/validation/schemas/hr'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulDivMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function POST(
   request: NextRequest,
@@ -35,6 +38,7 @@ export async function POST(
     const { approvedAmount, approvalNotes } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       const advance = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
       })
@@ -47,16 +51,16 @@ export async function POST(
         return NextResponse.json({ error: 'Advance cannot be approved in current status' }, { status: 400 })
       }
 
-      const approved = approvedAmount != null ? Number(approvedAmount) : Number(advance.requestedAmount)
+      const approvedText = approvedAmount != null ? toAmountText(approvedAmount) : advance.requestedAmount
       const installments = advance.recoveryInstallments || 1
-      const installmentAmount = Math.round((approved / installments) * 100) / 100
+      const installmentAmount = mulDivMoney(approvedText, '1', String(installments), currency)
 
       const [updated] = await db
         .update(employeeAdvances)
         .set({
           status: 'approved',
-          approvedAmount: String(approved),
-          recoveryAmountPerInstallment: String(installmentAmount),
+          approvedAmount: toDbAmount(approvedText, currency, { integerDigits: 11 }),
+          recoveryAmountPerInstallment: toDbAmount(installmentAmount, currency, { integerDigits: 11 }),
           approvedAt: new Date(),
           approvedBy: session.user.id,
           approvalNotes: approvalNotes || null,

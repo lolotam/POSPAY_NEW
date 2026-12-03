@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { glEntries, chartOfAccounts } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -25,6 +28,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Query GL entries where the account rootType is 'expense', grouped by account
       const data = await db.select({
         accountId: chartOfAccounts.id,
@@ -44,12 +49,14 @@ export async function GET(request: NextRequest) {
         .groupBy(chartOfAccounts.id, chartOfAccounts.name, chartOfAccounts.accountNumber)
         .orderBy(sql`SUM(CAST(${glEntries.debit} AS numeric) - CAST(${glEntries.credit} AS numeric)) DESC`)
 
-      let totalExpenses = 0
+      // Money: the expense amounts are summed exactly, at the tenant's currency
+      // decimals.
+      const amounts: string[] = []
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const expenses = data.map((row: any) => {
-        const amount = Math.round(Number(row.totalAmount) * 100) / 100
-        totalExpenses += amount
+        const amount = moneyNumber(row.totalAmount, currency)
+        amounts.push(toAmountText(amount))
         return {
           accountId: row.accountId,
           accountName: row.accountName,
@@ -64,7 +71,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json({
         summary: {
-          totalExpenses: Math.round(totalExpenses * 100) / 100,
+          totalExpenses: moneyNumber(sumMoney(amounts, currency), currency),
           topExpenseCategory: topExpense,
           accountCount: expenses.length,
         },

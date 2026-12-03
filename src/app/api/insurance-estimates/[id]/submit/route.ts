@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // POST submit estimate to insurance
 export async function POST(
@@ -34,6 +36,9 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get estimate with items (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
@@ -76,9 +81,10 @@ export async function POST(
         incidentDate: estimate.incidentDate,
         incidentDescription: estimate.incidentDescription,
         odometerIn: estimate.odometerIn,
-        originalSubtotal: estimate.originalSubtotal,
-        originalTaxAmount: estimate.originalTaxAmount,
-        originalTotal: estimate.originalTotal,
+        // The snapshot carries money as decimal text at the currency's decimals.
+        originalSubtotal: moneyText(estimate.originalSubtotal, currency),
+        originalTaxAmount: moneyText(estimate.originalTaxAmount, currency),
+        originalTotal: moneyText(estimate.originalTotal, currency),
       }
 
       const itemsSnapshot = estimate.items.map(item => ({
@@ -87,12 +93,13 @@ export async function POST(
         serviceTypeId: item.serviceTypeId,
         description: item.description,
         hours: item.hours,
-        rate: item.rate,
+        // The snapshot carries money as decimal text at the currency's decimals.
+        rate: item.rate != null ? moneyText(item.rate, currency) : item.rate,
         itemId: item.itemId,
         partName: item.partName,
         quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        originalAmount: item.originalAmount,
+        unitPrice: item.unitPrice != null ? moneyText(item.unitPrice, currency) : item.unitPrice,
+        originalAmount: moneyText(item.originalAmount, currency),
       }))
 
       // withTenant already wraps in a transaction — no nested db.transaction() which resets SET LOCAL RLS context.

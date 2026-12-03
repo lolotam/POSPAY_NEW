@@ -10,6 +10,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { applyTemplateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 interface TemplateItem {
   itemType: 'service' | 'part'
@@ -49,6 +52,9 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Verify estimate exists and is in draft status (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
@@ -84,12 +90,11 @@ export async function POST(
       for (const templateItem of templateItems) {
         maxSortOrder++
 
-        let originalAmount = 0
-        if (templateItem.itemType === 'service') {
-          originalAmount = (templateItem.hours || 0) * (templateItem.rate || 0)
-        } else {
-          originalAmount = (templateItem.quantity || 0) * (templateItem.unitPrice || 0)
-        }
+        // The amount of the line is money: the hours or the quantity times the price,
+        // rounded once at the currency's decimals.
+        const originalAmount = templateItem.itemType === 'service'
+          ? mulMoney(templateItem.hours || 0, templateItem.rate || 0, currency)
+          : mulMoney(templateItem.quantity || 0, templateItem.unitPrice || 0, currency)
 
         const [newItem] = await db.insert(insuranceEstimateItems).values({
           tenantId: session.user.tenantId,
@@ -98,12 +103,16 @@ export async function POST(
           serviceTypeId: templateItem.serviceTypeId || null,
           description: templateItem.description || null,
           hours: templateItem.hours?.toString() || null,
-          rate: templateItem.rate?.toString() || null,
+          rate: templateItem.rate != null
+            ? toDbAmount(templateItem.rate, currency, { integerDigits: 11 })
+            : null,
           itemId: templateItem.itemId || null,
           partName: templateItem.partName || null,
           quantity: templateItem.quantity?.toString() || null,
-          unitPrice: templateItem.unitPrice?.toString() || null,
-          originalAmount: originalAmount.toString(),
+          unitPrice: templateItem.unitPrice != null
+            ? toDbAmount(templateItem.unitPrice, currency, { integerDigits: 11 })
+            : null,
+          originalAmount: toDbAmount(originalAmount, currency, { integerDigits: 11 }),
           status: 'pending',
           sortOrder: maxSortOrder,
         }).returning()
@@ -116,14 +125,18 @@ export async function POST(
         where: eq(insuranceEstimateItems.estimateId, estimateId),
       })
 
-      const subtotal = allItems.reduce((sum, item) => sum + parseFloat(item.originalAmount), 0)
-      const taxAmount = subtotal * 0 // No tax by default, adjust if needed
+      // The subtotal is money: the lines are summed exactly at the currency's decimals.
+      const subtotal = sumMoney(
+        allItems.map(item => moneyText(item.originalAmount, currency)),
+        currency,
+      )
+      const taxAmount = '0' // No tax by default, adjust if needed
 
       await db.update(insuranceEstimates)
         .set({
-          originalSubtotal: subtotal.toString(),
-          originalTaxAmount: taxAmount.toString(),
-          originalTotal: (subtotal + taxAmount).toString(),
+          originalSubtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+          originalTaxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+          originalTotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
         .where(eq(insuranceEstimates.id, estimateId))
@@ -139,6 +152,10 @@ export async function POST(
     })
   } catch (error) {
     logError('api/insurance-estimates/[id]/apply-template', error)
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to apply template' }, { status: 500 })
   }
 }

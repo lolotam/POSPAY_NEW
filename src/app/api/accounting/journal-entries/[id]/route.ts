@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { journalEntries, journalEntryItems, users } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -81,6 +84,9 @@ export async function PUT(
     const { expectedUpdatedAt, postingDate, entryType, remarks, items } = parsed.data
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides how many decimals an amount may carry.
+      const currency = await getTenantCurrency(db, tenantId)
+
       const result = await db.transaction(async (tx) => {
         // Lock the row for update to prevent race conditions
         const [current] = await tx.select().from(journalEntries)
@@ -113,31 +119,39 @@ export async function PUT(
 
         // If items are provided, recalculate totals and replace items
         if (items && Array.isArray(items) && items.length >= 2) {
-          let totalDebit = 0
-          let totalCredit = 0
+          // The amounts arrive as decimal text; an amount with more decimals than
+          // the currency has is refused instead of being rounded.
+          const lines: Array<{ debit: string; credit: string }> = []
           for (const item of items) {
-            totalDebit += Number(item.debit || 0)
-            totalCredit += Number(item.credit || 0)
+            const debit = readMoneyAmount(item.debit, currency)
+            const credit = readMoneyAmount(item.credit, currency)
+            if (debit === null || credit === null) {
+              throw new Error('VALIDATION: Each line needs an amount with at most the decimals of the currency')
+            }
+            lines.push({ debit, credit })
           }
 
-          const difference = Math.round((totalDebit - totalCredit) * 100) / 100
-          if (difference !== 0) {
+          // The sums are exact, at the currency's decimals.
+          const totalDebit = sumMoney(lines.map((line) => line.debit), currency)
+          const totalCredit = sumMoney(lines.map((line) => line.credit), currency)
+          const difference = subMoney(totalDebit, totalCredit, currency)
+          if (Number(difference) !== 0) {
             throw new Error(`VALIDATION: Debits and credits must be equal. Difference: ${difference}`)
           }
 
-          updateData.totalDebit = String(totalDebit)
-          updateData.totalCredit = String(totalCredit)
+          updateData.totalDebit = toDbAmount(totalDebit, currency, { integerDigits: 13 })
+          updateData.totalCredit = toDbAmount(totalCredit, currency, { integerDigits: 13 })
 
           // Delete old items and insert new
           await tx.delete(journalEntryItems).where(eq(journalEntryItems.journalEntryId, id))
 
-          for (const item of items) {
+          for (const [index, item] of items.entries()) {
             await tx.insert(journalEntryItems).values({
               tenantId,
               journalEntryId: id,
               accountId: item.accountId,
-              debit: String(Number(item.debit || 0)),
-              credit: String(Number(item.credit || 0)),
+              debit: toDbAmount(lines[index].debit, currency, { integerDigits: 13 }),
+              credit: toDbAmount(lines[index].credit, currency, { integerDigits: 13 }),
               partyType: item.partyType || null,
               partyId: item.partyId || null,
               costCenterId: item.costCenterId || null,

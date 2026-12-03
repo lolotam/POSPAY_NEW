@@ -189,7 +189,7 @@ export async function computeSalarySlip(
 
     let amount: number
     if (formula) {
-      amount = evaluateFormula(formula, context)
+      amount = evaluateFormula(formula, context, currency)
     } else {
       amount = defaultAmt
     }
@@ -240,7 +240,7 @@ export async function computeSalarySlip(
 
     let amount: number
     if (formula) {
-      amount = evaluateFormula(formula, context)
+      amount = evaluateFormula(formula, context, currency)
     } else {
       amount = defaultAmt
     }

@@ -5,6 +5,8 @@ import { withTenant } from '@/lib/db'
 import { suppliers } from '@/lib/db/schema'
 import { sql, and, eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // GET - Summary supplier performance for all suppliers
 export async function GET(request: NextRequest) {
@@ -22,6 +24,8 @@ export async function GET(request: NextRequest) {
     const toDate = searchParams.get('to')
 
     const result = await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Build date conditions for purchase orders (raw SQL aliases for subqueries)
       const poDateCondition = fromDate || toDate
         ? sql`AND ${and(
@@ -93,7 +97,13 @@ export async function GET(request: NextRequest) {
       // Sort by total order value descending
       activeSuppliers.sort((a, b) => parseFloat(b.totalOrderValue) - parseFloat(a.totalOrderValue))
 
-      return activeSuppliers
+      // Money: the amounts stay decimal text, at the tenant's currency decimals.
+      return activeSuppliers.map((s) => ({
+        ...s,
+        totalOrderValue: moneyText(s.totalOrderValue, currency),
+        totalPurchased: moneyText(s.totalPurchased, currency),
+        outstandingBalance: moneyText(s.outstandingBalance, currency),
+      }))
     })
 
     return NextResponse.json(result)

@@ -9,6 +9,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRecipeSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET single recipe with ingredients
 export async function GET(
@@ -27,6 +29,7 @@ export async function GET(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       const recipe = await db.query.recipes.findFirst({
         where: eq(recipes.id, id),
         with: {
@@ -45,17 +48,17 @@ export async function GET(
       }
 
       // Calculate totalCost from ingredients
-      const totalCost = recipe.ingredients.reduce((sum, ingredient) => {
-        const ingredientCost = parseFloat(ingredient.ingredientItem?.costPrice || '0')
+      const lineCosts = recipe.ingredients.map(ingredient => {
+        const ingredientCost = ingredient.ingredientItem?.costPrice || '0'
         const qty = parseFloat(ingredient.quantity)
         const wastePercent = parseFloat(ingredient.wastePercentage || '0')
         const effectiveQty = wastePercent > 0 ? qty / (1 - wastePercent / 100) : qty
-        return sum + (ingredientCost * effectiveQty)
-      }, 0)
+        return mulMoney(ingredientCost, effectiveQty, currency)
+      })
 
       return NextResponse.json({
         ...recipe,
-        totalCost: totalCost.toFixed(2),
+        totalCost: sumMoney(lineCosts, currency),
       })
     })
   } catch (error) {

@@ -3,6 +3,10 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
+import { fromMinor, toMinor } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationAllocateSchema } from '@/lib/validation/schemas/accounting'
 
@@ -20,8 +24,35 @@ export async function POST(request: NextRequest) {
   const parsed = await validateBody(request, paymentReconciliationAllocateSchema)
   if (!parsed.success) return parsed.response
 
-  const result = await withAuthTenant(async (_session, _db) => {
+  const result = await withAuthTenant(async (_session, db) => {
     const { payments, invoices } = parsed.data
+
+    // The currency of the tenant decides how many decimals an amount may carry.
+    const currency = await getTenantCurrency(db, _session.user.tenantId)
+
+    // The amounts arrive as decimal text; an amount with more decimals than the
+    // currency has is refused instead of being rounded.
+    const paymentAmounts = new Map<string, string>()
+    for (const payment of payments) {
+      const amount = readMoneyAmount(payment.unallocatedAmount, currency)
+      if (amount === null) {
+        return NextResponse.json({
+          error: 'Each payment needs an amount with at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      paymentAmounts.set(payment.id, amount)
+    }
+
+    const invoiceAmounts = new Map<string, string>()
+    for (const invoice of invoices) {
+      const amount = readMoneyAmount(invoice.outstandingAmount, currency)
+      if (amount === null) {
+        return NextResponse.json({
+          error: 'Each invoice needs an amount with at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      invoiceAmounts.set(invoice.referenceId, amount)
+    }
 
     // Sort by posting date (FIFO)
     const sortedPayments = [...payments].sort((a: { postingDate: string }, b: { postingDate: string }) =>
@@ -40,28 +71,28 @@ export async function POST(request: NextRequest) {
       allocatedAmount: number
     }> = []
 
-    // Track remaining amounts
-    const paymentRemaining = new Map<string, number>()
+    // Track the remaining amounts in minor units, so the FIFO split is exact.
+    const paymentRemaining = new Map<string, bigint>()
     for (const p of sortedPayments) {
-      paymentRemaining.set(p.id, Number(p.unallocatedAmount))
+      paymentRemaining.set(p.id, toMinor(paymentAmounts.get(p.id) || '0', currency))
     }
 
-    const invoiceRemaining = new Map<string, number>()
+    const invoiceRemaining = new Map<string, bigint>()
     for (const inv of sortedInvoices) {
-      invoiceRemaining.set(inv.referenceId, Number(inv.outstandingAmount))
+      invoiceRemaining.set(inv.referenceId, toMinor(invoiceAmounts.get(inv.referenceId) || '0', currency))
     }
 
     // FIFO allocation
     for (const payment of sortedPayments) {
-      let remaining = paymentRemaining.get(payment.id) || 0
-      if (remaining <= 0) continue
+      let remaining = paymentRemaining.get(payment.id) || BigInt(0)
+      if (remaining <= BigInt(0)) continue
 
       for (const invoice of sortedInvoices) {
-        const invRemaining = invoiceRemaining.get(invoice.referenceId) || 0
-        if (invRemaining <= 0) continue
+        const invRemaining = invoiceRemaining.get(invoice.referenceId) || BigInt(0)
+        if (invRemaining <= BigInt(0)) continue
 
-        const allocateAmount = Math.min(remaining, invRemaining)
-        if (allocateAmount <= 0) continue
+        const allocateUnits = remaining < invRemaining ? remaining : invRemaining
+        if (allocateUnits <= BigInt(0)) continue
 
         allocations.push({
           paymentEntryId: payment.sourceType === 'payment_entry' ? payment.id : null,
@@ -69,14 +100,14 @@ export async function POST(request: NextRequest) {
           referenceType: invoice.referenceType,
           referenceId: invoice.referenceId,
           referenceNumber: invoice.referenceNumber,
-          allocatedAmount: Math.round(allocateAmount * 100) / 100,
+          allocatedAmount: moneyNumber(fromMinor(allocateUnits, currency), currency),
         })
 
-        remaining -= allocateAmount
-        invoiceRemaining.set(invoice.referenceId, invRemaining - allocateAmount)
+        remaining -= allocateUnits
+        invoiceRemaining.set(invoice.referenceId, invRemaining - allocateUnits)
         paymentRemaining.set(payment.id, remaining)
 
-        if (remaining <= 0) break
+        if (remaining <= BigInt(0)) break
       }
     }
 

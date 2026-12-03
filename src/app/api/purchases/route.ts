@@ -14,6 +14,10 @@ import { logError } from '@/lib/ai/error-logger'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { purchasesListSchema, createPurchaseSchema } from '@/lib/validation/schemas/purchases'
+import { addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 
 // GET all purchases for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -183,22 +187,6 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return parsed.response
   const { supplierId, warehouseId, purchaseOrderId, supplierInvoiceNo, supplierBillDate, paymentTerm, notes, costCenterId, items } = parsed.data
 
-  // Calculate totals from items
-  let subtotal = 0
-  let taxAmount = 0
-
-  if (items && items.length > 0) {
-    items.forEach((item) => {
-      const itemTotal = item.quantity * item.unitPrice
-      const itemTax = Math.max(0, item.tax || 0)
-      subtotal += itemTotal
-      taxAmount += itemTax
-    })
-  }
-
-  subtotal = Math.round(subtotal * 100) / 100
-  taxAmount = Math.round(taxAmount * 100) / 100
-  const total = Math.round((subtotal + taxAmount) * 100) / 100
   const effectivePaymentTerm = paymentTerm || 'cash'
 
   try {
@@ -206,6 +194,24 @@ export async function POST(request: NextRequest) {
       // Issue #94: Verify permission to manage purchases
       const permError = requirePermission(session, 'managePurchases')
       if (permError) return { error: permError }
+
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+      // Calculate totals from items
+      const lineTotals: string[] = []
+      const taxAmounts: string[] = []
+
+      if (items && items.length > 0) {
+        items.forEach((item) => {
+          lineTotals.push(mulMoney(toAmountText(item.unitPrice), item.quantity, currency))
+          taxAmounts.push(moneyText(Math.max(0, item.tax || 0), currency))
+        })
+      }
+
+      const subtotal = sumMoney(lineTotals, currency)
+      const taxAmount = sumMoney(taxAmounts, currency)
+      const total = addMoney(subtotal, taxAmount, currency)
 
       // Validate supplier exists (RLS filters by tenant)
       const [supplier] = await tx
@@ -241,9 +247,9 @@ export async function POST(request: NextRequest) {
         supplierInvoiceNo: supplierInvoiceNo || null,
         supplierBillDate: supplierBillDate || null,
         paymentTerm: effectivePaymentTerm,
-        subtotal: subtotal.toString(),
-        taxAmount: taxAmount.toString(),
-        total: total.toString(),
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+        total: toDbAmount(total, currency, { integerDigits: 11 }),
         paidAmount: '0',
         status: 'draft',
         notes: notes || null,
@@ -252,13 +258,14 @@ export async function POST(request: NextRequest) {
       }).returning()
 
       // Note: Supplier balance is NOT updated on draft creation.
-      // It will be updated when the purchase is submitted (draft → pending).
+      // It will be updated when the purchase is submitted (draft â†’ pending).
 
       // Add items if provided
+      let finalTotal = total
       if (items && items.length > 0) {
         const purchaseItemsData = items.map((item) => {
-          const itemTotal = item.quantity * item.unitPrice
-          const itemTax = Math.max(0, item.tax || 0)
+          const itemTotal = mulMoney(toAmountText(item.unitPrice), item.quantity, currency)
+          const itemTax = moneyText(Math.max(0, item.tax || 0), currency)
 
           return {
             tenantId: session.user.tenantId,
@@ -266,9 +273,9 @@ export async function POST(request: NextRequest) {
             itemId: item.itemId || null,
             itemName: item.itemName,
             quantity: item.quantity.toString(),
-            unitPrice: item.unitPrice.toString(),
-            tax: itemTax.toString(),
-            total: (Math.round((itemTotal + itemTax) * 100) / 100).toString(),
+            unitPrice: toDbAmount(toAmountText(item.unitPrice), currency, { integerDigits: 11 }),
+            tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+            total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
           }
         })
 
@@ -277,24 +284,25 @@ export async function POST(request: NextRequest) {
         // Dual mode: try template-based tax recalculation
         const lineItems = items.map(item => ({
           itemId: item.itemId || null,
-          lineTotal: item.quantity * item.unitPrice,
+          lineTotal: mulMoney(toAmountText(item.unitPrice), item.quantity, currency),
         }))
         const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
 
         if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
           // Template configured — use computed values
+          finalTotal = moneyText(taxResult.total, currency)
           await tx.update(purchases)
             .set({
-              subtotal: taxResult.subtotal.toString(),
-              taxAmount: taxResult.totalTax.toString(),
-              taxBreakdown: taxResult.taxBreakdown,
-              total: taxResult.total.toString(),
+              subtotal: toDbAmount(moneyText(taxResult.subtotal, currency), currency, { integerDigits: 11 }),
+              taxAmount: toDbAmount(moneyText(taxResult.totalTax, currency), currency, { integerDigits: 11 }),
+              taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+              total: toDbAmount(finalTotal, currency, { integerDigits: 11 }),
             })
             .where(eq(purchases.id, newPurchase.id))
         }
       }
 
-      return { data: newPurchase, tenantId: session.user.tenantId }
+      return { data: newPurchase, tenantId: session.user.tenantId, total: Number(finalTotal) }
     })
 
     if (!result) {
@@ -315,7 +323,7 @@ export async function POST(request: NextRequest) {
       checkPurchaseAnomalies(result.tenantId, {
         id: result.data.id,
         purchaseNo: result.data.purchaseNo,
-        total,
+        total: result.total,
         items: items.map(item => ({
           itemName: item.itemName,
           unitPrice: item.unitPrice,

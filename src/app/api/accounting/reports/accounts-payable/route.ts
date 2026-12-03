@@ -7,6 +7,9 @@ import { and, sql, ne, eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { agingReportQuerySchema } from '@/lib/validation/schemas/accounting'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, subMoney, sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +26,8 @@ export async function GET(request: NextRequest) {
     const asOfDate = parsed.data.asOfDate || new Date().toISOString().split('T')[0]
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get all unpaid/partially paid purchases
       const unpaidPurchases = await db.select({
         purchaseId: purchases.id,
@@ -59,23 +64,25 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      // Group by supplier and bucket by aging (NET: invoices minus unallocated payments)
+      // Group by supplier and bucket by aging (NET: invoices minus unallocated payments).
+      // The buckets hold money as decimal text, so every aging sum stays exact and is
+      // rounded once, at the tenant's currency decimals.
       const supplierAging: Record<string, {
         supplierId: string | null
         supplierName: string
-        current: number
-        days31to60: number
-        days61to90: number
-        over90: number
-        total: number
+        current: string
+        days31to60: string
+        days61to90: string
+        over90: string
+        total: string
         invoices: {
           id: string
           purchaseNo: string | null
           supplierInvoiceNo: string | null
           date: string
-          total: number
-          paidAmount: number
-          outstanding: number
+          total: string
+          paidAmount: string
+          outstanding: string
           status: string | null
           agingBucket: string
         }[]
@@ -84,9 +91,9 @@ export async function GET(request: NextRequest) {
           entryNumber: string
           sourceType: 'payment_entry' | 'journal_entry'
           date: string
-          totalAmount: number
-          allocatedAmount: number
-          unallocated: number
+          totalAmount: string
+          allocatedAmount: string
+          unallocated: string
           agingBucket: string
         }[]
       }> = {}
@@ -96,22 +103,22 @@ export async function GET(request: NextRequest) {
       for (const purchase of unpaidPurchases) {
         const purchaseDate = new Date(purchase.purchaseDate)
         const daysDiff = Math.floor((today.getTime() - purchaseDate.getTime()) / (1000 * 60 * 60 * 24))
-        const purchaseTotal = Number(purchase.total || 0)
-        const purchasePaid = Number(purchase.paidAmount || 0)
-        const outstanding = Math.round((purchaseTotal - purchasePaid) * 100) / 100
+        const purchaseTotal = moneyText(purchase.total ?? 0, currency)
+        const purchasePaid = moneyText(purchase.paidAmount ?? 0, currency)
+        const outstanding = subMoney(purchaseTotal, purchasePaid, currency)
 
-        if (outstanding <= 0) continue
+        if (compareMoney(outstanding, 0, currency) <= 0) continue
 
         const key = purchase.supplierId || 'unknown'
         if (!supplierAging[key]) {
           supplierAging[key] = {
             supplierId: purchase.supplierId,
             supplierName: purchase.supplierId ? (supplierMap[purchase.supplierId] || 'Unknown Supplier') : 'Unknown Supplier',
-            current: 0,
-            days31to60: 0,
-            days61to90: 0,
-            over90: 0,
-            total: 0,
+            current: '0',
+            days31to60: '0',
+            days61to90: '0',
+            over90: '0',
+            total: '0',
             invoices: [],
             payments: [],
           }
@@ -119,27 +126,27 @@ export async function GET(request: NextRequest) {
 
         let agingBucket: string
         if (daysDiff <= 30) {
-          supplierAging[key].current += outstanding
+          supplierAging[key].current = addMoney(supplierAging[key].current, outstanding, currency)
           agingBucket = 'current'
         } else if (daysDiff <= 60) {
-          supplierAging[key].days31to60 += outstanding
+          supplierAging[key].days31to60 = addMoney(supplierAging[key].days31to60, outstanding, currency)
           agingBucket = '31-60'
         } else if (daysDiff <= 90) {
-          supplierAging[key].days61to90 += outstanding
+          supplierAging[key].days61to90 = addMoney(supplierAging[key].days61to90, outstanding, currency)
           agingBucket = '61-90'
         } else {
-          supplierAging[key].over90 += outstanding
+          supplierAging[key].over90 = addMoney(supplierAging[key].over90, outstanding, currency)
           agingBucket = 'over90'
         }
-        supplierAging[key].total += outstanding
+        supplierAging[key].total = addMoney(supplierAging[key].total, outstanding, currency)
 
         supplierAging[key].invoices.push({
           id: purchase.purchaseId,
           purchaseNo: purchase.purchaseNo,
           supplierInvoiceNo: purchase.supplierInvoiceNo,
           date: purchaseDate.toISOString().split('T')[0],
-          total: Math.round(purchaseTotal * 100) / 100,
-          paidAmount: Math.round(purchasePaid * 100) / 100,
+          total: purchaseTotal,
+          paidAmount: purchasePaid,
           outstanding,
           status: purchase.status,
           agingBucket,
@@ -166,7 +173,7 @@ export async function GET(request: NextRequest) {
 
       for (const je of jePayables) {
         if (!je.partyId) continue
-        const creditAmount = Number(je.credit)
+        const creditAmount = moneyText(je.credit ?? 0, currency)
 
         // Sum already-allocated (reconciled) amounts for this JE invoice item
         const [allocated] = await db.select({
@@ -178,9 +185,9 @@ export async function GET(request: NextRequest) {
             eq(paymentEntryReferences.referenceId, je.jeItemId),
           ))
 
-        const allocatedAmount = Number(allocated?.total || 0)
-        const outstanding = Math.round((creditAmount - allocatedAmount) * 100) / 100
-        if (outstanding <= 0) continue
+        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        const outstanding = subMoney(creditAmount, allocatedAmount, currency)
+        if (compareMoney(outstanding, 0, currency) <= 0) continue
 
         const jeDate = new Date(je.postingDate)
         const daysDiff = Math.floor((today.getTime() - jeDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -190,11 +197,11 @@ export async function GET(request: NextRequest) {
           supplierAging[key] = {
             supplierId: je.partyId,
             supplierName: supplierMap[je.partyId] || 'Unknown Supplier',
-            current: 0,
-            days31to60: 0,
-            days61to90: 0,
-            over90: 0,
-            total: 0,
+            current: '0',
+            days31to60: '0',
+            days61to90: '0',
+            over90: '0',
+            total: '0',
             invoices: [],
             payments: [],
           }
@@ -210,27 +217,27 @@ export async function GET(request: NextRequest) {
 
         let agingBucket: string
         if (daysDiff <= 30) {
-          supplierAging[key].current += outstanding
+          supplierAging[key].current = addMoney(supplierAging[key].current, outstanding, currency)
           agingBucket = 'current'
         } else if (daysDiff <= 60) {
-          supplierAging[key].days31to60 += outstanding
+          supplierAging[key].days31to60 = addMoney(supplierAging[key].days31to60, outstanding, currency)
           agingBucket = '31-60'
         } else if (daysDiff <= 90) {
-          supplierAging[key].days61to90 += outstanding
+          supplierAging[key].days61to90 = addMoney(supplierAging[key].days61to90, outstanding, currency)
           agingBucket = '61-90'
         } else {
-          supplierAging[key].over90 += outstanding
+          supplierAging[key].over90 = addMoney(supplierAging[key].over90, outstanding, currency)
           agingBucket = 'over90'
         }
-        supplierAging[key].total += outstanding
+        supplierAging[key].total = addMoney(supplierAging[key].total, outstanding, currency)
 
         supplierAging[key].invoices.push({
           id: je.jeItemId,
           purchaseNo: je.entryNumber + ' (JE)',
           supplierInvoiceNo: null,
           date: jeDate.toISOString().split('T')[0],
-          total: Math.round(creditAmount * 100) / 100,
-          paidAmount: Math.round(allocatedAmount * 100) / 100,
+          total: creditAmount,
+          paidAmount: allocatedAmount,
           outstanding,
           status: 'submitted',
           agingBucket,
@@ -259,8 +266,8 @@ export async function GET(request: NextRequest) {
         ))
 
       for (const pe of unallocatedPEs) {
-        const unallocated = Number(pe.unallocatedAmount)
-        if (unallocated <= 0) continue
+        const unallocated = moneyText(pe.unallocatedAmount ?? 0, currency)
+        if (compareMoney(unallocated, 0, currency) <= 0) continue
         const peDate = new Date(pe.postingDate)
         const daysDiff = Math.floor((today.getTime() - peDate.getTime()) / (1000 * 60 * 60 * 24))
 
@@ -269,7 +276,7 @@ export async function GET(request: NextRequest) {
           supplierAging[key] = {
             supplierId: pe.partyId,
             supplierName: pe.partyId ? (supplierMap[pe.partyId] || pe.partyName || 'Unknown Supplier') : 'Unknown Supplier',
-            current: 0, days31to60: 0, days61to90: 0, over90: 0, total: 0,
+            current: '0', days31to60: '0', days61to90: '0', over90: '0', total: '0',
             invoices: [],
             payments: [],
           }
@@ -283,20 +290,21 @@ export async function GET(request: NextRequest) {
         }
 
         let agingBucket: string
-        if (daysDiff <= 30) { supplierAging[key].current -= unallocated; agingBucket = 'current' }
-        else if (daysDiff <= 60) { supplierAging[key].days31to60 -= unallocated; agingBucket = '31-60' }
-        else if (daysDiff <= 90) { supplierAging[key].days61to90 -= unallocated; agingBucket = '61-90' }
-        else { supplierAging[key].over90 -= unallocated; agingBucket = 'over90' }
-        supplierAging[key].total -= unallocated
+        if (daysDiff <= 30) { supplierAging[key].current = subMoney(supplierAging[key].current, unallocated, currency); agingBucket = 'current' }
+        else if (daysDiff <= 60) { supplierAging[key].days31to60 = subMoney(supplierAging[key].days31to60, unallocated, currency); agingBucket = '31-60' }
+        else if (daysDiff <= 90) { supplierAging[key].days61to90 = subMoney(supplierAging[key].days61to90, unallocated, currency); agingBucket = '61-90' }
+        else { supplierAging[key].over90 = subMoney(supplierAging[key].over90, unallocated, currency); agingBucket = 'over90' }
+        supplierAging[key].total = subMoney(supplierAging[key].total, unallocated, currency)
 
+        const paidAmount = moneyText(pe.paidAmount ?? 0, currency)
         supplierAging[key].payments.push({
           id: pe.id,
           entryNumber: pe.entryNumber,
           sourceType: 'payment_entry',
           date: pe.postingDate,
-          totalAmount: Math.round(Number(pe.paidAmount) * 100) / 100,
-          allocatedAmount: Math.round((Number(pe.paidAmount) - unallocated) * 100) / 100,
-          unallocated: Math.round(unallocated * 100) / 100,
+          totalAmount: paidAmount,
+          allocatedAmount: subMoney(paidAmount, unallocated, currency),
+          unallocated,
           agingBucket,
         })
       }
@@ -316,12 +324,12 @@ export async function GET(request: NextRequest) {
           eq(journalEntryItems.partyType, 'supplier'),
           eq(journalEntries.status, 'submitted'),
           sql`CAST(${journalEntryItems.debit} AS numeric) > 0`,
-          sql`${journalEntries.postingDate} <= ${asOfDate}`,
+          sql`${journalEntries.postingDate} <= ${new Date(asOfDate + 'T23:59:59')}`,
         ))
 
       for (const je of jePayments) {
         if (!je.partyId) continue
-        const debitAmount = Number(je.debit)
+        const debitAmount = moneyText(je.debit ?? 0, currency)
 
         const [allocated] = await db.select({
           total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
@@ -329,9 +337,9 @@ export async function GET(request: NextRequest) {
           .from(paymentEntryReferences)
           .where(eq(paymentEntryReferences.sourceJeItemId, je.jeItemId))
 
-        const allocatedAmount = Number(allocated?.total || 0)
-        const unallocated = Math.round((debitAmount - allocatedAmount) * 100) / 100
-        if (unallocated <= 0) continue
+        const allocatedAmount = moneyText(allocated?.total ?? 0, currency)
+        const unallocated = subMoney(debitAmount, allocatedAmount, currency)
+        if (compareMoney(unallocated, 0, currency) <= 0) continue
 
         const jeDate = new Date(je.postingDate)
         const daysDiff = Math.floor((today.getTime() - jeDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -341,7 +349,11 @@ export async function GET(request: NextRequest) {
           supplierAging[key] = {
             supplierId: je.partyId,
             supplierName: supplierMap[je.partyId] || 'Unknown Supplier',
-            current: 0, days31to60: 0, days61to90: 0, over90: 0, total: 0,
+            current: '0',
+            days31to60: '0',
+            days61to90: '0',
+            over90: '0',
+            total: '0',
             invoices: [],
             payments: [],
           }
@@ -355,20 +367,20 @@ export async function GET(request: NextRequest) {
         }
 
         let agingBucket: string
-        if (daysDiff <= 30) { supplierAging[key].current -= unallocated; agingBucket = 'current' }
-        else if (daysDiff <= 60) { supplierAging[key].days31to60 -= unallocated; agingBucket = '31-60' }
-        else if (daysDiff <= 90) { supplierAging[key].days61to90 -= unallocated; agingBucket = '61-90' }
-        else { supplierAging[key].over90 -= unallocated; agingBucket = 'over90' }
-        supplierAging[key].total -= unallocated
+        if (daysDiff <= 30) { supplierAging[key].current = subMoney(supplierAging[key].current, unallocated, currency); agingBucket = 'current' }
+        else if (daysDiff <= 60) { supplierAging[key].days31to60 = subMoney(supplierAging[key].days31to60, unallocated, currency); agingBucket = '31-60' }
+        else if (daysDiff <= 90) { supplierAging[key].days61to90 = subMoney(supplierAging[key].days61to90, unallocated, currency); agingBucket = '61-90' }
+        else { supplierAging[key].over90 = subMoney(supplierAging[key].over90, unallocated, currency); agingBucket = 'over90' }
+        supplierAging[key].total = subMoney(supplierAging[key].total, unallocated, currency)
 
         supplierAging[key].payments.push({
           id: je.jeItemId,
           entryNumber: je.entryNumber + ' (JE)',
           sourceType: 'journal_entry',
           date: je.postingDate,
-          totalAmount: Math.round(debitAmount * 100) / 100,
-          allocatedAmount: Math.round(allocatedAmount * 100) / 100,
-          unallocated: Math.round(unallocated * 100) / 100,
+          totalAmount: debitAmount,
+          allocatedAmount,
+          unallocated,
           agingBucket,
         })
       }
@@ -377,34 +389,45 @@ export async function GET(request: NextRequest) {
       const data = Object.values(supplierAging)
         .filter(row => row.invoices.length > 0 || row.payments.length > 0)
         .map(row => ({
-          ...row,
-          current: Math.round(row.current * 100) / 100,
-          days31to60: Math.round(row.days31to60 * 100) / 100,
-          days61to90: Math.round(row.days61to90 * 100) / 100,
-          over90: Math.round(row.over90 * 100) / 100,
-          total: Math.round(row.total * 100) / 100,
-          invoices: row.invoices.sort((a, b) => b.date.localeCompare(a.date)),
-          payments: row.payments.sort((a, b) => b.date.localeCompare(a.date)),
+          supplierId: row.supplierId,
+          supplierName: row.supplierName,
+          current: moneyNumber(row.current, currency),
+          days31to60: moneyNumber(row.days31to60, currency),
+          days61to90: moneyNumber(row.days61to90, currency),
+          over90: moneyNumber(row.over90, currency),
+          total: moneyNumber(row.total, currency),
+          invoices: row.invoices
+            .map(invoice => ({
+              ...invoice,
+              total: moneyNumber(invoice.total, currency),
+              paidAmount: moneyNumber(invoice.paidAmount, currency),
+              outstanding: moneyNumber(invoice.outstanding, currency),
+            }))
+            .sort((a, b) => b.date.localeCompare(a.date)),
+          payments: row.payments
+            .map(payment => ({
+              ...payment,
+              totalAmount: moneyNumber(payment.totalAmount, currency),
+              allocatedAmount: moneyNumber(payment.allocatedAmount, currency),
+              unallocated: moneyNumber(payment.unallocated, currency),
+            }))
+            .sort((a, b) => b.date.localeCompare(a.date)),
         }))
         .sort((a, b) => b.total - a.total)
 
-      const totals = data.reduce((acc, row) => ({
-        current: acc.current + row.current,
-        days31to60: acc.days31to60 + row.days31to60,
-        days61to90: acc.days61to90 + row.days61to90,
-        over90: acc.over90 + row.over90,
-        total: acc.total + row.total,
-      }), { current: 0, days31to60: 0, days61to90: 0, over90: 0, total: 0 })
+      // Money: the totals are exact sums of the buckets, at the tenant's currency
+      // decimals.
+      const totals = {
+        current: moneyNumber(sumMoney(data.map((row) => toAmountText(row.current)), currency), currency),
+        days31to60: moneyNumber(sumMoney(data.map((row) => toAmountText(row.days31to60)), currency), currency),
+        days61to90: moneyNumber(sumMoney(data.map((row) => toAmountText(row.days61to90)), currency), currency),
+        over90: moneyNumber(sumMoney(data.map((row) => toAmountText(row.over90)), currency), currency),
+        total: moneyNumber(sumMoney(data.map((row) => toAmountText(row.total)), currency), currency),
+      }
 
       return NextResponse.json({
         data,
-        totals: {
-          current: Math.round(totals.current * 100) / 100,
-          days31to60: Math.round(totals.days31to60 * 100) / 100,
-          days61to90: Math.round(totals.days61to90 * 100) / 100,
-          over90: Math.round(totals.over90 * 100) / 100,
-          total: Math.round(totals.total * 100) / 100,
-        },
+        totals,
         filters: { asOfDate },
       })
     })

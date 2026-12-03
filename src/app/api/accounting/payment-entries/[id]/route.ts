@@ -3,6 +3,9 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, chartOfAccounts, modesOfPayment, users } from '@/lib/db/schema'
 import { eq, asc } from 'drizzle-orm'
+import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePaymentEntrySchema } from '@/lib/validation/schemas/accounting'
@@ -141,41 +144,81 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
+    // The currency of the tenant decides how many decimals an amount may carry.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const bodyAny = body as Record<string, any>
     const fields = ['paymentType', 'postingDate', 'partyType', 'partyId', 'partyName',
       'paidFromAccountId', 'paidToAccountId', 'modeOfPaymentId',
-      'paidAmount', 'receivedAmount', 'referenceNo', 'referenceDate',
+      'referenceNo', 'referenceDate',
       'bankAccountId', 'remarks']
 
     for (const field of fields) {
       if (bodyAny[field] !== undefined) {
-        if (['paidAmount', 'receivedAmount'].includes(field)) {
-          updateData[field] = String(bodyAny[field])
-        } else {
-          updateData[field] = bodyAny[field] || null
-        }
+        updateData[field] = bodyAny[field] || null
       }
+    }
+
+    // The money fields are written as decimal text at the currency's decimals.
+    let paidAmountText: string | null = null
+    if (body.paidAmount !== undefined) {
+      paidAmountText = readMoneyAmount(body.paidAmount, currency)
+      if (paidAmountText === null) {
+        return NextResponse.json({
+          error: 'The paid amount must have at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      updateData.paidAmount = toDbAmount(paidAmountText, currency, { integerDigits: 13 })
+    }
+
+    if (body.receivedAmount !== undefined) {
+      const receivedAmountText = readMoneyAmount(body.receivedAmount, currency)
+      if (receivedAmountText === null) {
+        return NextResponse.json({
+          error: 'The received amount must have at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      updateData.receivedAmount = toDbAmount(receivedAmountText, currency, { integerDigits: 13 })
     }
 
     // Recalculate amounts if references/deductions changed
     if (body.references !== undefined) {
-      const totalAllocated = body.references.reduce((sum, ref) => sum + Number(ref.allocatedAmount), 0)
-      updateData.totalAllocatedAmount = String(totalAllocated)
+      // The amounts arrive as decimal text; an amount with more decimals than the
+      // currency has is refused instead of being rounded.
+      const referenceAmounts: Array<{
+        totalAmount: string
+        outstandingAmount: string
+        allocatedAmount: string
+      }> = []
+      for (const ref of body.references) {
+        const totalAmount = readMoneyAmount(ref.totalAmount, currency)
+        const outstandingAmount = readMoneyAmount(ref.outstandingAmount, currency)
+        const allocatedAmount = readMoneyAmount(ref.allocatedAmount, currency)
+        if (totalAmount === null || outstandingAmount === null || allocatedAmount === null) {
+          return NextResponse.json({
+            error: 'Each reference needs amounts with at most the decimals of the currency',
+          }, { status: 400 })
+        }
+        referenceAmounts.push({ totalAmount, outstandingAmount, allocatedAmount })
+      }
+
+      const totalAllocated = sumMoney(referenceAmounts.map((ref) => ref.allocatedAmount), currency)
+      updateData.totalAllocatedAmount = toDbAmount(totalAllocated, currency, { integerDigits: 13 })
 
       // Delete and re-insert references (atomic within transaction)
       await tx.delete(paymentEntryReferences).where(eq(paymentEntryReferences.paymentEntryId, id))
       if (body.references.length > 0) {
         await tx.insert(paymentEntryReferences).values(
-          body.references.map((ref) => ({
+          body.references.map((ref, index) => ({
             tenantId: session.user.tenantId,
             paymentEntryId: id,
             referenceType: ref.referenceType,
             referenceId: ref.referenceId,
             referenceNumber: ref.referenceNumber || null,
-            totalAmount: String(ref.totalAmount),
-            outstandingAmount: String(ref.outstandingAmount),
-            allocatedAmount: String(ref.allocatedAmount),
+            totalAmount: toDbAmount(referenceAmounts[index].totalAmount, currency, { integerDigits: 13 }),
+            outstandingAmount: toDbAmount(referenceAmounts[index].outstandingAmount, currency, { integerDigits: 13 }),
+            allocatedAmount: toDbAmount(referenceAmounts[index].allocatedAmount, currency, { integerDigits: 13 }),
             paymentScheduleId: ref.paymentScheduleId || null,
           }))
         )
@@ -183,18 +226,29 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     if (body.deductions !== undefined) {
-      const totalDeductions = body.deductions.reduce((sum, d) => sum + Math.abs(Number(d.amount)), 0)
-      updateData.writeOffAmount = String(totalDeductions)
+      const deductionAmounts: string[] = []
+      for (const deduction of body.deductions) {
+        const amount = readMoneyAmount(deduction.amount, currency)
+        if (amount === null) {
+          return NextResponse.json({
+            error: 'Each deduction needs an amount with at most the decimals of the currency',
+          }, { status: 400 })
+        }
+        deductionAmounts.push(amount)
+      }
+
+      const totalDeductions = sumMoney(deductionAmounts, currency)
+      updateData.writeOffAmount = toDbAmount(totalDeductions, currency, { integerDigits: 13 })
 
       await tx.delete(paymentEntryDeductions).where(eq(paymentEntryDeductions.paymentEntryId, id))
       if (body.deductions.length > 0) {
         await tx.insert(paymentEntryDeductions).values(
-          body.deductions.map((d) => ({
+          body.deductions.map((d, index) => ({
             tenantId: session.user.tenantId,
             paymentEntryId: id,
             accountId: d.accountId,
             costCenterId: d.costCenterId || null,
-            amount: String(d.amount),
+            amount: toDbAmount(deductionAmounts[index], currency, { integerDigits: 13 }),
             description: d.description || null,
           }))
         )
@@ -202,10 +256,16 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     }
 
     // Recalculate unallocated
-    const paidAmount = Number(body.paidAmount ?? existing.paidAmount)
-    const totalAllocated = Number(updateData.totalAllocatedAmount ?? existing.totalAllocatedAmount)
-    const writeOff = Number(updateData.writeOffAmount ?? existing.writeOffAmount)
-    updateData.unallocatedAmount = String(Math.max(0, Math.round((paidAmount - totalAllocated - writeOff) * 100) / 100))
+    const paidAmount = paidAmountText ?? String(existing.paidAmount)
+    const totalAllocated = String(updateData.totalAllocatedAmount ?? existing.totalAllocatedAmount)
+    const writeOff = String(updateData.writeOffAmount ?? existing.writeOffAmount)
+    const unallocated = subMoney(paidAmount, totalAllocated, currency)
+    const unallocatedAfterWriteOff = subMoney(unallocated, writeOff, currency)
+    updateData.unallocatedAmount = toDbAmount(
+      Number(unallocatedAfterWriteOff) > 0 ? unallocatedAfterWriteOff : '0',
+      currency,
+      { integerDigits: 13 }
+    )
 
     const [updated] = await tx.update(paymentEntries).set(updateData).where(eq(paymentEntries.id, id)).returning()
 

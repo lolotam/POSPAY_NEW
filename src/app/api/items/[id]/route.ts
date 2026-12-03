@@ -13,6 +13,9 @@ import { deleteFromR2, keyFromUrl } from '@/lib/files'
 import { deleteFilesByDocument } from '@/lib/utils/file-cleanup'
 import { adjustFileStorage } from '@/lib/db/storage-quota'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
 
 // GET single item
 export async function GET(
@@ -96,6 +99,29 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every price below.
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+
+      // The currency is known now, so the prices are checked against it: a third decimal
+      // is refused for a two-decimal currency and accepted for a three-decimal one.
+      const sellingPriceAmount = parseMoneyInput(toAmountText(sellingPrice), currency)
+      if (!sellingPriceAmount.ok) {
+        return NextResponse.json(
+          { error: `Selling price is not valid for ${currency}: ${sellingPriceAmount.reason}` },
+          { status: 400 },
+        )
+      }
+
+      const costPriceAmount = costPrice !== undefined
+        ? parseMoneyInput(toAmountText(costPrice), currency)
+        : null
+      if (costPriceAmount && !costPriceAmount.ok) {
+        return NextResponse.json(
+          { error: `Cost price is not valid for ${currency}: ${costPriceAmount.reason}` },
+          { status: 400 },
+        )
+      }
+
       // Capture old prices before transaction for anomaly detection
       let oldSellingPrice = 0
       let oldCostPrice = 0
@@ -114,8 +140,8 @@ export async function PUT(
         }
 
         // Store old prices for post-update anomaly detection
-        oldSellingPrice = parseFloat(currentItem.sellingPrice || '0')
-        oldCostPrice = parseFloat(currentItem.costPrice || '0')
+        oldSellingPrice = Number(moneyText(currentItem.sellingPrice || '0', currency))
+        oldCostPrice = Number(moneyText(currentItem.costPrice || '0', currency))
 
         // Optimistic locking - check if record was modified since client fetched it
         if (expectedUpdatedAt) {
@@ -158,8 +184,8 @@ export async function PUT(
             sku: sku || null,
             barcode: barcode || null,
             categoryId: categoryId || null,
-            costPrice: costPrice ? String(costPrice) : '0',
-            sellingPrice: String(sellingPrice),
+            costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
+            sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
             unit: unit || 'pcs',
             isActive: isActive !== undefined ? isActive : true,
             trackStock: trackStock !== undefined ? trackStock : true,
@@ -202,7 +228,8 @@ export async function PUT(
           .returning()
 
         // Log cost change if costPrice was manually adjusted
-        const newCostPriceVal = parseFloat(costPrice ? String(costPrice) : '0')
+        const newCostPriceText = costPriceAmount ? costPriceAmount.value : '0'
+        const newCostPriceVal = Number(moneyText(newCostPriceText, currency))
         if (oldCostPrice !== newCostPriceVal) {
           // Get total stock across all warehouses for context
           const [stockData] = await tx
@@ -216,8 +243,8 @@ export async function PUT(
             tenantId: session!.user.tenantId,
             itemId: id,
             source: 'manual_adjustment',
-            previousCostPrice: oldCostPrice.toString(),
-            newCostPrice: newCostPriceVal.toString(),
+            previousCostPrice: toDbAmount(oldCostPrice, currency, { integerDigits: 11 }),
+            newCostPrice: toDbAmount(newCostPriceVal, currency, { integerDigits: 11 }),
             stockBefore: totalStock.toString(),
             stockAfter: totalStock.toString(),
             notes: 'Manual cost price adjustment',
@@ -232,8 +259,8 @@ export async function PUT(
       logAndBroadcast(session!.user.tenantId, 'item', 'updated', id)
 
       // AI: Price change anomaly detection (fire-and-forget)
-      const newSellingPrice = parseFloat(String(sellingPrice))
-      const newCostPrice = parseFloat(String(costPrice || '0'))
+      const newSellingPrice = Number(moneyText(sellingPriceAmount.value, currency))
+      const newCostPrice = Number(moneyText(costPriceAmount ? costPriceAmount.value : '0', currency))
       if (oldSellingPrice !== newSellingPrice || oldCostPrice !== newCostPrice) {
         checkPriceChangeAnomalies(session!.user.tenantId, {
           itemId: id,
@@ -251,6 +278,11 @@ export async function PUT(
   } catch (error) {
     logError('api/items/[id]', error)
     const message = error instanceof Error ? error.message : ''
+
+    // A price that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Item not found' }, { status: 404 })

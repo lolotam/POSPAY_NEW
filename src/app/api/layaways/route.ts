@@ -7,7 +7,10 @@ import { eq, and, ilike, sql, desc, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { postLayawayPaymentToGL } from '@/lib/accounting/auto-post'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -16,6 +19,16 @@ import { layawaysListSchema, createLayawaySchema } from '@/lib/validation/schema
 
 // Minimum deposit percentage required (10% of total)
 const MIN_DEPOSIT_PERCENTAGE = 0.10
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // GET all layaways for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -154,35 +167,6 @@ export async function POST(request: NextRequest) {
 
   const { customerId, items, depositAmount, taxAmount, dueDate, notes } = parsed.data
 
-  // Calculate totals from items
-  let subtotal = 0
-  for (const item of items) {
-    if (!item.itemName || item.quantity <= 0 || item.unitPrice < 0) {
-      return NextResponse.json({ error: 'Invalid item data' }, { status: 400 })
-    }
-    const itemTotal = roundCurrency(item.quantity * item.unitPrice)
-    subtotal += itemTotal
-  }
-  subtotal = roundCurrency(subtotal)
-  const tax = roundCurrency(taxAmount)
-  const total = roundCurrency(subtotal + tax)
-
-  // Validate deposit amount
-  const deposit = roundCurrency(depositAmount || 0)
-  const minDeposit = roundCurrency(total * MIN_DEPOSIT_PERCENTAGE)
-
-  if (deposit < minDeposit) {
-    return NextResponse.json({
-      error: `Minimum deposit required is ${minDeposit.toFixed(2)} (${(MIN_DEPOSIT_PERCENTAGE * 100).toFixed(0)}% of total)`
-    }, { status: 400 })
-  }
-
-  if (deposit > total) {
-    return NextResponse.json({ error: 'Deposit cannot exceed total amount' }, { status: 400 })
-  }
-
-  const balanceDue = roundCurrency(total - deposit)
-
   try {
     const result = await withAuthTenantTransaction(async (session, tx) => {
       const permError = requirePermission(session, 'createSales')
@@ -190,6 +174,48 @@ export async function POST(request: NextRequest) {
 
       const quotaError = await requireQuota(session.user.tenantId, 'standard')
       if (quotaError) return { error: quotaError }
+
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+      for (const [name, value] of [['depositAmount', depositAmount ?? 0], ['taxAmount', taxAmount]] as Array<[string, number]>) {
+        const error = moneyError(name, value, currency)
+        if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
+      }
+
+      // Calculate totals from items
+      const itemTotals: string[] = []
+      for (const item of items) {
+        if (!item.itemName || item.quantity <= 0 || item.unitPrice < 0) {
+          return { error: NextResponse.json({ error: 'Invalid item data' }, { status: 400 }) }
+        }
+        const priceError = moneyError(`Unit price of "${item.itemName}"`, item.unitPrice, currency)
+        if (priceError) return { error: NextResponse.json({ error: priceError }, { status: 400 }) }
+        itemTotals.push(mulMoney(item.unitPrice, item.quantity, currency))
+      }
+
+      const subtotal = sumMoney(itemTotals, currency)
+      const tax = moneyText(taxAmount, currency)
+      const total = addMoney(subtotal, tax, currency)
+
+      // Validate deposit amount. The minimum deposit is 10% of the total: a percentage
+      // is a factor, not an amount.
+      const deposit = moneyText(depositAmount || 0, currency)
+      const minDeposit = mulMoney(total, MIN_DEPOSIT_PERCENTAGE, currency)
+
+      if (compareMoney(deposit, minDeposit, currency) < 0) {
+        return {
+          error: NextResponse.json({
+            error: `Minimum deposit required is ${moneyText(minDeposit, currency)} (${(MIN_DEPOSIT_PERCENTAGE * 100).toFixed(0)}% of total)`
+          }, { status: 400 }),
+        }
+      }
+
+      if (compareMoney(deposit, total, currency) > 0) {
+        return { error: NextResponse.json({ error: 'Deposit cannot exceed total amount' }, { status: 400 }) }
+      }
+
+      const balanceDue = subMoney(total, deposit, currency)
 
       // Validate customer exists (RLS filters by tenant)
       const [customer] = await tx
@@ -209,12 +235,12 @@ export async function POST(request: NextRequest) {
         tenantId: session.user.tenantId,
         layawayNo,
         customerId,
-        subtotal: subtotal.toString(),
-        taxAmount: tax.toString(),
-        total: total.toString(),
-        depositAmount: deposit.toString(),
-        paidAmount: deposit.toString(), // Initial payment is the deposit
-        balanceDue: balanceDue.toString(),
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(tax, currency, { integerDigits: 11 }),
+        total: toDbAmount(total, currency, { integerDigits: 11 }),
+        depositAmount: toDbAmount(deposit, currency, { integerDigits: 11 }),
+        paidAmount: toDbAmount(deposit, currency, { integerDigits: 11 }), // Initial payment is the deposit
+        balanceDue: toDbAmount(balanceDue, currency, { integerDigits: 11 }),
         status: 'active',
         dueDate: dueDate || null,
         notes: notes || null,
@@ -222,39 +248,36 @@ export async function POST(request: NextRequest) {
       }).returning()
 
       // Add items
-      const layawayItemsData = items.map((item) => {
-        const itemTotal = roundCurrency(item.quantity * item.unitPrice)
-        return {
-          tenantId: session.user.tenantId,
-          layawayId: newLayaway.id,
-          itemId: item.itemId || null,
-          itemName: item.itemName,
-          quantity: item.quantity.toString(),
-          unitPrice: item.unitPrice.toString(),
-          total: itemTotal.toString(),
-        }
-      })
+      const layawayItemsData = items.map((item, index) => ({
+        tenantId: session.user.tenantId,
+        layawayId: newLayaway.id,
+        itemId: item.itemId || null,
+        itemName: item.itemName,
+        quantity: item.quantity.toString(), // A quantity is not money
+        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+        total: toDbAmount(itemTotals[index], currency, { integerDigits: 11 }),
+      }))
 
       await tx.insert(layawayItems).values(layawayItemsData)
 
       // Dual mode: try template-based tax recalculation
-      const lineItems = items.map(item => ({
+      const lineItems = items.map((item, index) => ({
         itemId: item.itemId || null,
-        lineTotal: roundCurrency(item.quantity * item.unitPrice),
+        lineTotal: itemTotals[index],
       }))
       const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
 
       if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
         // Template configured — update with computed values
-        const newTotal = roundCurrency(taxResult.subtotal + taxResult.totalTax)
-        const newBalanceDue = roundCurrency(newTotal - deposit)
+        const newTotal = addMoney(taxResult.subtotal, taxResult.totalTax, currency)
+        const newBalanceDue = subMoney(newTotal, deposit, currency)
         await tx.update(layaways)
           .set({
-            subtotal: taxResult.subtotal.toString(),
-            taxAmount: taxResult.totalTax.toString(),
-            taxBreakdown: taxResult.taxBreakdown,
-            total: newTotal.toString(),
-            balanceDue: newBalanceDue.toString(),
+            subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(taxResult.totalTax, currency, { integerDigits: 11 }),
+            taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+            total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
+            balanceDue: toDbAmount(newBalanceDue, currency, { integerDigits: 11 }),
           })
           .where(eq(layaways.id, newLayaway.id))
       }
@@ -263,7 +286,7 @@ export async function POST(request: NextRequest) {
       await tx.insert(layawayPayments).values({
         tenantId: session.user.tenantId,
         layawayId: newLayaway.id,
-        amount: deposit.toString(),
+        amount: toDbAmount(deposit, currency, { integerDigits: 11 }),
         paymentMethod: 'cash', // Default to cash for initial deposit
         reference: 'Initial deposit',
         receivedBy: session.user.id,
@@ -275,7 +298,7 @@ export async function POST(request: NextRequest) {
           layawayId: newLayaway.id,
           layawayNo: newLayaway.layawayNo,
           paymentDate: new Date().toISOString().split('T')[0],
-          amount: deposit,
+          amount: moneyNumber(deposit, currency),
           paymentMethod: 'cash',
           customerId,
           costCenterId: null,

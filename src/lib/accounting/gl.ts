@@ -4,7 +4,7 @@
 import { eq, and, sql, lte, inArray } from 'drizzle-orm'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 
@@ -35,6 +35,23 @@ export interface GLPostingInput {
   isOpening?: boolean
   skipFiscalYearValidation?: boolean // Only for period-closing entries
   entries: GLEntryInput[]
+  /**
+   * The currency of the tenant. When it is missing the currency is read from the
+   * tenant row, so a caller that already knows it does not pay for a second query.
+   */
+  currency?: string
+}
+
+/**
+ * Reads a money amount a request sent, at the currency's decimals.
+ *
+ * The amount arrives as decimal text; the currency decides how many decimals it may
+ * carry. An amount with more decimals than the currency has is refused (null) instead
+ * of being rounded, so `1.235` is accepted for KWD and refused for SAR.
+ */
+export function readMoneyAmount(text: string, currency: string): string | null {
+  const parsed = parseMoneyInput(text, currency)
+  return parsed.ok ? parsed.value : null
 }
 
 /**
@@ -78,7 +95,7 @@ export async function createGLEntries(
   }
 
   // The currency of the tenant decides the number of decimals of every amount.
-  const currency = await getTenantCurrency(tx, tenantId)
+  const currency = input.currency || (await getTenantCurrency(tx, tenantId))
 
   // Validate double-entry
   const validation = validateDoubleEntry(entries, currency)

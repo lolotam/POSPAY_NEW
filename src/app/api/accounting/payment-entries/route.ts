@@ -3,6 +3,9 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, paymentEntryDeductions, modesOfPayment } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
+import { addMoney, compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { generateEntryNumber } from '@/lib/accounting/payment-entry'
@@ -94,6 +97,9 @@ export async function POST(request: NextRequest) {
     } = parsed.data
     const tenantId = session.user.tenantId
 
+    // The currency of the tenant decides how many decimals an amount may carry.
+    const currency = await getTenantCurrency(tx, tenantId)
+
     if (paymentType !== 'internal_transfer' && !partyType) {
       return NextResponse.json({ error: 'Party type is required for receive/pay entries' }, { status: 400 })
     }
@@ -106,28 +112,67 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Party type must be "supplier" for pay payments' }, { status: 400 })
     }
 
-    const entryNumber = await generateEntryNumber(tx, tenantId)
-
-    // Calculate allocated and unallocated amounts
-    const totalAllocated = references.reduce((sum, ref) => sum + ref.allocatedAmount, 0)
-    const totalDeductions = deductions.reduce((sum, d) => sum + Math.abs(d.amount), 0)
-
-    // Validate allocation amounts
-    if (Math.round((totalAllocated + totalDeductions) * 100) / 100 > paidAmount) {
+    // The amounts arrive as decimal text; an amount with more decimals than the
+    // currency has is refused instead of being rounded.
+    const paidAmountText = readMoneyAmount(paidAmount, currency)
+    const receivedAmountText = readMoneyAmount(receivedAmount || paidAmount, currency)
+    if (paidAmountText === null || receivedAmountText === null) {
       return NextResponse.json({
-        error: `Total allocated (${totalAllocated}) + deductions (${totalDeductions}) exceeds paid amount (${paidAmount})`,
+        error: 'The paid and received amounts must have at most the decimals of the currency',
       }, { status: 400 })
     }
 
+    const referenceAmounts: Array<{
+      totalAmount: string
+      outstandingAmount: string
+      allocatedAmount: string
+    }> = []
     for (const ref of references) {
-      if (ref.allocatedAmount > ref.outstandingAmount) {
+      const totalAmount = readMoneyAmount(ref.totalAmount, currency)
+      const outstandingAmount = readMoneyAmount(ref.outstandingAmount, currency)
+      const allocatedAmount = readMoneyAmount(ref.allocatedAmount, currency)
+      if (totalAmount === null || outstandingAmount === null || allocatedAmount === null) {
         return NextResponse.json({
-          error: `Allocated amount (${ref.allocatedAmount}) exceeds outstanding amount (${ref.outstandingAmount}) for reference ${ref.referenceNumber || ref.referenceId}`,
+          error: 'Each reference needs amounts with at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      referenceAmounts.push({ totalAmount, outstandingAmount, allocatedAmount })
+    }
+
+    const deductionAmounts: string[] = []
+    for (const deduction of deductions) {
+      const amount = readMoneyAmount(deduction.amount, currency)
+      if (amount === null) {
+        return NextResponse.json({
+          error: 'Each deduction needs an amount with at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      deductionAmounts.push(amount)
+    }
+
+    const entryNumber = await generateEntryNumber(tx, tenantId)
+
+    // Calculate allocated and unallocated amounts. The sums are exact, at the
+    // currency's decimals.
+    const totalAllocated = sumMoney(referenceAmounts.map((ref) => ref.allocatedAmount), currency)
+    const totalDeductions = sumMoney(deductionAmounts, currency)
+
+    // Validate allocation amounts
+    if (compareMoney(addMoney(totalAllocated, totalDeductions, currency), paidAmountText, currency) > 0) {
+      return NextResponse.json({
+        error: `Total allocated (${totalAllocated}) + deductions (${totalDeductions}) exceeds paid amount (${paidAmountText})`,
+      }, { status: 400 })
+    }
+
+    for (const [index, ref] of references.entries()) {
+      if (compareMoney(referenceAmounts[index].allocatedAmount, referenceAmounts[index].outstandingAmount, currency) > 0) {
+        return NextResponse.json({
+          error: `Allocated amount (${referenceAmounts[index].allocatedAmount}) exceeds outstanding amount (${referenceAmounts[index].outstandingAmount}) for reference ${ref.referenceNumber || ref.referenceId}`,
         }, { status: 400 })
       }
     }
 
-    const unallocated = Math.round((paidAmount - totalAllocated - totalDeductions) * 100) / 100
+    const unallocated = subMoney(paidAmountText, addMoney(totalAllocated, totalDeductions, currency), currency)
 
     const [entry] = await tx.insert(paymentEntries).values({
       tenantId,
@@ -140,11 +185,11 @@ export async function POST(request: NextRequest) {
       paidFromAccountId: paidFromAccountId || null,
       paidToAccountId: paidToAccountId || null,
       modeOfPaymentId: modeOfPaymentId || null,
-      paidAmount: String(paidAmount),
-      receivedAmount: String(receivedAmount || paidAmount),
-      totalAllocatedAmount: String(totalAllocated),
-      unallocatedAmount: String(Math.max(0, unallocated)),
-      writeOffAmount: String(totalDeductions),
+      paidAmount: toDbAmount(paidAmountText, currency, { integerDigits: 13 }),
+      receivedAmount: toDbAmount(receivedAmountText, currency, { integerDigits: 13 }),
+      totalAllocatedAmount: toDbAmount(totalAllocated, currency, { integerDigits: 13 }),
+      unallocatedAmount: toDbAmount(Number(unallocated) > 0 ? unallocated : '0', currency, { integerDigits: 13 }),
+      writeOffAmount: toDbAmount(totalDeductions, currency, { integerDigits: 13 }),
       referenceNo: referenceNo || null,
       referenceDate: referenceDate || null,
       bankAccountId: bankAccountId || null,
@@ -156,15 +201,15 @@ export async function POST(request: NextRequest) {
     // Insert references
     if (references.length > 0) {
       await tx.insert(paymentEntryReferences).values(
-        references.map((ref) => ({
+        references.map((ref, index) => ({
           tenantId,
           paymentEntryId: entry.id,
           referenceType: ref.referenceType,
           referenceId: ref.referenceId,
           referenceNumber: ref.referenceNumber || null,
-          totalAmount: String(ref.totalAmount),
-          outstandingAmount: String(ref.outstandingAmount),
-          allocatedAmount: String(ref.allocatedAmount),
+          totalAmount: toDbAmount(referenceAmounts[index].totalAmount, currency, { integerDigits: 13 }),
+          outstandingAmount: toDbAmount(referenceAmounts[index].outstandingAmount, currency, { integerDigits: 13 }),
+          allocatedAmount: toDbAmount(referenceAmounts[index].allocatedAmount, currency, { integerDigits: 13 }),
           paymentScheduleId: ref.paymentScheduleId || null,
         }))
       )
@@ -173,12 +218,12 @@ export async function POST(request: NextRequest) {
     // Insert deductions
     if (deductions.length > 0) {
       await tx.insert(paymentEntryDeductions).values(
-        deductions.map((d) => ({
+        deductions.map((d, index) => ({
           tenantId,
           paymentEntryId: entry.id,
           accountId: d.accountId,
           costCenterId: d.costCenterId || null,
-          amount: String(d.amount),
+          amount: toDbAmount(deductionAmounts[index], currency, { integerDigits: 13 }),
           description: d.description || null,
         }))
       )

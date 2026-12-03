@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { budgets, budgetItems } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -69,6 +72,9 @@ export async function PUT(
     const { expectedUpdatedAt, ...updateFields } = parsed.data
 
     return await withTenantTransaction(tenantId, async (tx) => {
+      // The currency of the tenant decides how many decimals an amount may carry.
+      const currency = await getTenantCurrency(tx, tenantId)
+
       // Lock the row for update to prevent race conditions
       const [current] = await tx.select().from(budgets)
         .where(eq(budgets.id, id))
@@ -111,12 +117,20 @@ export async function PUT(
         for (const item of updateFields.items) {
           if (!item.accountId) continue
 
+          // The amounts arrive as decimal text; an amount with more decimals than
+          // the currency has is refused instead of being rounded.
+          const monthlyAmount = readMoneyAmount(item.monthlyAmount || '0', currency)
+          const annualAmount = readMoneyAmount(item.annualAmount || '0', currency)
+          if (monthlyAmount === null || annualAmount === null) {
+            throw new Error('MONEY_INPUT: Each budget item needs amounts with at most the decimals of the currency')
+          }
+
           await tx.insert(budgetItems).values({
             tenantId,
             budgetId: id,
             accountId: item.accountId,
-            monthlyAmount: String(Number(item.monthlyAmount || 0)),
-            annualAmount: String(Number(item.annualAmount || 0)),
+            monthlyAmount: toDbAmount(monthlyAmount, currency, { integerDigits: 13 }),
+            annualAmount: toDbAmount(annualAmount, currency, { integerDigits: 13 }),
             controlAction: item.controlAction || 'warn',
           })
         }
@@ -135,6 +149,12 @@ export async function PUT(
         error: 'This record was modified by another user. Please refresh and try again.',
         code: 'CONFLICT'
       }, { status: 409 })
+    }
+    if (err.message?.startsWith('MONEY_INPUT:')) {
+      return NextResponse.json(
+        { error: err.message.replace('MONEY_INPUT: ', '') },
+        { status: 400 }
+      )
     }
     logError('api/accounting/budgets/[id]', error)
     return NextResponse.json({ error: 'Failed to update budget' }, { status: 500 })

@@ -7,7 +7,11 @@ import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { triggerNotification } from '@/lib/notifications/auto-trigger'
 import { logError } from '@/lib/ai/error-logger'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, mulMoney, parseMoneyInput, roundMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { roundDecimalValue } from '@/lib/utils/round'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
@@ -104,6 +108,34 @@ export async function PUT(
       skipSaleCreation, saleId: providedSaleId } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the tip and the delivery fee are checked against it.
+      let tipAmountText: string | undefined
+      if (tipAmount !== undefined) {
+        const parsed = parseMoneyInput(toAmountText(tipAmount), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `Tip amount is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+        tipAmountText = parsed.value
+      }
+
+      let deliveryFeeText: string | undefined
+      if (deliveryFee !== undefined) {
+        const parsed = parseMoneyInput(toAmountText(deliveryFee), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `Delivery fee is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+        deliveryFeeText = parsed.value
+      }
+
       const result = await db.transaction(async (tx) => {
         // Lock and get current order
         const [currentOrder] = await tx
@@ -131,12 +163,15 @@ export async function PUT(
         }
 
         // Handle tip amount update
-        if (tipAmount !== undefined) {
-          updateData.tipAmount = String(tipAmount)
+        if (tipAmountText !== undefined) {
+          updateData.tipAmount = toDbAmount(tipAmountText, currency, { integerDigits: 11 })
           // Recalculate total
-          const subtotal = parseFloat(currentOrder.subtotal)
-          const taxAmount = parseFloat(currentOrder.taxAmount)
-          updateData.total = String(subtotal + taxAmount + tipAmount)
+          const newTotal = addMoney(
+            addMoney(currentOrder.subtotal, currentOrder.taxAmount, currency),
+            tipAmountText,
+            currency,
+          )
+          updateData.total = toDbAmount(newTotal, currency, { integerDigits: 11 })
         }
 
         // Handle delivery fields
@@ -146,7 +181,7 @@ export async function PUT(
         if (driverName !== undefined) updateData.driverName = driverName
         if (driverPhone !== undefined) updateData.driverPhone = driverPhone
         if (estimatedDeliveryTime !== undefined) updateData.estimatedDeliveryTime = estimatedDeliveryTime ? new Date(estimatedDeliveryTime) : null
-        if (deliveryFee !== undefined) updateData.deliveryFee = String(deliveryFee)
+        if (deliveryFeeText !== undefined) updateData.deliveryFee = toDbAmount(deliveryFeeText, currency, { integerDigits: 11 })
         if (deliveryStatus !== undefined) {
           updateData.deliveryStatus = deliveryStatus
           if (deliveryStatus === 'delivered') {
@@ -203,22 +238,22 @@ export async function PUT(
             // Use tax template system for consistent tax across the order lifecycle
             const lineItems = orderItems.map(item => ({
               itemId: item.itemId,
-              lineTotal: roundCurrency(parseFloat(item.unitPrice) * item.quantity),
+              lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
             }))
             const taxCalcResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-            const subtotal = taxCalcResult.subtotal
-            const taxAmount = taxCalcResult.totalTax
-            const saleTaxBreakdown = taxCalcResult.taxBreakdown
-            const tipAmt = roundCurrency(parseFloat(currentOrder.tipAmount || '0'))
-            const total = roundCurrency(taxCalcResult.total + tipAmt)
+            const subtotalStr = moneyText(taxCalcResult.subtotal, currency)
+            const taxAmountStr = moneyText(taxCalcResult.totalTax, currency)
+            const saleTaxBreakdown = taxCalcResult.taxBreakdown ? toTaxBreakdownJson(taxCalcResult.taxBreakdown) : null
+            const tipAmtStr = roundMoney(currentOrder.tipAmount || '0', currency)
+            const totalStr = addMoney(moneyText(taxCalcResult.total, currency), tipAmtStr, currency)
 
             // When skipSaleCreation is true (POS-driven flow), skip sale/payment creation
             // The POS page creates the sale via /api/sales and passes the saleId here
             if (skipSaleCreation && providedSaleId) {
               updateData.saleId = providedSaleId
-              updateData.subtotal = String(subtotal)
-              updateData.taxAmount = String(taxAmount)
-              updateData.total = String(total)
+              updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
+              updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
+              updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
             } else {
               // Default flow: auto-create sale record (standalone restaurant orders page)
               // Generate sale invoice number with advisory lock to prevent duplicates
@@ -238,12 +273,12 @@ export async function PUT(
                 invoiceNo,
                 customerId: currentOrder.customerId,
                 customerName: null,
-                subtotal: String(subtotal),
-                discountAmount: '0',
-                taxAmount: String(taxAmount),
+                subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
+                discountAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+                taxAmount: toDbAmount(taxAmountStr, currency, { integerDigits: 11 }),
                 taxBreakdown: saleTaxBreakdown,
-                total: String(total),
-                paidAmount: String(total),
+                total: toDbAmount(totalStr, currency, { integerDigits: 11 }),
+                paidAmount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 paymentMethod: 'cash',
                 status: 'completed',
                 createdBy: userId,
@@ -255,9 +290,12 @@ export async function PUT(
               for (let i = 0; i < orderItems.length; i++) {
                 const orderItem = orderItems[i]
                 const perItem = taxCalcResult.perItemTax[i]
-                const itemLineTotal = roundCurrency(parseFloat(orderItem.unitPrice) * orderItem.quantity)
-                const itemTaxAmount = perItem ? perItem.taxAmount : 0
-                const itemTaxRate = itemLineTotal > 0 ? roundCurrency((itemTaxAmount / itemLineTotal) * 100) : 0
+                const itemLineTotalStr = mulMoney(orderItem.unitPrice, orderItem.quantity, currency)
+                const itemTaxAmountStr = perItem ? moneyText(perItem.taxAmount, currency) : roundMoney('0', currency)
+                const itemLineTotalNum = Number(itemLineTotalStr)
+                const itemTaxRate = itemLineTotalNum > 0
+                  ? roundDecimalValue((Number(itemTaxAmountStr) / itemLineTotalNum) * 100, 2)
+                  : 0
 
                 await tx.insert(saleItems).values({
                   tenantId: session.user.tenantId,
@@ -265,12 +303,12 @@ export async function PUT(
                   itemId: orderItem.itemId,
                   itemName: orderItem.itemName,
                   quantity: String(orderItem.quantity),
-                  unitPrice: String(orderItem.unitPrice),
-                  discount: '0',
+                  unitPrice: toDbAmount(orderItem.unitPrice, currency, { integerDigits: 11 }),
+                  discount: toDbAmount('0', currency, { integerDigits: 11 }),
                   taxRate: String(itemTaxRate),
-                  taxAmount: String(itemTaxAmount),
-                  taxBreakdown: perItem?.taxBreakdown || null,
-                  total: String(itemLineTotal),
+                  taxAmount: toDbAmount(itemTaxAmountStr, currency, { integerDigits: 13 }),
+                  taxBreakdown: perItem?.taxBreakdown ? toTaxBreakdownJson(perItem.taxBreakdown) : null,
+                  total: toDbAmount(itemLineTotalStr, currency, { integerDigits: 11 }),
                 })
               }
 
@@ -278,16 +316,16 @@ export async function PUT(
               await tx.insert(payments).values({
                 tenantId: session.user.tenantId,
                 saleId: sale.id,
-                amount: String(total),
+                amount: toDbAmount(totalStr, currency, { integerDigits: 11 }),
                 method: 'cash',
                 receivedBy: userId,
               })
 
               // Update order with sale reference and final totals
               updateData.saleId = sale.id
-              updateData.subtotal = String(subtotal)
-              updateData.taxAmount = String(taxAmount)
-              updateData.total = String(total)
+              updateData.subtotal = toDbAmount(subtotalStr, currency, { integerDigits: 11 })
+              updateData.taxAmount = toDbAmount(taxAmountStr, currency, { integerDigits: 11 })
+              updateData.total = toDbAmount(totalStr, currency, { integerDigits: 11 })
 
               // Broadcast sale creation
               logAndBroadcast(session.user.tenantId, 'sale', 'created', sale.id)

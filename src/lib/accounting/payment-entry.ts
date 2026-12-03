@@ -4,7 +4,7 @@
 import { createGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, paymentEntries, paymentLedger, paymentSchedules, sales, purchases } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
-import { percentOf, roundMoney, toDbAmount } from '@/lib/money'
+import { percentOf, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 
@@ -89,10 +89,11 @@ interface PaymentEntryData {
  */
 export async function postPaymentEntryToGL(
   tx: DbOrTx,
-  data: PaymentEntryData
+  data: PaymentEntryData,
+  resolvedCurrency?: string
 ): Promise<string[]> {
   const config = await getPaymentAccountingConfig(tx, data.tenantId)
-  const currency = await getTenantCurrency(tx, data.tenantId)
+  const currency = resolvedCurrency || (await getTenantCurrency(tx, data.tenantId))
   const entries: GLEntryInput[] = []
 
   if (data.paymentType === 'receive') {
@@ -199,10 +200,11 @@ export async function postPaymentEntryToGL(
   }
 
   // Fix #11: Verify entries balance before posting (defense-in-depth)
-  const totalDebit = entries.reduce((sum, e) => sum + (e.debit || 0), 0)
-  const totalCredit = entries.reduce((sum, e) => sum + (e.credit || 0), 0)
-  const diff = Number(roundMoney(toAmountText(totalDebit - totalCredit), currency))
-  if (diff !== 0) {
+  // The sums are exact: the amounts are decimal text at the currency's decimals.
+  const totalDebit = sumMoney(entries.map((e) => toAmountText(e.debit || 0)), currency)
+  const totalCredit = sumMoney(entries.map((e) => toAmountText(e.credit || 0)), currency)
+  const diff = subMoney(totalDebit, totalCredit, currency)
+  if (Number(diff) !== 0) {
     throw new Error(`Payment entry GL imbalance: debits=${totalDebit}, credits=${totalCredit}, diff=${diff}`)
   }
 
@@ -220,29 +222,35 @@ export async function postPaymentEntryToGL(
 /**
  * Updates invoice outstanding amounts after payment allocation.
  * Updates paidAmount on sales/purchases and payment schedule statuses.
+ *
+ * The allocated amount is written as decimal text at the currency's decimals, so the
+ * SQL arithmetic adds exactly what the allocation says.
  */
 export async function updateInvoiceOutstanding(
   tx: DbOrTx,
-  references: PaymentEntryData['references']
+  references: PaymentEntryData['references'],
+  currency: string
 ): Promise<void> {
   for (const ref of references) {
+    const allocated = toDbAmount(toAmountText(ref.allocatedAmount), currency, { integerDigits: 13 })
+
     if (ref.referenceType === 'sale') {
       // Update sale paidAmount
       await tx.update(sales).set({
-        paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3))`,
+        paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
         status: sql`CASE
-          WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3)) >= CAST(${sales.total} AS numeric) THEN 'completed'
-          WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3)) > 0 THEN 'partial'
+          WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) >= CAST(${sales.total} AS numeric) THEN 'completed'
+          WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
           ELSE ${sales.status}
         END`,
       }).where(eq(sales.id, ref.referenceId))
     } else if (ref.referenceType === 'purchase') {
       // Update purchase paidAmount
       await tx.update(purchases).set({
-        paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3))`,
+        paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3))`,
         status: sql`CASE
-          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
-          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(14,3)) > 0 THEN 'partial'
+          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
+          WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocated} AS numeric(14,3)) > 0 THEN 'partial'
           ELSE ${purchases.status}
         END`,
       }).where(eq(purchases.id, ref.referenceId))
@@ -251,11 +259,11 @@ export async function updateInvoiceOutstanding(
     // Update payment schedule if linked
     if (ref.paymentScheduleId) {
       await tx.update(paymentSchedules).set({
-        paidAmount: sql`CAST(CAST(${paymentSchedules.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(16,3))`,
-        outstanding: sql`CAST(CAST(${paymentSchedules.outstanding} AS numeric) - ${ref.allocatedAmount} AS numeric(16,3))`,
+        paidAmount: sql`CAST(CAST(${paymentSchedules.paidAmount} AS numeric) + ${allocated} AS numeric(16,3))`,
+        outstanding: sql`CAST(CAST(${paymentSchedules.outstanding} AS numeric) - ${allocated} AS numeric(16,3))`,
         status: sql`CASE
-          WHEN CAST(CAST(${paymentSchedules.outstanding} AS numeric) - ${ref.allocatedAmount} AS numeric(16,3)) <= 0 THEN 'paid'
-          WHEN CAST(CAST(${paymentSchedules.paidAmount} AS numeric) + ${ref.allocatedAmount} AS numeric(16,3)) > 0 THEN 'partly_paid'
+          WHEN CAST(CAST(${paymentSchedules.outstanding} AS numeric) - ${allocated} AS numeric(16,3)) <= 0 THEN 'paid'
+          WHEN CAST(CAST(${paymentSchedules.paidAmount} AS numeric) + ${allocated} AS numeric(16,3)) > 0 THEN 'partly_paid'
           ELSE ${paymentSchedules.status}
         END`,
       }).where(eq(paymentSchedules.id, ref.paymentScheduleId))
@@ -269,11 +277,12 @@ export async function updateInvoiceOutstanding(
 export async function createPaymentLedgerEntries(
   tx: DbOrTx,
   data: PaymentEntryData,
-  config: AccountingConfig | null
+  config: AccountingConfig | null,
+  resolvedCurrency?: string
 ): Promise<void> {
   if (!data.partyType || !data.partyId) return
 
-  const currency = await getTenantCurrency(tx, data.tenantId)
+  const currency = resolvedCurrency || (await getTenantCurrency(tx, data.tenantId))
   const accountType = data.partyType === 'customer' ? 'receivable' : 'payable'
   const accountId = data.partyType === 'customer'
     ? (config?.defaultReceivableAccountId || data.paidFromAccountId)

@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant, withTenantTransaction } from '@/lib/db'
+import { withTenant } from '@/lib/db'
 import { commissions, commissionRates, sales, workOrders, users } from '@/lib/db/schema'
-import { eq, and, isNull, sql } from 'drizzle-orm'
+import { eq, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { mulMoney, percentOf, roundMoney } from '@/lib/money'
+import { mulMoney, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { toAmountText } from '@/lib/utils/round'
-import { parseCurrency } from '@/lib/utils/currency'
+import { toAmountText } from '@/lib/utils/money-values'
+import { calculateCommissionAmount } from '@/lib/utils/commission'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
@@ -117,26 +117,6 @@ async function findCommissionRate(
   return null
 }
 
-/**
- * Calculate commission amount based on rate type.
- *
- * A percentage is a share of the amount, rounded once at the currency's decimals. A
- * fixed rate is an amount of its own and is kept as it is (owner decision 3).
- */
-function calculateCommissionAmount(
-  amount: number,
-  rate: number,
-  rateType: string,
-  currency: string
-): number {
-  if (rateType === 'percentage') {
-    return Number(percentOf(toAmountText(amount), rate, currency))
-  }
-
-  // Fixed rate per item/service
-  return Number(roundMoney(toAmountText(rate), currency))
-}
-
 // POST calculate and create commission for a sale or work order
 export async function POST(request: NextRequest) {
   try {
@@ -200,7 +180,7 @@ export async function POST(request: NextRequest) {
         // Calculate commission for each sale item
         for (const saleItem of sale.items) {
           const categoryId = saleItem.item?.categoryId || null
-          const amount = parseCurrency(saleItem.total)
+          const amount = Number(roundMoney(saleItem.total, currency))
 
           // Find applicable commission rate
           const rateConfig = await findCommissionRate(db, userId, null, categoryId)
@@ -223,7 +203,7 @@ export async function POST(request: NextRequest) {
 
         // If no item-level commissions, try sale-level commission
         if (calculations.length === 0) {
-          const totalAmount = parseCurrency(sale.total)
+          const totalAmount = Number(roundMoney(sale.total, currency))
           const rateConfig = await findCommissionRate(db, userId, null, null)
 
           if (rateConfig) {
@@ -329,7 +309,7 @@ export async function POST(request: NextRequest) {
 
         // If no item-level commissions, try work order-level commission
         if (calculations.length === 0) {
-          const totalAmount = parseCurrency(workOrder.total)
+          const totalAmount = Number(roundMoney(workOrder.total, currency))
           const rateConfig = await findCommissionRate(db, userId, null, null)
 
           if (rateConfig) {
@@ -383,10 +363,12 @@ export async function POST(request: NextRequest) {
             saleId: saleId || null,
             workOrderId: workOrderId || null,
             itemName: calc.itemName,
-            amount: String(calc.amount),
-            rate: String(calc.rate),
+            amount: toDbAmount(toAmountText(calc.amount), currency, { integerDigits: 11 }),
+            rate: calc.rateType === 'fixed'
+              ? toDbAmount(toAmountText(calc.rate), currency, { integerDigits: 11 })
+              : String(calc.rate),
             rateType: calc.rateType,
-            commissionAmount: String(calc.commissionAmount),
+            commissionAmount: toDbAmount(toAmountText(calc.commissionAmount), currency, { integerDigits: 11 }),
             status: 'pending',
           }).returning()
 
@@ -397,7 +379,10 @@ export async function POST(request: NextRequest) {
       })
 
       // Calculate total commission
-      const totalCommission = calculations.reduce((sum, calc) => sum + calc.commissionAmount, 0)
+      const totalCommissionStr = sumMoney(
+        calculations.map((calc) => toAmountText(calc.commissionAmount)),
+        currency,
+      )
 
       // Broadcast the change
       logAndBroadcast(session!.user.tenantId, 'commission', 'created', createdCommissions[0]?.id || 'bulk')
@@ -406,7 +391,7 @@ export async function POST(request: NextRequest) {
         message: 'Commission calculated successfully',
         commissions: createdCommissions,
         calculations,
-        totalCommission: Number(roundMoney(toAmountText(totalCommission), currency)),
+        totalCommission: Number(totalCommissionStr),
       })
     })
   } catch (error) {

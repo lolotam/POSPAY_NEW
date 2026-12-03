@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, workOrderServices, customers, vehicles } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { addMoney, subMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +32,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get work orders with aggregated parts cost and services revenue
       const woData = await db.select({
         id: workOrders.id,
@@ -81,32 +86,37 @@ export async function GET(request: NextRequest) {
         ))
         .groupBy(workOrderServices.workOrderId)
 
-      // Build lookup maps
-      const partsMap = new Map<string, number>()
+      // Build lookup maps. The amounts are money, kept as decimal text so the sums
+      // below stay exact.
+      const partsMap = new Map<string, string>()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       for (const row of partsCosts as any[]) {
-        partsMap.set(row.workOrderId, Number(row.totalPartsCost))
+        partsMap.set(row.workOrderId, moneyText(row.totalPartsCost, currency))
       }
 
-      const servicesMap = new Map<string, number>()
+      const servicesMap = new Map<string, string>()
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       for (const row of serviceRevenues as any[]) {
-        servicesMap.set(row.workOrderId, Number(row.totalServiceRevenue))
+        servicesMap.set(row.workOrderId, moneyText(row.totalServiceRevenue, currency))
       }
 
-      let totalRevenue = 0
-      let totalCost = 0
+      let totalRevenue = '0'
+      let totalCost = '0'
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const data = woData.map((wo: any) => {
-        const totalBilled = Number(wo.total)
-        const partsCost = partsMap.get(wo.id) || 0
-        const laborRevenue = servicesMap.get(wo.id) || 0
-        const profit = totalBilled - partsCost
-        const margin = totalBilled > 0 ? (profit / totalBilled) * 100 : 0
+        const totalBilled = moneyText(wo.total, currency)
+        const partsCost = partsMap.get(wo.id) ?? '0'
+        const laborRevenue = servicesMap.get(wo.id) ?? '0'
+        const profit = subMoney(totalBilled, partsCost, currency)
+        const totalBilledNumber = moneyNumber(totalBilled, currency)
+        const profitNumber = moneyNumber(profit, currency)
+        // A percentage, not money: it keeps two decimals and is never rounded at the
+        // currency's decimals.
+        const margin = totalBilledNumber > 0 ? (profitNumber / totalBilledNumber) * 100 : 0
 
-        totalRevenue += totalBilled
-        totalCost += partsCost
+        totalRevenue = addMoney(totalRevenue, totalBilled, currency)
+        totalCost = addMoney(totalCost, partsCost, currency)
 
         const vehicleInfo = [wo.vehicleDescription, wo.vehiclePlate].filter(Boolean).join(' - ')
 
@@ -116,22 +126,25 @@ export async function GET(request: NextRequest) {
           customerName: wo.customerName,
           vehicleInfo: vehicleInfo || '-',
           status: wo.status,
-          partsCost: Math.round(partsCost * 100) / 100,
-          laborRevenue: Math.round(laborRevenue * 100) / 100,
-          totalBilled: Math.round(totalBilled * 100) / 100,
-          profit: Math.round(profit * 100) / 100,
+          partsCost: moneyNumber(partsCost, currency),
+          laborRevenue: moneyNumber(laborRevenue, currency),
+          totalBilled: totalBilledNumber,
+          profit: profitNumber,
           margin: Math.round(margin * 100) / 100,
         }
       })
 
-      const totalProfit = totalRevenue - totalCost
-      const avgMargin = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0
+      const totalProfit = subMoney(totalRevenue, totalCost, currency)
+      const totalRevenueNumber = moneyNumber(totalRevenue, currency)
+      const totalProfitNumber = moneyNumber(totalProfit, currency)
+      // A percentage, not money.
+      const avgMargin = totalRevenueNumber > 0 ? (totalProfitNumber / totalRevenueNumber) * 100 : 0
 
       return NextResponse.json({
         summary: {
-          totalRevenue: Math.round(totalRevenue * 100) / 100,
-          totalCost: Math.round(totalCost * 100) / 100,
-          totalProfit: Math.round(totalProfit * 100) / 100,
+          totalRevenue: totalRevenueNumber,
+          totalCost: moneyNumber(totalCost, currency),
+          totalProfit: totalProfitNumber,
           avgMargin: Math.round(avgMargin * 100) / 100,
           jobCount: data.length,
         },

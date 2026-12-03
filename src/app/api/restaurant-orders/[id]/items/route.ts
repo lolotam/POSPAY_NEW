@@ -6,10 +6,13 @@ import { restaurantOrders, restaurantOrderItems, kitchenOrders, kitchenOrderItem
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
-import { roundCurrency } from '@/lib/utils/currency'
-import { requireQuota } from '@/lib/db/storage-quota'
-import { calculateItemTax, aggregateTaxBreakdown } from '@/lib/utils/tax-template'
+import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
+import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
+import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRestaurantOrderItemSchema } from '@/lib/validation/schemas/restaurant'
 import { idParamSchema } from '@/lib/validation/schemas/common'
@@ -54,6 +57,21 @@ export async function GET(
   }
 }
 
+/**
+ * The modifiers of a line, with their price as decimal text at the currency's decimals.
+ * The modifier price is money, so it is written as text; a reader accepts both shapes.
+ */
+function modifiersWithTextPrices(modifiers: unknown, currency: string): unknown[] {
+  if (!Array.isArray(modifiers)) return []
+
+  return modifiers.map((modifier) => {
+    if (!modifier || typeof modifier !== 'object') return modifier
+    const record = modifier as Record<string, unknown>
+    if (record.price === undefined || record.price === null) return modifier
+    return { ...record, price: moneyText(String(record.price), currency) }
+  })
+}
+
 // Helper function to recalculate order totals with per-item tax templates
 async function recalculateOrderTotals(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,15 +79,22 @@ async function recalculateOrderTotals(
   orderId: string,
   tenantId: string
 ) {
+  // The currency of the tenant decides the number of decimals of every amount below.
+  const currency = await getTenantCurrency(db, tenantId)
+
   // Get all items for this order
   const orderItems = await db.query.restaurantOrderItems.findMany({
     where: eq(restaurantOrderItems.orderId, orderId),
   })
 
   // Calculate subtotal with proper rounding
-  const subtotal = roundCurrency(orderItems.reduce((sum: number, item: { unitPrice: string; quantity: number }) => {
-    return sum + roundCurrency(parseFloat(item.unitPrice) * item.quantity)
-  }, 0))
+  // The subtotal is money: the lines are summed exactly at the currency's decimals.
+  const subtotal = sumMoney(
+    orderItems.map((item: { unitPrice: string; quantity: number }) =>
+      mulMoney(moneyText(item.unitPrice, currency), item.quantity, currency)
+    ),
+    currency,
+  )
 
   // Per-item tax calculation using tax templates
   const defaultTemplate = await getDefaultTaxTemplate(db, tenantId)
@@ -80,40 +105,43 @@ async function recalculateOrderTotals(
     ? await resolveTaxTemplatesForItems(db, itemIds)
     : new Map()
 
-  const allBreakdowns: Array<Array<{ taxName: string; rate: number; amount: number; accountId: string | null; includedInPrice: boolean }>> = []
-  let totalTax = 0
+  const allBreakdowns: TaxBreakdownItem[][] = []
+  const taxAmounts: string[] = []
 
   for (const oi of orderItems as Array<{ itemId: string | null; unitPrice: string; quantity: number }>) {
-    const lineTotal = roundCurrency(parseFloat(oi.unitPrice) * oi.quantity)
-    if (lineTotal <= 0) continue
+    const lineTotal = mulMoney(moneyText(oi.unitPrice, currency), oi.quantity, currency)
+    if (Number(lineTotal) <= 0) continue
     const template = getEffectiveTaxTemplate(itemTemplateMap, oi.itemId, defaultTemplate)
-    const taxResult = calculateItemTax(lineTotal, template)
-    totalTax += taxResult.totalTax
+    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template)
+    taxAmounts.push(moneyText(taxResult.totalTax, currency))
     if (taxResult.breakdown.length > 0) allBreakdowns.push(taxResult.breakdown)
   }
 
-  totalTax = roundCurrency(totalTax)
-  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdown(allBreakdowns) : null
+  const totalTax = sumMoney(taxAmounts, currency)
+  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency) : null
 
   // Get current order for tip amount
   const currentOrder = await db.query.restaurantOrders.findFirst({
     where: eq(restaurantOrders.id, orderId),
   })
-  const tipAmount = currentOrder ? roundCurrency(parseFloat(currentOrder.tipAmount || '0')) : 0
+  const tipAmount = currentOrder ? moneyText(currentOrder.tipAmount || '0', currency) : moneyText('0', currency)
 
   // Only add exclusive tax to total (inclusive is already in subtotal)
-  const exclusiveTax = roundCurrency(
-    (taxBreakdown || []).filter(b => !b.includedInPrice).reduce((s, b) => s + b.amount, 0)
+  const exclusiveTax = sumMoney(
+    (taxBreakdown || []).filter(b => !b.includedInPrice).map(b => moneyText(b.amount, currency)),
+    currency,
   )
-  const total = roundCurrency(subtotal + exclusiveTax + tipAmount)
+  const total = addMoney(addMoney(subtotal, exclusiveTax, currency), tipAmount, currency)
 
   // Update order totals
   await db.update(restaurantOrders)
     .set({
-      subtotal: String(subtotal),
-      taxAmount: String(totalTax),
-      taxBreakdown: taxBreakdown,
-      total: String(total),
+      subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(totalTax, currency, { integerDigits: 11 }),
+      // The tax breakdown is stored as decimal text, so a reader gets the same amount
+      // back whatever wrote it.
+      taxBreakdown: toTaxBreakdownJson(taxBreakdown),
+      total: toDbAmount(total, currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
     .where(eq(restaurantOrders.id, orderId))
@@ -145,6 +173,9 @@ export async function POST(
 
     return await withTenant(session.user.tenantId, async (db) => {
       return await db.transaction(async (tx) => {
+        // The currency of the tenant decides the number of decimals of every amount below.
+        const currency = await getTenantCurrency(tx, session.user.tenantId)
+
         // Verify order exists and is open
         const [order] = await tx
           .select()
@@ -186,8 +217,8 @@ export async function POST(
           itemId: itemId || null,
           itemName,
           quantity,
-          unitPrice: String(unitPrice),
-          modifiers: modifiers || [],
+          unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
+          modifiers: modifiersWithTextPrices(modifiers, currency),
           notes: notes || null,
           status: 'pending',
         }).returning()
@@ -226,6 +257,11 @@ export async function POST(
   } catch (error) {
     logError('api/restaurant-orders/[id]/items', error)
     const message = error instanceof Error ? error.message : ''
+
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Restaurant order not found' }, { status: 404 })

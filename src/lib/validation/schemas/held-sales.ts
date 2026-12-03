@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid } from './common'
+import { uuidSchema, optionalUuid, currencyAmountSchema } from './common'
 
 // ==================== HELD SALES ====================
 
@@ -16,10 +16,10 @@ export const createHeldSaleSchema = z.object({
     itemId: uuidSchema,
     name: z.string().max(255),
     quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-    unitPrice: z.coerce.number(),
-    total: z.coerce.number(),
+    unitPrice: currencyAmountSchema,
+    total: currencyAmountSchema,
   })).min(1, 'Cart items are required').max(500),
-  subtotal: z.coerce.number().default(0),
+  subtotal: currencyAmountSchema.default('0'),
   notes: z.string().max(5000).nullish(),
   customerName: z.string().max(255).nullish(),
   vehiclePlate: z.string().max(100).nullish(),

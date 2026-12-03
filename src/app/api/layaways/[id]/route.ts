@@ -4,7 +4,9 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { layaways, layawayItems, layawayPayments, customers, customerCreditTransactions, users, items as itemsTable } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { parseCurrency, roundCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { reverseGLEntries } from '@/lib/accounting/gl'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateLayawaySchema } from '@/lib/validation/schemas/layaways'
@@ -118,6 +120,9 @@ export async function PUT(
       const permError = requirePermission(session, 'manageSales')
       if (permError) return { error: permError }
 
+      // The currency of the tenant decides the decimals of every amount below.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+
       // Get current layaway with lock to prevent concurrent modification (RLS filters by tenant)
       const [currentLayaway] = await tx
         .select()
@@ -148,10 +153,10 @@ export async function PUT(
       }
 
       // Refund paid amount to customer credit balance if any payments were made
-      const paidAmount = parseCurrency(currentLayaway.paidAmount)
+      const paidAmount = moneyText(currentLayaway.paidAmount, currency)
       let refundProcessed = false
 
-      if (paidAmount > 0 && currentLayaway.customerId) {
+      if (compareMoney(paidAmount, '0', currency) > 0 && currentLayaway.customerId) {
         // Lock customer row and update credit balance
         const [customer] = await tx
           .select()
@@ -160,16 +165,16 @@ export async function PUT(
           .for('update')
 
         if (customer) {
-          const refundAmount = roundCurrency(paidAmount)
-          const newBalance = roundCurrency(parseCurrency(customer.balance) + refundAmount)
+          const refundAmount = paidAmount
+          const newBalance = addMoney(customer.balance, refundAmount, currency)
 
           // Create credit transaction
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
             customerId: currentLayaway.customerId,
             type: 'refund',
-            amount: refundAmount.toString(),
-            balanceAfter: newBalance.toString(),
+            amount: toDbAmount(refundAmount, currency, { integerDigits: 11 }),
+            balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
             referenceType: 'layaway',
             referenceId: currentLayaway.id,
             notes: `Refund from cancelled layaway ${currentLayaway.layawayNo}${cancellationReason ? ` - ${cancellationReason}` : ''}`,
@@ -179,7 +184,7 @@ export async function PUT(
           // Update customer balance
           await tx.update(customers)
             .set({
-              balance: newBalance.toString(),
+              balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               updatedAt: new Date(),
             })
             .where(eq(customers.id, currentLayaway.customerId))
@@ -289,6 +294,9 @@ export async function DELETE(
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Get current layaway with lock (RLS filters by tenant)
     const [currentLayaway] = await tx
       .select()
@@ -311,11 +319,12 @@ export async function DELETE(
       .where(eq(layawayPayments.layawayId, id))
 
     // Calculate total payments
-    const totalPayments = paymentsResult.reduce((sum, p) => sum + parseCurrency(p.amount), 0)
-    const depositAmount = parseCurrency(currentLayaway.depositAmount)
+    const totalPayments = sumMoney(paymentsResult.map(p => p.amount), currency)
+    const depositAmount = moneyText(currentLayaway.depositAmount, currency)
 
-    // Allow deletion only if payments equal the deposit (no additional payments)
-    if (totalPayments > depositAmount + 0.01) {
+    // Allow deletion only if payments equal the deposit (no additional payments).
+    // The tolerance is a money amount, not a percentage.
+    if (compareMoney(totalPayments, addMoney(depositAmount, '0.01', currency), currency) > 0) {
       return {
         error: NextResponse.json({
           error: 'Cannot delete layaway with payments beyond the initial deposit. Cancel or forfeit instead.'

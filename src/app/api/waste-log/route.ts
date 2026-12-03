@@ -11,6 +11,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { wasteLogListSchema, createWasteLogSchema } from '@/lib/validation/schemas/waste-log'
+import { mulMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET waste log entries for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -109,6 +111,7 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Get item to calculate cost amount
       const item = await db.query.items.findFirst({
         where: eq(items.id, itemId),
@@ -119,8 +122,11 @@ export async function POST(request: NextRequest) {
       }
 
       // Calculate cost amount from item's costPrice
-      const costPrice = parseFloat(item.costPrice || '0')
-      const costAmount = String(Math.round(costPrice * parsedQuantity * 100) / 100)
+      const costAmount = toDbAmount(
+        mulMoney(item.costPrice || '0', parsedQuantity, currency),
+        currency,
+        { integerDigits: 11 },
+      )
 
       const [newEntry] = await db.insert(wasteLog).values({
         tenantId: session!.user.tenantId,

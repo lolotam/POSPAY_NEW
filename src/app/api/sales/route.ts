@@ -8,7 +8,9 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, compareCurrency, currencyEquals, parseCurrency } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -21,6 +23,16 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // GET all sales for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -37,6 +49,9 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of the amounts compared below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Build where conditions (tenantId filter handled by RLS)
       const conditions = []
 
@@ -147,15 +162,19 @@ export async function GET(request: NextRequest) {
               total: r.total,
             }))
 
-            // Calculate total returned amount
-            const totalReturned = returns.reduce((sum, r) => sum + Math.abs(parseCurrency(r.total)), 0)
-            const originalTotal = parseCurrency(sale.total)
+            // Calculate total returned amount. The amounts are exact: a negative amount
+            // is subtracted from zero, so no float arithmetic is involved.
+            const totalReturned = sumMoney(
+              returns.map(r => subMoney('0', moneyText(r.total, currency), currency)),
+              currency,
+            )
+            const originalTotal = moneyText(sale.total, currency)
 
             // RC-1: Use proper currency comparison instead of hardcoded epsilon
             // Full return if returned amount >= original total (within currency precision)
-            if (compareCurrency(totalReturned, originalTotal) >= 0) {
+            if (compareMoney(totalReturned, originalTotal, currency) >= 0) {
               returnStatus = 'full'
-            } else if (totalReturned > 0) {
+            } else if (compareMoney(totalReturned, '0', currency) > 0) {
               returnStatus = 'partial'
             }
           }
@@ -252,6 +271,32 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount in
+      // this request. The lookup is one query; when the database cannot answer it the
+      // request continues with the default currency and the write checks the amount
+      // against the column again.
+      const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
+
+      // A money amount must fit the decimals of the currency of the tenant. The
+      // discount is not checked here: its type (amount or percentage) is only known
+      // with the discount type of the request.
+      const moneyInputs: Array<[string, number | string]> = [
+        ['subtotal', subtotal],
+        ['tax', tax],
+        ['total', total],
+        ['amountPaid', amountPaid ?? 0],
+        ['creditAmount', creditAmount ?? 0],
+      ]
+      if (refundAmount !== undefined) moneyInputs.push(['refundAmount', refundAmount])
+      for (const [name, value] of moneyInputs) {
+        const error = moneyError(name, value, currency)
+        if (error) return NextResponse.json({ error }, { status: 400 })
+      }
+      for (const [index, cartItem] of cartItems.entries()) {
+        const error = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
+        if (error) return NextResponse.json({ error }, { status: 400 })
+      }
+
       // Get warehouse ID - use provided or default warehouse (RLS scopes the query)
       let warehouseId = providedWarehouseId
 
@@ -369,9 +414,9 @@ export async function POST(request: NextRequest) {
         for (const returnSale of existingReturns) {
           for (const returnItem of returnSale.items) {
             const itemId = returnItem.itemId || returnItem.itemName
-            const price = parseCurrency(returnItem.unitPrice)
+            const price = moneyText(returnItem.unitPrice, currency)
             // Key includes both itemId and price for precise matching
-            const key = `${itemId}:${price.toFixed(2)}`
+            const key = `${itemId}:${price}`
             const qty = Math.abs(parseFloat(returnItem.quantity))
             returnedQuantities[key] = (returnedQuantities[key] || 0) + qty
           }
@@ -380,13 +425,13 @@ export async function POST(request: NextRequest) {
         // Issue 17: Validate each return item against original sale
         for (const cartItem of cartItems) {
           const returnQty = Math.abs(cartItem.quantity)
-          const returnPrice = parseCurrency(cartItem.unitPrice)
+          const returnPrice = moneyText(cartItem.unitPrice, currency)
 
           // RC-2: Match by itemId AND price first (same item, different price = different line)
           let originalItem = originalSale.items.find(
             (si: { itemId: string | null; itemName: string; unitPrice: string }) =>
               (si.itemId === cartItem.itemId || si.itemName === cartItem.name) &&
-              currencyEquals(si.unitPrice, cartItem.unitPrice)
+              compareMoney(si.unitPrice, cartItem.unitPrice, currency) === 0
           )
 
           // Fallback to itemId only for legacy data without price matching
@@ -405,9 +450,10 @@ export async function POST(request: NextRequest) {
 
           const originalQty = Math.abs(parseFloat(originalItem.quantity))
           // RC-2: Use item+price key for lookup
-          const returnKey = `${cartItem.itemId}:${returnPrice.toFixed(2)}`
+          const returnKey = `${cartItem.itemId}:${returnPrice}`
           const legacyKey = cartItem.itemId || cartItem.name
-          const alreadyReturned = returnedQuantities[returnKey] || returnedQuantities[`${legacyKey}:${parseCurrency(originalItem.unitPrice).toFixed(2)}`] || 0
+          const originalPrice = moneyText(originalItem.unitPrice, currency)
+          const alreadyReturned = returnedQuantities[returnKey] || returnedQuantities[`${legacyKey}:${originalPrice}`] || 0
           const maxReturnable = originalQty - alreadyReturned
 
           if (returnQty > maxReturnable) {
@@ -422,12 +468,14 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // Check if entire sale has been fully returned
-        const originalTotal = Math.abs(parseFloat(originalSale.total))
-        const totalAlreadyReturned = existingReturns.reduce(
-          (sum, r) => sum + Math.abs(parseFloat(r.total)), 0
+        // Check if entire sale has been fully returned. The amounts are compared
+        // exactly, at the currency's decimals.
+        const originalTotal = subMoney('0', moneyText(originalSale.total, currency), currency)
+        const totalAlreadyReturned = sumMoney(
+          existingReturns.map(r => subMoney('0', moneyText(r.total, currency), currency)),
+          currency,
         )
-        if (totalAlreadyReturned >= originalTotal) {
+        if (compareMoney(totalAlreadyReturned, originalTotal, currency) >= 0) {
           return NextResponse.json({
             error: 'This sale has already been fully returned'
           }, { status: 400 })
@@ -481,9 +529,9 @@ export async function POST(request: NextRequest) {
       // Issue #3: For returns, allow items with no matching item record (deleted items)
       if (!item && !isReturn) continue
 
-      const unitPrice = roundCurrency(cartItem.unitPrice)
+      const unitPrice = moneyNumber(cartItem.unitPrice, currency)
       const quantity = cartItem.quantity
-      const itemDiscount = roundCurrency(cartItem.discount || 0)
+      const itemDiscount = moneyNumber(cartItem.discount || 0, currency)
 
       // Issue #20: Validate negative prices (only for non-returns)
       if (!isReturn && unitPrice < 0) {
@@ -491,12 +539,12 @@ export async function POST(request: NextRequest) {
       }
 
       // Issue #15: Validate item-level discount doesn't exceed item subtotal
-      const itemSubtotal = roundCurrency(unitPrice * Math.abs(quantity))
+      const itemSubtotal = moneyNumber(mulMoney(unitPrice, Math.abs(quantity), currency), currency)
       if (itemDiscount > itemSubtotal && !isReturn) {
         return NextResponse.json({ error: `Discount exceeds item total for "${cartItem.name}"` }, { status: 400 })
       }
 
-      const itemTotal = roundCurrency(unitPrice * quantity - itemDiscount)
+      const itemTotal = moneyNumber(subMoney(mulMoney(unitPrice, quantity, currency), itemDiscount, currency), currency)
       expandedCartItems.push({
         itemId: cartItem.itemId || '',
         name: cartItem.name || '',
@@ -504,22 +552,24 @@ export async function POST(request: NextRequest) {
         unitPrice: unitPrice,
         discount: itemDiscount,
         total: itemTotal,
-        costPrice: item ? roundCurrency(parseFloat(item.costPrice)) : 0,
+        costPrice: item ? moneyNumber(item.costPrice, currency) : 0,
         serialNumberIds: cartItem.serialNumberIds || undefined,
       })
     }
 
-    const finalSubtotal = subtotal
-    const finalDiscount = discount || 0
-    const finalTax = tax || 0
-    const finalTotal = total
+    // The amounts the client sends are rounded at the currency's decimals.
+    const finalSubtotal = moneyNumber(subtotal, currency)
+    const finalDiscount = moneyNumber(discount || 0, currency)
+    const finalTax = moneyNumber(tax || 0, currency)
+    const finalTotal = moneyNumber(total, currency)
 
     // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
     let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
 
     // Issue #4: Server-side total validation
     if (!isReturn) {
-      const calculatedSubtotal = expandedCartItems.reduce((sum, item) => sum + item.total, 0)
+      const calculatedSubtotal = moneyNumber(sumMoney(expandedCartItems.map(item => item.total), currency), currency)
+      // The tolerance is a money amount, not a percentage.
       if (Math.abs(calculatedSubtotal - finalSubtotal) > 0.05) {
         return NextResponse.json({
           error: 'Cart total mismatch. Please refresh and try again.',
@@ -536,7 +586,8 @@ export async function POST(request: NextRequest) {
       // If not, recalculate server-side using templates to ensure correct tax.
       if (bodyTaxBreakdown && bodyTaxBreakdown.length > 0) {
         // Template-based tax from client: validate total matches finalTax
-        const breakdownTotal = roundCurrency(bodyTaxBreakdown.reduce((s, b) => s + b.amount, 0))
+        const breakdownTotal = moneyNumber(sumMoney(bodyTaxBreakdown.map(b => b.amount), currency), currency)
+        // The tolerance is a money amount, not a percentage.
         if (Math.abs(breakdownTotal - finalTax) > 0.50) {
           return NextResponse.json({
             error: 'Tax breakdown total does not match tax amount. Please refresh and try again.',
@@ -665,11 +716,13 @@ export async function POST(request: NextRequest) {
       // Calculate payment amounts using final totals
       const totalAmount = finalTotal
       // Credit payment method means "sell on credit" — no money received now
-      const cashCardAmount = paymentMethod === 'credit' ? 0 : (amountPaid || 0)
-      const creditUsed = creditAmount || 0
-      const totalPaid = cashCardAmount + creditUsed
-      const overpayment = Math.max(0, totalPaid - totalAmount)
-      const actualPaidAmount = Math.min(totalPaid, totalAmount)
+      const cashCardAmount = paymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency)
+      const creditUsed = moneyNumber(creditAmount || 0, currency)
+      const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
+      const overpayment = compareMoney(totalPaid, totalAmount, currency) > 0
+        ? moneyNumber(subMoney(totalPaid, totalAmount, currency), currency)
+        : 0
+      const actualPaidAmount = compareMoney(totalPaid, totalAmount, currency) < 0 ? totalPaid : totalAmount
 
       // Credit sales require a customer (need to know who owes the money)
       if (paymentMethod === 'credit' && !customerId) {
@@ -687,7 +740,7 @@ export async function POST(request: NextRequest) {
         const customer = await db.query.customers.findFirst({
           where: eq(customers.id, customerId),
         })
-        if (!customer || parseFloat(customer.balance) < creditUsed) {
+        if (!customer || compareMoney(customer.balance, creditUsed, currency) < 0) {
           return NextResponse.json({ error: 'Insufficient customer credit balance' }, { status: 400 })
         }
       }
@@ -744,14 +797,14 @@ export async function POST(request: NextRequest) {
         vehiclePlate: resolvedVehiclePlate || null,
         vehicleDescription: resolvedVehicleDescription || null,
         invoiceNo,
-        subtotal: String(finalSubtotal),
-        discountAmount: String(finalDiscount),
+        subtotal: toDbAmount(finalSubtotal, currency, { integerDigits: 11 }),
+        discountAmount: toDbAmount(finalDiscount, currency, { integerDigits: 11 }),
         discountType: discountType || null,
         discountReason: discountReason || null,
-        taxAmount: String(finalTax),
+        taxAmount: toDbAmount(finalTax, currency, { integerDigits: 11 }),
         taxBreakdown: toTaxBreakdownJson(bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null),
-        total: String(finalTotal),
-        paidAmount: String(isReturn ? 0 : actualPaidAmount), // Returns don't have payments received
+        total: toDbAmount(finalTotal, currency, { integerDigits: 11 }),
+        paidAmount: toDbAmount(isReturn ? 0 : actualPaidAmount, currency, { integerDigits: 11 }), // Returns don't have payments received
         paymentMethod: isReturn ? 'cash' : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),
         // Issue #13: Differentiate between pending (no payment) and partial payment
         status: isReturn ? 'completed' : (actualPaidAmount >= totalAmount ? 'completed' : actualPaidAmount > 0 ? 'partial' : 'pending'),
@@ -768,7 +821,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(payments).values({
           tenantId: session.user.tenantId,
           saleId: newSale.id,
-          amount: String(cashCardAmount),
+          amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
           method: paymentMethod || 'cash',
           receivedBy: userId,
         })
@@ -779,7 +832,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(payments).values({
           tenantId: session.user.tenantId,
           saleId: newSale.id,
-          amount: String(creditUsed),
+          amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
           method: 'credit',
           receivedBy: userId,
         })
@@ -811,24 +864,30 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        const cardBalance = parseCurrency(currentCard.currentBalance)
+        const cardBalance = moneyNumber(currentCard.currentBalance, currency)
+        // The tolerance is a money amount, not a percentage.
         if (cardBalance < cashCardAmount - 0.01) {
           throw new Error('GIFT_CARD_INSUFFICIENT_BALANCE')
         }
 
-        const newBalance = roundCurrency(Math.max(0, cardBalance - cashCardAmount))
+        const newBalance = moneyNumber(
+          compareMoney(cardBalance, cashCardAmount, currency) > 0
+            ? subMoney(cardBalance, cashCardAmount, currency)
+            : '0',
+          currency,
+        )
         const newStatus = newBalance < 0.01 ? 'used' as const : 'active' as const
 
         await tx.update(giftCards)
-          .set({ currentBalance: String(newBalance), status: newStatus })
+          .set({ currentBalance: toDbAmount(newBalance, currency, { integerDigits: 11 }), status: newStatus })
           .where(eq(giftCards.id, giftCardId))
 
         await tx.insert(giftCardTransactions).values({
           tenantId: session.user.tenantId,
           giftCardId,
           type: 'redemption',
-          amount: String(cashCardAmount),
-          balanceAfter: String(newBalance),
+          amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
           saleId: newSale.id,
           createdBy: userId,
         })
@@ -844,20 +903,20 @@ export async function POST(request: NextRequest) {
             .for('update')
 
         if (customer) {
-          let newBalance = parseFloat(customer.balance)
+          let newBalance = moneyNumber(customer.balance, currency)
 
           // Deduct credit if used (re-verify against the locked balance)
           if (creditUsed > 0) {
-            if (newBalance < creditUsed) {
+            if (compareMoney(newBalance, creditUsed, currency) < 0) {
               throw new Error('INSUFFICIENT_CREDIT')
             }
-            newBalance -= creditUsed
+            newBalance = moneyNumber(subMoney(newBalance, creditUsed, currency), currency)
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
               customerId,
               type: 'use',
-              amount: String(creditUsed),
-              balanceAfter: String(newBalance),
+              amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               referenceType: 'sale',
               referenceId: newSale.id,
               notes: `Payment for ${invoiceNo}`,
@@ -867,13 +926,13 @@ export async function POST(request: NextRequest) {
 
           // Add overpayment as credit (only if customer requested)
           if (overpayment > 0 && addOverpaymentToCredit) {
-            newBalance += overpayment
+            newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
               customerId,
               type: 'overpayment',
-              amount: String(overpayment),
-              balanceAfter: String(newBalance),
+              amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               referenceType: 'sale',
               referenceId: newSale.id,
               notes: `Overpayment from ${invoiceNo}`,
@@ -885,7 +944,7 @@ export async function POST(request: NextRequest) {
           if (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit)) {
             await tx.update(customers)
               .set({
-                balance: String(newBalance),
+                balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 updatedAt: new Date(),
               })
               .where(eq(customers.id, customerId))
@@ -928,14 +987,14 @@ export async function POST(request: NextRequest) {
           saleId: newSale.id,
           itemId: cartItem.itemId,
           itemName: cartItem.name,
-          quantity: String(cartItem.quantity), // Negative for returns
-          unitPrice: String(cartItem.unitPrice),
-          discount: String(cartItem.discount || 0),
-          taxRate: String(itemTaxRate),
-          taxAmount: String(itemTaxAmount),
+          quantity: String(cartItem.quantity), // Negative for returns; a quantity is not money
+          unitPrice: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
+          discount: toDbAmount(cartItem.discount || 0, currency, { integerDigits: 11 }),
+          taxRate: String(itemTaxRate), // A tax rate is a percentage, not money
+          taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
           taxTemplateId: itemTaxTemplateId,
-          taxBreakdown: itemTaxBreakdown,
-          total: String(cartItem.total), // Negative for returns
+          taxBreakdown: toTaxBreakdownJson(itemTaxBreakdown ?? null),
+          total: toDbAmount(cartItem.total, currency, { integerDigits: 11 }), // Negative for returns
           serialNumberIds: cartItem.serialNumberIds?.length ? cartItem.serialNumberIds : null,
         })
 
@@ -1040,8 +1099,8 @@ export async function POST(request: NextRequest) {
                 await tx.insert(giftCards).values({
                   tenantId: session.user.tenantId,
                   cardNumber,
-                  initialBalance: String(roundCurrency(cartItem.unitPrice)),
-                  currentBalance: String(roundCurrency(cartItem.unitPrice)),
+                  initialBalance: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
+                  currentBalance: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
                   status: 'active',
                   issuedTo: customerId || null,
                   createdBy: userId,
@@ -1049,7 +1108,7 @@ export async function POST(request: NextRequest) {
                 })
                 generatedGiftCards.push({
                   cardNumber,
-                  balance: roundCurrency(cartItem.unitPrice),
+                  balance: moneyNumber(cartItem.unitPrice, currency),
                 })
               }
             }
@@ -1068,13 +1127,16 @@ export async function POST(request: NextRequest) {
               .for('update')
 
           if (customer) {
-            const newBalance = parseFloat(customer.balance || '0') + (refundAmount ?? 0)
+            const newBalance = moneyNumber(
+              addMoney(customer.balance || '0', refundAmount ?? 0, currency),
+              currency,
+            )
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
               customerId,
               type: 'refund',
-              amount: String(refundAmount),
-              balanceAfter: String(newBalance),
+              amount: toDbAmount(refundAmount ?? 0, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               referenceType: 'return',
               referenceId: newSale.id,
               notes: `Refund from ${invoiceNo}`,
@@ -1083,7 +1145,7 @@ export async function POST(request: NextRequest) {
 
             await tx.update(customers)
               .set({
-                balance: String(newBalance),
+                balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 updatedAt: new Date(),
               })
               .where(eq(customers.id, customerId))
@@ -1093,7 +1155,8 @@ export async function POST(request: NextRequest) {
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
-            amount: String(-(refundAmount ?? 0)), // Negative to indicate money out
+            // Negative to indicate money out
+            amount: toDbAmount(subMoney('0', refundAmount ?? 0, currency), currency, { integerDigits: 11 }),
             method: refundMethod,
             receivedBy: userId,
           })
@@ -1104,7 +1167,7 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             originalSaleId: returnAgainst || null,
-            amount: String(refundAmount),
+            amount: toDbAmount(refundAmount ?? 0, currency, { integerDigits: 11 }),
             method: refundMethod || 'cash',
             processedBy: userId,
             reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
@@ -1158,6 +1221,7 @@ export async function POST(request: NextRequest) {
 
               // 2. Calculate and add earned points
               // Fix #13: Default to 0 if collectionFactor/earnRate are null/undefined to prevent NaN
+              // The factors and the earned points are counts and rates, not money.
               const collectionFactor = parseFloat(activeLoyalty.collectionFactor) || 0
               const customerTier = tiers.find(t => t.tier === currentTier)
               const earnRate = customerTier ? (parseFloat(customerTier.earnRate) || 1) : 1
@@ -1214,6 +1278,7 @@ export async function POST(request: NextRequest) {
           if (originalLoyaltyTxns.length > 0) {
             const totalEarnedFromOriginal = originalLoyaltyTxns.reduce((sum, t) => sum + t.points, 0)
             // Issue #17: Calculate proportional reversal based on return amount vs original sale total
+            // The proportion drives a number of points; it is not a money amount.
             const [originalSaleData] = await tx
               .select({ total: sales.total })
               .from(sales)
@@ -1254,18 +1319,18 @@ export async function POST(request: NextRequest) {
         // Auto-post to General Ledger
         {
           // Separate gift card items from regular items for GL posting
-          const giftCardItemTotal = roundCurrency(expandedCartItems.reduce((sum, ci) => {
+          const giftCardItemTotal = moneyNumber(sumMoney(expandedCartItems.map((ci) => {
             const item = tenantItems.find(i => i.id === ci.itemId)
-            return item?.isGiftCard ? sum + ci.total : sum
-          }, 0))
-          const regularTotal = roundCurrency(finalTotal - giftCardItemTotal)
+            return item?.isGiftCard ? ci.total : '0'
+          }), currency), currency)
+          const regularTotal = moneyNumber(subMoney(finalTotal, giftCardItemTotal, currency), currency)
 
           // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
-          const totalCOGS = roundCurrency(expandedCartItems.reduce((sum, ci) => {
+          const totalCOGS = moneyNumber(sumMoney(expandedCartItems.map((ci) => {
             const item = tenantItems.find(i => i.id === ci.itemId)
-            if (item?.isGiftCard) return sum
-            return sum + roundCurrency(ci.costPrice * Math.abs(ci.quantity))
-          }, 0))
+            if (item?.isGiftCard) return '0'
+            return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
+          }), currency), currency)
 
           // Post regular items as normal sale
           if (regularTotal > 0 || isReturn) {
@@ -1273,11 +1338,11 @@ export async function POST(request: NextRequest) {
               saleId: newSale.id,
               invoiceNumber: newSale.invoiceNo,
               saleDate: new Date().toISOString().split('T')[0],
-              subtotal: roundCurrency(finalSubtotal - giftCardItemTotal),
+              subtotal: moneyNumber(subMoney(finalSubtotal, giftCardItemTotal, currency), currency),
               tax: finalTax,
               discount: finalDiscount,
               total: regularTotal,
-              amountPaid: roundCurrency(cashCardAmount - giftCardItemTotal),
+              amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
               creditAmount: creditUsed,
               costOfGoodsSold: totalCOGS,
               paymentMethod: paymentMethod || 'cash',
@@ -1363,6 +1428,7 @@ export async function POST(request: NextRequest) {
             quantity: i.quantity,
             unitPrice: i.unitPrice,
             costPrice: i.costPrice,
+            // The discount percentage is a percentage, not a money amount.
             discountPercent: (i.unitPrice * i.quantity) > 0 ? (i.discount / (i.unitPrice * i.quantity)) * 100 : 0,
           })),
         })

@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { logError } from '@/lib/ai/error-logger'
 import { sql } from 'drizzle-orm'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +31,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Stock movements of type 'adjustment' with negative quantity represent waste/write-offs/damage
       // referenceType or notes may contain the reason (e.g., 'write_off', 'waste', 'damage', 'expired')
       const rows = await db.execute(sql`
@@ -60,40 +65,55 @@ export async function GET(request: NextRequest) {
         itemName: r.itemName,
         sku: r.sku || '',
         category: r.category,
+        // A quantity, not money.
         quantity: Number(r.quantity) || 0,
-        costPrice: Number(r.costPrice) || 0,
-        totalValue: Number(r.totalValue) || 0,
+        // Money.
+        costPrice: moneyNumber(Number(r.costPrice) || 0, currency),
+        totalValue: moneyNumber(Number(r.totalValue) || 0, currency),
         reason: r.reason,
         notes: r.notes,
         date: r.date,
       }))
 
-      const totalWasteValue = data.reduce((s: number, d: { totalValue: number }) => s + d.totalValue, 0)
+      // Money: the waste value is the exact sum of the wasted values, at the tenant's
+      // currency decimals.
+      const totalWasteValue = moneyNumber(
+        sumMoney(data.map((d: { totalValue: number }) => toAmountText(d.totalValue)), currency),
+        currency,
+      )
+      // A quantity, not money.
       const totalItemsWasted = data.reduce((s: number, d: { quantity: number }) => s + d.quantity, 0)
 
       // Find top wasted item by total value
-      const wasteByItem: Record<string, { name: string; value: number }> = {}
+      const wasteByItem = new Map<string, { name: string; value: string }>()
       for (const d of data) {
         const key = d.itemId as string
-        if (!wasteByItem[key]) wasteByItem[key] = { name: d.itemName as string, value: 0 }
-        wasteByItem[key].value += d.totalValue
+        const existing = wasteByItem.get(key)
+        wasteByItem.set(key, {
+          name: (existing?.name ?? d.itemName) as string,
+          value: addMoney(existing?.value ?? '0', toAmountText(d.totalValue), currency),
+        })
       }
-      const topWastedItem = Object.values(wasteByItem).sort((a, b) => b.value - a.value)[0]?.name || 'N/A'
+      const topWastedItem = Array.from(wasteByItem.values())
+        .sort((a, b) => Number(b.value) - Number(a.value))[0]?.name || 'N/A'
 
       // Waste by category for chart — sorted by value descending
-      const wasteByCategoryUnsorted: Record<string, number> = {}
+      const wasteByCategoryTotals = new Map<string, string>()
       for (const d of data) {
         const cat = d.category as string
-        wasteByCategoryUnsorted[cat] = (wasteByCategoryUnsorted[cat] || 0) + d.totalValue
+        wasteByCategoryTotals.set(
+          cat,
+          addMoney(wasteByCategoryTotals.get(cat) ?? '0', toAmountText(d.totalValue), currency),
+        )
       }
       const wasteByCategory: Record<string, number> = {}
-      for (const [k, v] of Object.entries(wasteByCategoryUnsorted).sort(([, a], [, b]) => b - a)) {
-        wasteByCategory[k] = Math.round(v * 100) / 100
+      for (const [k, v] of Array.from(wasteByCategoryTotals.entries()).sort(([, a], [, b]) => Number(b) - Number(a))) {
+        wasteByCategory[k] = moneyNumber(v, currency)
       }
 
       return NextResponse.json({
         summary: {
-          totalWasteValue: Math.round(totalWasteValue * 100) / 100,
+          totalWasteValue,
           totalItemsWasted: Math.round(totalItemsWasted * 1000) / 1000,
           topWastedItem,
           recordCount: data.length,

@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { sales } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, mulDivMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +32,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Sales grouped by hour of day
       const data = await db.select({
         hour: sql<number>`EXTRACT(HOUR FROM ${sales.createdAt})::int`,
@@ -48,16 +53,17 @@ export async function GET(request: NextRequest) {
         .orderBy(sql`EXTRACT(HOUR FROM ${sales.createdAt})`)
 
       let totalOrders = 0
-      let totalRevenue = 0
+      // Money: the revenue is summed exactly, at the tenant's currency decimals.
+      let totalRevenue = '0'
       let peakHour = 0
       let peakOrders = 0
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const hours = data.map((row: any) => {
         const orderCount = row.orderCount
-        const revenue = Number(row.totalRevenue)
+        const revenue = moneyNumber(row.totalRevenue, currency)
         totalOrders += orderCount
-        totalRevenue += revenue
+        totalRevenue = addMoney(totalRevenue, toAmountText(revenue), currency)
 
         if (orderCount > peakOrders) {
           peakOrders = orderCount
@@ -68,21 +74,24 @@ export async function GET(request: NextRequest) {
           hour: row.hour,
           hourLabel: `${row.hour.toString().padStart(2, '0')}:00`,
           orderCount,
-          totalRevenue: Math.round(revenue * 100) / 100,
-          avgOrderValue: Math.round(Number(row.avgOrderValue) * 100) / 100,
+          totalRevenue: revenue,
+          avgOrderValue: moneyNumber(row.avgOrderValue, currency),
         }
       })
 
       const hoursWithData = hours.length
-      const avgHourlyRevenue = hoursWithData > 0 ? totalRevenue / hoursWithData : 0
+      const totalRevenueNumber = moneyNumber(totalRevenue, currency)
+      const avgHourlyRevenue = hoursWithData > 0
+        ? moneyNumber(mulDivMoney(totalRevenue, 1, hoursWithData, currency), currency)
+        : 0
 
       return NextResponse.json({
         summary: {
           peakHour: `${peakHour.toString().padStart(2, '0')}:00`,
           peakOrders,
           totalOrders,
-          totalRevenue: Math.round(totalRevenue * 100) / 100,
-          avgHourlyRevenue: Math.round(avgHourlyRevenue * 100) / 100,
+          totalRevenue: totalRevenueNumber,
+          avgHourlyRevenue,
         },
         data: hours,
       })

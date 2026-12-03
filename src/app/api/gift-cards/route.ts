@@ -6,7 +6,9 @@ import { giftCards, customers } from '@/lib/db/schema'
 import { eq, and, sql, ilike } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { parseMoneyInput, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -106,10 +108,17 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { cardNumber, initialBalance, pin, expiryDate, issuedTo } = parsed.data
 
-    const balance = roundCurrency(initialBalance)
-
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const parsedBalance = parseMoneyInput(toAmountText(initialBalance), currency)
+      if (!parsedBalance.ok) {
+        return NextResponse.json(
+          { error: `Initial balance is not valid for ${currency}: ${parsedBalance.reason}` },
+          { status: 400 },
+        )
+      }
+      const balance = toDbAmount(parsedBalance.value, currency, { integerDigits: 11 })
       // Check for duplicate card number
       const existingCard = await db.query.giftCards.findFirst({
         where: eq(giftCards.cardNumber, cardNumber),
@@ -141,8 +150,8 @@ export async function POST(request: NextRequest) {
         const [card] = await tx.insert(giftCards).values({
           tenantId: session.user.tenantId,
           cardNumber,
-          initialBalance: String(balance),
-          currentBalance: String(balance),
+          initialBalance: balance,
+          currentBalance: balance,
           pin: pin || null,
           status: 'inactive',
           expiryDate: expiryDate || null,

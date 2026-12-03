@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { getItemProfitability } from '@/lib/reports/inventory'
 
 export async function GET(request: NextRequest) {
@@ -35,7 +36,8 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await withTenant(tenantId, async (db) => {
-    return getItemProfitability(db, tenantId, { fromDate, toDate, categoryId })
+    const currency = await getTenantCurrency(db, tenantId)
+    return getItemProfitability(db, tenantId, { fromDate, toDate, categoryId }, currency)
   })
 
   return NextResponse.json(result)

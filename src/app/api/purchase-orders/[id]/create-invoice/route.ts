@@ -4,7 +4,10 @@ import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems, purchases, purchaseItems, suppliers, warehouseStock, stockMovements } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, mulDivMoney, mulMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -119,31 +122,38 @@ export async function POST(
       }
     }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Calculate totals, optionally using received quantities
-    let subtotal = 0
-    let taxAmount = 0
+    let subtotal = '0'
+    let taxAmount = '0'
     const invoiceItems = orderItems.map(item => {
+      // A received quantity is a quantity, not money.
       const receivedQty = receivedQuantities?.[item.id] !== undefined
         ? parseFloat(receivedQuantities[item.id])
         : parseFloat(item.receivedQuantity || '0')
 
-      const unitPrice = parseFloat(item.unitPrice)
+      const unitPrice = item.unitPrice
       const orderedQty = parseFloat(item.quantity)
-      const itemTax = roundCurrency(orderedQty > 0 ? parseFloat(item.tax) * (receivedQty / orderedQty) : 0)
-      const lineSubtotal = roundCurrency(receivedQty * unitPrice)
-      const itemTotal = roundCurrency(lineSubtotal + itemTax)
+      // The tax of the received part is a share of the flat tax of the line, rounded once.
+      const itemTax = orderedQty > 0
+        ? mulDivMoney(item.tax, receivedQty, orderedQty, currency)
+        : '0'
+      const lineSubtotal = mulMoney(unitPrice, receivedQty, currency)
+      const itemTotal = addMoney(lineSubtotal, itemTax, currency)
 
-      subtotal += lineSubtotal
-      taxAmount += itemTax
+      subtotal = addMoney(subtotal, lineSubtotal, currency)
+      taxAmount = addMoney(taxAmount, itemTax, currency)
 
       return {
         tenantId: session.user.tenantId,
         itemId: item.itemId,
         itemName: item.itemName,
-        quantity: receivedQty.toString(),
-        unitPrice: item.unitPrice,
-        tax: itemTax.toString(),
-        total: itemTotal.toString(),
+        quantity: receivedQty.toString(), // A quantity is not money
+        unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
+        tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+        total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
         purchaseOrderItemId: item.id,
       }
     }).filter(item => parseFloat(item.quantity) > 0)
@@ -152,23 +162,21 @@ export async function POST(
       return { error: NextResponse.json({ error: 'No items to receive (all quantities are 0)' }, { status: 400 }) }
     }
 
-    subtotal = roundCurrency(subtotal)
-    taxAmount = roundCurrency(taxAmount)
-    let total = roundCurrency(subtotal + taxAmount)
+    let total = addMoney(subtotal, taxAmount, currency)
 
     // Dual mode: try template-based tax recalculation
     const lineItems = invoiceItems.map(item => ({
       itemId: item.itemId,
-      lineTotal: parseFloat(item.quantity) * parseFloat(item.unitPrice),
+      lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
     }))
     const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
     let invoiceTaxBreakdown: typeof taxResult.taxBreakdown | null = null
 
     if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
       // Template configured — override with computed values
-      subtotal = taxResult.subtotal
-      taxAmount = taxResult.totalTax
-      total = taxResult.total
+      subtotal = moneyText(taxResult.subtotal, currency)
+      taxAmount = moneyText(taxResult.totalTax, currency)
+      total = moneyText(taxResult.total, currency)
       invoiceTaxBreakdown = taxResult.taxBreakdown
     }
 
@@ -186,11 +194,11 @@ export async function POST(
       supplierInvoiceNo: supplierInvoiceNo || null,
       supplierBillDate: supplierBillDate || null,
       paymentTerm: paymentTerm || 'credit',
-      subtotal: subtotal.toString(),
-      taxAmount: taxAmount.toString(),
-      taxBreakdown: invoiceTaxBreakdown,
-      total: total.toString(),
-      paidAmount: '0',
+      subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+      taxBreakdown: toTaxBreakdownJson(invoiceTaxBreakdown),
+      total: toDbAmount(total, currency, { integerDigits: 11 }),
+      paidAmount: toDbAmount(0, currency, { integerDigits: 11 }),
       status: 'pending',
       costCenterId: costCenterId || null,
       notes: notes || null,
@@ -205,7 +213,7 @@ export async function POST(
     await tx.insert(purchaseItems).values(purchaseItemsData)
 
     // Update supplier balance
-    if (total > 0) {
+    if (compareMoney(total, '0', currency) > 0) {
       await tx.update(suppliers)
         .set({ balance: sql`${suppliers.balance} + ${total}` })
         .where(eq(suppliers.id, order.supplierId))
@@ -216,11 +224,11 @@ export async function POST(
       purchaseId: newPurchase.id,
       invoiceNumber: purchaseNo,
       purchaseDate: new Date().toISOString().split('T')[0],
-      subtotal,
-      tax: taxAmount,
+      subtotal: moneyNumber(subtotal, currency),
+      tax: moneyNumber(taxAmount, currency),
       taxBreakdown: invoiceTaxBreakdown || undefined,
       discount: 0,
-      total,
+      total: moneyNumber(total, currency),
       amountPaid: 0,
       supplierId: order.supplierId || null,
       costCenterId: costCenterId || null,
