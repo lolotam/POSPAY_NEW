@@ -5,34 +5,28 @@ import { useEffect } from 'react'
 interface ThemeScopeProps {
   dir?: 'ltr' | 'rtl'
   lang?: string
-  fontClassName?: string
   colorScheme?: 'light' | 'dark'
 }
 
 // Popups portal to <body>, so the scope has to sit on <html>, not on a wrapper.
-export function ThemeScope({ dir = 'ltr', lang = 'en', fontClassName, colorScheme }: ThemeScopeProps) {
+// `data-theme` belongs to the product scope (src/lib/navigation/product-theme.ts),
+// so the preview only owns the direction, the language and the colour scheme.
+export function ThemeScope({ dir = 'ltr', lang = 'en', colorScheme }: ThemeScopeProps) {
   useEffect(() => {
     const root = document.documentElement
-    const previousTheme = root.getAttribute('data-theme')
     const previousDir = root.getAttribute('dir')
     const previousLang = root.getAttribute('lang')
-    const hadFont = fontClassName ? root.classList.contains(fontClassName) : false
 
-    root.dataset.theme = 'pospay'
     root.dir = dir
     root.lang = lang
-    if (fontClassName && !hadFont) root.classList.add(fontClassName)
 
     return () => {
-      if (fontClassName && !hadFont) root.classList.remove(fontClassName)
-      if (previousTheme === null) delete root.dataset.theme
-      else root.dataset.theme = previousTheme
       if (previousDir === null) root.removeAttribute('dir')
       else root.dir = previousDir
       if (previousLang === null) root.removeAttribute('lang')
       else root.lang = previousLang
     }
-  }, [dir, lang, fontClassName])
+  }, [dir, lang])
 
   useEffect(() => {
     if (!colorScheme) return

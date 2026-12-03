@@ -209,33 +209,43 @@ html {
   font-size: 14px;
 }
 
-/* Compact table styles */
-table {
+/* Compact table styles.
+   The bare-element rules below are unlayered, so they beat Tailwind
+   utilities and the ui-sdk parts. They are restricted to the legacy scope:
+   inside the PosPay scope the tokens of `pospay-theme.css` own them.
+
+   The scope test sits in `:where()`, which contributes no specificity, so
+   each rule keeps exactly the weight of the bare selector it replaces.
+   `:where(html:not([data-theme="pospay"])) X` weighs the same as `X`. */
+:where(html:not([data-theme="pospay"])) table {
   font-size: 0.875rem;
 }
 
-th, td {
+:where(html:not([data-theme="pospay"])) th,
+:where(html:not([data-theme="pospay"])) td {
   padding: 0.375rem 0.75rem;
 }
 
 /* Compact form elements */
-input, select, textarea {
+:where(html:not([data-theme="pospay"])) input,
+:where(html:not([data-theme="pospay"])) select,
+:where(html:not([data-theme="pospay"])) textarea {
   font-size: 0.8125rem;
   padding: 0.25rem 0.5rem;
 }
 
 /* Compact buttons */
-button {
+:where(html:not([data-theme="pospay"])) button {
   font-size: 0.875rem;
 }
 
 /* Cards and containers use component-level padding (no global override) */
 
 /* Compact spacing for headings */
-h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; }
-h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
-h3 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.35; }
-h4 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.4; }
+:where(html:not([data-theme="pospay"])) h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em; line-height: 1.2; }
+:where(html:not([data-theme="pospay"])) h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.3; }
+:where(html:not([data-theme="pospay"])) h3 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.35; }
+:where(html:not([data-theme="pospay"])) h4 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.4; }
 
 /* ===== LIGHT MODE STYLES (default) ===== */
 
@@ -301,16 +311,16 @@ h4 { font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.
 }
 
 /* Improved focus states - Light */
-input:focus,
-select:focus,
-textarea:focus {
+:where(html:not([data-theme="pospay"])) input:focus,
+:where(html:not([data-theme="pospay"])) select:focus,
+:where(html:not([data-theme="pospay"])) textarea:focus {
   outline: none;
   box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
   border-color: #86b7fe;
 }
 
 /* Better select appearance */
-select {
+:where(html:not([data-theme="pospay"])) select {
   appearance: none;
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
   background-position: right 0.5rem center;
@@ -340,15 +350,18 @@ select {
 }
 
 /* Focus states - Dark */
-.dark input:focus,
-.dark select:focus,
-.dark textarea:focus {
+/* `.dark` and `data-theme` both sit on `<html>`, so the scope test joins the
+   class on that same element. `:where()` adds nothing, so the rule weighs the
+   same as the `.dark X` selector it replaces. */
+.dark:where(:not([data-theme="pospay"])) input:focus,
+.dark:where(:not([data-theme="pospay"])) select:focus,
+.dark:where(:not([data-theme="pospay"])) textarea:focus {
   box-shadow: 0 0 0 0.25rem rgba(110, 168, 254, 0.25);
   border-color: #6ea8fe;
 }
 
 /* Select dropdown arrow - Dark */
-.dark select {
+.dark:where(:not([data-theme="pospay"])) select {
   background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%239ca3af' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
 }
 
@@ -419,35 +432,35 @@ select {
 }
 
 /* Form elements */
-.dark input:not([type="checkbox"]):not([type="radio"]),
-.dark select,
-.dark textarea {
+.dark:where(:not([data-theme="pospay"])) input:not([type="checkbox"]):not([type="radio"]),
+.dark:where(:not([data-theme="pospay"])) select,
+.dark:where(:not([data-theme="pospay"])) textarea {
   background-color: #1e1e2e;
   border-color: #3d3d4d;
   color: #f1f5f9;
 }
 
-.dark input::placeholder,
-.dark textarea::placeholder {
+.dark:where(:not([data-theme="pospay"])) input::placeholder,
+.dark:where(:not([data-theme="pospay"])) textarea::placeholder {
   color: #64748b;
 }
 
-.dark option {
+.dark:where(:not([data-theme="pospay"])) option {
   background-color: #1e1e2e;
   color: #f1f5f9;
 }
 
 /* Tables */
-.dark th {
+.dark:where(:not([data-theme="pospay"])) th {
   background-color: #2d2d3d;
   color: #e2e8f0;
 }
 
-.dark td {
+.dark:where(:not([data-theme="pospay"])) td {
   border-color: #2d2d3d;
 }
 
-.dark tbody tr:hover {
+.dark:where(:not([data-theme="pospay"])) tbody tr:hover {
   background-color: #2d2d3d;
 }
 
@@ -618,7 +631,7 @@ select {
 }
 
 /* Button transitions */
-button {
+:where(html:not([data-theme="pospay"])) button {
   transition: all 0.15s ease;
 }
 
@@ -1418,7 +1431,7 @@ tbody tr {
 .animate-dropdown-right { animation: dropdown-in-right 0.15s cubic-bezier(0.16, 1, 0.3, 1) both; }
 
 /* --- Button Press --- */
-button:active:not(:disabled) {
+:where(html:not([data-theme="pospay"])) button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
@@ -1569,28 +1582,33 @@ html {
   }
 }
 
-/* Touch-friendly targets and mobile form sizing - MOBILE ONLY */
+/* Touch-friendly targets and mobile form sizing - MOBILE ONLY
+   The bare-element rules are unlayered, so they would beat Tailwind and the
+   ui-sdk parts inside the PosPay scope too. They are restricted to the legacy
+   scope with `:where()`, which adds no specificity: each rule keeps the weight
+   of the selector it replaces. The PosPay scope gets its own phone defaults
+   in `pospay-theme.css`. */
 @media (max-width: 767px) {
   .touch-target {
     min-height: 44px;
     min-width: 44px;
   }
 
-  button,
-  [role="button"],
-  .button-like {
+  :where(html:not([data-theme="pospay"])) button,
+  :where(html:not([data-theme="pospay"])) [role="button"],
+  :where(html:not([data-theme="pospay"])) .button-like {
     min-height: 44px;
     padding: 0.5rem 1rem;
   }
 
-  input[type="text"],
-  input[type="email"],
-  input[type="password"],
-  input[type="number"],
-  input[type="tel"],
-  input[type="search"],
-  textarea,
-  select {
+  :where(html:not([data-theme="pospay"])) input[type="text"],
+  :where(html:not([data-theme="pospay"])) input[type="email"],
+  :where(html:not([data-theme="pospay"])) input[type="password"],
+  :where(html:not([data-theme="pospay"])) input[type="number"],
+  :where(html:not([data-theme="pospay"])) input[type="tel"],
+  :where(html:not([data-theme="pospay"])) input[type="search"],
+  :where(html:not([data-theme="pospay"])) textarea,
+  :where(html:not([data-theme="pospay"])) select {
     font-size: 16px; /* Prevents iOS zoom on focus */
     padding: 0.75rem;
     border-radius: 0.5rem;

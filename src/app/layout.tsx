@@ -2,6 +2,13 @@ import type { Metadata } from "next"
 import { Inter } from "next/font/google"
 import { ThemeProvider } from "@/components/providers/ThemeProvider"
 import { ErrorCaptureProvider } from "@/components/providers/ErrorCaptureProvider"
+import { ProductThemeScope } from "@/components/providers/ProductThemeScope"
+import {
+  POSPAY_PHASE2_ENABLED,
+  RESERVED_SUBDOMAINS,
+  buildThemeBootScript,
+  resolveBaseDomain,
+} from "@/lib/navigation/product-theme"
 import "./globals.css"
 
 const inter = Inter({
@@ -10,6 +17,7 @@ const inter = Inter({
   variable: "--font-inter",
   display: "swap",
 })
+// Arabic text uses the "PosPay Arabic" face declared in pospay-theme.css.
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.retailsmarterp.com'),
@@ -65,16 +73,13 @@ export const viewport = {
   userScalable: true,
 }
 
-// Script to prevent flash of wrong theme (FOUC)
-const themeScript = `
-(function() {
-  try {
-    var theme = localStorage.getItem('theme') || 'system';
-    var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.add(isDark ? 'dark' : 'light');
-  } catch (e) {}
-})();
-`
+// Script to prevent flash of wrong theme (FOUC) and to apply the PosPay scope
+// before the first paint.
+const themeScript = buildThemeBootScript({
+  enabled: POSPAY_PHASE2_ENABLED,
+  baseDomain: resolveBaseDomain(),
+  reservedSubdomains: RESERVED_SUBDOMAINS,
+})
 
 export default function RootLayout({
   children,
@@ -100,6 +105,7 @@ export default function RootLayout({
       <body suppressHydrationWarning>
         <ThemeProvider>
           <ErrorCaptureProvider>
+            <ProductThemeScope />
             {children}
           </ErrorCaptureProvider>
         </ThemeProvider>

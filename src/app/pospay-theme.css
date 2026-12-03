@@ -6,6 +6,47 @@
  * have not been migrated keep the inherited look until the rollout reaches them.
  */
 
+/*
+ * IBM Plex Sans Arabic (SIL Open Font License), Arabic subset only. next/font
+ * also emits a Latin face for this family, which would take Latin text away
+ * from Inter, so the Arabic subset is served from public/ with its own range.
+ */
+@font-face {
+  font-family: "PosPay Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "PosPay Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "PosPay Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "PosPay Arabic";
+  src: url("/fonts/ibm-plex-sans-arabic/ibm-plex-sans-arabic-arabic-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 :root {
   /* Surfaces */
   --pp-bg: #f7f8fa;
@@ -55,8 +96,12 @@
   --pp-shadow-md: 0 10px 30px rgb(24 32 51 / 0.08);
   --pp-shadow-lg: 0 28px 80px rgb(24 32 51 / 0.14);
 
-  /* Type. Sizes are px so they do not depend on the 14px legacy root */
-  --pp-font-sans: var(--font-inter, "Inter"), var(--font-plex-arabic, "IBM Plex Sans Arabic"), system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Type. Sizes are px so they do not depend on the 14px legacy root.
+     The browser picks the face per glyph. "PosPay Arabic" (below) covers only
+     Arabic code points, so it goes first: Arabic glyphs come from Plex and
+     everything else falls through to Inter. Inter cannot go first, because
+     next/font gives it a local Arial fallback that has Arabic glyphs. */
+  --pp-font-sans: "PosPay Arabic", var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
   --pp-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --pp-text-2xs: 11px;
   --pp-text-xs: 12px;
@@ -214,10 +259,96 @@ html[data-theme="pospay"] {
   --ui-line-height: 1.5;
   --ui-font-sans: var(--pp-font-sans);
   --ui-font-mono: var(--pp-font-mono);
+
+  /* ===== Token bridge =====
+   * The legacy variables of globals.css still drive the screens that have not
+   * been migrated. Inside the scope they point at the PosPay tokens, so those
+   * screens take the new palette without a code change. The `--pp-*` tokens
+   * change with the `.dark` class, so one block covers both colour schemes.
+   */
+  --page-bg: var(--pp-bg);
+  --content-bg: var(--pp-surface);
+  --border-color: var(--pp-border);
+  --text-primary: var(--pp-fg);
+  --text-secondary: var(--pp-fg-muted);
+  --text-muted: var(--pp-fg-muted);
+
+  --primary: var(--pp-primary);
+  --primary-hover: var(--pp-primary-hover);
+  --brand: var(--pp-accent);
+  --brand-hover: var(--pp-accent-hover);
+  --success: var(--pp-success);
+  --warning: var(--pp-warning);
+  --danger: var(--pp-danger);
+  --info: var(--pp-info);
+
+  /* Sidebar */
+  --sidebar-bg: var(--pp-surface);
+  --sidebar-border: var(--pp-border);
+  --sidebar-text: var(--pp-fg);
+  --sidebar-text-muted: var(--pp-fg-muted);
+  --sidebar-text-active: var(--pp-accent);
+  --sidebar-active-bg: var(--pp-accent-soft);
+  --sidebar-active-border: var(--pp-accent);
+  --sidebar-hover-bg: var(--pp-surface-2);
+  --sidebar-section-text: var(--pp-fg-muted);
+  --sidebar-avatar-bg: var(--pp-accent);
+  --sidebar-avatar-text: var(--pp-accent-fg);
+  --sidebar-select-color: var(--pp-surface-2);
+
+  /* Navbar: a light surface in light mode, not the dark Odoo bar */
+  --navbar-bg: var(--pp-surface);
+  --navbar-text: var(--pp-fg);
+  --navbar-text-muted: var(--pp-fg-muted);
+
+  /* The shadcn variables are consumed as `hsl(var(--x))`, so they hold HSL
+   * channels, not colours. Each value is the conversion of the --pp-* token
+   * named in the comment. */
+  --background: 220 23% 97%; /* --pp-bg #f7f8fa */
+  --foreground: 222 36% 15%; /* --pp-fg #182033 */
+  --card: 0 0% 100%; /* --pp-surface #ffffff */
+  --card-foreground: 222 36% 15%; /* --pp-fg #182033 */
+  --popover: 0 0% 100%; /* --pp-surface #ffffff */
+  --popover-foreground: 222 36% 15%; /* --pp-fg #182033 */
+  --primary-hsl: 222 36% 15%; /* --pp-primary #182033 */
+  --primary-foreground: 0 0% 100%; /* --pp-primary-fg #ffffff */
+  --secondary: 220 27% 96%; /* --pp-surface-2 #f1f3f7 */
+  --secondary-foreground: 222 36% 15%; /* --pp-fg #182033 */
+  --muted: 220 27% 96%; /* --pp-surface-2 #f1f3f7 */
+  --muted-foreground: 218 15% 41%; /* --pp-fg-muted #596579 */
+  --accent: 220 27% 96%; /* --pp-surface-2 #f1f3f7 */
+  --accent-foreground: 222 36% 15%; /* --pp-fg #182033 */
+  --destructive: 345 83% 41%; /* --pp-danger #be123c */
+  --destructive-foreground: 0 0% 100%; /* --pp-surface #ffffff */
+  --border: 220 19% 91%; /* --pp-border #e3e6ec */
+  --input: 221 13% 57%; /* --pp-border-strong #848da0 */
+  --ring: 11 74% 48%; /* --pp-ring #d64020 */
 }
 
 html[data-theme="pospay"].dark {
   color-scheme: dark;
+
+  /* The shadcn channels cannot follow the `.dark` tokens on their own, so the
+   * dark values are spelled out here. */
+  --background: 221 50% 6%; /* --pp-bg #080d18 */
+  --foreground: 218 31% 95%; /* --pp-fg #eef1f6 */
+  --card: 221 41% 13%; /* --pp-surface #141d30 */
+  --card-foreground: 218 31% 95%; /* --pp-fg #eef1f6 */
+  --popover: 221 41% 13%; /* --pp-surface #141d30 */
+  --popover-foreground: 218 31% 95%; /* --pp-fg #eef1f6 */
+  --primary-hsl: 218 31% 95%; /* --pp-primary #eef1f6 */
+  --primary-foreground: 219 46% 12%; /* --pp-primary-fg #111b2e */
+  --secondary: 222 39% 18%; /* --pp-surface-2 #1c2740 */
+  --secondary-foreground: 218 31% 95%; /* --pp-fg #eef1f6 */
+  --muted: 222 39% 18%; /* --pp-surface-2 #1c2740 */
+  --muted-foreground: 217 16% 65%; /* --pp-fg-muted #98a3b5 */
+  --accent: 222 39% 18%; /* --pp-surface-2 #1c2740 */
+  --accent-foreground: 218 31% 95%; /* --pp-fg #eef1f6 */
+  --destructive: 351 95% 71%; /* --pp-danger #fb7185 */
+  --destructive-foreground: 221 41% 13%; /* --pp-surface #141d30 */
+  --border: 221 30% 26%; /* --pp-border #2e3b56 */
+  --input: 221 16% 48%; /* --pp-border-strong #66738e */
+  --ring: 13 86% 59%; /* --pp-ring #f0643e */
 }
 
 html[data-theme="pospay"] body {
@@ -228,70 +359,143 @@ html[data-theme="pospay"] body {
 }
 
 /*
- * The inherited stylesheet styles bare elements outside any layer, which beats
- * both web.css and Tailwind utilities. revert-layer hands those properties back
- * to the layered styles. Delete this block together with the legacy rules.
+ * Bare elements.
+ *
+ * The inherited stylesheet styles bare elements outside any cascade layer,
+ * which beats both the ui-sdk parts and Tailwind utilities. Those legacy rules
+ * stop applying inside the scope (see `:where(html:not([data-theme="pospay"]))`
+ * in globals.css), and the defaults below take their place.
+ *
+ * They live in Tailwind's base layer and use `:where()`, so the element part
+ * adds no specificity: a utility class or a ui-sdk part still wins.
  */
-html[data-theme="pospay"] :is(button, [role="button"]) {
-  font-size: revert-layer;
-  min-height: revert-layer;
-  padding: revert-layer;
-  transition: revert-layer;
-}
+@layer base {
+  /* Raw text fields. Checkboxes, radios, ranges, colours and files keep their
+   * native look, and the ui-sdk parts own themselves. */
+  html[data-theme="pospay"] :where(
+      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+    ) {
+    background-color: var(--pp-surface);
+    border: 1px solid var(--pp-border-strong);
+    border-radius: var(--pp-radius-md);
+    color: var(--pp-fg);
+    font-size: var(--pp-text-sm);
+    padding-block: 4px;
+    padding-inline: 8px;
+  }
 
-html[data-theme="pospay"] button:active:not(:disabled) {
-  transform: revert-layer;
-}
+  /* A pseudo-element cannot sit inside `:where()`, so the placeholder rule
+   * keeps the placeholder outside it and the field selector inside. */
+  html[data-theme="pospay"] :where(
+      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+    )::placeholder {
+    color: var(--pp-fg-muted);
+  }
 
-html[data-theme="pospay"] :is(input, select, textarea),
-html[data-theme="pospay"]:is(.dark, .light) :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
-  appearance: revert-layer;
-  background-color: revert-layer;
-  background-image: revert-layer;
-  border-color: revert-layer;
-  border-radius: revert-layer;
-  color: revert-layer;
-  font-size: revert-layer;
-  max-width: revert-layer;
-  padding: revert-layer;
-  width: revert-layer;
-}
+  /* The same ring the ui-sdk inputs use. */
+  html[data-theme="pospay"] :where(
+      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot]):focus-visible
+    ) {
+    border-color: var(--pp-ring);
+    outline: 4px solid var(--pp-ring);
+    outline-offset: 0;
+  }
 
-html[data-theme="pospay"]:is(.dark, .light) :is(input, select, textarea):focus {
-  border-color: revert-layer;
-  box-shadow: revert-layer;
-  outline: revert-layer;
-}
+  html[data-theme="pospay"] :where(
+      :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])[aria-invalid="true"]
+    ) {
+    border-color: var(--pp-danger);
+  }
 
-html[data-theme="pospay"]:is(.dark, .light) :is(input, textarea)::placeholder {
-  color: var(--pp-fg-muted);
-}
+  /* The native affordance stays, only the colour changes. */
+  html[data-theme="pospay"] :where(:is(input[type="checkbox"], input[type="radio"])) {
+    accent-color: var(--pp-accent);
+  }
 
-/* next/font gives Inter a local Arial fallback, and Arial has Arabic glyphs: put Plex first for Arabic. */
-html[data-theme="pospay"]:lang(ar) {
-  --pp-font-sans: var(--font-plex-arabic, "IBM Plex Sans Arabic"), var(--font-inter, "Inter"), system-ui, -apple-system, "Segoe UI", sans-serif;
-}
+  html[data-theme="pospay"] :where(th, td) {
+    border-color: var(--pp-border);
+    padding-block: 6px;
+    padding-inline: 12px;
+    text-align: start;
+  }
 
-html[data-theme="pospay"] table {
-  font-size: revert-layer;
-}
+  html[data-theme="pospay"] :where(th) {
+    color: var(--pp-fg-muted);
+    font-size: var(--pp-text-xs);
+    font-weight: 600;
+  }
 
-html[data-theme="pospay"]:is(.dark, .light) :is(th, td) {
-  background-color: revert-layer;
-  border-color: revert-layer;
-  color: revert-layer;
-  padding: revert-layer;
-}
+  html[data-theme="pospay"] :where(tbody tr:hover) {
+    background-color: var(--pp-surface-2);
+  }
 
-html[data-theme="pospay"]:is(.dark, .light) tbody tr:hover {
-  background-color: revert-layer;
-}
+  html[data-theme="pospay"] :where(table) {
+    font-size: var(--pp-text-sm);
+  }
 
-html[data-theme="pospay"] :is(h1, h2, h3, h4) {
-  font-size: revert-layer;
-  font-weight: revert-layer;
-  letter-spacing: revert-layer;
-  line-height: revert-layer;
+  /* Phone defaults for raw fields. The legacy mobile block in `globals.css`
+   * is scoped to the legacy scope now, so the scope needs its own: 16px stops
+   * iOS from zooming on focus and 44px gives the field a finger-sized target.
+   * Buttons are not covered here; P2.3 owns them.
+   *
+   * Owner rule (2026-12-03): on a phone every table keeps all its columns and
+   * scrolls sideways inside its own box, with smaller text so more fits. The
+   * page itself never scrolls sideways. A table that already sits in a scroll
+   * wrapper keeps `display: table`, so the wrapper stays the only scroller and
+   * a sticky header keeps sticking to the wrapper. */
+  @media screen and (max-width: 767px) {
+    html[data-theme="pospay"] :where(
+        :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([data-slot])
+      ) {
+      font-size: 16px; /* Prevents iOS zoom on focus */
+      min-height: 44px;
+    }
+
+    html[data-theme="pospay"] :where(
+        table:not(:is(.overflow-x-auto, .overflow-auto, .overflow-x-scroll, .overflow-scroll) table)
+      ) {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+
+    html[data-theme="pospay"] :where(table) {
+      font-size: var(--pp-text-xs);
+    }
+
+    html[data-theme="pospay"] :where(th, td) {
+      padding-inline: 8px;
+      white-space: nowrap;
+    }
+
+    html[data-theme="pospay"] :where(th) {
+      font-size: var(--pp-text-2xs);
+    }
+  }
+
+  html[data-theme="pospay"] :where(h1) {
+    color: inherit;
+    font-size: var(--pp-text-2xl);
+    font-weight: 600;
+  }
+
+  html[data-theme="pospay"] :where(h2) {
+    color: inherit;
+    font-size: var(--pp-text-xl);
+    font-weight: 600;
+  }
+
+  html[data-theme="pospay"] :where(h3) {
+    color: inherit;
+    font-size: var(--pp-text-lg);
+    font-weight: 600;
+  }
+
+  html[data-theme="pospay"] :where(h4) {
+    color: inherit;
+    font-size: var(--pp-text-md);
+    font-weight: 600;
+  }
 }
 
 /* ===== ui-sdk parts: what the --ui-* tokens cannot express ===== */
