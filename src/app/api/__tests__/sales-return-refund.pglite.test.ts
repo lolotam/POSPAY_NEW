@@ -293,16 +293,16 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
     }
 
     const refundRows = await testDb.select().from(schema.refunds)
-    expect(refundRows.map((r) => r.amount)).toEqual(['0.33', '0.33', '0.34'])
+    expect(refundRows.map((r) => r.amount)).toEqual(['0.330', '0.330', '0.340'])
 
     const creditTxns = await testDb.select().from(schema.customerCreditTransactions)
-    expect(creditTxns.map((t) => t.amount)).toEqual(['0.33', '0.33', '0.34'])
+    expect(creditTxns.map((t) => t.amount)).toEqual(['0.330', '0.330', '0.340'])
 
     const [customer] = await testDb
       .select()
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
-    expect(customer.balance).toBe('1.00')
+    expect(customer.balance).toBe('1.000')
 
     // A 4th return against the fully returned sale is rejected.
     const extraReq = new NextRequest('http://localhost/api/sales', {
@@ -400,9 +400,9 @@ describe('POST /api/sales returns derive refunds from stored amounts (PGlite)', 
 
     const refundRows = await testDb.select().from(schema.refunds)
     // Per 1 unit: line = 1.00, prorated discount = 0.33, 0.33, 0.34, tax = 0.05 -> 0.72, 0.72, 0.71 = 2.15
-    expect(refundRows.map((r) => r.amount)).toEqual(['0.72', '0.72', '0.71'])
+    expect(refundRows.map((r) => r.amount)).toEqual(['0.720', '0.720', '0.710'])
 
     const paymentRows = await testDb.select().from(schema.payments)
-    expect(paymentRows.map((p) => p.amount)).toEqual(['-0.72', '-0.72', '-0.71'])
+    expect(paymentRows.map((p) => p.amount)).toEqual(['-0.720', '-0.720', '-0.710'])
   })
 })

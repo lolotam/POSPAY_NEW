@@ -9,7 +9,7 @@ the contract below does not expose it, so it holds for either choice.
 | File | Exports |
 |---|---|
 | `src/lib/money/currencies.ts` | `CURRENCIES`, `SUPPORTED_CURRENCY_CODES`, `DEFAULT_CURRENCY_CODE`, `DEFAULT_TIMEZONE`, `CurrencyCode`, `CurrencyInfo`, `isSupportedCurrency`, `getCurrencyInfo`, `currencyDecimals`, `getCurrencySymbol` |
-| `src/lib/money/money.ts` | `MoneyInput`, `toMinor`, `fromMinor`, `roundMoney`, `addMoney`, `subMoney`, `sumMoney`, `mulMoney`, `percentOf`, `extractInclusiveTax`, `allocate`, `compareMoney`, `isZeroMoney`, `toDbAmount`, `mulDivMoney`, `allocateInclusiveTaxes`, `MONEY_STORAGE_SCALE`, `MoneyRangeError`, `MoneyScaleError` |
+| `src/lib/money/money.ts` | `MoneyInput`, `toMinor`, `fromMinor`, `roundMoney`, `addMoney`, `subMoney`, `sumMoney`, `mulMoney`, `percentOf`, `extractInclusiveTax`, `allocate`, `compareMoney`, `compareMoneyExact`, `isZeroMoney`, `toDbAmount`, `mulDivMoney`, `allocateInclusiveTaxes`, `MONEY_STORAGE_SCALE`, `MoneyRangeError`, `MoneyScaleError` |
 | `src/lib/money/format.ts` | `formatMoney`, `formatMoneyPlain`, `parseMoneyInput`, `moneyInputStep` |
 | `src/lib/money/index.ts` | re-exports all of the above |
 | `src/lib/utils/currency.ts` | compatibility layer: existing export names kept, implemented with the module (section 6) |
@@ -67,6 +67,7 @@ Constants: `DEFAULT_CURRENCY_CODE = 'KWD'`, `DEFAULT_TIMEZONE = 'Asia/Kuwait'`,
 | `extractInclusiveTax` | `(gross: MoneyInput, ratePercent: MoneyInput, currency: string) => { net: string; tax: string }` | net = round(gross × 100 / (100 + rate)); tax = gross − net; net + tax = gross always |
 | `allocate` | `(total: MoneyInput, weights: readonly MoneyInput[], currency: string) => string[]` | Splits by weight with the largest-remainder method; the parts always sum to `total`; all-zero weights split equally |
 | `compareMoney` | `(a: MoneyInput, b: MoneyInput, currency: string) => -1 \| 0 \| 1` | Compares after rounding each side to the currency's decimals |
+| `compareMoneyExact` | `(a: MoneyInput, b: MoneyInput) => -1 \| 0 \| 1` | Compares without rounding either side: `'20.00'` and `'20.000'` are the same amount, `'19.999'` and `'20.000'` are not. A value that carries a third decimal is a different amount, not a rounded one, so a comparison that decides whether money was paid in full uses this one. The currency is not an argument because nothing is rounded: only the two values decide the result. |
 | `isZeroMoney` | `(a: MoneyInput, currency: string) => boolean` | |
 | `toMinor` / `fromMinor` | `(value: MoneyInput, currency: string) => bigint` / `(minor: bigint, currency: string) => string` | Escape hatch for code that must keep running totals; KWD `'12.500'` ⇄ `BigInt(12500)` |
 | `toDbAmount` | `(value: MoneyInput, currency: string, column: { integerDigits: number }) => string` | Rounded value as a fixed-scale string for a numeric money column (`'1.50'` SAR → `'1.500'`). `integerDigits` is the column's whole-digit capacity from the inventory (11 for `numeric(14,3)`, 13 for `numeric(16,3)`; owner decision 4), so no width is baked into the API. Throws `MoneyRangeError` when the whole part does not fit. Throws `MoneyScaleError` when the value has a non-zero digit beyond `MONEY_STORAGE_SCALE`. |
@@ -120,6 +121,8 @@ Request schemas cannot know the currency. They accept a decimal string (or a saf
 | `toDbAmount('0.005', 'KWD', { integerDigits: 11 })` while `MONEY_STORAGE_SCALE` is 2 | throws `MoneyScaleError` |
 | `roundMoney(9999999999999.999, 'KWD')` (16 significant digits as a number) | throws `TypeError`; the same value as a string is accepted |
 | `parseMoneyInput('1.2345', 'KWD')` | `{ ok: false, reason: 'too_many_decimals' }` |
+| `compareMoneyExact('20.00', '20.000')` | `0` (the same amount) |
+| `compareMoneyExact('19.999', '20.000')` | `-1` (not the same amount) |
 
 ## 6. Compatibility layer (`src/lib/utils/currency.ts`)
 

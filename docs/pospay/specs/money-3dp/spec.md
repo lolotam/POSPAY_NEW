@@ -196,7 +196,7 @@ its totals.
 - **The account wallet and subscription billing are denominated in the original product's currency today**, independent of this feature. By owner decision they stay in that one fixed billing currency until the billing rework, and a wallet balance is always labelled with it, never with the account's display preference.
 - **Vehicle import cost sheets mix currencies** (the purchase currency and the original product's home-country duties). This feature keeps their amounts exact; it does not convert or relabel them.
 
-- **No data to convert.** Owner decision D7: no production database is carried over, so no stored amount or currency needs conversion.
+- **No data to convert.** Owner decision D7: no production database is carried over, so no stored amount or currency needs conversion. The scale migration therefore keeps every stored value exactly, and a populated table is physically rewritten under an ACCESS EXCLUSIVE lock; the rewrite time and the lock are paid on a developer database only.
 - **Single currency per company.** Multi-currency selling and exchange-rate conversion are not part of this feature (the product requirements place them in the last phase).
 - **Payment providers are unchanged.** Replacing the current card provider with a Gulf provider is a later task; this feature only keeps stored amounts exact.
 - **The landing pages and shared screen components are owned by other work streams** and are not changed here; anything this feature needs from them is raised with the owner.

@@ -1,12 +1,13 @@
 /** @jest-environment node */
 
 /**
- * PR 3a: the money module refuses a third-decimal amount before any row is written.
+ * PR 4: the money columns hold three decimals, and a write path keeps the third one.
  *
- * The money columns still hold two decimals until the scale migration (PR 4). While they
- * do, `toDbAmount` refuses a KWD amount with a non-zero third decimal, so PostgreSQL
- * never rounds a line and its document total differently. This test proves the refusal
- * happens before the insert statement runs, not after a rollback.
+ * The columns held two decimals until the scale migration (PR 4). While they did,
+ * `toDbAmount` refused a KWD amount with a non-zero third decimal, so PostgreSQL never
+ * rounded a line and its document total differently. The columns now hold three
+ * decimals, so the third decimal of a KWD amount reaches the database unchanged, and
+ * the currency of the request still decides how many decimals an amount may have.
  */
 
 import fs from 'node:fs'
@@ -110,7 +111,6 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { POST as createPaymentRequest } from '@/app/api/accounting/payment-requests/route'
-import { MoneyScaleError } from '@/lib/money'
 
 function buildJsonRequest(url: string, method: string, body: Record<string, unknown>): NextRequest {
   return new NextRequest(url, {
@@ -186,20 +186,23 @@ describe('the money storage scale on a write path (PGlite)', () => {
     await pglite.query('TRUNCATE payment_requests')
   })
 
-  it('refuses a third-decimal KWD amount before the row is written', async () => {
-    await expect(
-      createPaymentRequest(
-        buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('0.005')),
-      ),
-    ).rejects.toThrow(MoneyScaleError)
+  it('writes a third-decimal KWD amount exactly as it was given', async () => {
+    // The money columns hold three decimals since the scale migration (PR 4), so the
+    // third decimal of a KWD amount survives the round trip instead of being rounded.
+    const response = await createPaymentRequest(
+      buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('0.005')),
+    )
+
+    expect(response.status).toBe(201)
 
     const inserts = executedStatements.filter((statement) =>
       statement.toLowerCase().includes('insert into "payment_requests"'),
     )
-    expect(inserts).toEqual([])
+    expect(inserts).toHaveLength(1)
 
     const rows = await testDb.select().from(schema.paymentRequests)
-    expect(rows).toHaveLength(0)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].amount).toBe('0.005')
   })
 
   it('writes an amount the money columns can hold', async () => {
@@ -213,7 +216,7 @@ describe('the money storage scale on a write path (PGlite)', () => {
       where: eq(schema.paymentRequests.tenantId, TENANT_ID),
     })
     expect(row?.currency).toBe('KWD')
-    expect(row?.amount).toBe('1.50')
+    expect(row?.amount).toBe('1.500')
   })
 
   it('rounds a two-decimal currency to its own decimals', async () => {
@@ -236,12 +239,15 @@ describe('the money storage scale on a write path (PGlite)', () => {
     expect(rows).toHaveLength(0)
 
     // A three-decimal currency accepts it: the request gets past the validation and is
-    // refused later by the storage scale guard, because the money columns still hold
-    // two decimals.
-    await expect(
-      createPaymentRequest(
-        buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('1.235')),
-      ),
-    ).rejects.toThrow(MoneyScaleError)
+    // written with all three decimals, because the money columns hold three decimals
+    // since the scale migration (PR 4).
+    const accepted = await createPaymentRequest(
+      buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('1.235')),
+    )
+    expect(accepted.status).toBe(201)
+
+    const written = await testDb.select().from(schema.paymentRequests)
+    expect(written).toHaveLength(1)
+    expect(written[0].amount).toBe('1.235')
   })
 })

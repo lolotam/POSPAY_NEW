@@ -1,11 +1,11 @@
 import {
   MONEY_STORAGE_SCALE,
   MoneyRangeError,
-  MoneyScaleError,
   addMoney,
   allocate,
   allocateInclusiveTaxes,
   compareMoney,
+  compareMoneyExact,
   extractInclusiveTax,
   fromMinor,
   isZeroMoney,
@@ -256,6 +256,24 @@ describe('the comparison of money', () => {
   })
 })
 
+describe('the exact comparison of money', () => {
+  it('compares without rounding either side', () => {
+    expect(compareMoneyExact('20.00', '20.000')).toBe(0)
+    expect(compareMoneyExact('19.999', '20.000')).toBe(-1)
+    expect(compareMoneyExact('20.004', '20.00')).toBe(1)
+    expect(compareMoneyExact('-1.235', '1.235')).toBe(-1)
+  })
+
+  it('sees a third decimal that the rounded comparison rounds away', () => {
+    expect(compareMoney('19.999', '20.000', 'LKR')).toBe(0)
+    expect(compareMoneyExact('19.999', '20.000')).not.toBe(0)
+  })
+
+  it('refuses a value that is not a decimal', () => {
+    expect(() => compareMoneyExact('abc', '20.00')).toThrow(TypeError)
+  })
+})
+
 describe('the minor units', () => {
   it('converts a money value to its minor units and back', () => {
     expect(toMinor('12.500', 'KWD')).toBe(BigInt(12500))
@@ -273,11 +291,11 @@ describe('toDbAmount', () => {
     expect(toDbAmount('0', 'KWD')).toBe('0.000')
   })
 
-  it('refuses a third decimal while the columns hold two decimals', () => {
-    expect(MONEY_STORAGE_SCALE).toBe(2)
-    expect(() => toDbAmount('0.005', 'KWD', { integerDigits: 11 })).toThrow(MoneyScaleError)
-    expect(() => toDbAmount('1.235', 'KWD')).toThrow(MoneyScaleError)
-    expect(() => toDbAmount('-0.005', 'KWD')).toThrow(MoneyScaleError)
+  it('keeps a third decimal now that the columns hold three decimals', () => {
+    expect(MONEY_STORAGE_SCALE).toBe(3)
+    expect(toDbAmount('0.005', 'KWD', { integerDigits: 11 })).toBe('0.005')
+    expect(toDbAmount('1.235', 'KWD')).toBe('1.235')
+    expect(toDbAmount('-0.005', 'KWD')).toBe('-0.005')
   })
 
   it('refuses a whole part that does not fit the column', () => {

@@ -292,12 +292,12 @@ describe('POST /api/purchases/[id]/return per-line batch refunds (PGlite)', () =
     expect(res!.status).toBe(201)
 
     const body = (await res!.json()) as { id: string; total: string }
-    expect(body.total).toBe('-1.00')
+    expect(body.total).toBe('-1.000')
 
     const returnedLineRows = await testDb
       .select()
       .from(schema.purchaseItems)
       .where(eq(schema.purchaseItems.purchaseId, body.id))
-    expect(returnedLineRows.map((r) => r.total)).toEqual(['-0.33', '-0.33', '-0.34'])
+    expect(returnedLineRows.map((r) => r.total)).toEqual(['-0.330', '-0.330', '-0.340'])
   })
 })
