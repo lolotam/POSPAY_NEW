@@ -1,0 +1,451 @@
+/*
+ * PosPay design tokens (docs/pospay/DESIGN_SYSTEM.md).
+ *
+ * The --pp-* tokens are defined globally and change nothing by themselves.
+ * The new look applies only under html[data-theme="pospay"], so screens that
+ * have not been migrated keep the inherited look until the rollout reaches them.
+ */
+
+:root {
+  /* Surfaces */
+  --pp-bg: #f7f8fa;
+  --pp-surface: #ffffff;
+  --pp-surface-2: #f1f3f7;
+  --pp-surface-3: #e7eaf0;
+  --pp-paper: #fbf7f1;
+
+  /* Text */
+  --pp-fg: #182033;
+  --pp-fg-soft: #3f4a5f;
+  --pp-fg-muted: #596579;
+
+  /* Lines: border divides surfaces, border-strong outlines controls (3:1) */
+  --pp-border: #e3e6ec;
+  --pp-border-strong: #848da0;
+
+  /* Primary action: ink */
+  --pp-primary: #182033;
+  --pp-primary-hover: #26314b;
+  --pp-primary-fg: #ffffff;
+
+  /* Brand accent: vermilion. Selection, links, focus, progress */
+  --pp-accent: #d64020;
+  --pp-accent-hover: #a92f18;
+  --pp-accent-fg: #ffffff;
+  --pp-accent-soft: #fdece7;
+  --pp-accent-soft-fg: #a92f18;
+
+  /* Status */
+  --pp-success: #1c7c57;
+  --pp-success-soft: #e4f4ec;
+  --pp-warning: #8f5a06;
+  --pp-warning-soft: #fbf0d9;
+  --pp-danger: #be123c;
+  --pp-danger-soft: #fde7ec;
+  --pp-info: #3159c7;
+  --pp-info-soft: #e8edfb;
+  --pp-gold: #d99a3a;
+
+  --pp-ring: #d64020;
+  --pp-overlay: rgb(17 27 46 / 0.45);
+
+  /* Shadows, tinted with ink */
+  --pp-shadow-xs: 0 1px 2px rgb(24 32 51 / 0.06);
+  --pp-shadow-sm: 0 1px 3px rgb(24 32 51 / 0.08), 0 1px 2px rgb(24 32 51 / 0.04);
+  --pp-shadow-md: 0 10px 30px rgb(24 32 51 / 0.08);
+  --pp-shadow-lg: 0 28px 80px rgb(24 32 51 / 0.14);
+
+  /* Type. Sizes are px so they do not depend on the 14px legacy root */
+  --pp-font-sans: var(--font-inter, "Inter"), var(--font-plex-arabic, "IBM Plex Sans Arabic"), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pp-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --pp-text-2xs: 11px;
+  --pp-text-xs: 12px;
+  --pp-text-sm: 13px;
+  --pp-text-md: 14px;
+  --pp-text-lg: 16px;
+  --pp-text-xl: 18px;
+  --pp-text-2xl: 22px;
+  --pp-text-3xl: 28px;
+  --pp-text-4xl: 36px;
+
+  /* Shape */
+  --pp-radius-sm: 6px;
+  --pp-radius-md: 8px;
+  --pp-radius-lg: 12px;
+  --pp-radius-xl: 16px;
+  --pp-radius-full: 999px;
+
+  /* Sizes */
+  --pp-space: 4px;
+  --pp-control-sm: 28px;
+  --pp-control-md: 32px;
+  --pp-control-lg: 40px;
+  --pp-rail-width: 52px;
+  --pp-sidebar-width: 240px;
+  --pp-topbar-height: 52px;
+  --pp-panel-width: 320px;
+
+  /* Motion */
+  --pp-duration-fast: 120ms;
+  --pp-duration: 200ms;
+  --pp-duration-slow: 320ms;
+  --pp-ease: cubic-bezier(0.2, 0, 0, 1);
+  --pp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark {
+  --pp-bg: #080d18;
+  --pp-surface: #141d30;
+  --pp-surface-2: #1c2740;
+  --pp-surface-3: #26324d;
+  --pp-paper: #111b2e;
+
+  --pp-fg: #eef1f6;
+  --pp-fg-soft: #c5ccd8;
+  --pp-fg-muted: #98a3b5;
+
+  --pp-border: #2e3b56;
+  --pp-border-strong: #66738e;
+
+  --pp-primary: #eef1f6;
+  --pp-primary-hover: #ffffff;
+  --pp-primary-fg: #111b2e;
+
+  --pp-accent: #f0643e;
+  --pp-accent-hover: #f58263;
+  --pp-accent-fg: #111b2e;
+  --pp-accent-soft: #3a1c18;
+  --pp-accent-soft-fg: #f8a38b;
+
+  --pp-success: #4ccb96;
+  --pp-success-soft: #12322a;
+  --pp-warning: #e5b04a;
+  --pp-warning-soft: #33280f;
+  --pp-danger: #fb7185;
+  --pp-danger-soft: #3b1422;
+  --pp-info: #8aa6f2;
+  --pp-info-soft: #18244a;
+
+  --pp-ring: #f0643e;
+  --pp-overlay: rgb(4 8 16 / 0.6);
+
+  --pp-shadow-xs: 0 1px 2px rgb(0 0 0 / 0.3);
+  --pp-shadow-sm: 0 1px 3px rgb(0 0 0 / 0.4);
+  --pp-shadow-md: 0 10px 30px rgb(0 0 0 / 0.4);
+  --pp-shadow-lg: 0 28px 80px rgb(0 0 0 / 0.55);
+}
+
+/* Tailwind utilities: bg-pp-surface, text-pp-fg-muted, rounded-pp-lg, shadow-pp-sm … */
+@theme inline {
+  --color-pp-bg: var(--pp-bg);
+  --color-pp-surface: var(--pp-surface);
+  --color-pp-surface-2: var(--pp-surface-2);
+  --color-pp-surface-3: var(--pp-surface-3);
+  --color-pp-paper: var(--pp-paper);
+  --color-pp-fg: var(--pp-fg);
+  --color-pp-fg-soft: var(--pp-fg-soft);
+  --color-pp-fg-muted: var(--pp-fg-muted);
+  --color-pp-border: var(--pp-border);
+  --color-pp-border-strong: var(--pp-border-strong);
+  --color-pp-primary: var(--pp-primary);
+  --color-pp-primary-hover: var(--pp-primary-hover);
+  --color-pp-primary-fg: var(--pp-primary-fg);
+  --color-pp-accent: var(--pp-accent);
+  --color-pp-accent-hover: var(--pp-accent-hover);
+  --color-pp-accent-fg: var(--pp-accent-fg);
+  --color-pp-accent-soft: var(--pp-accent-soft);
+  --color-pp-accent-soft-fg: var(--pp-accent-soft-fg);
+  --color-pp-success: var(--pp-success);
+  --color-pp-success-soft: var(--pp-success-soft);
+  --color-pp-warning: var(--pp-warning);
+  --color-pp-warning-soft: var(--pp-warning-soft);
+  --color-pp-danger: var(--pp-danger);
+  --color-pp-danger-soft: var(--pp-danger-soft);
+  --color-pp-info: var(--pp-info);
+  --color-pp-info-soft: var(--pp-info-soft);
+  --color-pp-gold: var(--pp-gold);
+  --color-pp-ring: var(--pp-ring);
+
+  --radius-pp-sm: var(--pp-radius-sm);
+  --radius-pp-md: var(--pp-radius-md);
+  --radius-pp-lg: var(--pp-radius-lg);
+  --radius-pp-xl: var(--pp-radius-xl);
+
+  --shadow-pp-xs: var(--pp-shadow-xs);
+  --shadow-pp-sm: var(--pp-shadow-sm);
+  --shadow-pp-md: var(--pp-shadow-md);
+  --shadow-pp-lg: var(--pp-shadow-lg);
+
+  --text-pp-2xs: var(--pp-text-2xs);
+  --text-pp-xs: var(--pp-text-xs);
+  --text-pp-sm: var(--pp-text-sm);
+  --text-pp-md: var(--pp-text-md);
+  --text-pp-lg: var(--pp-text-lg);
+  --text-pp-xl: var(--pp-text-xl);
+  --text-pp-2xl: var(--pp-text-2xl);
+  --text-pp-3xl: var(--pp-text-3xl);
+  --text-pp-4xl: var(--pp-text-4xl);
+
+  --ease-pp: var(--pp-ease);
+  --ease-pp-out: var(--pp-ease-out);
+}
+
+/* ===== Scope: everything below applies only to migrated pages ===== */
+
+html[data-theme="pospay"] {
+  color-scheme: light;
+
+  --ui-background: var(--pp-surface);
+  --ui-foreground: var(--pp-fg);
+  --ui-muted: var(--pp-surface-2);
+  --ui-muted-foreground: var(--pp-fg-muted);
+  --ui-border: var(--pp-border);
+  --ui-input: var(--pp-border-strong);
+  --ui-primary: var(--pp-primary);
+  --ui-primary-foreground: var(--pp-primary-fg);
+  --ui-destructive: var(--pp-danger);
+  --ui-ring: var(--pp-ring);
+  --ui-ring-border: var(--pp-ring);
+  --ui-overlay: var(--pp-overlay);
+  --ui-shadow: var(--pp-shadow-md);
+  --ui-radius: var(--pp-radius-md);
+  --ui-spacing: var(--pp-space);
+  --ui-font-size: var(--pp-text-sm);
+  --ui-line-height: 1.5;
+  --ui-font-sans: var(--pp-font-sans);
+  --ui-font-mono: var(--pp-font-mono);
+}
+
+html[data-theme="pospay"].dark {
+  color-scheme: dark;
+}
+
+html[data-theme="pospay"] body {
+  background-color: var(--pp-bg);
+  color: var(--pp-fg);
+  font-family: var(--pp-font-sans);
+  font-size: var(--pp-text-md);
+}
+
+/*
+ * The inherited stylesheet styles bare elements outside any layer, which beats
+ * both web.css and Tailwind utilities. revert-layer hands those properties back
+ * to the layered styles. Delete this block together with the legacy rules.
+ */
+html[data-theme="pospay"] :is(button, [role="button"]) {
+  font-size: revert-layer;
+  min-height: revert-layer;
+  padding: revert-layer;
+  transition: revert-layer;
+}
+
+html[data-theme="pospay"] button:active:not(:disabled) {
+  transform: revert-layer;
+}
+
+html[data-theme="pospay"] :is(input, select, textarea),
+html[data-theme="pospay"]:is(.dark, .light) :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]) {
+  appearance: revert-layer;
+  background-color: revert-layer;
+  background-image: revert-layer;
+  border-color: revert-layer;
+  border-radius: revert-layer;
+  color: revert-layer;
+  font-size: revert-layer;
+  max-width: revert-layer;
+  padding: revert-layer;
+  width: revert-layer;
+}
+
+html[data-theme="pospay"]:is(.dark, .light) :is(input, select, textarea):focus {
+  border-color: revert-layer;
+  box-shadow: revert-layer;
+  outline: revert-layer;
+}
+
+html[data-theme="pospay"]:is(.dark, .light) :is(input, textarea)::placeholder {
+  color: var(--pp-fg-muted);
+}
+
+/* next/font gives Inter a local Arial fallback, and Arial has Arabic glyphs: put Plex first for Arabic. */
+html[data-theme="pospay"]:lang(ar) {
+  --pp-font-sans: var(--font-plex-arabic, "IBM Plex Sans Arabic"), var(--font-inter, "Inter"), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html[data-theme="pospay"] table {
+  font-size: revert-layer;
+}
+
+html[data-theme="pospay"]:is(.dark, .light) :is(th, td) {
+  background-color: revert-layer;
+  border-color: revert-layer;
+  color: revert-layer;
+  padding: revert-layer;
+}
+
+html[data-theme="pospay"]:is(.dark, .light) tbody tr:hover {
+  background-color: revert-layer;
+}
+
+html[data-theme="pospay"] :is(h1, h2, h3, h4) {
+  font-size: revert-layer;
+  font-weight: revert-layer;
+  letter-spacing: revert-layer;
+  line-height: revert-layer;
+}
+
+/* ===== ui-sdk parts: what the --ui-* tokens cannot express ===== */
+
+@layer components {
+  html[data-theme="pospay"] [data-slot="button"] {
+    border-radius: var(--pp-radius-md);
+    font-weight: 500;
+    gap: 6px;
+    padding-inline: 12px;
+    transition:
+      background-color var(--pp-duration-fast) var(--pp-ease),
+      border-color var(--pp-duration-fast) var(--pp-ease),
+      color var(--pp-duration-fast) var(--pp-ease);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="primary"] {
+    background-color: var(--pp-primary);
+    border-color: var(--pp-primary);
+    color: var(--pp-primary-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="primary"]:hover:not(:disabled) {
+    background-color: var(--pp-primary-hover);
+    border-color: var(--pp-primary-hover);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="accent"] {
+    background-color: var(--pp-accent);
+    border-color: var(--pp-accent);
+    color: var(--pp-accent-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="accent"]:hover:not(:disabled) {
+    background-color: var(--pp-accent-hover);
+    border-color: var(--pp-accent-hover);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="secondary"] {
+    background-color: var(--pp-surface);
+    border-color: var(--pp-border-strong);
+    box-shadow: var(--pp-shadow-xs);
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="secondary"]:hover:not(:disabled) {
+    background-color: var(--pp-surface-2);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="ghost"] {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--pp-fg-soft);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="ghost"]:hover:not(:disabled) {
+    background-color: var(--pp-surface-2);
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-variant="danger"] {
+    background-color: var(--pp-danger);
+    border-color: var(--pp-danger);
+    color: var(--pp-surface);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-size="sm"] {
+    font-size: var(--pp-text-xs);
+    height: var(--pp-control-sm);
+    padding-inline: 10px;
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-size="lg"] {
+    font-size: var(--pp-text-md);
+    height: var(--pp-control-lg);
+    padding-inline: 16px;
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][aria-label]:has(> svg:only-child) {
+    padding-inline: 0;
+    width: var(--pp-control-md);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"][data-size="sm"][aria-label]:has(> svg:only-child) {
+    width: var(--pp-control-sm);
+  }
+
+  html[data-theme="pospay"] [data-slot="button"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  /* web.css underlines every link; navigation rows are not prose. */
+  html[data-theme="pospay"] nav a {
+    text-decoration-line: none;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-list"] {
+    border-bottom: 1px solid var(--pp-border);
+    gap: 4px;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"] {
+    font-size: var(--pp-text-sm);
+    font-weight: 500;
+    gap: 6px;
+    height: 36px;
+    padding-inline: 12px;
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"][data-selected] {
+    border-bottom-color: var(--pp-accent);
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab"]:hover:not([data-disabled]) {
+    color: var(--pp-fg);
+  }
+
+  html[data-theme="pospay"] [data-slot="tabs-tab-icon"] {
+    display: inline-flex;
+  }
+
+  html[data-theme="pospay"] [data-slot="collapsible-panel"] {
+    height: var(--collapsible-panel-height);
+    overflow: hidden;
+    transition: height var(--pp-duration) var(--pp-ease);
+  }
+
+  html[data-theme="pospay"] [data-slot="collapsible-panel"]:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+  }
+
+  html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+    background-color: var(--pp-surface);
+    border-radius: var(--pp-radius-md);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[data-invalid] {
+    border-color: var(--pp-danger);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[data-invalid]:focus-visible {
+    outline: 2px solid var(--pp-danger);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+    border-color: var(--pp-border);
+    border-radius: var(--pp-radius-xl);
+    box-shadow: var(--pp-shadow-lg);
+  }
+
+  html[data-theme="pospay"] :is([data-slot="select-content"], [data-slot="menu-content"], [data-slot="popover-content"]) {
+    border-radius: var(--pp-radius-lg);
+    box-shadow: var(--pp-shadow-md);
+  }
+}
