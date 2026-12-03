@@ -9,6 +9,8 @@
  *   <Logo variant="full" subtitle="Point of Sale System" />
  */
 
+import { cn } from '@/lib/utils'
+
 interface LogoProps {
   /** "icon" = mark only, "full" = mark + wordmark */
   variant?: 'icon' | 'full'
@@ -95,18 +97,18 @@ export function Logo({
   }
 
   // Full variant — icon + wordmark
-  const textSize = size >= 40 ? 'text-xl' : size >= 32 ? 'text-base' : 'text-sm'
-  const subSize = size >= 40 ? 'text-sm' : 'text-xs'
+  const textSize = size >= 40 ? 'text-pp-xl' : size >= 32 ? 'text-pp-lg' : 'text-pp-sm'
+  const subSize = size >= 40 ? 'text-pp-sm' : 'text-pp-xs'
 
   return (
-    <span className={`inline-flex items-center gap-2.5 ${className}`}>
+    <span className={cn('inline-flex items-center gap-2.5', onDark && 'dark', className)}>
       <LogoMark size={size} />
       <span className="flex flex-col leading-tight">
-        <span className={`font-bold tracking-tight ${textSize} ${onDark ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+        <span className={cn('font-bold tracking-tight text-pp-fg', textSize)}>
           Retail Smart ERP
         </span>
         {subtitle && (
-          <span className={`${subSize} ${onDark ? 'text-white/60' : 'text-slate-500 dark:text-slate-400'}`}>
+          <span className={cn('text-pp-fg-muted', subSize)}>
             {subtitle}
           </span>
         )}
