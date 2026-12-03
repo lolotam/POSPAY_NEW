@@ -47,23 +47,43 @@ model from a different family argues each finding, and only findings that surviv
 `debate-review` is a separate skill (installed at user level) that uses the delegate-skills relays
 in `.claude/skills/` for its lanes.
 
-### MiniMax M4 as a second OpenCode implementer
+### MiniMax M4 as a second implementer (mcode)
 
-Owner decision, 2026-12-04: MiniMax M4 is available on OpenCode and may be used as the implementer "in
-some cases". MiniMax 3.1 flash stays the default for stages 4 and 8. The orchestrator chooses M4 for a
-run when one of these holds (the list is the orchestrator's reading of "some cases", not the owner's
-wording):
+Owner decisions, 2026-12-04: MiniMax M4 may be used as the implementer "in some cases", and all M4 work
+runs through the MiniMax Code CLI (`mcode`), not OpenCode. The stage routing above is unchanged: MiniMax
+3.1 flash on OpenCode stays the default for stages 4 and 8, and the spec, test and review models stay as
+they are. The orchestrator chooses M4 for a run when one of these holds (the list is the orchestrator's
+reading of "some cases", not the owner's wording):
 
 - the slice is large or logic-heavy (many files, shared components, state or keyboard behaviour);
 - MiniMax 3.1 flash is out of quota (HTTP 429) or timed out on the same brief;
 - a fix round by MiniMax 3.1 flash did not clear the findings: try M4 once before the stage 8
   escalation hands the work to gemini hydrogen 4.
 
-Dispatch it like the flash model, without `--variant`:
-`--model minimax-coding-plan/MiniMax-M4`. Checked on 2026-12-04 with a one-line prompt through
-`opencode run`; it has not been measured on a full slice yet, so the first sessions that use it report
-how it did (time, gates, review findings) to the project manager. The test writer stays a different
-model from the implementer: when M4 writes the code, gemini hydrogen 4 writes the tests.
+Dispatch, checked end to end on 2026-12-04 on a scratch repository:
+
+```
+node "<user home>/.claude/skills/mcode-delegate/scripts/relay.mjs" --brief <file> --cd <worktree>
+  --out-dir <dir> --model minimax/MiniMax-M4 --effort high
+  --mcode-path "<user home>/.minimax-code/mcode.cmd" --timeout 60m
+```
+
+(One command, shown on three lines.)
+
+- `mcode` is not on `PATH` in orchestrator shells: pass `--mcode-path` or set `MCODE_CLI`.
+- With `--effort`, the model must be named `minimax/MiniMax-M4`; `minimax_api/MiniMax-M4` is rejected.
+  `result.json` reports `resolvedModel` `minimax_api/MiniMax-M4`, which is expected.
+- `mcode exec` has no sandbox and no real read-only mode. `--permission smart` (the default) approves
+  writes and deletes headlessly, and `--read-only` is advisory. Dispatch only into the session's own
+  worktree with a clean tree, name the files the run may touch, and read `git status` and the diff after
+  every run. Do not use `--permission full`.
+- Effort: `high` for implementation, `max` only for a hard bug or a stuck fix round. Change it between
+  runs, not within one.
+- The test writer stays a different model from the implementer: when M4 writes the code, gemini
+  hydrogen 4 writes the tests.
+
+M4 has not been measured on a full slice yet; the first sessions that use it report how it did (time,
+gates, review findings) to the project manager.
 
 ### Stage 8 escalation
 
@@ -85,7 +105,7 @@ answered correctly and changed no file.
 | astra 6.2 | `gpt-6.2-astra` (`--model`, `--effort medium`) | codex-cli 0.172.0 |
 | sol 6.2 | `gpt-6.2-sol` | codex-cli 0.172.0 |
 | MiniMax 3.1 flash | `minimax-coding-plan/MiniMax-M3.1-Flash` | opencode 2.4.1 |
-| MiniMax M4 | `minimax-coding-plan/MiniMax-M4` | opencode 2.4.1 |
+| MiniMax M4 | `minimax/MiniMax-M4` (`--effort high`; `max` for a hard bug) | mcode 0.8.2 (`mcode-delegate`) |
 | gemini hydrogen 4 | `gemini-4-hydrogen-high` (also `-medium`, `-low`, `-xhigh`) | agy 1.5.22 |
 | Fable 5.2 | `claude-fable-5-2` (Claude Code subagent, `model: fable`) | Claude Code |
 | gemini carbon 4 | `gemini-4-carbon-high` (also `-medium`, `-low`; listed only on the agy Ultra account) | agy 1.5.22 |
