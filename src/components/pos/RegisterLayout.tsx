@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { breakpoints, useBreakpoint } from '@/hooks/useResponsive'
+import { breakpoints } from '@/hooks/useResponsive'
 
 export interface RegisterLayoutProps {
   itemCount: number
@@ -36,18 +36,27 @@ export function RegisterLayout({
   products,
   cart,
 }: RegisterLayoutProps) {
-  const isDesktop = useBreakpoint('md')
+  // Desktop first, like useBreakpoint, to avoid a hydration flash on desktop.
+  const [isDesktop, setIsDesktop] = useState(true)
   const [view, setView] = useState<RegisterView>('products')
   const productsRef = useRef<HTMLDivElement>(null)
   const cartRef = useRef<HTMLDivElement>(null)
   const tablistRef = useRef<HTMLDivElement>(null)
-  // Where focus was at the moment the viewport crossed 768px, read in the
-  // media listener before React re-renders and removes or hides anything.
+  // Where focus was at the moment the viewport crossed 768px. It is read in
+  // the same listener that updates the breakpoint, before React re-renders,
+  // because microtasks (and so React) may run between separate listeners.
   const crossingFocusRef = useRef<RegisterView | null>(null)
 
   useEffect(() => {
     const media = window.matchMedia(`(min-width: ${breakpoints.md}px)`)
-    const snapshot = () => {
+    // Same initial sync as useBreakpoint: the server cannot know the width.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsDesktop(media.matches)
+    const onChange = (event: MediaQueryListEvent) => {
+      snapshotFocus()
+      setIsDesktop(event.matches)
+    }
+    const snapshotFocus = () => {
       const active = document.activeElement
       const tab = active && tablistRef.current?.contains(active)
         ? active.closest<HTMLElement>('[role="tab"]')
@@ -60,8 +69,8 @@ export function RegisterLayout({
             ? 'products'
             : null
     }
-    media.addEventListener('change', snapshot)
-    return () => media.removeEventListener('change', snapshot)
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
   }, [])
 
   // Keep focus visible when the viewport crosses 768px. Runs before paint.
