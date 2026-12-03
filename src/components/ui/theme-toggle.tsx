@@ -3,6 +3,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { Sun, Moon, Monitor } from 'lucide-react'
 import { useTheme } from '@/components/providers/ThemeProvider'
+import { cn } from '@/lib/utils'
 
 const themeOptions = [
   { value: 'light' as const, label: 'Light', icon: Sun },
@@ -12,9 +13,11 @@ const themeOptions = [
 
 interface ThemeToggleProps {
   onThemeChange?: (theme: 'light' | 'dark' | 'system') => void
+  /** Extra classes for the trigger, so a shell can give it a larger hit area. */
+  className?: string
 }
 
-export function ThemeToggle({ onThemeChange }: ThemeToggleProps) {
+export function ThemeToggle({ onThemeChange, className }: ThemeToggleProps) {
   const { theme, setTheme, resolvedTheme } = useTheme()
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -44,14 +47,14 @@ export function ThemeToggle({ onThemeChange }: ThemeToggleProps) {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+        className={cn('rounded p-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800', className)}
         aria-label="Toggle theme"
       >
         <CurrentIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 z-50">
+        <div className="absolute end-0 mt-2 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 z-50">
           {themeOptions.map((option) => {
             const Icon = option.icon
             const isSelected = theme === option.value

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, User, Car, Wrench, FileText, ShoppingCart, Package, Loader2, Truck, FolderOpen, ClipboardList, Navigation } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface SearchResult {
   id: string
@@ -55,13 +56,30 @@ const typeLabels: Record<string, string> = {
   page: 'Page',
 }
 
-export function GlobalSearch() {
+interface GlobalSearchProps {
+  /** A ref for the search field, so another owner can focus it. */
+  inputRef?: React.RefObject<HTMLInputElement | null>
+  /** Focus the field when it appears. */
+  autoFocus?: boolean
+  /** Skip the built-in Ctrl/Cmd+K shortcut, when another owner has it. */
+  disableShortcut?: boolean
+  /** Extra classes for the search field, so a shell can size it. */
+  className?: string
+}
+
+export function GlobalSearch({
+  inputRef,
+  autoFocus = false,
+  disableShortcut = false,
+  className = '',
+}: GlobalSearchProps = {}) {
   const router = useRouter()
   const [query, setQuery] = useState('')
   const [isOpen, setIsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<SearchResponse | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const internalInputRef = useRef<HTMLInputElement>(null)
+  const fieldRef = inputRef ?? internalInputRef
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Close on click outside
@@ -80,19 +98,26 @@ export function GlobalSearch() {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+        if (disableShortcut) return
         event.preventDefault()
-        inputRef.current?.focus()
+        fieldRef.current?.focus()
         setIsOpen(true)
       }
       if (event.key === 'Escape') {
         setIsOpen(false)
-        inputRef.current?.blur()
+        fieldRef.current?.blur()
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
+  }, [disableShortcut, fieldRef])
+
+  // Focus the field when another owner asks for it.
+  useEffect(() => {
+    if (!autoFocus) return
+    fieldRef.current?.focus()
+  }, [autoFocus, fieldRef])
 
   // Debounced search
   useEffect(() => {
@@ -148,13 +173,16 @@ export function GlobalSearch() {
       <div className="relative">
         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
         <input
-          ref={inputRef}
+          ref={fieldRef}
           type="text"
           placeholder="Search... (⌘K)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsOpen(true)}
-          className="w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors"
+          className={cn(
+            'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
+            className,
+          )}
         />
         {query && (
           <button

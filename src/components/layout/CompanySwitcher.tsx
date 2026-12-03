@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { Building2, ChevronDown, Check, Settings } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface Company {
   id: string
@@ -21,9 +22,11 @@ interface Company {
 
 interface CompanySwitcherProps {
   currentSlug?: string
+  /** Extra classes for the trigger, so a shell can give it a larger hit area. */
+  className?: string
 }
 
-export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
+export function CompanySwitcher({ currentSlug, className }: CompanySwitcherProps) {
   const { data: session } = useSession()
   const router = useRouter()
   const [companies, setCompanies] = useState<Company[]>([])
@@ -100,7 +103,10 @@ export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-white/10 transition-colors"
+        className={cn(
+          'flex items-center gap-2 rounded px-2.5 py-1.5 transition-colors hover:bg-white/10',
+          className,
+        )}
       >
         <div className="w-6 h-6 bg-white/15 rounded flex items-center justify-center">
           <Building2 className="w-3.5 h-3.5 text-white/80" />
@@ -112,7 +118,7 @@ export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 z-50">
+        <div className="absolute top-full start-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 z-50">
           <div className="p-2">
             <div className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
               Switch Company

@@ -17,6 +17,8 @@ import { TrialBanner } from '@/components/layout/TrialBanner'
 import { StorageBanner } from '@/components/layout/StorageBanner'
 import { ChatHub } from '@/components/chat/ChatHub'
 import { SubdomainUrlCleaner } from '@/components/layout/SubdomainUrlCleaner'
+import { TenantShell } from '@/components/pospay/TenantShell'
+import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -165,29 +167,45 @@ export default async function CompanyLayout({
           <ActivityTracker scope="company" tenantSlug={slug} />
           <ClientProviders>
             <SubdomainUrlCleaner />
-            <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--page-bg)' }}>
-              {/* Navbar: full width, sticky top */}
-              <Navbar
-                tenantName={tenant.name}
-                userEmail={session.user.email || ''}
-                appVersion={process.env.APP_VERSION}
-                companySlug={slug}
-              />
-              {/* Content area: module sidebar + main side by side */}
-              <div className="flex flex-1">
-                <ConditionalSidebar companySlug={slug} />
-                <main className="flex-1 min-w-0">
-                  <SystemAnnouncement />
-                  <TrialBanner companySlug={slug} />
-                  <StorageBanner companySlug={slug} />
-                  <div className="p-5">
-                    {children}
-                  </div>
-                </main>
+            {POSPAY_PHASE2_ENABLED ? (
+              // The phase 2 shell replaces the navbar and the module sidebar.
+              <>
+                <TenantShell
+                  tenantName={tenant.name}
+                  userEmail={session.user.email || ''}
+                  appVersion={process.env.APP_VERSION}
+                  companySlug={slug}
+                >
+                  {children}
+                </TenantShell>
+                <ToastProvider />
+                <ChatHub />
+              </>
+            ) : (
+              <div className="min-h-screen flex flex-col" style={{ backgroundColor: 'var(--page-bg)' }}>
+                {/* Navbar: full width, sticky top */}
+                <Navbar
+                  tenantName={tenant.name}
+                  userEmail={session.user.email || ''}
+                  appVersion={process.env.APP_VERSION}
+                  companySlug={slug}
+                />
+                {/* Content area: module sidebar + main side by side */}
+                <div className="flex flex-1">
+                  <ConditionalSidebar companySlug={slug} />
+                  <main className="flex-1 min-w-0">
+                    <SystemAnnouncement />
+                    <TrialBanner companySlug={slug} />
+                    <StorageBanner companySlug={slug} />
+                    <div className="p-5">
+                      {children}
+                    </div>
+                  </main>
+                </div>
+                <ToastProvider />
+                <ChatHub />
               </div>
-              <ToastProvider />
-              <ChatHub />
-            </div>
+            )}
           </ClientProviders>
         </SessionValidator>
       </CompanyContextProvider>

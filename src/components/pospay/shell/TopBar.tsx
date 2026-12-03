@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useRef, type ReactNode } from 'react'
+import Link from 'next/link'
 import { Input } from '@ui-sdk/react/input'
 import { ChevronRight, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -16,6 +17,12 @@ export interface TopBarProps {
   searchLabel: string
   searchShortcut?: string
   actions?: ReactNode
+  /** Buttons at the inline start, such as the menu and sidebar toggles. */
+  start?: ReactNode
+  /** Content beside the breadcrumb, such as the company switcher. */
+  beside?: ReactNode
+  /** Replaces the built-in search field, such as the tenant's global search. */
+  search?: ReactNode
   className?: string
 }
 
@@ -25,6 +32,9 @@ export function TopBar({
   searchLabel,
   searchShortcut,
   actions,
+  start,
+  beside,
+  search,
   className,
 }: TopBarProps) {
   const lastIndex = breadcrumbs.length - 1
@@ -48,45 +58,66 @@ export function TopBar({
   return (
     <header
       className={cn(
-        'grid h-[var(--pp-topbar-height)] w-full grid-cols-[1fr_auto_1fr] items-center gap-[16px]',
-        'border-b border-pp-border bg-pp-surface px-[16px]',
+        'flex h-[var(--pp-topbar-height)] w-full items-center gap-[12px]',
+        'border-b border-pp-border bg-pp-surface px-[12px] md:px-[16px]',
         className,
       )}
     >
-      <nav aria-label={breadcrumbLabel} className="flex min-w-0 items-center gap-[6px] text-pp-sm text-pp-fg-muted">
+      {start ? <div className="flex shrink-0 items-center gap-[4px]">{start}</div> : null}
+
+      <nav aria-label={breadcrumbLabel} className="flex min-w-0 flex-1 items-center gap-[6px] text-pp-sm text-pp-fg-muted">
         {breadcrumbs.map((crumb, index) => (
           <Fragment key={`${crumb.label}-${index}`}>
-            {index > 0 ? <ChevronRight aria-hidden="true" className="size-[14px] shrink-0 rtl:rotate-180" /> : null}
+            {index > 0 ? (
+              <ChevronRight aria-hidden="true" className="hidden size-[14px] shrink-0 rtl:rotate-180 md:inline" />
+            ) : null}
             {crumb.href ? (
-              <a href={crumb.href} className="truncate transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:text-pp-fg">
+              <Link
+                href={crumb.href}
+                className={cn(
+                  'truncate transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:text-pp-fg',
+                  index === lastIndex ? 'font-semibold text-pp-fg' : 'hidden md:inline',
+                )}
+              >
                 {crumb.label}
-              </a>
+              </Link>
             ) : (
-              <span className={cn('truncate', index === lastIndex && 'font-semibold text-pp-fg')}>{crumb.label}</span>
+              <span
+                className={cn(
+                  'truncate',
+                  index === lastIndex ? 'font-semibold text-pp-fg' : 'hidden md:inline',
+                )}
+              >
+                {crumb.label}
+              </span>
             )}
           </Fragment>
         ))}
       </nav>
 
-      <div className="relative w-[320px]">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute start-[10px] top-1/2 size-[14px] -translate-y-1/2 text-pp-fg-muted"
-        />
-        <Input
-          ref={searchRef}
-          aria-label={searchLabel}
-          placeholder={searchLabel}
-          className="h-[32px] ps-[32px] pe-[56px] text-pp-sm"
-        />
-        {searchShortcut ? (
-          <kbd className="pointer-events-none absolute end-[6px] top-1/2 -translate-y-1/2 rounded-pp-sm border border-pp-border bg-pp-surface-2 px-[5px] py-[1px] font-mono text-pp-2xs text-pp-fg-muted">
-            {searchShortcut}
-          </kbd>
-        ) : null}
-      </div>
+      {beside ? <div className="hidden shrink-0 items-center md:flex">{beside}</div> : null}
 
-      <div className="flex items-center justify-end gap-[8px]">{actions}</div>
+      {search ?? (
+        <div className="relative hidden w-[320px] md:block">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute start-[10px] top-1/2 size-[14px] -translate-y-1/2 text-pp-fg-muted"
+          />
+          <Input
+            ref={searchRef}
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            className="h-[32px] ps-[32px] pe-[56px] text-pp-sm"
+          />
+          {searchShortcut ? (
+            <kbd className="pointer-events-none absolute end-[6px] top-1/2 -translate-y-1/2 rounded-pp-sm border border-pp-border bg-pp-surface-2 px-[5px] py-[1px] font-mono text-pp-2xs text-pp-fg-muted">
+              {searchShortcut}
+            </kbd>
+          ) : null}
+        </div>
+      )}
+
+      <div className="flex shrink-0 items-center justify-end gap-[8px]">{actions}</div>
     </header>
   )
 }

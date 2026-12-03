@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Bell, AlertTriangle, Sparkles, AlertCircle, Lightbulb, X, ExternalLink } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { cn } from '@/lib/utils'
 import Link from 'next/link'
 
 interface AIAlert {
@@ -34,7 +35,13 @@ const severityColors = {
   critical: 'border-l-red-500',
 }
 
-export function AlertBell() {
+export function AlertBell({
+  placement = 'end',
+  className = '',
+}: {
+  placement?: 'start' | 'end'
+  className?: string
+}) {
   const { tenantSlug } = useCompany()
   const [open, setOpen] = useState(false)
   const [alerts, setAlerts] = useState<AIAlert[]>([])
@@ -139,7 +146,10 @@ export function AlertBell() {
             alerts.filter(a => !a.readAt).forEach(a => markAsRead(a.id))
           }
         }}
-        className="p-1.5 rounded-md transition-colors relative"
+        className={cn(
+          'relative rounded-md p-1.5 transition-colors',
+          className,
+        )}
         style={{ color: 'var(--sidebar-text-muted)' }}
         onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--sidebar-hover-bg)'}
         onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
@@ -154,7 +164,13 @@ export function AlertBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 max-h-[480px] flex flex-col">
+        <div
+          className={`absolute top-full mt-1 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 max-h-[480px] flex flex-col ${
+            // `start` opens the panel toward the inline end, which is what a
+            // trigger on the inline start of the screen needs.
+            placement === 'start' ? 'start-0' : 'end-0'
+          }`}
+        >
           <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <div className="flex items-center gap-1.5">
               <Sparkles size={14} className="text-purple-500" />

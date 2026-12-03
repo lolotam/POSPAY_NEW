@@ -1,5 +1,7 @@
 'use client'
 
+import type { ReactNode } from 'react'
+import Link from 'next/link'
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { LucideIcon } from 'lucide-react'
@@ -9,20 +11,35 @@ export interface RailEntry {
   id: string
   label: string
   icon: LucideIcon
+  /** When set, the entry is a client navigation to this path. */
+  href?: string
 }
 
 export interface IconRailProps {
   modules: RailEntry[]
   activeId: string
-  onSelect?: (id: string) => void
+  /**
+   * Called when a module is chosen. The event is there so a caller can keep
+   * the current page, for example when a tablet opens the section overlay.
+   */
+  onSelect?: (id: string, event?: React.MouseEvent) => void
   onUtilitySelect?: (id: string) => void
   utilities?: RailEntry[]
   user?: { name: string; initials: string }
+  /**
+   * Real components for the rail footer, such as the alert bell, the help
+   * menu and the user menu. They sit in place of, or next to, `utilities`.
+   */
+  footer?: ReactNode
+  /** The rail mark links here when set, so the dashboard stays reachable. */
+  logoHref?: string
   className?: string
 }
 
-const iconButton = cn(
-  'flex size-[36px] items-center justify-center rounded-pp-md border border-transparent bg-transparent p-0',
+/** The icon button of the rail, shared with the menus that live in its footer. */
+export const railIconClass = cn(
+  'flex size-[44px] items-center justify-center rounded-pp-md border border-transparent bg-transparent p-0',
+  'xl:size-[36px]',
   'text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)]',
   'hover:bg-pp-surface-2 hover:text-pp-fg',
 )
@@ -34,8 +51,19 @@ export function IconRail({
   onUtilitySelect,
   utilities = [],
   user,
+  footer,
+  logoHref,
   className,
 }: IconRailProps) {
+  const mark = (
+    <span
+      aria-hidden="true"
+      className="flex size-[32px] shrink-0 items-center justify-center rounded-pp-md bg-pp-accent text-pp-md font-semibold text-pp-accent-fg"
+    >
+      P
+    </span>
+  )
+
   return (
     <div
       className={cn(
@@ -43,37 +71,57 @@ export function IconRail({
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className="flex size-[32px] shrink-0 items-center justify-center rounded-pp-md bg-pp-accent text-pp-md font-semibold text-pp-accent-fg"
-      >
-        P
-      </span>
+      {logoHref ? (
+        <Link href={logoHref} className="flex shrink-0 items-center justify-center" aria-label="Dashboard">
+          {mark}
+        </Link>
+      ) : (
+        mark
+      )}
 
-      <div className="flex flex-1 flex-col items-center gap-[4px]">
-        {modules.map((module) => (
-          <Tooltip key={module.id} type="label">
-            <TooltipTrigger
-              className={cn(
-                iconButton,
-                module.id === activeId && 'bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg',
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-[4px] overflow-y-auto">
+        {modules.map((module) => {
+          const active = module.id === activeId
+          const moduleHref = module.href
+          const triggerClass = cn(
+            railIconClass,
+            active && 'bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg',
+          )
+          const icon = <module.icon aria-hidden="true" className="size-[18px]" />
+
+          return (
+            <Tooltip key={module.id} type="label">
+              {moduleHref ? (
+                <TooltipTrigger
+                  // The part renders a button, so the anchor drops the button type.
+                  render={(props) => <Link {...props} type={undefined} href={moduleHref} />}
+                  className={triggerClass}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={(event) => onSelect?.(module.id, event)}
+                >
+                  {icon}
+                </TooltipTrigger>
+              ) : (
+                <TooltipTrigger
+                  className={triggerClass}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={(event) => onSelect?.(module.id, event)}
+                >
+                  {icon}
+                </TooltipTrigger>
               )}
-              aria-current={module.id === activeId ? 'true' : undefined}
-              onClick={() => onSelect?.(module.id)}
-            >
-              <module.icon aria-hidden="true" className="size-[18px]" />
-            </TooltipTrigger>
-            <TooltipContent side="end" sideOffset={8}>
-              {module.label}
-            </TooltipContent>
-          </Tooltip>
-        ))}
+              <TooltipContent side="end" sideOffset={8}>
+                {module.label}
+              </TooltipContent>
+            </Tooltip>
+          )
+        })}
       </div>
 
-      <div className="flex flex-col items-center gap-[4px]">
+      <div className="flex shrink-0 flex-col items-center gap-[4px]">
         {utilities.map((entry) => (
           <Tooltip key={entry.id} type="label">
-            <TooltipTrigger className={iconButton} onClick={() => onUtilitySelect?.(entry.id)}>
+            <TooltipTrigger className={railIconClass} onClick={() => onUtilitySelect?.(entry.id)}>
               <entry.icon aria-hidden="true" className="size-[18px]" />
             </TooltipTrigger>
             <TooltipContent side="end" sideOffset={8}>
@@ -82,9 +130,11 @@ export function IconRail({
           </Tooltip>
         ))}
 
+        {footer}
+
         {user ? (
           <Tooltip type="label">
-            <TooltipTrigger className={cn(iconButton, 'rounded-full')}>
+            <TooltipTrigger className={cn(railIconClass, 'rounded-full')}>
               <Avatar className="size-[28px] rounded-full bg-pp-accent-soft">
                 <AvatarFallback className="text-pp-xs font-semibold text-pp-accent-soft-fg">
                   {user.initials}
