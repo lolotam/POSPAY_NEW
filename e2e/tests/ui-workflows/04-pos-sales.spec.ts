@@ -368,13 +368,13 @@ test.describe('UI — POS Sales via Browser', () => {
         }
 
         // Dismiss any error toasts
-        const errorToasts = page.locator('[role="alert"]')
+        const errorToasts = page.getByRole('region', { name: 'Notifications' }).locator('[data-slot="toast"]')
         const toastCount = await errorToasts.count()
-        for (let i = 0; i < toastCount; i++) {
+        for (let i = toastCount - 1; i >= 0; i--) {
           try {
             const t = errorToasts.nth(i)
             if (await t.isVisible()) {
-              const closeBtn = t.locator('button').first()
+              const closeBtn = t.getByRole('button', { name: 'Dismiss notification' })
               if (await closeBtn.isVisible({ timeout: 200 }).catch(() => false)) {
                 await closeBtn.click().catch(() => {})
               }

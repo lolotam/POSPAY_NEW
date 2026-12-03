@@ -178,7 +178,7 @@ export default async function CompanyLayout({
                 >
                   {children}
                 </TenantShell>
-                {/* P2.3 converts toast to ui-sdk so it renders in the top layer above shell panels. */}
+                {/* ToastProvider renders in the ui-sdk top layer above shell panels. */}
                 <ToastProvider />
                 <ChatHub />
               </>

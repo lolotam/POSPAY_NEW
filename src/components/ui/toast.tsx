@@ -1,8 +1,18 @@
 'use client'
 
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { useEffect } from 'react'
+import {
+  Toast as SdkToast,
+  ToastClose as SdkToastClose,
+  ToastRegion as SdkToastRegion,
+  ToastTitle as SdkToastTitle,
+  createToaster,
+  type Toaster,
+} from '@ui-sdk/react/toast'
 import { X, CheckCircle, AlertCircle, AlertTriangle, Info } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { usePanelAlign } from '@/lib/ui/use-panel-align'
 
 type ToastType = 'success' | 'error' | 'warning' | 'info'
 
@@ -19,13 +29,20 @@ interface ToastStore {
   removeToast: (id: string) => void
 }
 
+let nextToastSuffix = 0
+
 export const useToastStore = create<ToastStore>((set) => ({
   toasts: [],
   addToast: (type, message, duration = 4000) => {
-    const id = Math.random().toString(36).substring(2, 9)
-    set((state) => ({
-      toasts: [...state.toasts, { id, type, message, duration }],
-    }))
+    set((state) => {
+      let id = Math.random().toString(36).substring(2, 9)
+      if (state.toasts.some((t) => t.id === id)) {
+        id = `${id}-${++nextToastSuffix}`
+      }
+      return {
+        toasts: [...state.toasts, { id, type, message, duration }],
+      }
+    })
   },
   removeToast: (id) => {
     set((state) => ({
@@ -63,48 +80,126 @@ const iconColorMap = {
   info: 'text-blue-500 dark:text-blue-400',
 }
 
-function ToastItem({ toast: t }: { toast: Toast }) {
-  const removeToast = useToastStore((state) => state.removeToast)
-  const Icon = iconMap[t.type]
+/**
+ * Reconciles the authoritative Zustand toast queue into a dedicated ui-sdk
+ * toaster using infinite SDK duration so legacy mount timers remain sole owner
+ * of wall-clock expiry.
+ */
+function reconcileToasts(
+  sdkToaster: Toaster<React.ReactNode>,
+  storeToasts: Toast[],
+  suppressStoreRemoval: Set<string>,
+) {
+  const storeIds = new Set(storeToasts.map((t) => t.id))
+  const sdkMap = new Map(sdkToaster.toasts().map((t) => [t.id, t]))
 
-  useEffect(() => {
-    if (t.duration) {
-      const timer = setTimeout(() => {
-        removeToast(t.id)
-      }, t.duration)
-      return () => clearTimeout(timer)
+  for (const sdkToast of sdkToaster.toasts()) {
+    if (!storeIds.has(sdkToast.id)) {
+      suppressStoreRemoval.add(sdkToast.id)
+      try {
+        sdkToaster.dismiss(sdkToast.id)
+      } finally {
+        suppressStoreRemoval.delete(sdkToast.id)
+      }
     }
-  }, [t.id, t.duration, removeToast])
+  }
 
-  return (
-    <div
-      className={`flex items-center gap-2 px-3 py-2 rounded border shadow-lg animate-slide-in ${colorMap[t.type]}`}
-      role="alert"
-    >
-      <Icon size={16} className={iconColorMap[t.type]} />
-      <p className="flex-1 text-xs font-medium">{t.message}</p>
-      <button
-        onClick={() => removeToast(t.id)}
-        className="p-0.5 hover:bg-black/5 rounded transition-colors"
-      >
-        <X size={14} />
-      </button>
-    </div>
-  )
+  for (const t of storeToasts) {
+    const existing = sdkMap.get(t.id)
+    if (!existing) {
+      sdkToaster[t.type](t.message, {
+        id: t.id,
+        duration: Infinity,
+        priority: 'assertive',
+        onDismiss: ({ reason }) => {
+          if (reason === 'imperative' || suppressStoreRemoval.has(t.id)) {
+            return
+          }
+          useToastStore.getState().removeToast(t.id)
+        },
+      })
+    } else if (existing.title !== t.message || existing.type !== t.type) {
+      sdkToaster.update(t.id, {
+        title: t.message,
+        type: t.type,
+        duration: Infinity,
+        priority: 'assertive',
+      })
+    }
+  }
+}
+
+/**
+ * Preserves the legacy wall-clock expiry timer per mounted toast item without
+ * pausing on hover or focus.
+ */
+function ToastExpiryTimer({
+  id,
+  duration,
+  onExpire,
+}: {
+  id: string
+  duration: number | undefined
+  onExpire: (id: string) => void
+}) {
+  useEffect(() => {
+    if (!duration || duration <= 0) return
+    const timer = setTimeout(() => {
+      onExpire(id)
+    }, duration)
+    return () => clearTimeout(timer)
+  }, [id, duration, onExpire])
+
+  return null
 }
 
 export function ToastContainer() {
   const toasts = useToastStore((state) => state.toasts)
+  const removeToast = useToastStore((state) => state.removeToast)
+  const [sdkToaster] = useState(() => createToaster<React.ReactNode>())
+  const align = usePanelAlign('legacy', 'right', 'end')
+  const suppressStoreRemovalRef = useRef(new Set<string>())
 
-  if (toasts.length === 0) return null
+  useLayoutEffect(() => {
+    reconcileToasts(sdkToaster, toasts, suppressStoreRemovalRef.current)
+  }, [sdkToaster, toasts])
+
+  const durationById = new Map(toasts.map((t) => [t.id, t.duration]))
 
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none">
-      {toasts.map((t) => (
-        <div key={t.id} className="pointer-events-auto">
-          <ToastItem toast={t} />
-        </div>
-      ))}
-    </div>
+    <SdkToastRegion
+      toaster={sdkToaster}
+      side="bottom"
+      align={align}
+      expanded
+      maxVisible={Number.MAX_SAFE_INTEGER}
+      className="fixed bottom-4 right-4 left-auto m-0 w-[calc(100vw-2rem)] max-w-sm z-[100] pointer-events-none"
+    >
+      {(item) => {
+        const toastType = (item.type in iconMap ? item.type : 'info') as ToastType
+        const Icon = iconMap[toastType]
+        const duration = durationById.get(item.id)
+
+        return (
+          <SdkToast
+            className={cn(
+              'flex flex-nowrap items-center gap-2 px-3 py-2 rounded border shadow-lg animate-slide-in pointer-events-auto',
+              colorMap[toastType],
+            )}
+          >
+            <ToastExpiryTimer id={item.id} duration={duration} onExpire={removeToast} />
+            <Icon size={16} className={cn('shrink-0', iconColorMap[toastType])} aria-hidden="true" />
+            <SdkToastTitle render={<p />} className="m-0 flex-1 text-xs font-medium" />
+            <SdkToastClose
+              aria-label="Dismiss notification"
+              onMouseDown={(e) => e.preventDefault()}
+              className="relative h-auto w-auto p-0.5 text-current hover:text-current hover:bg-black/5 rounded transition-colors"
+            >
+              <X size={14} aria-hidden="true" />
+            </SdkToastClose>
+          </SdkToast>
+        )
+      }}
+    </SdkToastRegion>
   )
 }
