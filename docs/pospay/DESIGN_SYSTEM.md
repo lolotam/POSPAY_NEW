@@ -220,9 +220,11 @@ phone width first, then add room.
 
 - Touch targets are at least 44px on phone and tablet. The 28px and 32px controls keep their look
   there and get a larger hit area; primary actions use the 40px size.
-- P2.1 applies the phone table rule to bare tables in the scoped base layer: the table scrolls inside
-  its own box, the cells are 12px, the headers 11px and nothing wraps. `ResponsiveTable` and
-  `data-table` keep their own behaviour until P2.4 gives them the same scroll mode.
+- Below 768px every table keeps all its columns and scrolls sideways inside its own box; the cells
+  are 12px, the headers 11px and nothing wraps. The P2.1 scoped base layer in
+  `src/app/pospay-theme.css` applies this to every bare table; an existing overflow container owns
+  the scrolling when there is one. P2.4a removed `ResponsiveTable` and `data-table`, which no screen
+  used, so no table switches to a card view.
 - Check each screen at 390px, 820px, 1024px and 1440px, in both directions, before it is shown.
 - Use Tailwind's `md:` (768px) and `xl:` (1280px) variants for these steps. Media queries measure
   rem against the browser default, not the 14px root, so these two keep their usual pixel values.
