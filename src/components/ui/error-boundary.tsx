@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { Button } from './button'
 
 interface ErrorBoundaryProps {
   children: React.ReactNode
@@ -33,23 +34,26 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
       return (
         <div className="flex flex-col items-center justify-center py-12 px-4">
-          <div className="bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/50 rounded-md p-6 max-w-md text-center">
-            <AlertTriangle className="w-8 h-8 text-red-500 mx-auto mb-3" />
-            <h3 className="text-sm font-semibold text-red-800 dark:text-red-300 mb-1">
+          <div className="bg-pp-danger-soft border border-pp-danger/30 rounded-pp-lg p-6 max-w-md text-center shadow-pp-xs">
+            <AlertTriangle className="w-8 h-8 text-pp-danger mx-auto mb-3" aria-hidden="true" />
+            <h3 className="text-pp-sm font-semibold text-pp-danger mb-1">
               Something went wrong
             </h3>
-            <p className="text-xs text-red-600 dark:text-red-400 mb-4">
+            <p className="text-pp-xs text-pp-danger mb-4">
               {this.state.error?.message || 'An unexpected error occurred while rendering this section.'}
             </p>
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => {
                 this.setState({ hasError: false, error: null })
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-100 dark:bg-red-900/30 rounded hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors"
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
+              className="min-h-[44px] xl:min-h-7 text-pp-danger bg-pp-surface hover:bg-pp-surface-2 border border-pp-danger/30 rounded-pp-md text-pp-xs font-medium"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
               Try Again
-            </button>
+            </Button>
           </div>
         </div>
       )
