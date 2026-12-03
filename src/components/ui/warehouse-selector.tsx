@@ -175,7 +175,7 @@ export function WarehouseSelector({
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-50 min-w-[var(--anchor-width)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md max-h-60 overflow-auto text-pp-fg"
+          className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md max-h-60 overflow-auto text-pp-fg"
         >
           {!required && (
             <SelectItem
