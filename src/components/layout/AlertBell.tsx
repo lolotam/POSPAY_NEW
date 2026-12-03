@@ -35,13 +35,29 @@ const severityColors = {
   critical: 'border-l-red-500',
 }
 
-export function AlertBell({
-  placement = 'end',
-  className = '',
-}: {
-  placement?: 'start' | 'end'
+interface AlertBellProps {
+  /** Extra classes for the trigger, so a shell can size it. */
   className?: string
-}) {
+  /**
+   * The alignment of the panel. The legacy panel hugs the physical end, and
+   * the shell panel follows the reading direction.
+   */
+  variant?: 'legacy' | 'shell'
+  /**
+   * Where the panel opens. A trigger near the bottom of the screen opens it
+   * upward, into the space that is free.
+   */
+  panelSide?: 'down' | 'up'
+  /** Extra classes for the panel, so a shell can size it. */
+  panelClassName?: string
+}
+
+export function AlertBell({
+  className = '',
+  variant = 'legacy',
+  panelSide = 'down',
+  panelClassName = '',
+}: AlertBellProps) {
   const { tenantSlug } = useCompany()
   const [open, setOpen] = useState(false)
   const [alerts, setAlerts] = useState<AIAlert[]>([])
@@ -147,7 +163,7 @@ export function AlertBell({
           }
         }}
         className={cn(
-          'relative rounded-md p-1.5 transition-colors',
+          'p-1.5 rounded-md transition-colors relative',
           className,
         )}
         style={{ color: 'var(--sidebar-text-muted)' }}
@@ -165,11 +181,15 @@ export function AlertBell({
 
       {open && (
         <div
-          className={`absolute top-full mt-1 w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 max-h-[480px] flex flex-col ${
-            // `start` opens the panel toward the inline end, which is what a
-            // trigger on the inline start of the screen needs.
-            placement === 'start' ? 'start-0' : 'end-0'
-          }`}
+          className={cn(
+            'absolute w-80 sm:w-96 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 max-h-[480px] flex flex-col',
+            // The legacy panel opens downward at the physical end. The shell
+            // panel follows the reading direction and opens into the free
+            // space of the screen.
+            variant === 'shell' ? 'start-0' : 'right-0',
+            panelSide === 'up' ? 'bottom-full mb-1' : 'top-full mt-1',
+            panelClassName,
+          )}
         >
           <div className="px-3 py-2.5 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
             <div className="flex items-center gap-1.5">

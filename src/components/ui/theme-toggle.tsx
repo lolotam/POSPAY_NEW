@@ -15,9 +15,18 @@ interface ThemeToggleProps {
   onThemeChange?: (theme: 'light' | 'dark' | 'system') => void
   /** Extra classes for the trigger, so a shell can give it a larger hit area. */
   className?: string
+  /**
+   * The alignment of the panel. The legacy panel hugs the physical end, and
+   * the shell panel follows the reading direction.
+   */
+  variant?: 'legacy' | 'shell'
 }
 
-export function ThemeToggle({ onThemeChange, className }: ThemeToggleProps) {
+export function ThemeToggle({
+  onThemeChange,
+  className,
+  variant = 'legacy',
+}: ThemeToggleProps) {
   const { theme, setTheme, resolvedTheme } = useTheme()
   const [isOpen, setIsOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -47,14 +56,21 @@ export function ThemeToggle({ onThemeChange, className }: ThemeToggleProps) {
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={cn('rounded p-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-800', className)}
+        className={cn('p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors', className)}
         aria-label="Toggle theme"
       >
         <CurrentIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
       </button>
 
       {isOpen && (
-        <div className="absolute end-0 mt-2 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 z-50">
+        <div
+          className={cn(
+            'absolute mt-2 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 z-50',
+            // The legacy panel hugs the physical end, the shell panel follows
+            // the reading direction.
+            variant === 'shell' ? 'end-0' : 'right-0',
+          )}
+        >
           {themeOptions.map((option) => {
             const Icon = option.icon
             const isSelected = theme === option.value

@@ -43,6 +43,7 @@ import { LoadingSpinner } from '@/components/ui/loading-spinner'
 import { useUnsavedChangesWarning } from '@/hooks/useUnsavedChangesWarning'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useDebouncedValue } from '@/hooks/useDebounce'
+import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { quickPrint } from '@/hooks/usePrint'
 import type { PaperSize } from '@/lib/print/types'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -1525,7 +1526,15 @@ export default function POSPage() {
   // ─── Main Render ──────────────────────────────────────────────
 
   return (
-    <div className="flex h-[calc(100vh-48px)] bg-gray-100 -m-5 overflow-hidden">
+    // The product shell's focus mode gives the register the full height below
+    // its top bar; the legacy layout keeps its own height and gutter offset.
+    <div
+      className={
+        POSPAY_PHASE2_ENABLED
+          ? 'flex min-h-0 flex-1 overflow-hidden bg-gray-100'
+          : 'flex h-[calc(100vh-48px)] bg-gray-100 -m-5 overflow-hidden'
+      }
+    >
       <ProductGrid
         items={items}
         categories={categories}

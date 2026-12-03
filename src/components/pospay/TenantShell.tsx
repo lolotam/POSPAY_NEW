@@ -26,7 +26,6 @@ import {
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import {
-  Bell,
   Bug,
   Circle,
   HelpCircle,
@@ -73,7 +72,7 @@ import {
 } from '@/components/pospay/shell/AppSidebar'
 import { IconRail, railIconClass } from '@/components/pospay/shell/IconRail'
 import { TopBar, type TopBarCrumb } from '@/components/pospay/shell/TopBar'
-import { pickActiveSidebarItem, tenantRelativePath } from '@/components/pospay/tenant-nav'
+import { findActiveSidebarItem, tenantRelativePath } from '@/components/pospay/tenant-nav'
 import { cn } from '@/lib/utils'
 
 export interface TenantShellProps {
@@ -101,6 +100,7 @@ export function TenantShell({
 }: TenantShellProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const search = searchParams.toString()
   const { data: session } = useSession()
   const company = useCompanyOptional()
   const { theme, setTheme } = useTheme()
@@ -120,16 +120,21 @@ export function TenantShell({
   const [searchOpen, setSearchOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
   const [pendingAction, setPendingAction] = useState<'search' | 'bug' | null>(null)
+  /** The location the panels opened at, so a move closes them. */
+  const [lastMove, setLastMove] = useState({ pathname, search, isMdUp, isTablet })
 
   const searchFieldRef = useRef<HTMLInputElement>(null)
   const tabletToggleRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
+  /** The control that opened the overlay, so the focus can go back to it. */
+  const overlayOpenerRef = useRef<HTMLElement | null>(null)
+  /** The drawer state, for the shortcuts that run outside the render. */
+  const drawerOpenRef = useRef(false)
 
   const basePath = `/c/${companySlug}`
   const businessType = company?.businessType || session?.user?.businessType
   const userRole = session?.user?.role
   const relativePath = tenantRelativePath(pathname, companySlug)
-  const search = searchParams.toString()
 
   // The register takes the whole screen: no rail, no sidebar, no page scroll.
   const isFocusMode = relativePath === '/pos'
@@ -171,18 +176,15 @@ export function TenantShell({
 
   const rawItems = rawSections.flatMap((section) => section.items)
 
-  /** The legacy per-row rule, on tenant-relative paths. */
-  const isSidebarHrefActive = useCallback(
-    (href: string) => {
-      const [path] = href.split('?')
-      const itemPath = path.startsWith(basePath) ? path.slice(basePath.length) : path
-      if (!itemPath) return false
-      return relativePath === itemPath || relativePath.startsWith(`${itemPath}/`)
-    },
-    [basePath, relativePath],
-  )
+  // One match decides the active row, so the sidebar and the breadcrumb name
+  // the same screen.
+  const activeItem = findActiveSidebarItem(rawItems, relativePath, search)
+  const activeHref = activeItem ? `${basePath}${activeItem.href}` : null
 
-  const activeItem = pickActiveSidebarItem(rawItems, relativePath, search)
+  const isSidebarHrefActive = useCallback(
+    (href: string) => href === activeHref,
+    [activeHref],
+  )
 
   const currentModuleTab = visibleTabs.find((tab) => tab.key === currentModule)
   const currentModuleLabel =
@@ -222,9 +224,39 @@ export function TenantShell({
   }
 
   // ── Search: one field, one shortcut owner ───────────────────────────────
-  function openSearch() {
+  const openSearch = useCallback(() => {
     setSearchOpen(true)
     searchFieldRef.current?.focus()
+  }, [])
+
+  // A modal never opens over an open drawer: the drawer closes first, and the
+  // modal opens once the drawer has settled. The drawer state comes from a
+  // ref, so a shortcut never acts on a stale value.
+  const requestSearch = useCallback(() => {
+    if (drawerOpenRef.current) {
+      setPendingAction('search')
+      setDrawerOpen(false)
+      return
+    }
+    openSearch()
+  }, [openSearch, setDrawerOpen, setPendingAction])
+
+  const requestBugReport = useCallback(() => {
+    if (drawerOpenRef.current) {
+      setPendingAction('bug')
+      setDrawerOpen(false)
+      return
+    }
+    setTabletOverlayOpen(false)
+    setBugReportOpen(true)
+  }, [setDrawerOpen, setPendingAction, setTabletOverlayOpen, setBugReportOpen])
+
+  function handleDrawerSettled(open: boolean) {
+    if (open || !pendingAction) return
+    const action = pendingAction
+    setPendingAction(null)
+    if (action === 'search') openSearch()
+    else setBugReportOpen(true)
   }
 
   useEffect(() => {
@@ -232,13 +264,19 @@ export function TenantShell({
     searchFieldRef.current?.focus()
   }, [searchOpen])
 
+  // The shortcuts read the drawer state from a ref, so they never act on a
+  // value from an older render.
+  useEffect(() => {
+    drawerOpenRef.current = drawerOpen
+  }, [drawerOpen])
+
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setOverflowOpen(false)
         setTabletOverlayOpen(false)
-        openSearch()
+        requestSearch()
       }
       if (event.key === 'Escape' && searchOpen) {
         setSearchOpen(false)
@@ -247,7 +285,7 @@ export function TenantShell({
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [searchOpen])
+  }, [searchOpen, requestSearch])
 
   // ── Bug report ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -260,36 +298,7 @@ export function TenantShell({
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawerOpen])
-
-  function requestBugReport() {
-    // The navigation closes first: a modal never opens over an open drawer.
-    if (drawerOpen) {
-      setPendingAction('bug')
-      setDrawerOpen(false)
-      return
-    }
-    setTabletOverlayOpen(false)
-    setBugReportOpen(true)
-  }
-
-  function requestSearch() {
-    if (drawerOpen) {
-      setPendingAction('search')
-      setDrawerOpen(false)
-      return
-    }
-    openSearch()
-  }
-
-  function handleDrawerSettled(open: boolean) {
-    if (open || !pendingAction) return
-    const action = pendingAction
-    setPendingAction(null)
-    if (action === 'search') openSearch()
-    else setBugReportOpen(true)
-  }
+  }, [requestBugReport])
 
   // ── Logout ───────────────────────────────────────────────────────────────
   async function handleLogout() {
@@ -303,6 +312,9 @@ export function TenantShell({
     // Read the saved state after hydration, and never write it on mount.
     try {
       if (window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true') {
+        // The browser storage is an external system, so the shell reads it
+        // after the mount and applies it once.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setSidebarCollapsed(true)
       }
     } catch {
@@ -319,24 +331,22 @@ export function TenantShell({
     }
   }
 
-  // An overlay never survives a route change or a breakpoint crossing.
-  useEffect(() => {
-    setTabletOverlayOpen(false)
-  }, [pathname])
+  // The navigation closes on every move: a new path, a new query, a back or
+  // a forward step, and a breakpoint crossing. The state follows the
+  // location, so React closes the panels in the same render.
+  const locationMoved = lastMove.pathname !== pathname || lastMove.search !== search
+  const mdMoved = lastMove.isMdUp !== isMdUp
+  const tabletMoved = lastMove.isTablet !== isTablet
+  if (locationMoved || mdMoved || tabletMoved) {
+    setLastMove({ pathname, search, isMdUp, isTablet })
+    if (locationMoved || mdMoved) setDrawerOpen(false)
+    if (locationMoved || tabletMoved) setTabletOverlayOpen(false)
+  }
 
-  useEffect(() => {
-    setTabletOverlayOpen(false)
-  }, [isXlUp])
-
-  useEffect(() => {
-    setDrawerOpen(false)
-  }, [isMdUp])
-
-  // The overlay holds the focus and gives it back to its toggle.
+  // The overlay holds the focus while it is open.
   useEffect(() => {
     if (!tabletOverlayOpen) return
     const node = overlayRef.current
-    const toggle = tabletToggleRef.current
     const first = node?.querySelector<HTMLElement>('a[href], button:not([disabled])')
     first?.focus()
 
@@ -349,8 +359,15 @@ export function TenantShell({
     document.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('keydown', handleKeyDown)
-      toggle?.focus()
     }
+  }, [tabletOverlayOpen])
+
+  // Closing the overlay gives the focus back to the control that opened it.
+  useEffect(() => {
+    if (tabletOverlayOpen) return
+    const opener = overlayOpenerRef.current
+    overlayOpenerRef.current = null
+    if (opener?.isConnected) opener.focus()
   }, [tabletOverlayOpen])
 
   function handleOverlayKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -381,7 +398,13 @@ export function TenantShell({
     if (id !== currentModule) return
     if (navSections.length === 0) return
     event?.preventDefault()
-    setTabletOverlayOpen((open) => !open)
+    if (tabletOverlayOpen) {
+      setTabletOverlayOpen(false)
+      return
+    }
+    // The rail entry that opens the overlay takes the focus back on close.
+    overlayOpenerRef.current = (event?.currentTarget as HTMLElement | undefined) ?? null
+    setTabletOverlayOpen(true)
   }
 
   function openDrawer() {
@@ -390,6 +413,9 @@ export function TenantShell({
   }
 
   const hasSidebar = navSections.length > 0 && !isFocusMode
+
+  // The overlay is a modal, so the background leaves the focus while it is open.
+  const backgroundInert = isTablet && tabletOverlayOpen ? true : undefined
 
   // ── Rail ─────────────────────────────────────────────────────────────────
   const railModules = visibleTabs.map((tab) => ({
@@ -401,7 +427,11 @@ export function TenantShell({
 
   const railFooter = (
     <>
-      <AlertBell placement="start" className="size-[44px] p-0 xl:size-[36px]" />
+      <AlertBell
+        variant="shell"
+        panelSide="up"
+        className="size-[44px] p-0 xl:size-[36px]"
+      />
 
       <Menu>
         <MenuTrigger aria-label="Help" title="Help" className={railIconClass}>
@@ -470,7 +500,11 @@ export function TenantShell({
 
   // ── Top bar ──────────────────────────────────────────────────────────────
   const companySwitcher = (
-    <CompanySwitcher currentSlug={companySlug} className="md:min-h-[44px] xl:min-h-0" />
+    <CompanySwitcher
+      currentSlug={companySlug}
+      variant="shell"
+      className="md:min-h-[44px] xl:min-h-0"
+    />
   )
 
   const startSlot = isFocusMode ? (
@@ -503,7 +537,15 @@ export function TenantShell({
             aria-label="Toggle navigation"
             title="Toggle navigation"
             className="hidden size-[44px] md:inline-flex xl:hidden"
-            onClick={() => setTabletOverlayOpen((open) => !open)}
+            onClick={() => {
+              if (tabletOverlayOpen) {
+                setTabletOverlayOpen(false)
+                return
+              }
+              // The toggle that opens the overlay takes the focus back on close.
+              overlayOpenerRef.current = tabletToggleRef.current
+              setTabletOverlayOpen(true)
+            }}
           >
             <PanelLeft aria-hidden="true" className="size-[18px] rtl:-scale-x-100" />
           </Button>
@@ -534,6 +576,7 @@ export function TenantShell({
         inputRef={searchFieldRef}
         autoFocus={searchOpen}
         disableShortcut
+        variant="shell"
         className="md:min-h-[44px]"
       />
     </div>
@@ -616,6 +659,7 @@ export function TenantShell({
         </Button>
         <ThemeToggle
           onThemeChange={handleThemeChange}
+          variant="shell"
           className="size-[44px] p-0 xl:size-[36px]"
         />
       </div>
@@ -626,7 +670,11 @@ export function TenantShell({
   const drawerContent = (
     <div className="flex h-full flex-col bg-pp-surface">
       <div className="flex items-center gap-[8px] border-b border-pp-border px-[12px] py-[10px]">
-        <CompanySwitcher currentSlug={companySlug} className="min-h-[44px]" />
+        <CompanySwitcher
+          currentSlug={companySlug}
+          variant="shell"
+          className="min-h-[44px]"
+        />
         <DrawerClose
           aria-label="Close navigation"
           className="ms-auto flex size-[44px] shrink-0 items-center justify-center rounded-pp-md text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
@@ -679,14 +727,15 @@ export function TenantShell({
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
           Alerts
         </p>
-        <Link
-          href={`${basePath}/settings/ai-logs`}
-          onClick={() => setDrawerOpen(false)}
-          className="flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
-        >
-          <Bell aria-hidden="true" className="size-[16px] shrink-0" />
-          AI Alerts
-        </Link>
+        {/* The real bell keeps the count, the list and its actions on a phone. */}
+        <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
+          <AlertBell
+            variant="shell"
+            panelSide="up"
+            panelClassName="w-[280px]"
+          />
+          <span className="text-pp-sm text-pp-fg-soft">AI Alerts</span>
+        </div>
 
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
           Help
@@ -772,10 +821,7 @@ export function TenantShell({
         </DrawerContent>
 
         {isFocusMode ? (
-          <div
-            className="flex h-dvh flex-col bg-pp-bg"
-            style={{ '--pp-shell-top': '52px' } as React.CSSProperties}
-          >
+          <div className="flex h-dvh flex-col bg-pp-bg">
             {topBar}
             {banners}
             <div data-content-mode="focus" className="flex min-h-0 flex-1 flex-col">
@@ -783,11 +829,11 @@ export function TenantShell({
             </div>
           </div>
         ) : (
-          <div
-            className="flex min-h-screen bg-pp-bg"
-            style={{ '--pp-shell-top': '52px' } as React.CSSProperties}
-          >
-            <div className="sticky top-0 z-20 hidden h-dvh shrink-0 md:block">
+          <div className="flex min-h-screen bg-pp-bg">
+            <div
+              className="sticky top-0 z-20 hidden h-dvh shrink-0 md:block"
+              inert={backgroundInert}
+            >
               <IconRail
                 modules={railModules}
                 activeId={currentModule ?? ''}
@@ -839,12 +885,7 @@ export function TenantShell({
               </>
             ) : null}
 
-            <div
-              className={cn(
-                'flex min-w-0 flex-1 flex-col',
-                tabletOverlayOpen && 'inert',
-              )}
-            >
+            <div className="flex min-w-0 flex-1 flex-col" inert={backgroundInert}>
               {topBar}
               {banners}
               <main className="flex-1">
@@ -861,6 +902,7 @@ export function TenantShell({
                   'md:start-auto md:end-0 md:w-[var(--pp-panel-width)]',
                   'xl:sticky xl:inset-auto xl:top-0 xl:bottom-auto xl:z-auto xl:h-dvh xl:w-[var(--pp-panel-width)] xl:shrink-0',
                 )}
+                inert={backgroundInert}
               >
                 {panel}
               </div>

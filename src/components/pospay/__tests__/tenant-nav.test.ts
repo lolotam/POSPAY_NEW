@@ -21,6 +21,16 @@ describe('tenantRelativePath', () => {
   it('falls back to the root of the tenant', () => {
     expect(tenantRelativePath('/c/acme', 'acme')).toBe('/')
   })
+
+  it('normalizes a trailing slash on the tenant prefix to root', () => {
+    expect(tenantRelativePath('/c/acme/', 'acme')).toBe('/')
+  })
+
+  it('does not strip a prefix that only shares a partial company slug', () => {
+    const result = tenantRelativePath('/c/acmex/pos', 'acme')
+    expect(result).not.toBe('/x/pos')
+    expect(result).toBe('/c/acmex/pos')
+  })
 })
 
 describe('tenantSearch', () => {
@@ -39,6 +49,10 @@ describe('isSidebarItemActive', () => {
 
   it('matches a query row on its path alone', () => {
     expect(isSidebarItemActive({ href: '/items?filter=low-stock' }, '/items')).toBe(true)
+  })
+
+  it('does not match /items-report for /items', () => {
+    expect(isSidebarItemActive({ href: '/items' }, '/items-report')).toBe(false)
   })
 })
 
@@ -59,5 +73,22 @@ describe('pickActiveSidebarItem', () => {
 
   it('returns nothing when no row matches', () => {
     expect(pickActiveSidebarItem(items, '/unknown', '')).toBeNull()
+  })
+
+  it('picks the plain row over a query row when the URL has no query or an unmatched query', () => {
+    expect(pickActiveSidebarItem(items, '/items', '')?.label).toBe('Items')
+    expect(pickActiveSidebarItem(items, '/items', 'filter=other')?.label).toBe('Items')
+  })
+
+  it('prefers the query row when a URL with extra params carries its required params', () => {
+    expect(pickActiveSidebarItem(items, '/items', 'filter=low-stock&page=2')?.label).toBe('Low Stock Items')
+  })
+
+  it('prefers the plain row over a query row even when the query row is listed first', () => {
+    const queryFirst = [
+      { href: '/items?filter=low-stock', label: 'Low Stock Items' },
+      { href: '/items', label: 'Items' },
+    ]
+    expect(pickActiveSidebarItem(queryFirst, '/items', '')?.label).toBe('Items')
   })
 })

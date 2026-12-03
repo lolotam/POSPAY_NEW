@@ -72,7 +72,13 @@ export function IconRail({
       )}
     >
       {logoHref ? (
-        <Link href={logoHref} className="flex shrink-0 items-center justify-center" aria-label="Dashboard">
+        <Link
+          href={logoHref}
+          // The mark stays 32px, but the link takes a finger-sized target on
+          // a phone and a tablet.
+          className="flex size-[44px] shrink-0 items-center justify-center xl:size-[32px]"
+          aria-label="Dashboard"
+        >
           {mark}
         </Link>
       ) : (

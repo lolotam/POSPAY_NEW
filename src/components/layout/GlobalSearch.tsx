@@ -65,6 +65,12 @@ interface GlobalSearchProps {
   disableShortcut?: boolean
   /** Extra classes for the search field, so a shell can size it. */
   className?: string
+  /**
+   * The palette of the field. The legacy variant keeps the white text of the
+   * dark navbar, and the shell variant uses the PosPay tokens, so the field
+   * stays readable in the light mode.
+   */
+  variant?: 'legacy' | 'shell'
 }
 
 export function GlobalSearch({
@@ -72,6 +78,7 @@ export function GlobalSearch({
   autoFocus = false,
   disableShortcut = false,
   className = '',
+  variant = 'legacy',
 }: GlobalSearchProps = {}) {
   const router = useRouter()
   const [query, setQuery] = useState('')
@@ -171,7 +178,14 @@ export function GlobalSearch({
     <div ref={containerRef} className="relative">
       {/* Search Input */}
       <div className="relative">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" />
+        <Search
+          size={16}
+          className={
+            variant === 'shell'
+              ? 'absolute left-3 top-1/2 -translate-y-1/2 text-pp-fg-muted'
+              : 'absolute left-3 top-1/2 -translate-y-1/2 text-white/40'
+          }
+        />
         <input
           ref={fieldRef}
           type="text"
@@ -180,7 +194,9 @@ export function GlobalSearch({
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => setIsOpen(true)}
           className={cn(
-            'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
+            variant === 'shell'
+              ? 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-pp-surface border border-pp-border focus:outline-none focus:ring-1 focus:ring-pp-ring/40 focus:border-pp-border-strong text-pp-fg placeholder-pp-fg-muted transition-colors'
+              : 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
             className,
           )}
         />
@@ -190,7 +206,11 @@ export function GlobalSearch({
               setQuery('')
               setResults(null)
             }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70"
+            className={
+              variant === 'shell'
+                ? "absolute right-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
+                : 'absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
+            }
           >
             <X size={16} />
           </button>

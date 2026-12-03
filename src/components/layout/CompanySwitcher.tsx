@@ -24,9 +24,19 @@ interface CompanySwitcherProps {
   currentSlug?: string
   /** Extra classes for the trigger, so a shell can give it a larger hit area. */
   className?: string
+  /**
+   * The palette of the trigger. The legacy variant keeps the white text of
+   * the dark navbar, and the shell variant uses the PosPay tokens, so the
+   * trigger stays readable in the light mode.
+   */
+  variant?: 'legacy' | 'shell'
 }
 
-export function CompanySwitcher({ currentSlug, className }: CompanySwitcherProps) {
+export function CompanySwitcher({
+  currentSlug,
+  className,
+  variant = 'legacy',
+}: CompanySwitcherProps) {
   const { data: session } = useSession()
   const router = useRouter()
   const [companies, setCompanies] = useState<Company[]>([])
@@ -104,21 +114,52 @@ export function CompanySwitcher({ currentSlug, className }: CompanySwitcherProps
       <button
         onClick={() => setOpen(!open)}
         className={cn(
-          'flex items-center gap-2 rounded px-2.5 py-1.5 transition-colors hover:bg-white/10',
+          variant === 'shell'
+            ? 'flex items-center gap-2 rounded px-2.5 py-1.5 transition-colors text-pp-fg hover:bg-pp-surface-2'
+            : 'flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-white/10 transition-colors',
           className,
         )}
       >
-        <div className="w-6 h-6 bg-white/15 rounded flex items-center justify-center">
-          <Building2 className="w-3.5 h-3.5 text-white/80" />
+        <div
+          className={cn(
+            variant === 'shell'
+              ? 'w-6 h-6 bg-pp-surface-2 rounded flex items-center justify-center'
+              : 'w-6 h-6 bg-white/15 rounded flex items-center justify-center',
+          )}
+        >
+          <Building2
+            className={cn(
+              'w-3.5 h-3.5',
+              variant === 'shell' ? 'text-pp-fg-soft' : 'text-white/80',
+            )}
+          />
         </div>
-        <span className="text-sm font-medium text-white/90 max-w-[120px] truncate">
+        <span
+          className={cn(
+            'text-sm font-medium max-w-[120px] truncate',
+            variant === 'shell' ? 'text-pp-fg' : 'text-white/90',
+          )}
+        >
           {currentCompany?.name || session?.user?.tenantName}
         </span>
-        <ChevronDown className={`w-3.5 h-3.5 text-white/50 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown
+          className={cn(
+            'w-3.5 h-3.5 transition-transform',
+            variant === 'shell' ? 'text-pp-fg-muted' : 'text-white/50',
+            open ? 'rotate-180' : '',
+          )}
+        />
       </button>
 
       {open && (
-        <div className="absolute top-full start-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 z-50">
+        <div
+          className={cn(
+            'absolute top-full mt-1 w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 z-50',
+            // The legacy panel hugs the physical start, the shell panel follows
+            // the reading direction.
+            variant === 'shell' ? 'start-0' : 'left-0',
+          )}
+        >
           <div className="p-2">
             <div className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
               Switch Company
