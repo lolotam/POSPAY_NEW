@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useCallback, useMemo } from 'react'
+import { useCurrency } from '@/hooks/useCurrency'
+import { currencyDecimals, moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { EditableGrid, ColumnDef } from '@/components/ui/editable-grid'
 import { LinkFieldOption } from '@/components/ui/link-field'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -89,6 +92,7 @@ export function WorkOrderPartsGrid({
   })
 
   // Convert parts to grid rows (source of truth from server)
+  const { currency } = useCurrency()
   const serverData = useMemo(() => {
     return parts.map(part => {
       const name = part.item?.name || 'Unknown Item'
@@ -167,8 +171,8 @@ export function WorkOrderPartsGrid({
       align: 'right',
       editable: canModify,
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
     },
     {
       key: 'coreCharge',
@@ -178,8 +182,8 @@ export function WorkOrderPartsGrid({
       align: 'right',
       editable: canModify,
       min: 0,
-      step: 0.01,
-      precision: 2,
+      step: Number(moneyInputStep(currency)),
+      precision: currencyDecimals(currency),
     },
     {
       key: 'total',
@@ -190,7 +194,7 @@ export function WorkOrderPartsGrid({
       calculate: (row) => (row.quantity * row.unitPrice) + row.coreCharge,
       render: (value) => {
         const num = typeof value === 'number' ? value : 0
-        return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        return displayMoney(num, currency)
       },
     },
     {
@@ -209,7 +213,7 @@ export function WorkOrderPartsGrid({
         )
       },
     },
-  ], [canModify, searchItems, onCreateItem, businessType])
+  ], [canModify, searchItems, onCreateItem, businessType, currency])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (

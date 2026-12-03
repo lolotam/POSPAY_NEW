@@ -1,11 +1,14 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
 import { useSession } from 'next-auth/react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { toast } from '@/components/ui/toast'
 import { hasPermission } from '@/lib/auth/roles'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney } from '@/lib/utils/money-values'
 import { PageTabs, Breadcrumb } from '@/components/ui/page-header'
 import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormField, FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
@@ -712,12 +715,8 @@ function CommissionsTab() {
     })
   }
 
-  function formatCurrency(amount: string | number) {
-    return new Intl.NumberFormat('en-LK', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-    }).format(Number(amount))
+  function formatAmount(amount: string | number) {
+    return displayMoney(amount, currency, { symbol: 'code' })
   }
 
   return (
@@ -813,11 +812,11 @@ function CommissionsTab() {
                         {commission.itemName || '-'}
                       </td>
                       <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
-                        {formatCurrency(commission.amount)}
+                        {formatAmount(commission.amount)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className="font-medium dark:text-white">
-                          {formatCurrency(commission.commissionAmount)}
+                          {formatAmount(commission.commissionAmount)}
                         </span>
                         <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">
                           ({commission.rateType === 'percentage' ? `${commission.rate}%` : 'fixed'})
@@ -1181,12 +1180,8 @@ function PayoutsTab() {
     })
   }
 
-  function formatCurrency(amount: string | number) {
-    return new Intl.NumberFormat('en-LK', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-    }).format(Number(amount))
+  function formatAmount(amount: string | number) {
+    return displayMoney(amount, currency, { symbol: 'code' })
   }
 
   return (
@@ -1242,7 +1237,7 @@ function PayoutsTab() {
                         {formatDate(payout.periodStart)} - {formatDate(payout.periodEnd)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className="font-medium dark:text-white">{formatCurrency(payout.totalAmount)}</span>
+                        <span className="font-medium dark:text-white">{formatAmount(payout.totalAmount)}</span>
                       </td>
                       <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-400">
                         {payout.commissionsCount}
@@ -1409,7 +1404,7 @@ function PayoutsTab() {
                 </div>
               ) : (
                 <div className={`text-2xl font-bold ${eligibleAmount && eligibleAmount > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}`}>
-                  {formatCurrency(eligibleAmount || 0)}
+                  {formatAmount(eligibleAmount || 0)}
                 </div>
               )}
               {eligibleAmount === 0 && (
@@ -1463,7 +1458,7 @@ function PayoutsTab() {
               </div>
               <div>
                 <span className="text-gray-500 dark:text-gray-400">Total:</span>
-                <span className="ml-2 font-bold dark:text-white">{formatCurrency(selectedPayout.totalAmount)}</span>
+                <span className="ml-2 font-bold dark:text-white">{formatAmount(selectedPayout.totalAmount)}</span>
               </div>
               {selectedPayout.paymentMethod && (
                 <>
@@ -1504,7 +1499,7 @@ function PayoutsTab() {
                           ) : '-'}
                         </td>
                         <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{commission.itemName || '-'}</td>
-                        <td className="px-3 py-2 text-right font-medium dark:text-white">{formatCurrency(commission.commissionAmount)}</td>
+                        <td className="px-3 py-2 text-right font-medium dark:text-white">{formatAmount(commission.commissionAmount)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1581,6 +1576,7 @@ function PayoutsTab() {
 // ==================== APPLY ALL CONTROL ====================
 
 function ApplyAllControl({ onApply }: { onApply: (rate: string, rateType: 'percentage' | 'fixed') => void }) {
+  const { currency } = useCurrency()
   const [rate, setRate] = useState('')
   const [rateType, setRateType] = useState<'percentage' | 'fixed'>('percentage')
 
@@ -1589,7 +1585,7 @@ function ApplyAllControl({ onApply }: { onApply: (rate: string, rateType: 'perce
       <span className="text-xs text-gray-500 dark:text-gray-400">Apply to all:</span>
       <input
         type="number"
-        step="0.01"
+        step={rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
         value={rate}
         onChange={(e) => setRate(e.target.value)}
         className="w-20 px-2 py-1 border rounded text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white"
@@ -1626,6 +1622,7 @@ interface MatrixCell {
 }
 
 function RateMatrixTab() {
+  const { currency } = useCurrency()
   const [users, setUsers] = useState<UserOption[]>([])
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
@@ -1843,7 +1840,7 @@ function RateMatrixTab() {
                         <td className="px-4 py-2">
                           <input
                             type="number"
-                            step="0.01"
+                            step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                             value={cell?.rate || ''}
                             onChange={(e) => updateCell(key, e.target.value)}
                             className="w-full px-2 py-1 border rounded text-sm"
@@ -1904,7 +1901,7 @@ function RateMatrixTab() {
                         <td className="px-4 py-2">
                           <input
                             type="number"
-                            step="0.01"
+                            step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                             value={cell?.rate || ''}
                             onChange={(e) => updateCell(key, e.target.value)}
                             className="w-full px-2 py-1 border rounded text-sm"

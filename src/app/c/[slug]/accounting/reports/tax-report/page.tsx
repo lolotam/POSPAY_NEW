@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Receipt, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -23,8 +25,8 @@ interface TaxReportData {
   }
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -37,6 +39,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function TaxReportPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<TaxReportData | null>(null)
@@ -84,9 +87,9 @@ export default function TaxReportPage() {
       exportColumns={exportColumns}
       exportName="Tax Report"
       summaryCards={data ? <>
-        <SummaryCard label="Tax Collected" value={formatCurrency(data.totals.totalTaxCollected)} color="green" />
-        <SummaryCard label="Tax Paid" value={formatCurrency(data.totals.totalTaxPaid)} color="red" />
-        <SummaryCard label="Net Tax Liability" value={formatCurrency(data.totals.netTaxLiability)} color={data.totals.netTaxLiability >= 0 ? 'amber' : 'green'} />
+        <SummaryCard label="Tax Collected" value={formatCurrency(data.totals.totalTaxCollected, currency)} color="green" />
+        <SummaryCard label="Tax Paid" value={formatCurrency(data.totals.totalTaxPaid, currency)} color="red" />
+        <SummaryCard label="Net Tax Liability" value={formatCurrency(data.totals.netTaxLiability, currency)} color={data.totals.netTaxLiability >= 0 ? 'amber' : 'green'} />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
         <LineChart
@@ -117,11 +120,11 @@ export default function TaxReportPage() {
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.month}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.salesTotal)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-green-600 dark:text-green-400">{formatCurrency(row.taxCollected)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.purchaseTotal)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.taxPaid)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.netTax >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(row.netTax)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.salesTotal, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-green-600 dark:text-green-400">{formatCurrency(row.taxCollected, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.purchaseTotal, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.taxPaid, currency)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.netTax >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(row.netTax, currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -129,10 +132,10 @@ export default function TaxReportPage() {
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
                   <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">Total</td>
                   <td className="px-4 py-3" />
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.totals.totalTaxCollected)}</td>
+                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.totals.totalTaxCollected, currency)}</td>
                   <td className="px-4 py-3" />
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.totals.totalTaxPaid)}</td>
-                  <td className={`px-4 py-3 text-sm text-right font-mono tabular-nums font-bold ${data.totals.netTaxLiability >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(data.totals.netTaxLiability)}</td>
+                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.totals.totalTaxPaid, currency)}</td>
+                  <td className={`px-4 py-3 text-sm text-right font-mono tabular-nums font-bold ${data.totals.netTaxLiability >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(data.totals.netTaxLiability, currency)}</td>
                 </tr>
               </tfoot>
             </table>

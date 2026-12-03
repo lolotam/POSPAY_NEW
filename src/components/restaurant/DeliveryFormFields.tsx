@@ -1,5 +1,9 @@
 'use client'
 
+import { useCurrency } from '@/hooks/useCurrency'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+
 interface DeliveryFormFieldsProps {
   address: string
   phone: string
@@ -18,6 +22,7 @@ export function DeliveryFormFields({
   address, phone, notes, driverName, driverPhone, estimatedTime, deliveryFee,
   onChange, showDriverFields = false,
 }: DeliveryFormFieldsProps) {
+  const { currency } = useCurrency()
   return (
     <div className="space-y-4 border-t pt-4 mt-4">
       <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Delivery Details</h4>
@@ -49,10 +54,10 @@ export function DeliveryFormFields({
           <input
             type="number"
             min="0"
-            step="0.01"
+            step={moneyInputStep(currency)}
             value={deliveryFee}
             onChange={e => onChange('deliveryFee', e.target.value)}
-            placeholder="0.00"
+            placeholder={moneyText(0, currency)}
             className={inputClass}
           />
         </div>

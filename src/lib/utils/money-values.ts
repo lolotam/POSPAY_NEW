@@ -1,5 +1,5 @@
 /**
- * The money values the server code passes around.
+ * The money values the server code passes around, and the text a screen shows.
  *
  * A money amount is decimal text at the currency's decimals. The helpers here take
  * the legacy float shapes that still travel through the request and the rows, drop
@@ -7,7 +7,7 @@
  * rounding happens in one place at the currency's decimals.
  */
 
-import { mulDivMoney, roundMoney, subMoney, type MoneyInput } from '@/lib/money'
+import { formatMoney, mulDivMoney, roundMoney, subMoney, type MoneyInput } from '@/lib/money'
 
 /**
  * The decimal text of a legacy float amount.
@@ -36,6 +36,33 @@ export function moneyText(value: MoneyInput, currency: string): string {
  */
 export function moneyNumber(value: MoneyInput, currency: string): number {
   return Number(moneyText(value, currency))
+}
+
+/**
+ * A money value as the text a screen shows.
+ *
+ * The value may be a float that carries representation noise (a sum of prices
+ * computed in the browser), so the noise is dropped before the money module reads
+ * the amount; otherwise the module refuses a number that is not exact. The currency
+ * decides how many decimals the text has: three for KWD, BHD and OMR, two for the
+ * rest.
+ *
+ * `symbol` picks the prefix: nothing at all by default, so the text can stand next
+ * to a currency the screen already shows; the currency symbol when it is true, and
+ * the currency code when it is `'code'`.
+ */
+export function displayMoney(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  options?: { symbol?: boolean | 'code' },
+): string {
+  const amount =
+    value === null || value === undefined || value === '' ? '0' : toAmountText(value)
+
+  const prefix =
+    options?.symbol === true ? true : options?.symbol === 'code' ? undefined : false
+
+  return formatMoney(amount, currency, { symbol: prefix })
 }
 
 /**

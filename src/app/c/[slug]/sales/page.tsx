@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, Plus, X, CreditCard, Banknote, Building2, Ban, Download } from 'lucide-react'
 import { usePaginatedData, useTerminology, useDateFormat } from '@/hooks'
@@ -388,11 +390,11 @@ export default function SalesPage() {
                     <div className="text-right flex items-center gap-3">
                       <div>
                         <div className={`font-bold text-lg ${sale.isReturn ? 'text-red-600' : ''}`}>
-                          {sale.isReturn ? '-' : ''}{currencyCode} {Math.abs(parseFloat(sale.total)).toFixed(2)}
+                          {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(Math.abs(parseFloat(sale.total)), currencyCode)}
                         </div>
                         {!sale.isReturn && sale.status === 'pending' && (
                           <div className="text-sm text-orange-600 font-medium">
-                            Due: {currencyCode} {(parseFloat(sale.total) - parseFloat(sale.paidAmount)).toFixed(2)}
+                            Due: {currencyCode} {displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}
                           </div>
                         )}
                         {sale.isReturn && (
@@ -462,40 +464,40 @@ export default function SalesPage() {
                           <tr key={item.id}>
                             <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || 'Unknown Item')}</td>
                             <td className="text-right">{parseFloat(item.quantity).toFixed(0)}</td>
-                            <td className="text-right">{parseFloat(item.unitPrice).toFixed(2)}</td>
-                            <td className="text-right">{parseFloat(item.total).toFixed(2)}</td>
+                            <td className="text-right">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
+                            <td className="text-right">{displayMoney(parseFloat(item.total), currencyCode)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot className="border-t">
                         <tr>
                           <td colSpan={3} className="py-2 text-right font-medium">Subtotal:</td>
-                          <td className="text-right">{parseFloat(sale.subtotal).toFixed(2)}</td>
+                          <td className="text-right">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
                         </tr>
                         {parseFloat(sale.discountAmount) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-right text-red-600">Discount:</td>
-                            <td className="text-right text-red-600">-{parseFloat(sale.discountAmount).toFixed(2)}</td>
+                            <td className="text-right text-red-600">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
                           </tr>
                         )}
                         {parseFloat(sale.taxAmount) > 0 && (
                           <tr>
                             <td colSpan={3} className="text-right">Tax:</td>
-                            <td className="text-right">{parseFloat(sale.taxAmount).toFixed(2)}</td>
+                            <td className="text-right">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
                           </tr>
                         )}
                         <tr className="font-bold">
                           <td colSpan={3} className="py-2 text-right">Total:</td>
-                          <td className="text-right">{parseFloat(sale.total).toFixed(2)}</td>
+                          <td className="text-right">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
                         </tr>
                         <tr className="text-green-600">
                           <td colSpan={3} className="text-right">Paid:</td>
-                          <td className="text-right">{parseFloat(sale.paidAmount).toFixed(2)}</td>
+                          <td className="text-right">{displayMoney(parseFloat(sale.paidAmount), currencyCode)}</td>
                         </tr>
                         {sale.status === 'pending' && (
                           <tr className="text-orange-600 font-medium">
                             <td colSpan={3} className="text-right">Balance Due:</td>
-                            <td className="text-right">{(parseFloat(sale.total) - parseFloat(sale.paidAmount)).toFixed(2)}</td>
+                            <td className="text-right">{displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}</td>
                           </tr>
                         )}
                       </tfoot>
@@ -558,15 +560,15 @@ export default function SalesPage() {
                   </div>
                   <div className="flex justify-between text-sm dark:text-gray-300">
                     <span>Total:</span>
-                    <span className="font-medium dark:text-white">{currencyCode} {parseFloat(paymentModal.sale.total).toFixed(2)}</span>
+                    <span className="font-medium dark:text-white">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-sm dark:text-gray-300">
                     <span>Paid:</span>
-                    <span className="text-green-600 font-medium">{currencyCode} {parseFloat(paymentModal.totalPaid).toFixed(2)}</span>
+                    <span className="text-green-600 font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
                   </div>
                   <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t dark:border-gray-600 dark:text-white">
                     <span>Balance Due:</span>
-                    <span className="text-orange-600">{currencyCode} {balanceDue.toFixed(2)}</span>
+                    <span className="text-orange-600">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
                   </div>
                 </div>
 
@@ -589,7 +591,7 @@ export default function SalesPage() {
                               {fDateTime(payment.createdAt)}
                             </span>
                           </div>
-                          <span className="font-medium dark:text-white">{currencyCode} {parseFloat(payment.amount).toFixed(2)}</span>
+                          <span className="font-medium dark:text-white">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
                         </div>
                       ))}
                     </div>
@@ -602,7 +604,7 @@ export default function SalesPage() {
                     <div className="flex justify-between items-center">
                       <div>
                         <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                        <div className="text-lg font-bold text-green-700">{currencyCode} {customerCredit.toFixed(2)}</div>
+                        <div className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <button
@@ -626,7 +628,7 @@ export default function SalesPage() {
                         <label className="block text-sm font-medium text-green-800 mb-1">Credit Amount to Use</label>
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currencyCode)}
                           min="0"
                           max={customerCredit}
                           value={paymentData.creditAmount}
@@ -704,7 +706,7 @@ export default function SalesPage() {
                 <div>
                   <label className="block text-sm font-medium dark:text-white mb-1">
                     {paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'} Amount
-                    {paymentData.method !== 'cash' && <span className="text-gray-500 dark:text-gray-400 font-normal"> (max: {currencyCode} {remainingAfterCredit.toFixed(2)})</span>}
+                    {paymentData.method !== 'cash' && <span className="text-gray-500 dark:text-gray-400 font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
                   </label>
                   <input
                     type="number"
@@ -719,7 +721,7 @@ export default function SalesPage() {
                       setPaymentData(prev => ({ ...prev, amount: val }))
                     }}
                     className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 text-lg dark:bg-gray-700 dark:text-white"
-                    step="0.01"
+                    step={moneyInputStep(currencyCode)}
                   />
                   <div className="flex gap-2 mt-2">
                     <button
@@ -779,18 +781,18 @@ export default function SalesPage() {
                   {creditUsed > 0 && (
                     <div className="flex justify-between text-sm dark:text-gray-300">
                       <span>Credit Used:</span>
-                      <span className="text-green-600">{currencyCode} {creditUsed.toFixed(2)}</span>
+                      <span className="text-green-600">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
                     </div>
                   )}
                   {effectiveCashAmount > 0 && (
                     <div className="flex justify-between text-sm dark:text-gray-300">
                       <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
-                      <span>{currencyCode} {effectiveCashAmount.toFixed(2)}</span>
+                      <span>{currencyCode} {displayMoney(effectiveCashAmount, currencyCode)}</span>
                     </div>
                   )}
                   <div className="flex justify-between font-medium border-t dark:border-gray-600 pt-1 mt-1 dark:text-white">
                     <span>Total Payment:</span>
-                    <span>{currencyCode} {totalPayment.toFixed(2)}</span>
+                    <span>{currencyCode} {displayMoney(totalPayment, currencyCode)}</span>
                   </div>
                 </div>
 
@@ -798,7 +800,7 @@ export default function SalesPage() {
                 {overpayment > 0 && paymentData.method === 'cash' && (
                   <div className="bg-blue-50 border border-blue-200 rounded p-3">
                     <div className="text-sm text-blue-800 mb-2">
-                      Overpayment: <strong>{currencyCode} {overpayment.toFixed(2)}</strong>
+                      Overpayment: <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
                     </div>
                     <div className="flex gap-2">
                       <button
@@ -833,7 +835,7 @@ export default function SalesPage() {
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
                   <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
                     <span className="text-yellow-800">
-                      Remaining balance after payment: <strong>{currencyCode} {remainingAfterPayment.toFixed(2)}</strong>
+                      Remaining balance after payment: <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
                     </span>
                   </div>
                 )}
@@ -853,7 +855,7 @@ export default function SalesPage() {
                     remainingAfterPayment > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
                   }`}
                 >
-                  {processing ? 'Processing...' : `Add Payment - ${currencyCode} ${totalPayment.toFixed(2)}`}
+                  {processing ? 'Processing...' : `Add Payment - ${currencyCode} ${displayMoney(totalPayment, currencyCode)}`}
                 </button>
               </div>
             </div>

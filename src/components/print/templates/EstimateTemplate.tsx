@@ -1,8 +1,8 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface EstimateItem {
   id: string
@@ -80,10 +80,9 @@ export function EstimateTemplate({
   const services = estimate.items.filter(i => i.itemType === 'service')
   const parts = estimate.items.filter(i => i.itemType === 'part')
 
-  const formatCurrency = (value: string | null) => {
+  const formatAmount = (value: string | null) => {
     if (!value) return '-'
-    const amount = parseFloat(value)
-    return formatCurrencyWithSymbol(amount, currencyCode)
+    return displayMoney(value, currencyCode, { symbol: true })
   }
 
   const formatDate = (date: string | null) => {
@@ -231,13 +230,13 @@ export function EstimateTemplate({
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.description || '-'}</td>
                   <td className="text-right py-2 px-2">{item.hours || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.rate)}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.originalAmount)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.rate)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (
                     <>
                       <td className="text-center py-2 px-2">{getStatusLabel(item.status)}</td>
                       <td className="text-right py-2 px-2">
-                        {item.status === 'rejected' ? '-' : formatCurrency(item.approvedAmount)}
+                        {item.status === 'rejected' ? '-' : formatAmount(item.approvedAmount)}
                       </td>
                     </>
                   )}
@@ -272,13 +271,13 @@ export function EstimateTemplate({
                 <tr key={item.id} className="border-b">
                   <td className="py-2 px-2">{item.partName || '-'}</td>
                   <td className="text-right py-2 px-2">{item.quantity || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.originalAmount)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.unitPrice)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.originalAmount)}</td>
                   {showApproved && (
                     <>
                       <td className="text-center py-2 px-2">{getStatusLabel(item.status)}</td>
                       <td className="text-right py-2 px-2">
-                        {item.status === 'rejected' ? '-' : formatCurrency(item.approvedAmount)}
+                        {item.status === 'rejected' ? '-' : formatAmount(item.approvedAmount)}
                       </td>
                     </>
                   )}
@@ -297,42 +296,42 @@ export function EstimateTemplate({
               <>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Original Subtotal:</span>
-                  <span>{formatCurrency(estimate.originalSubtotal)}</span>
+                  <span>{formatAmount(estimate.originalSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Original Tax:</span>
-                  <span>{formatCurrency(estimate.originalTaxAmount)}</span>
+                  <span>{formatAmount(estimate.originalTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-2 pb-2 border-b">
                   <span className="text-gray-600">Original Total:</span>
-                  <span>{formatCurrency(estimate.originalTotal)}</span>
+                  <span>{formatAmount(estimate.originalTotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Approved Subtotal:</span>
-                  <span className="font-medium">{formatCurrency(estimate.approvedSubtotal)}</span>
+                  <span className="font-medium">{formatAmount(estimate.approvedSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Approved Tax:</span>
-                  <span className="font-medium">{formatCurrency(estimate.approvedTaxAmount)}</span>
+                  <span className="font-medium">{formatAmount(estimate.approvedTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
                   <span>Approved Total:</span>
-                  <span>{formatCurrency(estimate.approvedTotal)}</span>
+                  <span>{formatAmount(estimate.approvedTotal)}</span>
                 </div>
               </>
             ) : (
               <>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Subtotal:</span>
-                  <span>{formatCurrency(estimate.originalSubtotal)}</span>
+                  <span>{formatAmount(estimate.originalSubtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-1">
                   <span className="text-gray-600">Tax:</span>
-                  <span>{formatCurrency(estimate.originalTaxAmount)}</span>
+                  <span>{formatAmount(estimate.originalTaxAmount)}</span>
                 </div>
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
                   <span>Total:</span>
-                  <span>{formatCurrency(estimate.originalTotal)}</span>
+                  <span>{formatAmount(estimate.originalTotal)}</span>
                 </div>
               </>
             )}

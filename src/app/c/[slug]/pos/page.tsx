@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
@@ -48,8 +49,8 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { quickPrint } from '@/hooks/usePrint'
 import type { PaperSize } from '@/lib/print/types'
 import { useCurrency } from '@/hooks/useCurrency'
-import { roundCurrency } from '@/lib/utils/currency'
-import { calculateItemTax, aggregateTaxBreakdown, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -1042,9 +1043,9 @@ export default function POSPage() {
   const itemCount = cart.reduce((sum, item) => sum + Math.abs(item.quantity), 0)
 
   const discountAmount = saleDiscount.value > 0
-    ? roundCurrency(saleDiscount.type === 'percentage'
+    ? moneyNumber(saleDiscount.type === 'percentage'
       ? (Math.abs(subtotal) * saleDiscount.value) / 100
-      : saleDiscount.value)
+      : saleDiscount.value, currencyCode)
     : 0
   const afterDiscount = subtotal - (subtotal >= 0 ? discountAmount : -discountAmount)
 
@@ -1052,7 +1053,7 @@ export default function POSPage() {
   const loyaltyConversionFactor = loyaltyProgram ? parseFloat(loyaltyProgram.conversionFactor) : 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
-  const loyaltyRedeemValue = roundCurrency(loyaltyRedeemPoints * loyaltyConversionFactor * tierRedeemRate)
+  const loyaltyRedeemValue = moneyNumber(loyaltyRedeemPoints * loyaltyConversionFactor * tierRedeemRate, currencyCode)
 
   const isTaxExempt = selectedCustomer?.taxExempt === true
 
@@ -1073,7 +1074,7 @@ export default function POSPage() {
       const templateId = item.taxTemplateId
       const template = templateId ? taxTemplatesMap.get(templateId) || defaultTaxTemplate : defaultTaxTemplate
       const discountedLineTotal = item.total * discRatio
-      const result = calculateItemTax(discountedLineTotal, template, false)
+      const result = calculateItemTaxForCurrency(toAmountText(discountedLineTotal), currencyCode, template, false)
       totalTax += result.totalTax
       if (result.breakdown.length > 0) {
         allBreakdowns.push(result.breakdown)
@@ -1088,11 +1089,11 @@ export default function POSPage() {
     })
 
     return {
-      tax: roundCurrency(totalTax),
-      saleTaxBreakdown: aggregateTaxBreakdown(allBreakdowns),
+      tax: moneyNumber(totalTax, currencyCode),
+      saleTaxBreakdown: aggregateTaxBreakdownForCurrency(allBreakdowns, currencyCode),
       cartWithTax: updatedCart,
     }
-  }, [cart, subtotal, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate])
+  }, [cart, subtotal, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate, currencyCode])
 
   // Check if any template has inclusive components
   const hasInclusiveTax = useMemo(() => {
@@ -1133,7 +1134,7 @@ export default function POSPage() {
         const creditUsed = parseFloat(creditAmount) || 0
         const remaining = Math.max(0, payableTotal - creditUsed)
         if (info.status === 'active') {
-          setAmountPaid(Math.min(info.currentBalance, remaining).toFixed(2))
+          setAmountPaid(moneyText(Math.min(info.currentBalance, remaining), currencyCode))
         }
       } else {
         const data = await res.json().catch(() => ({}))
@@ -1173,7 +1174,7 @@ export default function POSPage() {
     setCustomerCredit(credit)
     const tip = config.enableTips ? tipAmount : 0
     const payableTotal = Math.max(0, total - loyaltyRedeemValue + tip)
-    setAmountPaid(payableTotal.toFixed(2))
+    setAmountPaid(moneyText(payableTotal, currencyCode))
     setCreditAmount('')
     setShowPayment(true)
   }
@@ -1337,7 +1338,7 @@ export default function POSPage() {
         if (sale.generatedGiftCards?.length) {
           const cards = sale.generatedGiftCards as { cardNumber: string; balance: number }[]
           for (const card of cards) {
-            toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${currencyCode} ${card.balance.toFixed(2)}`)
+            toast.success(`Gift Card Created: ${card.cardNumber} — Balance: ${currencyCode} ${displayMoney(card.balance, currencyCode)}`)
           }
         }
       } else {
@@ -1403,10 +1404,10 @@ export default function POSPage() {
         <div style="margin-bottom:4px">
           <div style="font-weight:500">${escapeHtml(item.itemName)}</div>
           <div style="display:flex;justify-content:space-between;font-size:10px">
-            <span>${parseFloat(item.quantity)} x ${parseFloat(item.unitPrice).toFixed(2)}</span>
-            <span>${parseFloat(item.total).toFixed(2)}</span>
+            <span>${parseFloat(item.quantity)} x ${displayMoney(parseFloat(item.unitPrice), currencyCode)}</span>
+            <span>${displayMoney(parseFloat(item.total), currencyCode)}</span>
           </div>
-          ${parseFloat(item.discount) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>Discount</span><span>-${parseFloat(item.discount).toFixed(2)}</span></div>` : ''}
+          ${parseFloat(item.discount) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>Discount</span><span>-${displayMoney(parseFloat(item.discount), currencyCode)}</span></div>` : ''}
           ${serialLine}
         </div>
       `
@@ -1415,7 +1416,7 @@ export default function POSPage() {
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
           <span>${p.method === 'cash' ? 'Cash' : p.method === 'card' ? 'Card' : p.method === 'credit' ? 'Credit' : p.method}</span>
-          <span>${parseFloat(p.amount).toFixed(2)}</span>
+          <span>${displayMoney(parseFloat(p.amount), currencyCode)}</span>
         </div>
       `).join('')
 
@@ -1432,10 +1433,10 @@ export default function POSPage() {
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>Subtotal:</span><span>${parseFloat(saleData.subtotal).toFixed(2)}</span></div>
-          ${parseFloat(saleData.discountAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Discount:</span><span>-${parseFloat(saleData.discountAmount).toFixed(2)}</span></div>` : ''}
-          ${parseFloat(saleData.taxAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Tax${taxInclusive ? ' (incl.)' : ''}:</span><span>${parseFloat(saleData.taxAmount).toFixed(2)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>TOTAL:</span><span>${currencyCode} ${parseFloat(saleData.total).toFixed(2)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>Subtotal:</span><span>${displayMoney(parseFloat(saleData.subtotal), currencyCode)}</span></div>
+          ${parseFloat(saleData.discountAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Discount:</span><span>-${displayMoney(parseFloat(saleData.discountAmount), currencyCode)}</span></div>` : ''}
+          ${parseFloat(saleData.taxAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Tax${taxInclusive ? ' (incl.)' : ''}:</span><span>${displayMoney(parseFloat(saleData.taxAmount), currencyCode)}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>TOTAL:</span><span>${currencyCode} ${displayMoney(parseFloat(saleData.total), currencyCode)}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}</div>

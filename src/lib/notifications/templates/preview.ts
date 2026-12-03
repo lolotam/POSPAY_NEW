@@ -3,7 +3,8 @@
  * This file has no server dependencies and can be used in client components
  */
 
-import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { displayMoney } from '@/lib/utils/money-values'
 
 /**
  * Preview template with sample data (client-safe)
@@ -53,11 +54,5 @@ export function previewTemplate(template: string, currencyCode: string = DEFAULT
  * The shared currency module is client-safe, so the symbol comes from there
  */
 function formatCurrencyForPreview(amount: number, currencyCode: string): string {
-  const symbol = getCurrencySymbol(currencyCode)
-  const formatted = amount.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-  
-  return `${symbol} ${formatted}`
+  return displayMoney(amount, currencyCode, { symbol: true })
 }

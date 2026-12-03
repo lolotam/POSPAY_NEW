@@ -1,6 +1,14 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+
+/**
+ * The import tax model is denominated in LKR, not in the tenant currency: the
+ * source amounts keep their own currency and the computed ones are in LKR (owner
+ * decision 1.2).
+ */
+const IMPORT_CURRENCY = 'LKR'
 import Link from 'next/link'
 import { Ship, ExternalLink } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -78,9 +86,9 @@ export default function VehicleImportsPage() {
     { key: 'registered', label: 'Registered' },
   ]
 
-  function formatCurrency(value: string | null): string {
+  function formatAmount(value: string | null): string {
     if (!value) return '-'
-    return parseFloat(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return displayMoney(value, IMPORT_CURRENCY)
   }
 
   function formatDate(value: string | null): string {
@@ -182,13 +190,13 @@ export default function VehicleImportsPage() {
                     {item.supplierName || '-'}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm text-gray-900 dark:text-white">
-                    {formatCurrency(item.cifValueLkr)}
+                    {formatAmount(item.cifValueLkr)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm text-gray-700 dark:text-gray-300">
-                    {formatCurrency(item.totalTaxes)}
+                    {formatAmount(item.totalTaxes)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatCurrency(item.totalLandedCost)}
+                    {formatAmount(item.totalLandedCost)}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[item.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>

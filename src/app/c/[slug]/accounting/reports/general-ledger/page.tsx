@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { BookOpen, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -40,8 +42,8 @@ interface GeneralLedgerData {
   data: GLEntry[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -55,6 +57,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function GeneralLedgerPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [accountId, setAccountId] = useState('')
@@ -133,10 +136,10 @@ export default function GeneralLedgerPage() {
       exportColumns={exportColumns}
       exportName="General Ledger"
       summaryCards={data ? <>
-        <SummaryCard label="Opening Balance" value={formatCurrency(data.summary.openingBalance)} color="blue" />
-        <SummaryCard label="Total Debit" value={formatCurrency(data.summary.totalDebit)} color="green" />
-        <SummaryCard label="Total Credit" value={formatCurrency(data.summary.totalCredit)} color="red" />
-        <SummaryCard label="Closing Balance" value={formatCurrency(data.summary.closingBalance)} color="purple" />
+        <SummaryCard label="Opening Balance" value={formatCurrency(data.summary.openingBalance, currency)} color="blue" />
+        <SummaryCard label="Total Debit" value={formatCurrency(data.summary.totalDebit, currency)} color="green" />
+        <SummaryCard label="Total Credit" value={formatCurrency(data.summary.totalCredit, currency)} color="red" />
+        <SummaryCard label="Closing Balance" value={formatCurrency(data.summary.closingBalance, currency)} color="purple" />
       </> : undefined}
     >
       {data && (
@@ -164,7 +167,7 @@ export default function GeneralLedgerPage() {
                 {/* Opening balance row */}
                 <tr className="bg-blue-50 dark:bg-blue-900/20">
                   <td colSpan={5} className="px-4 py-2.5 text-sm font-semibold text-gray-900 dark:text-white">Opening Balance</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-blue-700 dark:text-blue-300">{formatCurrency(data.summary.openingBalance)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-blue-700 dark:text-blue-300">{formatCurrency(data.summary.openingBalance, currency)}</td>
                   <td></td>
                 </tr>
                 {data.data.map((row, i) => (
@@ -172,9 +175,9 @@ export default function GeneralLedgerPage() {
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.postingDate}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.voucherNumber}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.debit > 0 ? formatCurrency(row.debit) : '-'}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.credit > 0 ? formatCurrency(row.credit) : '-'}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.balance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.balance)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}</td>
+                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.balance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.balance, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400 max-w-[200px] truncate">{row.remarks}</td>
                   </tr>
                 ))}
@@ -182,9 +185,9 @@ export default function GeneralLedgerPage() {
               <tfoot className="bg-gray-50 dark:bg-gray-900">
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Closing Balance</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalDebit)}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalCredit)}</td>
-                  <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold ${data.summary.closingBalance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(data.summary.closingBalance)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalDebit, currency)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalCredit, currency)}</td>
+                  <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold ${data.summary.closingBalance >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(data.summary.closingBalance, currency)}</td>
                   <td></td>
                 </tr>
               </tfoot>

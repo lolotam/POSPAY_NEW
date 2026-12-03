@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useSession } from 'next-auth/react'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, ArrowLeft, Download, Upload } from 'lucide-react'
 import { usePaginatedData, useTerminology } from '@/hooks'
@@ -24,7 +26,6 @@ import {
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface Customer {
   id: string
@@ -109,6 +110,7 @@ const customerTypeColors: Record<string, 'gray' | 'blue' | 'purple'> = {
 }
 
 export default function CustomersPage() {
+  const { currency } = useCurrency()
   const { data: session } = useSession()
   const tenantSlug = session?.user?.tenantSlug || ''
   const t = useTerminology()
@@ -398,7 +400,7 @@ export default function CustomersPage() {
                     <Field label="Mobile" value={selectedCustomer.mobilePhone} />
                     <Field label="City" value={selectedCustomer.city} />
                     <Field label="Tax ID" value={selectedCustomer.taxId} />
-                    <Field label="Credit Limit" value={selectedCustomer.creditLimit ? formatCurrency(parseFloat(selectedCustomer.creditLimit)) : null} />
+                    <Field label="Credit Limit" value={selectedCustomer.creditLimit ? displayMoney(parseFloat(selectedCustomer.creditLimit), currency) : null} />
                   </FieldGrid>
                 </SectionCard>
 
@@ -461,7 +463,7 @@ export default function CustomersPage() {
                             <StatusBadge status={sale.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(sale.total))}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(sale.total), currency)}</span>
                             <span className="text-xs text-gray-500">
                               {new Date(sale.createdAt).toLocaleDateString()}
                             </span>
@@ -504,7 +506,7 @@ export default function CustomersPage() {
                             <StatusBadge status={wo.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(wo.grandTotal || '0'))}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(wo.grandTotal || '0'), currency)}</span>
                             <span className="text-xs text-gray-500">
                               {new Date(wo.createdAt).toLocaleDateString()}
                             </span>
@@ -544,7 +546,7 @@ export default function CustomersPage() {
                             <StatusBadge status={est.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(est.grandTotal || '0'))}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(est.grandTotal || '0'), currency)}</span>
                             <span className="text-xs text-gray-500">
                               {new Date(est.createdAt).toLocaleDateString()}
                             </span>

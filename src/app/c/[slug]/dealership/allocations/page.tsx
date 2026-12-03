@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, Car, Filter } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -46,7 +47,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function DealerAllocationsPage() {
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [dealerFilter, setDealerFilter] = useState<string>('')
   const [dealerOptions, setDealerOptions] = useState<DealerOption[]>([])
@@ -96,9 +97,9 @@ export default function DealerAllocationsPage() {
     { key: 'sold', label: 'Sold' },
   ]
 
-  function formatCurrency(value: string | null): string {
+  function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return parseFloat(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return displayMoney(value, currency)
   }
 
   function formatDate(value: string | null): string {
@@ -221,7 +222,7 @@ export default function DealerAllocationsPage() {
                     {formatDate(alloc.allocatedAt)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatCurrency(alloc.askingPrice)}
+                    {formatAmount(alloc.askingPrice, currency)}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[alloc.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>

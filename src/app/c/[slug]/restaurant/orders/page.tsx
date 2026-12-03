@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { Users, ChevronRight, Plus, Download, X } from 'lucide-react'
@@ -85,6 +87,7 @@ const orderTypeColors: Record<string, string> = {
 }
 
 export default function RestaurantOrdersPage() {
+  const { currency } = useCurrency()
   const params = useParams()
   const { data: session } = useSession()
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -371,7 +374,7 @@ export default function RestaurantOrdersPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right font-medium dark:text-white">
-                      {parseFloat(order.total).toFixed(2)}
+                      {displayMoney(parseFloat(order.total), currency)}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>

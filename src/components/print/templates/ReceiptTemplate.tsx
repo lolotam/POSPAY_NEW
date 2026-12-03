@@ -2,7 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { displayMoney } from '@/lib/utils/money-values'
 
 interface SaleItem {
   id: string
@@ -74,10 +74,9 @@ export function ReceiptTemplate({
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
 
-  const formatCurrency = (value: string | null) => {
+  const formatAmount = (value: string | null) => {
     if (!value) return '-'
-    const amount = parseFloat(value)
-    return formatCurrencyWithSymbol(amount, currency)
+    return displayMoney(value, currency, { symbol: true })
   }
 
   const formatDateTime = (date: string) => {
@@ -151,13 +150,13 @@ export function ReceiptTemplate({
             <div key={item.id} className="mb-1">
               <div className="font-medium truncate">{item.item.name}</div>
               <div className="flex justify-between text-xs">
-                <span>{item.quantity} x {formatCurrency(item.unitPrice)}</span>
-                <span>{formatCurrency(item.totalPrice)}</span>
+                <span>{item.quantity} x {formatAmount(item.unitPrice)}</span>
+                <span>{formatAmount(item.totalPrice)}</span>
               </div>
               {parseFloat(item.discount) > 0 && (
                 <div className="flex justify-between text-xs text-gray-600">
                   <span>Discount</span>
-                  <span>-{formatCurrency(item.discount)}</span>
+                  <span>-{formatAmount(item.discount)}</span>
                 </div>
               )}
             </div>
@@ -170,21 +169,21 @@ export function ReceiptTemplate({
         <div className="text-xs">
           <div className="flex justify-between">
             <span>Subtotal:</span>
-            <span>{formatCurrency(sale.subtotal)}</span>
+            <span>{formatAmount(sale.subtotal)}</span>
           </div>
           {parseFloat(sale.discountAmount) > 0 && (
             <div className="flex justify-between">
               <span>Discount:</span>
-              <span>-{formatCurrency(sale.discountAmount)}</span>
+              <span>-{formatAmount(sale.discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between">
             <span>Tax:</span>
-            <span>{formatCurrency(sale.taxAmount)}</span>
+            <span>{formatAmount(sale.taxAmount)}</span>
           </div>
           <div className="flex justify-between font-bold text-sm mt-1 pt-1 border-t">
             <span>TOTAL:</span>
-            <span>{formatCurrency(sale.total)}</span>
+            <span>{formatAmount(sale.total)}</span>
           </div>
         </div>
 
@@ -196,13 +195,13 @@ export function ReceiptTemplate({
           {sale.payments.map((payment) => (
             <div key={payment.id} className="flex justify-between">
               <span>{getPaymentMethodLabel(payment.method)}</span>
-              <span>{formatCurrency(payment.amount)}</span>
+              <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
           {parseFloat(sale.changeAmount) > 0 && (
             <div className="flex justify-between font-medium mt-1">
               <span>Change:</span>
-              <span>{formatCurrency(sale.changeAmount)}</span>
+              <span>{formatAmount(sale.changeAmount)}</span>
             </div>
           )}
         </div>
@@ -286,11 +285,11 @@ export function ReceiptTemplate({
               <td className="py-2 px-3">{item.item.name}</td>
               <td className="py-2 px-3">{item.item.sku || '-'}</td>
               <td className="text-right py-2 px-3">{item.quantity}</td>
-              <td className="text-right py-2 px-3">{formatCurrency(item.unitPrice)}</td>
+              <td className="text-right py-2 px-3">{formatAmount(item.unitPrice)}</td>
               <td className="text-right py-2 px-3">
-                {parseFloat(item.discount) > 0 ? `-${formatCurrency(item.discount)}` : '-'}
+                {parseFloat(item.discount) > 0 ? `-${formatAmount(item.discount)}` : '-'}
               </td>
-              <td className="text-right py-2 px-3">{formatCurrency(item.totalPrice)}</td>
+              <td className="text-right py-2 px-3">{formatAmount(item.totalPrice)}</td>
             </tr>
           ))}
         </tbody>
@@ -301,21 +300,21 @@ export function ReceiptTemplate({
         <div className="w-64">
           <div className="flex justify-between text-sm mb-1">
             <span className="text-gray-600">Subtotal:</span>
-            <span>{formatCurrency(sale.subtotal)}</span>
+            <span>{formatAmount(sale.subtotal)}</span>
           </div>
           {parseFloat(sale.discountAmount) > 0 && (
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Discount:</span>
-              <span>-{formatCurrency(sale.discountAmount)}</span>
+              <span>-{formatAmount(sale.discountAmount)}</span>
             </div>
           )}
           <div className="flex justify-between text-sm mb-1">
             <span className="text-gray-600">Tax:</span>
-            <span>{formatCurrency(sale.taxAmount)}</span>
+            <span>{formatAmount(sale.taxAmount)}</span>
           </div>
           <div className="flex justify-between font-bold text-lg border-t pt-2">
             <span>Total:</span>
-            <span>{formatCurrency(sale.total)}</span>
+            <span>{formatAmount(sale.total)}</span>
           </div>
         </div>
       </div>
@@ -327,13 +326,13 @@ export function ReceiptTemplate({
           {sale.payments.map((payment) => (
             <div key={payment.id} className="flex justify-between">
               <span>{getPaymentMethodLabel(payment.method)}</span>
-              <span>{formatCurrency(payment.amount)}</span>
+              <span>{formatAmount(payment.amount)}</span>
             </div>
           ))}
           {parseFloat(sale.changeAmount) > 0 && (
             <div className="flex justify-between font-medium pt-2 border-t mt-2">
               <span>Change Given:</span>
-              <span>{formatCurrency(sale.changeAmount)}</span>
+              <span>{formatAmount(sale.changeAmount)}</span>
             </div>
           )}
         </div>

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 
 interface ServiceTypeModalProps {
@@ -11,6 +13,7 @@ interface ServiceTypeModalProps {
 }
 
 export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' }: ServiceTypeModalProps) {
+  const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -111,7 +114,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
             <label className="block text-sm font-medium mb-1">Default Rate</label>
             <input
               type="number"
-              step="0.01"
+              step={moneyInputStep(currency)}
               min="0"
               value={formData.defaultRate}
               onChange={(e) => setFormData({ ...formData, defaultRate: e.target.value })}

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { DollarSign, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -20,8 +22,8 @@ interface ProfitRow {
   totalProfit: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -36,6 +38,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function ItemProfitabilityPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<ProfitRow[] | null>(null)
@@ -88,8 +91,8 @@ export default function ItemProfitabilityPage() {
       exportColumns={exportColumns}
       exportName="Item Profitability"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue)} color="blue" />
-        <SummaryCard label="Total Profit" value={formatCurrency(totalProfit)} color="green" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue, currency)} color="blue" />
+        <SummaryCard label="Total Profit" value={formatCurrency(totalProfit, currency)} color="green" />
         <SummaryCard label="Avg Margin" value={`${(Number(avgMargin) || 0).toFixed(1)}%`} color="purple" />
         <SummaryCard label="Items" value={(data?.length || 0).toString()} color="amber" />
       </> : undefined}
@@ -119,12 +122,12 @@ export default function ItemProfitabilityPage() {
                       {row.itemName}
                       <span className="ml-2 text-xs text-gray-500 font-mono">{row.sku}</span>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.costPrice)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.sellingPrice)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.costPrice, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.sellingPrice, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-semibold ${(row.marginPercent ?? 0) >= 20 ? 'text-green-600 dark:text-green-400' : (row.marginPercent ?? 0) >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{(Number(row.marginPercent) || 0).toFixed(1)}%</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.qtySold}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.totalProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.totalProfit)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.totalProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.totalProfit, currency)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Car } from 'lucide-react'
 import { VehicleInventoryFormModal } from '@/components/modals/VehicleInventoryFormModal'
@@ -56,7 +57,7 @@ const statusLabels: Record<string, string> = {
 
 export default function VehicleInventoryPage() {
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // Modal states
@@ -271,7 +272,7 @@ export default function VehicleInventoryPage() {
                     {vehicle.mileage != null ? vehicle.mileage.toLocaleString() : '-'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
-                    {vehicle.askingPrice ? parseFloat(vehicle.askingPrice).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {vehicle.askingPrice ? displayMoney(parseFloat(vehicle.askingPrice), currency) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>

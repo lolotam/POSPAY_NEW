@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -258,7 +260,7 @@ export function CreateLayawayModal({
       setAlertModal({
         open: true,
         title: 'Invalid Deposit',
-        message: `Minimum deposit is 10% of total (${currencyCode} ${minDeposit.toFixed(2)})`,
+        message: `Minimum deposit is 10% of total (${currencyCode} ${displayMoney(minDeposit, currencyCode)})`,
         variant: 'warning',
       })
       return
@@ -478,7 +480,7 @@ export function CreateLayawayModal({
                     </div>
                     <div className="text-right">
                       <p className="font-medium dark:text-white">
-                        {currencyCode} {parseFloat(item.sellingPrice).toFixed(2)}
+                        {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                       </p>
                       <p className="text-xs text-gray-500">
                         Stock: {parseFloat(item.availableStock || item.currentStock).toFixed(0)}
@@ -516,14 +518,14 @@ export function CreateLayawayModal({
                         <span className="text-gray-500">x</span>
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currencyCode)}
                           value={item.unitPrice}
                           onChange={(e) => updateCartPrice(index, parseFloat(e.target.value) || 0)}
                           className="w-24 px-2 py-1 text-right border dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                         />
                       </div>
                       <div className="w-24 text-right font-medium dark:text-white">
-                        {currencyCode} {(item.quantity * item.unitPrice).toFixed(2)}
+                        {currencyCode} {displayMoney((item.quantity * item.unitPrice), currencyCode)}
                       </div>
                       <button
                         onClick={() => removeFromCart(index)}
@@ -540,7 +542,7 @@ export function CreateLayawayModal({
                 <div className="px-4 py-3 bg-gray-50 dark:bg-gray-700 border-t dark:border-gray-600">
                   <div className="flex justify-between font-medium text-lg">
                     <span className="dark:text-white">Total:</span>
-                    <span className="dark:text-white">{currencyCode} {total.toFixed(2)}</span>
+                    <span className="dark:text-white">{currencyCode} {displayMoney(total, currencyCode)}</span>
                   </div>
                 </div>
               )}
@@ -579,7 +581,7 @@ export function CreateLayawayModal({
               </div>
               <div className="flex justify-between text-lg font-bold border-t dark:border-gray-600 pt-2 mt-2">
                 <span className="dark:text-white">Total:</span>
-                <span className="dark:text-white">{currencyCode} {total.toFixed(2)}</span>
+                <span className="dark:text-white">{currencyCode} {displayMoney(total, currencyCode)}</span>
               </div>
             </div>
 
@@ -588,29 +590,29 @@ export function CreateLayawayModal({
               <FormLabel required>Initial Deposit</FormLabel>
               <FormInput
                 type="number"
-                step="0.01"
+                step={moneyInputStep(currencyCode)}
                 value={depositAmount}
                 onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder={`Minimum: ${currencyCode} ${minDeposit.toFixed(2)} (10%)`}
+                placeholder={`Minimum: ${currencyCode} ${displayMoney(minDeposit, currencyCode)} (10%)`}
               />
               <div className="flex gap-2 mt-2">
                 <button
                   type="button"
-                  onClick={() => setDepositAmount(minDeposit.toFixed(2))}
+                  onClick={() => setDepositAmount(moneyText(minDeposit, currencyCode))}
                   className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
                 >
                   10%
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDepositAmount((total * 0.25).toFixed(2))}
+                  onClick={() => setDepositAmount(moneyText((total * 0.25), currencyCode))}
                   className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
                 >
                   25%
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDepositAmount((total * 0.5).toFixed(2))}
+                  onClick={() => setDepositAmount(moneyText((total * 0.5), currencyCode))}
                   className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
                 >
                   50%
@@ -645,12 +647,12 @@ export function CreateLayawayModal({
               <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-3">
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600 dark:text-gray-300">Deposit:</span>
-                  <span className="font-medium text-green-600">{currencyCode} {parseFloat(depositAmount).toFixed(2)}</span>
+                  <span className="font-medium text-green-600">{currencyCode} {displayMoney(parseFloat(depositAmount), currencyCode)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600 dark:text-gray-300">Remaining Balance:</span>
                   <span className="font-medium text-orange-600">
-                    {currencyCode} {(total - parseFloat(depositAmount)).toFixed(2)}
+                    {currencyCode} {displayMoney((total - parseFloat(depositAmount)), currencyCode)}
                   </span>
                 </div>
               </div>

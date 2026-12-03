@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Loader2, Landmark, CheckCircle } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -9,7 +10,6 @@ import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface CoAAccount {
   id: string
@@ -221,7 +221,7 @@ export default function BankAccountsPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                       <span className={balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
-                        {formatCurrency(balance, currency)}
+                        {displayMoney(balance, currency, { symbol: true })}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-center">

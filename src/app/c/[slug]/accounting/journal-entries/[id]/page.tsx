@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -19,7 +20,6 @@ import { StatusBadge } from '@/components/ui'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { CancellationReasonModal } from '@/components/modals'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface JournalEntryItem {
   id: string
@@ -196,13 +196,13 @@ export default function JournalEntryDetailPage() {
               <div>
                 <span className="text-gray-500 dark:text-gray-400">Total Debit</span>
                 <p className="font-medium text-gray-900 dark:text-white font-mono">
-                  {formatCurrency(totalDebit, currency)}
+                  {displayMoney(totalDebit, currency, { symbol: true })}
                 </p>
               </div>
               <div>
                 <span className="text-gray-500 dark:text-gray-400">Total Credit</span>
                 <p className="font-medium text-gray-900 dark:text-white font-mono">
-                  {formatCurrency(totalCredit, currency)}
+                  {displayMoney(totalCredit, currency, { symbol: true })}
                 </p>
               </div>
             </div>
@@ -280,14 +280,14 @@ export default function JournalEntryDetailPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                       {debit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{formatCurrency(debit, currency)}</span>
+                        <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency, { symbol: true })}</span>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                       {credit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{formatCurrency(credit, currency)}</span>
+                        <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency, { symbol: true })}</span>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}
@@ -308,10 +308,10 @@ export default function JournalEntryDetailPage() {
                   Totals
                 </td>
                 <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                  {formatCurrency(totalDebit, currency)}
+                  {displayMoney(totalDebit, currency, { symbol: true })}
                 </td>
                 <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                  {formatCurrency(totalCredit, currency)}
+                  {displayMoney(totalCredit, currency, { symbol: true })}
                 </td>
                 <td colSpan={2}></td>
               </tr>

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -16,7 +18,6 @@ import {
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 import { AsyncCreatableSelect, AsyncSelectOption } from '@/components/ui/async-creatable-select'
 
 interface Account {
@@ -558,7 +559,7 @@ export default function NewPaymentEntryPage() {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Paid Amount *</label>
-                <input type="number" step="0.01" min="0" value={form.paidAmount} onChange={(e) => setForm({ ...form, paidAmount: e.target.value })} className={inputClass} placeholder="0.00" />
+                <input type="number" step={moneyInputStep(currency)} min="0" value={form.paidAmount} onChange={(e) => setForm({ ...form, paidAmount: e.target.value })} className={inputClass} placeholder={moneyText(0, currency)} />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Reference No</label>
@@ -611,12 +612,12 @@ export default function NewPaymentEntryPage() {
                         <tr key={ref.referenceId} className="bg-white dark:bg-gray-800">
                           <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400 capitalize">{ref.referenceType === 'journal_entry' ? 'Journal Entry' : ref.referenceType}</td>
                           <td className="px-3 py-2 text-sm font-medium text-gray-900 dark:text-white">{ref.referenceNumber}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(ref.totalAmount, currency)}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(ref.outstandingAmount, currency)}</td>
+                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
                           <td className="px-3 py-2">
                             <input
                               type="number"
-                              step="0.01"
+                              step={moneyInputStep(currency)}
                               min="0"
                               max={ref.outstandingAmount}
                               value={ref.allocatedAmount || ''}
@@ -651,10 +652,10 @@ export default function NewPaymentEntryPage() {
               {/* Summary */}
               <div className="mt-3 flex items-center justify-end gap-6 text-sm">
                 <div className="text-gray-500 dark:text-gray-400">
-                  Allocated: <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(totalAllocated, currency)}</span>
+                  Allocated: <span className="font-medium text-gray-900 dark:text-white">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
                 </div>
                 <div className="text-gray-500 dark:text-gray-400">
-                  Unallocated: <span className={`font-medium ${unallocated > 0 ? 'text-amber-600' : 'text-gray-900 dark:text-white'}`}>{formatCurrency(Math.max(0, unallocated), currency)}</span>
+                  Unallocated: <span className={`font-medium ${unallocated > 0 ? 'text-amber-600' : 'text-gray-900 dark:text-white'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
                 </div>
               </div>
             </div>

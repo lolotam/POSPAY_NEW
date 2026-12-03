@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Search, Eye, RefreshCw, Download, Upload, Check, X, Banknote, DollarSign } from 'lucide-react'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -51,7 +53,7 @@ interface EmployeeProfile {
 
 export default function EmployeeAdvancesPage() {
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
 
@@ -433,16 +435,10 @@ export default function EmployeeAdvancesPage() {
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-right font-medium">
-                    {parseFloat(advance.requestedAmount).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(advance.requestedAmount), currency)}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 hidden md:table-cell">
-                    {parseFloat(advance.balanceAmount).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(advance.balanceAmount), currency)}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 text-sm">
                     {new Date(advance.requestedAt).toLocaleDateString()}
@@ -551,11 +547,11 @@ export default function EmployeeAdvancesPage() {
               <input
                 type="number"
                 min="0.01"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={createForm.requestedAmount}
                 onChange={(e) => setCreateForm({ ...createForm, requestedAmount: e.target.value })}
                 className="w-full pl-10 pr-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
                 required
               />
             </div>
@@ -629,19 +625,13 @@ export default function EmployeeAdvancesPage() {
                   <div>
                     <div className="text-sm text-gray-500">Monthly Installment</div>
                     <div className="text-lg font-medium">
-                      {((parseFloat(createForm.requestedAmount) || 0) / createForm.recoveryInstallments).toLocaleString(undefined, { 
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2 
-                      })}
+                      {displayMoney((parseFloat(createForm.requestedAmount) || 0) / createForm.recoveryInstallments, currency)}
                     </div>
                   </div>
                   <div>
                     <div className="text-sm text-gray-500">Total Amount</div>
                     <div className="text-lg font-medium">
-                      {(parseFloat(createForm.requestedAmount) || 0).toLocaleString(undefined, { 
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2 
-                      })}
+                      {displayMoney(parseFloat(createForm.requestedAmount) || 0, currency)}
                     </div>
                   </div>
                 </div>
@@ -705,13 +695,13 @@ export default function EmployeeAdvancesPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-500">Requested Amount</label>
                 <p className="mt-1 font-medium">
-                  {parseFloat(selectedAdvance.requestedAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(parseFloat(selectedAdvance.requestedAmount), currency)}
                 </p>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-500">Balance Amount</label>
                 <p className="mt-1 font-medium">
-                  {parseFloat(selectedAdvance.balanceAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(parseFloat(selectedAdvance.balanceAmount), currency)}
                 </p>
               </div>
             </div>
@@ -729,13 +719,13 @@ export default function EmployeeAdvancesPage() {
                 <div>
                   <label className="block text-sm font-medium text-gray-500">Per Installment</label>
                   <p className="mt-1">
-                    {parseFloat(selectedAdvance.recoveryAmountPerInstallment).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {displayMoney(parseFloat(selectedAdvance.recoveryAmountPerInstallment), currency)}
                   </p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-500">Recovered Amount</label>
                   <p className="mt-1 font-medium">
-                    {parseFloat(selectedAdvance.recoveredAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {displayMoney(parseFloat(selectedAdvance.recoveredAmount), currency)}
                   </p>
                 </div>
               </div>

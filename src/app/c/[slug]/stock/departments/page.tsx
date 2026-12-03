@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useParams, useRouter } from 'next/navigation'
 import { LayoutGrid, Package, TrendingDown } from 'lucide-react'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface DeptItem {
   id: string
@@ -109,7 +109,7 @@ export default function DepartmentsPage() {
           <div className="text-sm text-gray-500 dark:text-gray-400">Total Items</div>
         </div>
         <div className="bg-white dark:bg-gray-800 border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-blue-600">{formatCurrency(totalValue, currency)}</div>
+          <div className="text-2xl font-bold text-blue-600">{displayMoney(totalValue, currency, { symbol: true })}</div>
           <div className="text-sm text-gray-500 dark:text-gray-400">Total Stock Value</div>
         </div>
       </div>
@@ -145,7 +145,7 @@ export default function DepartmentsPage() {
               </div>
               <div>
                 <div className="text-xs text-gray-500 dark:text-gray-400">Value</div>
-                <div className="text-lg font-bold text-blue-600">{formatCurrency(dept.totalStockValue, currency)}</div>
+                <div className="text-lg font-bold text-blue-600">{displayMoney(dept.totalStockValue, currency, { symbol: true })}</div>
               </div>
               <div>
                 {dept.lowStockCount > 0 ? (

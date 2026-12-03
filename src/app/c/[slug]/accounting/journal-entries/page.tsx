@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Plus, Eye, FileText } from 'lucide-react'
@@ -9,7 +10,6 @@ import { usePaginatedData, useCurrency } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface JournalEntry {
   id: string
@@ -178,10 +178,10 @@ export default function JournalEntriesPage() {
                       {entry.entryType}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {formatCurrency(totalDebit, currency)}
+                      {displayMoney(totalDebit, currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {formatCurrency(totalCredit, currency)}
+                      {displayMoney(totalCredit, currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-2.5">
                       <StatusBadge status={entry.status} size="sm" />

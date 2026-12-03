@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Plus, Trash2, Receipt } from 'lucide-react'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -42,6 +44,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function VehicleSalesPage() {
+  const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // Modal states
@@ -212,13 +215,13 @@ export default function VehicleSalesPage() {
                     {sale.vehicleName || '-'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
-                    {sale.salePrice ? parseFloat(sale.salePrice).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {sale.salePrice ? displayMoney(parseFloat(sale.salePrice), currency) : '-'}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">
-                    {sale.tradeInValue ? parseFloat(sale.tradeInValue).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {sale.tradeInValue ? displayMoney(parseFloat(sale.tradeInValue), currency) : '-'}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">
-                    {sale.financeAmount ? parseFloat(sale.financeAmount).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {sale.financeAmount ? displayMoney(parseFloat(sale.financeAmount), currency) : '-'}
                   </td>
                   <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
                     {sale.salesperson || '-'}

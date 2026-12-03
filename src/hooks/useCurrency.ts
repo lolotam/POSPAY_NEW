@@ -3,6 +3,7 @@
 import { useCallback } from 'react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { currencyDecimals, formatMoney, getCurrencySymbol, roundDecimal } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
 
 /**
  * Groups the whole part of a decimal string, without turning the value into a float.
@@ -43,10 +44,13 @@ export function useCurrency() {
     (amount: number | string | null | undefined, decimals?: number) => {
       const symbol = getCurrencySymbol(currency)
 
+      // A float that carries representation noise is read through its own text, so
+      // the money module can take the amount exactly instead of refusing it.
+      const value =
+        amount === null || amount === undefined || amount === '' ? '0' : toAmountText(amount)
+
       if (decimals !== undefined) {
         // An explicit number of decimals wins over the currency's own.
-        const value =
-          amount === null || amount === undefined || amount === '' ? '0' : amount
         try {
           return `${symbol} ${groupDecimal(roundDecimal(value, decimals))}`
         } catch {
@@ -55,7 +59,7 @@ export function useCurrency() {
       }
 
       try {
-        return formatMoney(amount, currency, { symbol: true })
+        return formatMoney(value, currency, { symbol: true })
       } catch {
         return `${symbol} ${groupDecimal(zeroAt(currencyDecimals(currency)))}`
       }

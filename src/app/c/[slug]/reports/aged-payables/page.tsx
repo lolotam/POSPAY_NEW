@@ -1,11 +1,11 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Clock, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface AgedPayableRow {
   supplierId: string
@@ -117,23 +117,23 @@ export default function AgedPayablesPage() {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
             <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Current (0-30d)</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{formatCurrency(data.summary.current, currency)}</div>
+            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{displayMoney(data.summary.current, currency, { symbol: true })}</div>
           </div>
           <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
             <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">31-60 Days</div>
-            <div className="text-lg font-bold text-yellow-600 dark:text-yellow-400 mt-1">{formatCurrency(data.summary.days30, currency)}</div>
+            <div className="text-lg font-bold text-yellow-600 dark:text-yellow-400 mt-1">{displayMoney(data.summary.days30, currency, { symbol: true })}</div>
           </div>
           <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
             <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">61-90 Days</div>
-            <div className="text-lg font-bold text-orange-600 dark:text-orange-400 mt-1">{formatCurrency(data.summary.days60, currency)}</div>
+            <div className="text-lg font-bold text-orange-600 dark:text-orange-400 mt-1">{displayMoney(data.summary.days60, currency, { symbol: true })}</div>
           </div>
           <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
             <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Over 90 Days</div>
-            <div className="text-lg font-bold text-red-600 dark:text-red-400 mt-1">{formatCurrency(data.summary.days90Plus, currency)}</div>
+            <div className="text-lg font-bold text-red-600 dark:text-red-400 mt-1">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</div>
           </div>
           <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
             <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Total Payables</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{formatCurrency(data.summary.total, currency)}</div>
+            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{displayMoney(data.summary.total, currency, { symbol: true })}</div>
             <div className="text-xs text-gray-400 mt-0.5">{data.summary.supplierCount} supplier{data.summary.supplierCount !== 1 ? 's' : ''}</div>
           </div>
         </div>
@@ -173,21 +173,21 @@ export default function AgedPayablesPage() {
                             {row.supplierName}
                           </Link>
                         </td>
-                        <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{row.current > 0 ? formatCurrency(row.current, currency) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{row.days30 > 0 ? formatCurrency(row.days30, currency) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{row.days60 > 0 ? formatCurrency(row.days60, currency) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{row.days90Plus > 0 ? formatCurrency(row.days90Plus, currency) : '-'}</td>
-                        <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{formatCurrency(row.total, currency)}</td>
+                        <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{row.current > 0 ? displayMoney(row.current, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{row.days30 > 0 ? displayMoney(row.days30, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{row.days60 > 0 ? displayMoney(row.days60, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{row.days90Plus > 0 ? displayMoney(row.days90Plus, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{displayMoney(row.total, currency, { symbol: true })}</td>
                       </tr>
                     ))}
                     {/* Totals row */}
                     <tr className="bg-gray-50 dark:bg-gray-900/50 font-bold border-t-2 border-gray-300 dark:border-gray-600">
                       <td className="px-4 py-3 text-gray-900 dark:text-white">Total</td>
-                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{formatCurrency(data.summary.current, currency)}</td>
-                      <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{formatCurrency(data.summary.days30, currency)}</td>
-                      <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{formatCurrency(data.summary.days60, currency)}</td>
-                      <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{formatCurrency(data.summary.days90Plus, currency)}</td>
-                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{formatCurrency(data.summary.total, currency)}</td>
+                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{displayMoney(data.summary.current, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{displayMoney(data.summary.days30, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{displayMoney(data.summary.days60, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{displayMoney(data.summary.total, currency, { symbol: true })}</td>
                     </tr>
                   </>
                 )}

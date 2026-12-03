@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -80,6 +83,7 @@ const initialFormData = {
 }
 
 export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem }: VehicleInventoryFormModalProps) {
+  const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -553,9 +557,9 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     type="number"
                     value={formData.purchasePrice}
                     onChange={(e) => setFormData(prev => ({ ...prev, purchasePrice: e.target.value }))}
-                    placeholder="0.00"
+                    placeholder={moneyText(0, currency)}
                     min="0"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                   />
                 </div>
                 <div>
@@ -565,9 +569,9 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     type="number"
                     value={formData.askingPrice}
                     onChange={(e) => setFormData(prev => ({ ...prev, askingPrice: e.target.value }))}
-                    placeholder="0.00"
+                    placeholder={moneyText(0, currency)}
                     min="0"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                   />
                 </div>
                 <div>
@@ -577,9 +581,9 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     type="number"
                     value={formData.minimumPrice}
                     onChange={(e) => setFormData(prev => ({ ...prev, minimumPrice: e.target.value }))}
-                    placeholder="0.00"
+                    placeholder={moneyText(0, currency)}
                     min="0"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                   />
                 </div>
               </div>
@@ -591,7 +595,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                     <div>
                       <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Cost</div>
                       <div className="text-lg font-bold text-gray-900 dark:text-white">
-                        {parseFloat(formData.purchasePrice).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {displayMoney(parseFloat(formData.purchasePrice), currency)}
                       </div>
                     </div>
                     <div>
@@ -601,7 +605,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                           ? 'text-green-600 dark:text-green-400'
                           : 'text-red-600 dark:text-red-400'
                       }`}>
-                        {(parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {displayMoney((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)), currency)}
                       </div>
                     </div>
                     <div>

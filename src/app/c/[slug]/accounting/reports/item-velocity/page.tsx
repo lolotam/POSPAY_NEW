@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Activity, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -18,8 +20,8 @@ interface VelocityRow {
   velocity: 'fast' | 'normal' | 'slow' | 'dead'
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const VELOCITY_COLORS: Record<string, string> = {
@@ -47,6 +49,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function ItemVelocityPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [velocityFilter, setVelocityFilter] = useState('')
@@ -142,7 +145,7 @@ export default function ItemVelocityPage() {
                     <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">{row.categoryName}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.currentStock}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.qtySold}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">
                       {row.daysSinceLastSale != null ? `${row.daysSinceLastSale}d ago` : 'Never'}
                     </td>

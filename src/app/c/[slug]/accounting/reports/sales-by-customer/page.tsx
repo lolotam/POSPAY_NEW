@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Users, Loader2 } from 'lucide-react'
 import { ReportPageLayout } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -16,8 +18,8 @@ interface CustomerRow {
   lastOrderDate: string
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -29,6 +31,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function SalesByCustomerPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<CustomerRow[] | null>(null)
@@ -103,8 +106,8 @@ export default function SalesByCustomerPage() {
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.customerName}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.orderCount}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalSpent)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.avgOrderValue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalSpent, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.avgOrderValue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">{row.lastOrderDate ? new Date(row.lastOrderDate).toLocaleDateString() : '-'}</td>
                   </tr>
                 ))}

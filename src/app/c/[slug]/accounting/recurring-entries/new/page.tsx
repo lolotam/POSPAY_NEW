@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { Home, ChevronRight, Plus, X, Loader2, Save } from 'lucide-react'
@@ -8,7 +10,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { AsyncCreatableSelect, AsyncSelectOption } from '@/components/ui/async-creatable-select'
 
 interface Account {
@@ -501,9 +502,9 @@ export default function NewRecurringEntryPage() {
                         value={line.debit}
                         onChange={(e) => updateLine(line.id, 'debit', e.target.value)}
                         className={`${inputClass} text-right`}
-                        placeholder="0.00"
+                        placeholder={moneyText(0, currency)}
                         min="0"
-                        step="0.01"
+                        step={moneyInputStep(currency)}
                       />
                     </td>
                     <td className="px-4 py-2">
@@ -512,9 +513,9 @@ export default function NewRecurringEntryPage() {
                         value={line.credit}
                         onChange={(e) => updateLine(line.id, 'credit', e.target.value)}
                         className={`${inputClass} text-right`}
-                        placeholder="0.00"
+                        placeholder={moneyText(0, currency)}
                         min="0"
-                        step="0.01"
+                        step={moneyInputStep(currency)}
                       />
                     </td>
                     <td className="px-4 py-2">
@@ -598,15 +599,15 @@ export default function NewRecurringEntryPage() {
                   Totals
                 </td>
                 <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                  {formatCurrency(totalDebit, currency)}
+                  {displayMoney(totalDebit, currency, { symbol: true })}
                 </td>
                 <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                  {formatCurrency(totalCredit, currency)}
+                  {displayMoney(totalCredit, currency, { symbol: true })}
                 </td>
                 <td colSpan={5} className="px-4 py-3">
                   {Math.abs(difference) > 0.01 && (
                     <span className="text-sm font-semibold text-red-600 dark:text-red-400">
-                      Difference: {formatCurrency(Math.abs(difference), currency)}
+                      Difference: {displayMoney(Math.abs(difference), currency, { symbol: true })}
                     </span>
                   )}
                   {Math.abs(difference) <= 0.01 && totalDebit > 0 && (

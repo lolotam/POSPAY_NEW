@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -58,6 +61,7 @@ const emptyItem: BudgetItemForm = {
 }
 
 export default function NewBudgetPage() {
+  const { currency } = useCurrency()
   const params = useParams()
   const slug = params.slug as string
   const router = useRouter()
@@ -132,7 +136,7 @@ export default function NewBudgetPage() {
     if (field === 'monthlyAmount' && value) {
       const monthly = parseFloat(value)
       if (!isNaN(monthly)) {
-        newItems[index].annualAmount = (monthly * 12).toFixed(2)
+        newItems[index].annualAmount = moneyText((monthly * 12), currency)
       }
     }
 
@@ -140,7 +144,7 @@ export default function NewBudgetPage() {
     if (field === 'annualAmount' && value) {
       const annual = parseFloat(value)
       if (!isNaN(annual)) {
-        newItems[index].monthlyAmount = (annual / 12).toFixed(2)
+        newItems[index].monthlyAmount = moneyText((annual / 12), currency)
       }
     }
 
@@ -350,23 +354,23 @@ export default function NewBudgetPage() {
                       <td className="px-3 py-2">
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                           min="0"
                           value={item.monthlyAmount}
                           onChange={(e) => updateItem(index, 'monthlyAmount', e.target.value)}
                           className={inputClass}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                         />
                       </td>
                       <td className="px-3 py-2">
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                           min="0"
                           value={item.annualAmount}
                           onChange={(e) => updateItem(index, 'annualAmount', e.target.value)}
                           className={inputClass}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                         />
                       </td>
                       <td className="px-3 py-2">

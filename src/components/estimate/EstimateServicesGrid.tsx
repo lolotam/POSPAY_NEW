@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useCallback, useMemo } from 'react'
+import { useCurrency } from '@/hooks/useCurrency'
+import { currencyDecimals, moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { EditableGrid, ColumnDef } from '@/components/ui/editable-grid'
 import { LinkFieldOption } from '@/components/ui/link-field'
 import { AlertModal } from '@/components/ui/alert-modal'
@@ -92,6 +95,7 @@ export function EstimateServicesGrid({
   })
 
   // Filter to services only
+  const { currency } = useCurrency()
   const serviceItems = useMemo(() => items.filter(item => item.itemType === 'service'), [items])
 
   // Convert to grid rows (source of truth from server)
@@ -155,8 +159,8 @@ export function EstimateServicesGrid({
         align: 'right',
         editable: canEdit,
         min: 0,
-        step: 0.01,
-        precision: 2,
+        step: Number(moneyInputStep(currency)),
+        precision: currencyDecimals(currency),
       },
       {
         key: 'originalAmount',
@@ -167,7 +171,7 @@ export function EstimateServicesGrid({
         calculate: (row) => row.hours * row.rate,
         render: (value) => {
           const num = typeof value === 'number' ? value : 0
-          return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          return displayMoney(num, currency)
         },
       },
     ]
@@ -182,14 +186,14 @@ export function EstimateServicesGrid({
         align: 'right',
         editable: canReview,
         min: 0,
-        step: 0.01,
-        precision: 2,
+        step: Number(moneyInputStep(currency)),
+        precision: currencyDecimals(currency),
         render: (value, row) => {
           if (row.status === 'rejected') {
-            return <span className="text-red-500 line-through">{row.originalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
+            return <span className="text-red-500 line-through">{displayMoney(row.originalAmount, currency)}</span>
           }
           const num = value !== null && value !== undefined ? (value as number) : row.originalAmount
-          return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          return displayMoney(num, currency)
         },
       })
 
@@ -211,7 +215,7 @@ export function EstimateServicesGrid({
     }
 
     return cols
-  }, [canEdit, canReview, isCompleted, searchServiceTypes, onCreateServiceType])
+  }, [canEdit, canReview, isCompleted, searchServiceTypes, onCreateServiceType, currency])
 
   // Handle batch saving of dirty rows (manual save mode)
   const handleSaveChanges = useCallback(async (

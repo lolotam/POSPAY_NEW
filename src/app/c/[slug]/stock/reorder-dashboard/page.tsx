@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, AlertTriangle, Package, Truck, ShoppingCart, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 import { useRealtimeData } from '@/hooks'
 
 interface ReorderItem {
@@ -182,7 +182,7 @@ export default function ReorderDashboardPage() {
               <div className="flex items-center gap-3">
                 <ShoppingCart size={20} className="text-blue-500" />
                 <div>
-                  <div className="text-2xl font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.estimatedReorderValue, currency)}</div>
+                  <div className="text-2xl font-bold text-gray-900 dark:text-white">{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true })}</div>
                   <div className="text-xs text-gray-500 dark:text-gray-400">Estimated Reorder Value</div>
                 </div>
               </div>
@@ -209,7 +209,7 @@ export default function ReorderDashboardPage() {
                       <span className="text-xs bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 px-2 py-0.5 rounded-full">
                         {group.items.length} item{group.items.length !== 1 ? 's' : ''}
                       </span>
-                      <span className="text-xs text-gray-500">Est: {formatCurrency(group.totalCost, currency)}</span>
+                      <span className="text-xs text-gray-500">Est: {displayMoney(group.totalCost, currency, { symbol: true })}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       {group.supplierId !== 'no-supplier' && (
@@ -250,7 +250,7 @@ export default function ReorderDashboardPage() {
                               </td>
                               <td className="px-4 py-2 text-right text-gray-600 dark:text-gray-400">{item.minStock}</td>
                               <td className="px-4 py-2 text-right font-medium text-blue-600">{item.suggestedQty}</td>
-                              <td className="px-4 py-2 text-right text-gray-700 dark:text-gray-300">{formatCurrency(item.estimatedCost, currency)}</td>
+                              <td className="px-4 py-2 text-right text-gray-700 dark:text-gray-300">{displayMoney(item.estimatedCost, currency, { symbol: true })}</td>
                             </tr>
                           ))}
                         </tbody>

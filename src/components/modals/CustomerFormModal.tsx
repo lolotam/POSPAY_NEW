@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -95,6 +97,7 @@ const initialFormData = {
 type TabType = 'basic' | 'contact' | 'address' | 'business' | 'notes'
 
 export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, initialName = '' }: CustomerFormModalProps) {
+  const { currency } = useCurrency()
   const t = useTerminology()
   const company = useCompanyOptional()
   const isAutoService = company?.businessType === 'auto_service' || company?.businessType === 'dealership'
@@ -543,7 +546,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 <FormLabel>Credit Limit</FormLabel>
                 <FormInput
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   value={formData.creditLimit}
                   onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
                 />

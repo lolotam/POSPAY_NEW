@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -12,7 +14,6 @@ import { CancellationReasonModal, ItemModal, CustomerFormModal } from '@/compone
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel, buildItemSearchOption, type SearchableItem } from '@/lib/utils/item-display'
@@ -118,7 +119,7 @@ export default function SalesInvoiceDetailPage() {
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
-  const { tenantSlug, businessType } = useCompany()
+  const { tenantSlug, businessType, currency } = useCompany()
   const isCreateMode = id === 'new'
 
   const [sale, setSale] = useState<SaleData | null>(null)
@@ -319,10 +320,10 @@ export default function SalesInvoiceDetailPage() {
             unitPrice: item.unitPrice,
             discount: item.discount,
           })),
-          subtotal: subtotal.toFixed(2),
-          discount: totalDiscount.toFixed(2),
-          tax: totalTax.toFixed(2),
-          total: total.toFixed(2),
+          subtotal: moneyText(subtotal, currency),
+          discount: moneyText(totalDiscount, currency),
+          tax: moneyText(totalTax, currency),
+          total: moneyText(total, currency),
           amountPaid: 0,
           paymentMethod: 'cash',
           notes: createFormData.notes || null,
@@ -645,7 +646,7 @@ export default function SalesInvoiceDetailPage() {
                           onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
                           className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                           min="0"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                         />
                       </td>
                       <td className="px-4 py-2 text-right">
@@ -655,11 +656,11 @@ export default function SalesInvoiceDetailPage() {
                           onChange={(e) => handleItemChange(index, 'discount', e.target.value)}
                           className="w-20 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                           min="0"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                         />
                       </td>
                       <td className="px-4 py-2 text-right font-medium">
-                        {formatCurrency(item.quantity * item.unitPrice - item.discount + item.taxAmount)}
+                        {displayMoney(item.quantity * item.unitPrice - item.discount + item.taxAmount, currency)}
                       </td>
                       <td className="px-4 py-2 text-center">
                         <button
@@ -694,23 +695,23 @@ export default function SalesInvoiceDetailPage() {
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-gray-500">Subtotal</span>
-                      <span>{formatCurrency(subtotal)}</span>
+                      <span>{displayMoney(subtotal, currency)}</span>
                     </div>
                     {totalDiscount > 0 && (
                       <div className="flex justify-between text-sm text-red-600">
                         <span>Discount</span>
-                        <span>-{formatCurrency(totalDiscount)}</span>
+                        <span>-{displayMoney(totalDiscount, currency)}</span>
                       </div>
                     )}
                     {totalTax > 0 && (
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-500">Tax</span>
-                        <span>{formatCurrency(totalTax)}</span>
+                        <span>{displayMoney(totalTax, currency)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
                       <span>Grand Total</span>
-                      <span>{formatCurrency(grandTotal)}</span>
+                      <span>{displayMoney(grandTotal, currency)}</span>
                     </div>
                   </div>
                 </div>
@@ -774,7 +775,7 @@ export default function SalesInvoiceDetailPage() {
           onClose={() => setShowCreateConfirm(false)}
           onConfirm={() => { setShowCreateConfirm(false); handleCreate() }}
           title="Create Sales Invoice"
-          message={`This will create an invoice for ${formatCurrency(grandTotal)} and deduct stock from the selected warehouse. Continue?`}
+          message={`This will create an invoice for ${displayMoney(grandTotal, currency)} and deduct stock from the selected warehouse. Continue?`}
           confirmText="Create Invoice"
           variant="warning"
           processing={saving}
@@ -916,8 +917,8 @@ export default function SalesInvoiceDetailPage() {
                           </span>
                         </td>
                         <td className="px-4 py-2 text-right">{parseFloat(item.quantity)}</td>
-                        <td className="px-4 py-2 text-right">{formatCurrency(parseFloat(item.unitPrice))}</td>
-                        <td className="px-4 py-2 text-right font-medium">{formatCurrency(parseFloat(item.total))}</td>
+                        <td className="px-4 py-2 text-right">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
+                        <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -929,32 +930,32 @@ export default function SalesInvoiceDetailPage() {
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
                         <span className="text-gray-500">Subtotal</span>
-                        <span>{formatCurrency(parseFloat(sale.subtotal))}</span>
+                        <span>{displayMoney(parseFloat(sale.subtotal), currency)}</span>
                       </div>
                       {parseFloat(sale.discountAmount) > 0 && (
                         <div className="flex justify-between text-sm text-red-600">
                           <span>Discount</span>
-                          <span>-{formatCurrency(parseFloat(sale.discountAmount))}</span>
+                          <span>-{displayMoney(parseFloat(sale.discountAmount), currency)}</span>
                         </div>
                       )}
                       {parseFloat(sale.taxAmount) > 0 && (
                         <div className="flex justify-between text-sm">
                           <span className="text-gray-500">Tax</span>
-                          <span>{formatCurrency(parseFloat(sale.taxAmount))}</span>
+                          <span>{displayMoney(parseFloat(sale.taxAmount), currency)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
                         <span>Total</span>
-                        <span>{formatCurrency(parseFloat(sale.total))}</span>
+                        <span>{displayMoney(parseFloat(sale.total), currency)}</span>
                       </div>
                       <div className="flex justify-between text-sm text-green-600">
                         <span>Paid</span>
-                        <span>{formatCurrency(computedTotalPaid)}</span>
+                        <span>{displayMoney(computedTotalPaid, currency)}</span>
                       </div>
                       {balanceDue > 0.01 && (
                         <div className="flex justify-between text-sm font-medium text-orange-600">
                           <span>Balance Due</span>
-                          <span>{formatCurrency(balanceDue)}</span>
+                          <span>{displayMoney(balanceDue, currency)}</span>
                         </div>
                       )}
                     </div>
@@ -992,7 +993,7 @@ export default function SalesInvoiceDetailPage() {
                           <span className="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500">Voided</span>
                         )}
                       </div>
-                      <span className="font-medium">{formatCurrency(parseFloat(payment.amount))}</span>
+                      <span className="font-medium">{displayMoney(parseFloat(payment.amount), currency)}</span>
                     </div>
                   ))}
                   {/* Payment entries from accounting module */}
@@ -1010,7 +1011,7 @@ export default function SalesInvoiceDetailPage() {
                         </Link>
                         <span className="text-xs text-gray-500">{formatDate(pe.postingDate)}</span>
                       </div>
-                      <span className="font-medium">{formatCurrency(parseFloat(pe.allocatedAmount))}</span>
+                      <span className="font-medium">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</span>
                     </div>
                   ))}
                   {/* Journal entry allocations from payment reconciliation */}
@@ -1023,7 +1024,7 @@ export default function SalesInvoiceDetailPage() {
                         <span className="text-xs text-purple-600 dark:text-purple-400">{je.entryNumber}</span>
                         <span className="text-xs text-gray-500">{formatDate(je.postingDate)}</span>
                       </div>
-                      <span className="font-medium">{formatCurrency(parseFloat(je.allocatedAmount))}</span>
+                      <span className="font-medium">{displayMoney(parseFloat(je.allocatedAmount), currency)}</span>
                     </div>
                   ))}
                 </div>
@@ -1061,7 +1062,7 @@ export default function SalesInvoiceDetailPage() {
                               {formatDate(refund.createdAt)}
                             </td>
                             <td className="px-4 py-2 text-right font-medium text-red-600 dark:text-red-400">
-                              -{formatCurrency(parseFloat(refund.amount))}
+                              -{displayMoney(parseFloat(refund.amount), currency)}
                             </td>
                             <td className="px-4 py-2">
                               <span className={`px-2 py-0.5 rounded text-xs font-medium ${
@@ -1090,7 +1091,7 @@ export default function SalesInvoiceDetailPage() {
                       <div className="flex justify-between w-64 text-sm font-semibold">
                         <span className="text-red-700 dark:text-red-400">Total Refunded</span>
                         <span className="text-red-700 dark:text-red-400">
-                          -{formatCurrency(refundsData.reduce((sum, r) => sum + parseFloat(r.amount), 0))}
+                          -{displayMoney(refundsData.reduce((sum, r) => sum + parseFloat(r.amount), 0), currency)}
                         </span>
                       </div>
                     </div>
@@ -1155,12 +1156,12 @@ export default function SalesInvoiceDetailPage() {
             <hr className="border-gray-200 dark:border-gray-700" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-gray-900 dark:text-white">Total</span>
-              <span className="text-gray-900 dark:text-white">{formatCurrency(parseFloat(sale.total))}</span>
+              <span className="text-gray-900 dark:text-white">{displayMoney(parseFloat(sale.total), currency)}</span>
             </div>
             {balanceDue > 0.01 && (
               <div className="flex justify-between text-sm font-semibold text-orange-600">
                 <span>Balance Due</span>
-                <span>{formatCurrency(balanceDue)}</span>
+                <span>{displayMoney(balanceDue, currency)}</span>
               </div>
             )}
           </div>

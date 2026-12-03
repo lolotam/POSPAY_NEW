@@ -1,6 +1,7 @@
 'use client'
 
 import { Search, X, Package, Loader2 } from 'lucide-react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { FormInput } from '@/components/ui/form-elements'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { SaleForReturn } from './types'
@@ -96,7 +97,7 @@ export function ReturnLookupModal({
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-bold text-lg">{currencyCode} {parseFloat(sale.total).toFixed(2)}</div>
+                        <div className="font-bold text-lg">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</div>
                         <div className="text-xs text-gray-500">{sale.items?.length || 0} items</div>
                       </div>
                     </div>

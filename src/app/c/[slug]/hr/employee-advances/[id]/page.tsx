@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -55,9 +57,9 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800',
 }
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 function statusLabel(status: string) {
@@ -65,6 +67,7 @@ function statusLabel(status: string) {
 }
 
 export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { currency } = useCurrency()
   const { slug, id } = use(params)
   const [advance, setAdvance] = useState<AdvanceDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -197,19 +200,19 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Requested</p>
-            <p className="text-lg font-semibold mt-1">{fmt(advance.requestedAmount)}</p>
+            <p className="text-lg font-semibold mt-1">{fmt(advance.requestedAmount, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Approved</p>
-            <p className="text-lg font-semibold mt-1">{fmt(advance.approvedAmount)}</p>
+            <p className="text-lg font-semibold mt-1">{fmt(advance.approvedAmount, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Recovered</p>
-            <p className="text-lg font-semibold mt-1 text-green-600">{fmt(advance.recoveredAmount)}</p>
+            <p className="text-lg font-semibold mt-1 text-green-600">{fmt(advance.recoveredAmount, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Balance</p>
-            <p className="text-lg font-bold mt-1 text-orange-600">{fmt(advance.balanceAmount)}</p>
+            <p className="text-lg font-bold mt-1 text-orange-600">{fmt(advance.balanceAmount, currency)}</p>
           </div>
         </div>
 
@@ -218,7 +221,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div><span className="text-gray-500">Recovery Method:</span> <span className="font-medium">{advance.recoveryMethod?.replace(/_/g, ' ')}</span></div>
             <div><span className="text-gray-500">Installments:</span> <span className="font-medium">{advance.recoveryInstallments || '—'}</span></div>
-            <div><span className="text-gray-500">Per Installment:</span> <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment)}</span></div>
+            <div><span className="text-gray-500">Per Installment:</span> <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment, currency)}</span></div>
             <div><span className="text-gray-500">Purpose:</span> <span className="font-medium">{advance.purpose || '—'}</span></div>
           </div>
           {advance.reason && (
@@ -244,8 +247,8 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
                 {advance.recoveryRecords.map((r) => (
                   <tr key={r.id}>
                     <td className="px-4 py-2 text-sm">{new Date(r.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2 text-sm text-right">{fmt(r.amount)}</td>
-                    <td className="px-4 py-2 text-sm text-right">{fmt(r.balanceAfter)}</td>
+                    <td className="px-4 py-2 text-sm text-right">{fmt(r.amount, currency)}</td>
+                    <td className="px-4 py-2 text-sm text-right">{fmt(r.balanceAfter, currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -317,7 +320,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
               onClick: handleDisburse,
               confirmation: {
                 title: 'Disburse Advance',
-                message: `Disburse ${advance.advanceNo} (${fmt(advance.approvedAmount)}) to ${advance.employeeName}?`,
+                message: `Disburse ${advance.advanceNo} (${fmt(advance.approvedAmount, currency)}) to ${advance.employeeName}?`,
                 variant: 'success',
                 confirmText: 'Disburse',
               },

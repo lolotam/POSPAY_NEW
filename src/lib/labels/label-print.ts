@@ -73,15 +73,16 @@ export async function printLabels(
   template: LabelTemplate,
   items: { item: LabelItemData; quantity: number }[],
   config: PrintLabelConfig,
-  currencySymbol?: string,
-  tenantName?: string,
-  codeWord?: string
+  currencySymbol: string | undefined,
+  tenantName: string | undefined,
+  codeWord: string | undefined,
+  currency: string
 ): Promise<boolean> {
   // Generate all label HTML
   const labelHtmls: string[] = []
 
   for (const { item, quantity } of items) {
-    const html = await renderLabelHtml(template, item, currencySymbol, tenantName, codeWord)
+    const html = await renderLabelHtml(template, item, currencySymbol, tenantName, codeWord, currency)
     for (let i = 0; i < quantity; i++) {
       labelHtmls.push(`<div class="label-cell">${html}</div>`)
     }

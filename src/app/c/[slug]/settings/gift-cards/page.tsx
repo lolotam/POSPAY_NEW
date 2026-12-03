@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { CreditCard, Eye, Play, Ban, Trash2, RefreshCw, X, Loader2, DollarSign } from 'lucide-react'
 import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { Pagination, StatusBadge, EmptyState } from '@/components/ui'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 
 interface Customer {
@@ -364,7 +365,7 @@ export default function GiftCardsPage() {
       })
 
       if (res.ok) {
-        toast.success(`${formatCurrency(amount, currency)} added to gift card`)
+        toast.success(`${displayMoney(amount, currency, { symbol: true })} added to gift card`)
         closeReloadModal()
         refresh()
       } else {
@@ -449,11 +450,11 @@ export default function GiftCardsPage() {
                       <td className="px-4 py-3">
                         <div className="flex flex-col">
                           <span className="font-medium text-gray-900 dark:text-white">
-                            {formatCurrency(parseFloat(card.currentBalance), currency)}
+                            {displayMoney(parseFloat(card.currentBalance), currency, { symbol: true })}
                           </span>
                           {card.currentBalance !== card.initialBalance && (
                             <span className="text-xs text-gray-500">
-                              of {formatCurrency(parseFloat(card.initialBalance), currency)}
+                              of {displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}
                             </span>
                           )}
                         </div>
@@ -579,12 +580,12 @@ export default function GiftCardsPage() {
                 </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   min="0.01"
                   value={formData.initialBalance}
                   onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
                   className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  placeholder="0.00"
+                  placeholder={moneyText(0, currency)}
                   required
                 />
               </div>
@@ -690,13 +691,13 @@ export default function GiftCardsPage() {
                     <div className="bg-gray-50 dark:bg-gray-900 rounded p-4">
                       <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Current Balance</div>
                       <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                        {formatCurrency(parseFloat(selectedCard.currentBalance), currency)}
+                        {displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}
                       </div>
                     </div>
                     <div className="bg-gray-50 dark:bg-gray-900 rounded p-4">
                       <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Initial Balance</div>
                       <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                        {formatCurrency(parseFloat(selectedCard.initialBalance), currency)}
+                        {displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true })}
                       </div>
                     </div>
                   </div>
@@ -757,10 +758,10 @@ export default function GiftCardsPage() {
                                     : 'text-red-600 dark:text-red-400'
                                 }`}>
                                   {tx.type === 'reload' || tx.type === 'refund' ? '+' : '-'}
-                                  {formatCurrency(parseFloat(tx.amount), currency)}
+                                  {displayMoney(parseFloat(tx.amount), currency, { symbol: true })}
                                 </td>
                                 <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">
-                                  {formatCurrency(parseFloat(tx.balanceAfter), currency)}
+                                  {displayMoney(parseFloat(tx.balanceAfter), currency, { symbol: true })}
                                 </td>
                                 <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
                                   {tx.sale?.invoiceNo || '-'}
@@ -843,7 +844,7 @@ export default function GiftCardsPage() {
                 <div className="font-mono font-medium text-gray-900 dark:text-white">{selectedCard.cardNumber}</div>
                 <div className="text-sm text-gray-500 dark:text-gray-400 mt-2">Current Balance</div>
                 <div className="font-semibold text-gray-900 dark:text-white">
-                  {formatCurrency(parseFloat(selectedCard.currentBalance), currency)}
+                  {displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}
                 </div>
               </div>
 
@@ -853,12 +854,12 @@ export default function GiftCardsPage() {
                 </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   min="0.01"
                   value={reloadAmount}
                   onChange={(e) => setReloadAmount(e.target.value)}
                   className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  placeholder="0.00"
+                  placeholder={moneyText(0, currency)}
                   required
                   autoFocus
                 />
@@ -868,7 +869,7 @@ export default function GiftCardsPage() {
                 <div className="bg-green-50 dark:bg-green-900/30 rounded p-3 text-sm">
                   <span className="text-green-700 dark:text-green-400">New Balance: </span>
                   <span className="font-semibold text-green-800 dark:text-green-300">
-                    {formatCurrency(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency)}
+                    {displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}
                   </span>
                 </div>
               )}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import { Home, ChevronRight, ClipboardCheck, Save, Play, Send, CheckCircle, ArrowLeft, Ban } from 'lucide-react'
@@ -8,7 +9,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
-import { formatCurrency } from '@/lib/utils/currency'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { CancellationReasonModal } from '@/components/modals'
@@ -253,7 +253,7 @@ export default function StockTakeDetailPage() {
         <div className="flex items-center gap-6 mt-3 text-xs text-gray-500 dark:text-gray-400">
           {stockTake.varianceCount > 0 && (
             <span className="text-orange-600 dark:text-orange-400">
-              {stockTake.varianceCount} variance(s) &bull; {formatCurrency(parseFloat(stockTake.totalVarianceValue), currency)} value
+              {stockTake.varianceCount} variance(s) &bull; {displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })} value
             </span>
           )}
           {stockTake.startedAt && <span>Started: {formatDate(stockTake.startedAt)}</span>}
@@ -317,12 +317,12 @@ export default function StockTakeDetailPage() {
                       )}
                     </td>
                     <td className="px-4 py-2 text-right text-gray-600 dark:text-gray-400">
-                      {costPrice > 0 ? formatCurrency(costPrice, currency) : <span className="text-gray-400">--</span>}
+                      {costPrice > 0 ? displayMoney(costPrice, currency, { symbol: true }) : <span className="text-gray-400">--</span>}
                     </td>
                     <td className="px-4 py-2 text-right">
                       {varianceValue !== null ? (
                         <span className={varianceValue > 0 ? 'text-green-600' : varianceValue < 0 ? 'text-red-600' : 'text-gray-500'}>
-                          {formatCurrency(varianceValue, currency)}
+                          {displayMoney(varianceValue, currency, { symbol: true })}
                         </span>
                       ) : (
                         <span className="text-gray-400">--</span>

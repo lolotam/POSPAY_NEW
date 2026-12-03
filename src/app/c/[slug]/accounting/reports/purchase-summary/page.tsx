@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Truck, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -13,8 +15,8 @@ interface PurchaseSummaryData {
   data: { group: string; totalPurchases: number; totalReturns: number; netPurchases: number; orderCount: number }[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -26,6 +28,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function PurchaseSummaryPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [groupBy, setGroupBy] = useState<string>('month')
@@ -81,9 +84,9 @@ export default function PurchaseSummaryPage() {
       exportColumns={exportColumns}
       exportName="Purchase Summary"
       summaryCards={data ? <>
-        <SummaryCard label="Total Purchases" value={formatCurrency(data.summary.totalPurchases)} color="blue" />
-        <SummaryCard label="Returns" value={formatCurrency(data.summary.totalReturns)} color="red" />
-        <SummaryCard label="Net Purchases" value={formatCurrency(data.summary.netPurchases)} color="green" />
+        <SummaryCard label="Total Purchases" value={formatCurrency(data.summary.totalPurchases, currency)} color="blue" />
+        <SummaryCard label="Returns" value={formatCurrency(data.summary.totalReturns, currency)} color="red" />
+        <SummaryCard label="Net Purchases" value={formatCurrency(data.summary.netPurchases, currency)} color="green" />
         <SummaryCard label="Orders" value={data.summary.orderCount.toString()} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
@@ -107,9 +110,9 @@ export default function PurchaseSummaryPage() {
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.group}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">{formatCurrency(row.totalPurchases)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.totalReturns)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold">{formatCurrency(row.netPurchases)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">{formatCurrency(row.totalPurchases, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.totalReturns, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold">{formatCurrency(row.netPurchases, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right">{row.orderCount}</td>
                   </tr>
                 ))}

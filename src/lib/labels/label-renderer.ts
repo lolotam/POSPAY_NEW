@@ -2,13 +2,17 @@
 
 import type { LabelElement, LabelItemData, DynamicField, LabelTemplate, LabelShape, TextElement } from './types'
 import { renderBarcodeDataUrl, getBarcodeFallbackData, validateBarcodeData } from './barcode-renderer'
+import { moneyText } from '@/lib/utils/money-values'
 
 /**
  * Encode a numeric value using a 10-character code word.
  * Each digit maps to the corresponding letter: 1st=1, 2nd=2, ..., 9th=9, 10th=0
  * Decimal points are preserved as-is.
+ *
+ * The amount is written with the decimals of the currency, so the code holds the
+ * whole amount of the tenant.
  */
-export function encodePriceCode(value: number, codeWord: string): string {
+export function encodePriceCode(value: number, codeWord: string, currency: string): string {
   if (!codeWord || codeWord.length !== 10) return String(value)
   // Map: digit 1→codeWord[0], 2→codeWord[1], ..., 9→codeWord[8], 0→codeWord[9]
   const digitMap: Record<string, string> = {}
@@ -17,7 +21,7 @@ export function encodePriceCode(value: number, codeWord: string): string {
   }
   digitMap['0'] = codeWord[9]
 
-  const numStr = value.toFixed(2)
+  const numStr = moneyText(value, currency)
   return numStr
     .split('')
     .map(ch => digitMap[ch] ?? ch) // digits→letters, '.' stays as '.'
@@ -74,10 +78,11 @@ export function calculateAutoFitFontSize(
 function resolveField(
   field: DynamicField,
   item: LabelItemData | null,
-  customValue?: string,
-  currencySymbol?: string,
-  tenantName?: string,
-  codeWord?: string
+  customValue: string | undefined,
+  currencySymbol: string | undefined,
+  tenantName: string | undefined,
+  codeWord: string | undefined,
+  currency: string
 ): string {
   if (field === 'custom') return customValue || ''
   if (field === 'tenant.name') return tenantName || 'Company'
@@ -100,11 +105,11 @@ function resolveField(
     }
     // Price code sample data with encoding
     if (field === 'item.priceCode') {
-      return codeWord?.length === 10 ? encodePriceCode(5.50, codeWord) : '5.50'
+      return codeWord?.length === 10 ? encodePriceCode(5.50, codeWord, currency) : '5.50'
     }
     if (field === 'item.discountCode') {
       // Sample: encode selling price 9.99
-      return codeWord?.length === 10 ? encodePriceCode(9.99, codeWord) : '9.99'
+      return codeWord?.length === 10 ? encodePriceCode(9.99, codeWord, currency) : '9.99'
     }
     return samples[field] || ''
   }
@@ -114,16 +119,16 @@ function resolveField(
     case 'item.sku': return item.sku || ''
     case 'item.barcode': return item.barcode || ''
     case 'item.sellingPrice':
-      return (currencySymbol || '') + parseFloat(item.sellingPrice).toFixed(2)
+      return (currencySymbol || '') + moneyText(item.sellingPrice, currency)
     case 'item.costPrice':
-      return (currencySymbol || '') + parseFloat(item.costPrice).toFixed(2)
+      return (currencySymbol || '') + moneyText(item.costPrice, currency)
     case 'item.priceCode': {
       const cost = parseFloat(item.costPrice)
-      return codeWord?.length === 10 ? encodePriceCode(cost, codeWord) : cost.toFixed(2)
+      return codeWord?.length === 10 ? encodePriceCode(cost, codeWord, currency) : moneyText(cost, currency)
     }
     case 'item.discountCode': {
       const selling = parseFloat(item.sellingPrice)
-      return codeWord?.length === 10 ? encodePriceCode(selling, codeWord) : selling.toFixed(2)
+      return codeWord?.length === 10 ? encodePriceCode(selling, codeWord, currency) : moneyText(selling, currency)
     }
     case 'item.brand': return item.brand || ''
     case 'item.oemPartNumber': return item.oemPartNumber || ''
@@ -142,15 +147,16 @@ function resolveField(
 async function renderElement(
   el: LabelElement,
   item: LabelItemData | null,
-  currencySymbol?: string,
-  tenantName?: string,
-  codeWord?: string
+  currencySymbol: string | undefined,
+  tenantName: string | undefined,
+  codeWord: string | undefined,
+  currency: string
 ): Promise<string> {
   const baseStyle = `position:absolute;left:${el.x}mm;top:${el.y}mm;width:${el.width}mm;height:${el.height}mm;overflow:hidden;${el.rotation ? `transform:rotate(${el.rotation}deg);` : ''}`
 
   switch (el.type) {
     case 'barcode': {
-      const rawData = resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName)
+      const rawData = resolveField(el.dataField, item, el.customValue, currencySymbol, tenantName, undefined, currency)
       const barcodeData = (rawData && !validateBarcodeData(el.format, rawData))
         ? rawData
         : getBarcodeFallbackData(el.format)
@@ -161,7 +167,7 @@ async function renderElement(
     }
     case 'text': {
       const textEl = el as TextElement
-      let text = resolveField(el.dataField, item, el.customValue, el.isCurrency ? currencySymbol : undefined, tenantName, codeWord)
+      let text = resolveField(el.dataField, item, el.customValue, el.isCurrency ? currencySymbol : undefined, tenantName, codeWord, currency)
       if (el.prefix) text = el.prefix + text
       if (el.suffix) text = text + el.suffix
 
@@ -222,12 +228,13 @@ export function getShapeBorderRadius(shape?: LabelShape | string, cornerRadius?:
 export async function renderLabelHtml(
   template: Pick<LabelTemplate, 'widthMm' | 'heightMm' | 'elements'> & { labelShape?: LabelShape | string; cornerRadius?: number | null },
   item: LabelItemData | null,
-  currencySymbol?: string,
-  tenantName?: string,
-  codeWord?: string
+  currencySymbol: string | undefined,
+  tenantName: string | undefined,
+  codeWord: string | undefined,
+  currency: string
 ): Promise<string> {
   const elements = await Promise.all(
-    template.elements.map(el => renderElement(el, item, currencySymbol, tenantName, codeWord))
+    template.elements.map(el => renderElement(el, item, currencySymbol, tenantName, codeWord, currency))
   )
 
   const w = Number(template.widthMm)

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { LayoutGrid, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -16,8 +18,8 @@ interface CategoryRow {
   contribution: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -29,6 +31,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function CategorySalesPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<CategoryRow[] | null>(null)
@@ -80,7 +83,7 @@ export default function CategorySalesPage() {
       exportColumns={exportColumns}
       exportName="Category Sales"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue)} color="blue" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue, currency)} color="blue" />
         <SummaryCard label="Categories" value={(data?.length || 0).toString()} color="purple" />
         <SummaryCard label="Unique Items" value={totalItems.toString()} color="green" />
       </> : undefined}
@@ -107,7 +110,7 @@ export default function CategorySalesPage() {
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white font-medium">{row.categoryName}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-600 dark:text-gray-400">{row.itemCount}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.qtySold}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right">
                       <div className="flex items-center justify-end gap-2">
                         <div className="w-16 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">

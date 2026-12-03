@@ -1,13 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, BarChart3, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface AccountRow {
   accountNumber: string
@@ -147,7 +147,7 @@ export default function BalanceSheetPage() {
 
     return (
       <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
-        {change > 0 ? '+' : ''}{formatCurrency(change, currency)}
+        {change > 0 ? '+' : ''}{displayMoney(change, currency, { symbol: true })}
         {' '}
         <span className="text-xs">({formatVariancePercent(current, comparison)})</span>
       </td>
@@ -217,12 +217,12 @@ export default function BalanceSheetPage() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                        {formatCurrency(row.amount, currency)}
+                        {displayMoney(row.amount, currency, { symbol: true })}
                       </td>
                       {hasComparison && (
                         <>
                           <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                            {formatCurrency(compAmount, currency)}
+                            {displayMoney(compAmount, currency, { symbol: true })}
                           </td>
                           {renderChange(row.amount, compAmount)}
                         </>
@@ -243,10 +243,10 @@ export default function BalanceSheetPage() {
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {formatCurrency(0, currency)}
+                      {displayMoney(0, currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                      {formatCurrency(cr.amount, currency)}
+                      {displayMoney(cr.amount, currency, { symbol: true })}
                     </td>
                     {renderChange(0, cr.amount)}
                   </tr>
@@ -259,12 +259,12 @@ export default function BalanceSheetPage() {
                   Total {title}
                 </td>
                 <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${colorClass}`}>
-                  {formatCurrency(total, currency)}
+                  {displayMoney(total, currency, { symbol: true })}
                 </td>
                 {hasComparison && comparisonTotal !== undefined && (
                   <>
                     <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                      {formatCurrency(comparisonTotal, currency)}
+                      {displayMoney(comparisonTotal, currency, { symbol: true })}
                     </td>
                     {renderChange(total, comparisonTotal)}
                   </>
@@ -449,12 +449,12 @@ export default function BalanceSheetPage() {
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                              {formatCurrency(row.amount, currency)}
+                              {displayMoney(row.amount, currency, { symbol: true })}
                             </td>
                             {hasComparison && (
                               <>
                                 <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                                  {formatCurrency(compAmount, currency)}
+                                  {displayMoney(compAmount, currency, { symbol: true })}
                                 </td>
                                 {renderChange(row.amount, compAmount)}
                               </>
@@ -474,10 +474,10 @@ export default function BalanceSheetPage() {
                               </span>
                             </td>
                             <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                              {formatCurrency(0, currency)}
+                              {displayMoney(0, currency, { symbol: true })}
                             </td>
                             <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                              {formatCurrency(cr.amount, currency)}
+                              {displayMoney(cr.amount, currency, { symbol: true })}
                             </td>
                             {renderChange(0, cr.amount)}
                           </tr>
@@ -499,12 +499,12 @@ export default function BalanceSheetPage() {
                             ? 'text-green-700 dark:text-green-400'
                             : 'text-red-700 dark:text-red-400'
                         }`}>
-                          {formatCurrency(data.netProfit, currency)}
+                          {displayMoney(data.netProfit, currency, { symbol: true })}
                         </td>
                         {hasComparison && data.comparison && (
                           <>
                             <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                              {formatCurrency(data.comparison.netProfit, currency)}
+                              {displayMoney(data.comparison.netProfit, currency, { symbol: true })}
                             </td>
                             {renderChange(data.netProfit, data.comparison.netProfit)}
                           </>
@@ -519,12 +519,12 @@ export default function BalanceSheetPage() {
                       Total Equity (incl. Net Profit)
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-purple-800 dark:text-purple-300">
-                      {formatCurrency(data.totalEquity + data.netProfit, currency)}
+                      {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                     </td>
                     {hasComparison && data.comparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                          {formatCurrency(data.comparison.totalEquity + data.comparison.netProfit, currency)}
+                          {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                         </td>
                         {renderChange(
                           data.totalEquity + data.netProfit,
@@ -545,11 +545,11 @@ export default function BalanceSheetPage() {
                 <span className="font-medium text-gray-700 dark:text-gray-300">Total Assets</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums font-semibold text-gray-900 dark:text-white">
-                    {formatCurrency(data.totalAssets, currency)}
+                    {displayMoney(data.totalAssets, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
-                      vs {formatCurrency(data.comparison.totalAssets, currency)}
+                      vs {displayMoney(data.comparison.totalAssets, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
@@ -559,11 +559,11 @@ export default function BalanceSheetPage() {
                 <span className="font-medium text-gray-700 dark:text-gray-300">Total Liabilities</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totalLiabilities, currency)}
+                    {displayMoney(data.totalLiabilities, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
-                      vs {formatCurrency(data.comparison.totalLiabilities, currency)}
+                      vs {displayMoney(data.comparison.totalLiabilities, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
@@ -572,11 +572,11 @@ export default function BalanceSheetPage() {
                 <span className="font-medium text-gray-700 dark:text-gray-300">Total Equity (incl. Net Profit)</span>
                 <div className="flex items-center gap-4">
                   <span className="font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totalEquity + data.netProfit, currency)}
+                    {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
                     <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
-                      vs {formatCurrency(data.comparison.totalEquity + data.comparison.netProfit, currency)}
+                      vs {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
@@ -588,11 +588,11 @@ export default function BalanceSheetPage() {
                   </span>
                   <div className="flex items-center gap-4">
                     <span className="font-mono tabular-nums font-bold text-gray-900 dark:text-white">
-                      {formatCurrency(data.totalLiabilitiesAndEquity, currency)}
+                      {displayMoney(data.totalLiabilitiesAndEquity, currency, { symbol: true })}
                     </span>
                     {hasComparison && data.comparison && (
                       <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
-                        vs {formatCurrency(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency)}
+                        vs {displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                       </span>
                     )}
                   </div>
@@ -601,7 +601,7 @@ export default function BalanceSheetPage() {
               {Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity) > 0.01 && (
                 <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-sm text-red-600 dark:text-red-400">
                   Warning: Balance sheet does not balance. Difference:{' '}
-                  {formatCurrency(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency)}
+                  {displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true })}
                 </div>
               )}
             </div>

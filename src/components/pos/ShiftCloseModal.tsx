@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
-import { formatCurrency } from '@/lib/utils/currency'
 import { 
   PaymentMethodReconciliationTable, 
   type PaymentMethodBreakdown 
@@ -45,6 +46,7 @@ interface ShiftCloseModalProps {
 }
 
 export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: ShiftCloseModalProps) {
+  const { currency } = useCurrency()
   const [loading, setLoading] = useState(false)
   const [loadingDetails, setLoadingDetails] = useState(true)
   const [shiftDetails, setShiftDetails] = useState<Shift | null>(null)
@@ -202,7 +204,7 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
               <div>
                 <p className="text-gray-500 dark:text-gray-400">Total Sales</p>
                 <p className="font-medium text-green-600 dark:text-green-400">
-                  {formatCurrency(shiftDetails.calculatedTotals?.totalSales || 0)}
+                  {displayMoney(shiftDetails.calculatedTotals?.totalSales || 0, currency)}
                 </p>
               </div>
               <div>
@@ -217,13 +219,13 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500 dark:text-gray-400">Returns</span>
                   <span className="text-red-600 dark:text-red-400">
-                    -{formatCurrency(shiftDetails.calculatedTotals.totalReturns)}
+                    -{displayMoney(shiftDetails.calculatedTotals.totalReturns, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm font-medium mt-1">
                   <span className="dark:text-gray-300">Net Sales</span>
                   <span className="dark:text-white">
-                    {formatCurrency(shiftDetails.calculatedTotals.netSales)}
+                    {displayMoney(shiftDetails.calculatedTotals.netSales, currency)}
                   </span>
                 </div>
               </div>

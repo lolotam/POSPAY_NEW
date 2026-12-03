@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { toast } from '@/components/ui/toast'
@@ -30,6 +32,7 @@ interface ServiceTypeFormModalProps {
 }
 
 export function ServiceTypeFormModal({ isOpen, onClose, onSaved, editServiceType }: ServiceTypeFormModalProps) {
+  const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [groups, setGroups] = useState<ServiceTypeGroup[]>([])
@@ -222,7 +225,7 @@ export function ServiceTypeFormModal({ isOpen, onClose, onSaved, editServiceType
               <label className="block text-sm font-medium mb-1">Default Rate (per hour)</label>
               <input
                 type="number"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 min="0"
                 value={formData.defaultRate}
                 onChange={(e) => setFormData({ ...formData, defaultRate: e.target.value })}

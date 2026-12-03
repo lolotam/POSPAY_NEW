@@ -1,8 +1,10 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { X, Banknote, CreditCard, Building2, Trash2, Clock } from 'lucide-react'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 
 export type PaymentMethod = 'cash' | 'card' | 'bank_transfer'
@@ -76,6 +78,7 @@ export function PaymentModal({
   payments = [],
   onVoidPayment,
 }: PaymentModalProps) {
+  const { currency } = useCurrency()
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [amount, setAmount] = useState('')
   const [reference, setReference] = useState('')
@@ -103,7 +106,7 @@ export function PaymentModal({
   useEffect(() => {
     if (isOpen) {
       setMethod('cash')
-      setAmount((total - paidAmount).toFixed(2))
+      setAmount(moneyText((total - paidAmount), currency))
       setReference('')
       setCreditAmount('')
       setOverpaymentAction('return')
@@ -125,9 +128,9 @@ export function PaymentModal({
 
   function handleUseCredit() {
     const useAmount = Math.min(customerCredit, remainingBalance)
-    setCreditAmount(useAmount.toFixed(2))
+    setCreditAmount(moneyText(useAmount, currency))
     const remaining = remainingBalance - useAmount
-    setAmount(remaining > 0 ? remaining.toFixed(2) : '0')
+    setAmount(remaining > 0 ? moneyText(remaining, currency) : '0')
   }
 
   if (!isOpen) return null
@@ -158,12 +161,12 @@ export function PaymentModal({
             )}
             <div className="flex justify-between text-lg font-bold dark:text-white">
               <span>{paidAmount > 0 ? 'Balance Due:' : 'Total:'}</span>
-              <span>{formatCurrency(remainingBalance)}</span>
+              <span>{displayMoney(remainingBalance, currency)}</span>
             </div>
             {paidAmount > 0 && (
               <div className="flex justify-between text-sm text-gray-500 dark:text-gray-400">
                 <span>Previously paid:</span>
-                <span>{formatCurrency(paidAmount)}</span>
+                <span>{displayMoney(paidAmount, currency)}</span>
               </div>
             )}
           </div>
@@ -193,7 +196,7 @@ export function PaymentModal({
                         </span>
                         <div>
                           <div className={`text-sm font-medium dark:text-white ${payment.voided ? 'line-through' : ''}`}>
-                            {formatCurrency(amt)}
+                            {displayMoney(amt, currency)}
                             {payment.voided && <span className="ml-2 text-red-500 text-xs">(Voided)</span>}
                           </div>
                           <div className="text-xs text-gray-500 dark:text-gray-400">
@@ -227,7 +230,7 @@ export function PaymentModal({
                     Customer Credit Available
                   </div>
                   <div className="text-lg font-bold text-green-700 dark:text-green-400">
-                    {formatCurrency(customerCredit)}
+                    {displayMoney(customerCredit, currency)}
                   </div>
                 </div>
                 <button
@@ -245,7 +248,7 @@ export function PaymentModal({
                   </label>
                   <input
                     type="number"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                     min="0"
                     max={Math.min(customerCredit, remainingBalance)}
                     value={creditAmount}
@@ -288,7 +291,7 @@ export function PaymentModal({
             </label>
             <input
               type="number"
-              step="0.01"
+              step={moneyInputStep(currency)}
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -316,7 +319,7 @@ export function PaymentModal({
           {method === 'cash' && allowOverpayment && overpayment > 0 && (
             <div className="bg-amber-50 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 rounded p-3">
               <p className="text-amber-800 dark:text-amber-300 text-sm font-medium mb-2">
-                Overpayment: {formatCurrency(overpayment)}
+                Overpayment: {displayMoney(overpayment, currency)}
               </p>
               <div className="flex gap-3">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -345,24 +348,24 @@ export function PaymentModal({
           <div className="bg-gray-50 dark:bg-gray-900 rounded p-3 space-y-1">
             <div className="flex justify-between text-sm dark:text-gray-300">
               <span>Payment:</span>
-              <span>{formatCurrency(effectivePayment)}</span>
+              <span>{displayMoney(effectivePayment, currency)}</span>
             </div>
             {effectiveCredit > 0 && (
               <div className="flex justify-between text-sm text-green-600 dark:text-green-400">
                 <span>Credit Used:</span>
-                <span>-{formatCurrency(effectiveCredit)}</span>
+                <span>-{displayMoney(effectiveCredit, currency)}</span>
               </div>
             )}
             {overpayment > 0 && (
               <div className="flex justify-between text-sm text-amber-600 dark:text-amber-400">
                 <span>Change:</span>
-                <span>{formatCurrency(overpayment)}</span>
+                <span>{displayMoney(overpayment, currency)}</span>
               </div>
             )}
             <div className="flex justify-between font-bold pt-1 border-t dark:border-gray-700 dark:text-white">
               <span>{balanceDue > 0 ? 'Remaining Balance:' : 'Fully Paid'}</span>
               <span className={balanceDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}>
-                {balanceDue > 0 ? formatCurrency(balanceDue) : formatCurrency(totalPayment)}
+                {balanceDue > 0 ? displayMoney(balanceDue, currency) : displayMoney(totalPayment, currency)}
               </span>
             </div>
           </div>

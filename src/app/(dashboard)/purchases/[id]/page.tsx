@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -15,7 +16,6 @@ import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { SmartWarningBanner } from '@/components/ai/SmartWarningBanner'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate, formatDateTime } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
@@ -1277,7 +1277,7 @@ export default function PurchaseDetailPage() {
               <div>
                 <div className="text-xs text-gray-500 dark:text-gray-400">Outstanding</div>
                 <div className={`text-sm font-bold ${balance > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                  {formatCurrency(balance)}
+                  {displayMoney(balance, currency)}
                 </div>
               </div>
             </div>
@@ -1574,11 +1574,11 @@ export default function PurchaseDetailPage() {
                                   className="w-24 px-2 py-1 text-right text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                                 />
                               ) : (
-                                <span className="text-sm">{formatCurrency(item.unitPrice)}</span>
+                                <span className="text-sm">{displayMoney(item.unitPrice, currency)}</span>
                               )}
                             </td>
                             <td className="px-3 py-2 text-right">
-                              <span className="text-sm font-medium">{formatCurrency(item.total)}</span>
+                              <span className="text-sm font-medium">{displayMoney(item.total, currency)}</span>
                             </td>
                             {canEdit && (
                               <td className="px-3 py-2">
@@ -1622,22 +1622,22 @@ export default function PurchaseDetailPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">Subtotal</span>
-                    <span className="font-medium">{formatCurrency(totalAmount)}</span>
+                    <span className="font-medium">{displayMoney(totalAmount, currency)}</span>
                   </div>
                   <hr className="border-gray-200 dark:border-gray-700" />
                   <div className="flex justify-between">
                     <span className="font-semibold">Grand Total</span>
-                    <span className="font-bold text-lg">{formatCurrency(parseFloat(purchase.total))}</span>
+                    <span className="font-bold text-lg">{displayMoney(parseFloat(purchase.total), currency)}</span>
                   </div>
                   <hr className="border-gray-200 dark:border-gray-700" />
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">Total Paid</span>
-                    <span className="font-medium text-green-600">{formatCurrency(computedTotalPaid)}</span>
+                    <span className="font-medium text-green-600">{displayMoney(computedTotalPaid, currency)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="font-semibold">Outstanding</span>
                     <span className={`font-bold text-lg ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                      {formatCurrency(balance)}
+                      {displayMoney(balance, currency)}
                     </span>
                   </div>
                 </div>
@@ -1674,7 +1674,7 @@ export default function PurchaseDetailPage() {
                             <td className="px-3 py-2 text-sm">{formatDateTime(payment.paidAt)}</td>
                             <td className="px-3 py-2 text-sm">{paymentMethodLabels[payment.paymentMethod] || payment.paymentMethod}</td>
                             <td className="px-3 py-2 text-sm text-gray-500">{payment.paymentReference || '-'}</td>
-                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{formatCurrency(parseFloat(payment.amount))}</td>
+                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{displayMoney(parseFloat(payment.amount), currency)}</td>
                             <td className="px-3 py-2 text-sm text-gray-500">{payment.createdByName || '-'}</td>
                           </tr>
                         ))}
@@ -1694,7 +1694,7 @@ export default function PurchaseDetailPage() {
                                 {pe.entryNumber}
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{formatCurrency(parseFloat(pe.allocatedAmount))}</td>
+                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</td>
                             <td className="px-3 py-2 text-sm text-gray-500">-</td>
                           </tr>
                         ))}
@@ -1709,7 +1709,7 @@ export default function PurchaseDetailPage() {
                             <td className="px-3 py-2 text-sm text-purple-600 dark:text-purple-400">
                               {je.entryNumber}
                             </td>
-                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{formatCurrency(parseFloat(je.allocatedAmount))}</td>
+                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{displayMoney(parseFloat(je.allocatedAmount), currency)}</td>
                             <td className="px-3 py-2 text-sm text-gray-500">-</td>
                           </tr>
                         ))}

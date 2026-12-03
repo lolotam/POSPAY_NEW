@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import {
   Plus,
   Loader2,
@@ -13,7 +15,6 @@ import { toast } from '@/components/ui/toast'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 import { format } from 'date-fns'
 
 interface PaymentRequest {
@@ -215,7 +216,7 @@ export default function PaymentRequestsPage() {
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{req.emailTo || '-'}</td>
                   <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">
-                    {req.currency} {formatCurrency(Number(req.amount), req.currency)}
+                    {req.currency} {displayMoney(Number(req.amount), req.currency, { symbol: true })}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={req.status} size="sm" />
@@ -290,7 +291,7 @@ export default function PaymentRequestsPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Amount *</label>
-                  <input type="number" step="0.01" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputClass} required />
+                  <input type="number" step={moneyInputStep(currency)} min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputClass} required />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Currency</label>

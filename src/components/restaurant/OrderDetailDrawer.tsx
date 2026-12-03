@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
 import { FormInput } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -97,6 +100,7 @@ export function OrderDetailDrawer({
   onClose,
   onOrderUpdated,
 }: OrderDetailDrawerProps) {
+  const { currency } = useCurrency()
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(false)
   const [menuItems, setMenuItems] = useState<MenuItem[]>([])
@@ -475,7 +479,7 @@ export function OrderDetailDrawer({
                         <div className="flex-1">
                           <p className="font-medium text-gray-900 dark:text-white">{item.itemName}</p>
                           <p className="text-xs text-gray-500">
-                            {parseFloat(item.unitPrice).toFixed(2)} x {item.quantity}
+                            {displayMoney(parseFloat(item.unitPrice), currency)} x {item.quantity}
                           </p>
                           {item.notes && (
                             <p className="text-xs text-gray-400 italic mt-1">{item.notes}</p>
@@ -521,7 +525,7 @@ export function OrderDetailDrawer({
                           </span>
                         )}
                         <span className="font-medium dark:text-white ml-4 w-20 text-right">
-                          {(parseFloat(item.unitPrice) * item.quantity).toFixed(2)}
+                          {displayMoney((parseFloat(item.unitPrice) * item.quantity), currency)}
                         </span>
                       </div>
                     </div>
@@ -587,7 +591,7 @@ export function OrderDetailDrawer({
                           </div>
                           <div className="flex items-center gap-2 ml-2 shrink-0">
                             <span className={`${available ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}>
-                              {parseFloat(item.sellingPrice).toFixed(2)}
+                              {displayMoney(parseFloat(item.sellingPrice), currency)}
                             </span>
                             {addingItem === item.id ? (
                               <Loader2 size={16} className="animate-spin text-blue-600" />
@@ -607,11 +611,11 @@ export function OrderDetailDrawer({
             <div className="border-t dark:border-gray-600 pt-4 space-y-2">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500 dark:text-gray-400">Subtotal</span>
-                <span className="dark:text-white">{parseFloat(order.subtotal).toFixed(2)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(order.subtotal), currency)}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-500 dark:text-gray-400">Tax</span>
-                <span className="dark:text-white">{parseFloat(order.taxAmount).toFixed(2)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(order.taxAmount), currency)}</span>
               </div>
 
               {/* Tip Input */}
@@ -626,7 +630,7 @@ export function OrderDetailDrawer({
                       className="w-24 text-right"
                       inputSize="sm"
                       min={0}
-                      step={0.01}
+                      step={moneyInputStep(currency)}
                     />
                     <button
                       onClick={handleSaveTip}
@@ -641,13 +645,13 @@ export function OrderDetailDrawer({
               {isTerminal && (
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500 dark:text-gray-400">Tip</span>
-                  <span className="dark:text-white">{parseFloat(order.tipAmount).toFixed(2)}</span>
+                  <span className="dark:text-white">{displayMoney(parseFloat(order.tipAmount), currency)}</span>
                 </div>
               )}
 
               <div className="flex justify-between text-lg font-bold border-t dark:border-gray-600 pt-2 mt-2">
                 <span className="dark:text-white">Total</span>
-                <span className="dark:text-white">{parseFloat(order.total).toFixed(2)}</span>
+                <span className="dark:text-white">{displayMoney(parseFloat(order.total), currency)}</span>
               </div>
             </div>
 

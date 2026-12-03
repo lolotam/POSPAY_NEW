@@ -1,6 +1,7 @@
 'use client'
 
 import { CheckCircle, Printer } from 'lucide-react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useTerminology } from '@/hooks/useTerminology'
 import { useCurrency } from '@/hooks/useCurrency'
 
@@ -33,7 +34,7 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
         <div className={`rounded-2xl p-5 mb-6 ${lastSale.isReturn ? 'bg-red-50' : 'bg-gray-50'}`}>
           <p className="text-sm text-gray-500 mb-1">{lastSale.isReturn ? 'Refund Amount' : 'Total'}</p>
           <p className={`text-4xl font-bold ${lastSale.isReturn ? 'text-red-600' : 'text-gray-900'}`}>
-            {currencyCode} {lastSale.total.toFixed(2)}
+            {currencyCode} {displayMoney(lastSale.total, currencyCode)}
           </p>
         </div>
         <div className="space-y-3">

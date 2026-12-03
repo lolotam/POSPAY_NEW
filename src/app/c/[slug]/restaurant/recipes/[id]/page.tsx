@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -13,7 +15,6 @@ import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-import { formatCurrency } from '@/lib/utils/currency'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
@@ -477,7 +478,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               Total Recipe Cost
             </div>
             <div className="text-lg font-semibold text-gray-900 dark:text-white">
-              {formatCurrency(totalRecipeCost, currency)}
+              {displayMoney(totalRecipeCost, currency, { symbol: true })}
             </div>
           </div>
 
@@ -503,7 +504,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             </div>
             {menuItemPrice !== null && (
               <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Menu price: {formatCurrency(menuItemPrice, currency)}
+                Menu price: {displayMoney(menuItemPrice, currency, { symbol: true })}
               </div>
             )}
           </div>
@@ -589,10 +590,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                           {parseFloat(ingredient.wastePercent).toFixed(1)}%
                         </td>
                         <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 text-right">
-                          {formatCurrency(ingredient.costPerUnit, currency)}
+                          {displayMoney(ingredient.costPerUnit, currency, { symbol: true })}
                         </td>
                         <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white text-right">
-                          {formatCurrency(ingredient.totalCost, currency)}
+                          {displayMoney(ingredient.totalCost, currency, { symbol: true })}
                         </td>
                         <td className="px-4 py-2.5 text-right">
                           <button
@@ -616,7 +617,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                         Total Recipe Cost
                       </td>
                       <td className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white text-right">
-                        {formatCurrency(totalRecipeCost, currency)}
+                        {displayMoney(totalRecipeCost, currency, { symbol: true })}
                       </td>
                       <td></td>
                     </tr>
@@ -791,7 +792,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     <span className="text-gray-900 dark:text-white">{item.label}</span>
                     {item.data?.costPrice && (
                       <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                        Cost: {formatCurrency(item.data.costPrice, currency)}
+                        Cost: {displayMoney(item.data.costPrice, currency, { symbol: true })}
                       </span>
                     )}
                   </button>
@@ -851,10 +852,10 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               <FormInput
                 type="number"
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={ingredientForm.costPerUnit}
                 onChange={(e) => setIngredientForm(prev => ({ ...prev, costPerUnit: e.target.value }))}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
                 leftIcon={<DollarSign size={14} />}
               />
             </div>
@@ -865,17 +866,15 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             <div className="bg-gray-50 dark:bg-gray-900 rounded-md p-3 text-sm">
               <div className="flex justify-between text-gray-600 dark:text-gray-400">
                 <span>Base cost:</span>
-                <span>{formatCurrency(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency)}</span>
+                <span>{displayMoney(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency, { symbol: true })}</span>
               </div>
               {parseFloat(ingredientForm.wastePercent) > 0 && (
                 <div className="flex justify-between text-gray-600 dark:text-gray-400 mt-1">
                   <span>With waste ({ingredientForm.wastePercent}%):</span>
                   <span className="font-medium text-gray-900 dark:text-white">
-                    {formatCurrency(
-                      (parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
+                    {displayMoney((parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
                       (1 - parseFloat(ingredientForm.wastePercent) / 100),
-                      currency
-                    )}
+                      currency, { symbol: true })}
                   </span>
                 </div>
               )}

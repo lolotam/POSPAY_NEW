@@ -1,11 +1,11 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTriangle, Printer, ChevronDown, ChevronRight } from 'lucide-react'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface ReconciliationItem {
   paymentMethod: string
@@ -141,7 +141,7 @@ export default function DailySummaryPage() {
                 <DollarSign size={14} /> Total Sales
               </div>
               <p className="text-xl font-bold text-gray-900 dark:text-white">
-                {formatCurrency(summary.totalSales, currency)}
+                {displayMoney(summary.totalSales, currency, { symbol: true })}
               </p>
             </div>
             <div className="bg-white dark:bg-gray-800 border rounded p-4">
@@ -149,7 +149,7 @@ export default function DailySummaryPage() {
                 <TrendingDown size={14} /> Returns
               </div>
               <p className="text-xl font-bold text-red-600">
-                {formatCurrency(summary.totalReturns, currency)}
+                {displayMoney(summary.totalReturns, currency, { symbol: true })}
               </p>
             </div>
             <div className="bg-white dark:bg-gray-800 border rounded p-4">
@@ -157,7 +157,7 @@ export default function DailySummaryPage() {
                 <TrendingUp size={14} /> Net Sales
               </div>
               <p className="text-xl font-bold text-green-600">
-                {formatCurrency(summary.netSales, currency)}
+                {displayMoney(summary.netSales, currency, { symbol: true })}
               </p>
             </div>
             <div className="bg-white dark:bg-gray-800 border rounded p-4">
@@ -176,7 +176,7 @@ export default function DailySummaryPage() {
                 summary.totalVariance === 0 ? 'text-gray-900 dark:text-white' :
                 summary.totalVariance > 0 ? 'text-green-600' : 'text-red-600'
               }`}>
-                {summary.totalVariance >= 0 ? '+' : ''}{formatCurrency(summary.totalVariance, currency)}
+                {summary.totalVariance >= 0 ? '+' : ''}{displayMoney(summary.totalVariance, currency, { symbol: true })}
               </p>
             </div>
           </div>
@@ -206,19 +206,19 @@ export default function DailySummaryPage() {
                         {PAYMENT_METHOD_LABELS[pm.paymentMethod] || pm.paymentMethod}
                       </td>
                       <td className="p-3 text-right text-gray-600 dark:text-gray-400">
-                        {formatCurrency(pm.openingAmount, currency)}
+                        {displayMoney(pm.openingAmount, currency, { symbol: true })}
                       </td>
                       <td className="p-3 text-right text-gray-600 dark:text-gray-400">
-                        {formatCurrency(pm.expectedAmount, currency)}
+                        {displayMoney(pm.expectedAmount, currency, { symbol: true })}
                       </td>
                       <td className="p-3 text-right text-gray-900 dark:text-white font-medium">
-                        {formatCurrency(pm.actualAmount, currency)}
+                        {displayMoney(pm.actualAmount, currency, { symbol: true })}
                       </td>
                       <td className={`p-3 text-right font-medium ${
                         pm.variance === 0 ? 'text-gray-600 dark:text-gray-400' :
                         pm.variance > 0 ? 'text-green-600' : 'text-red-600'
                       }`}>
-                        {pm.variance >= 0 ? '+' : ''}{formatCurrency(pm.variance, currency)}
+                        {pm.variance >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true })}
                       </td>
                     </tr>
                   ))}
@@ -277,7 +277,7 @@ export default function DailySummaryPage() {
                       <div className="flex items-center gap-6 text-sm">
                         <div className="text-right">
                           <div className="text-gray-500 text-xs">Net Sales</div>
-                          <div className="font-medium text-gray-900 dark:text-white">{formatCurrency(shift.netSales, currency)}</div>
+                          <div className="font-medium text-gray-900 dark:text-white">{displayMoney(shift.netSales, currency, { symbol: true })}</div>
                         </div>
                         <div className="text-right">
                           <div className="text-gray-500 text-xs">Txns</div>
@@ -289,7 +289,7 @@ export default function DailySummaryPage() {
                             shiftVariance === 0 ? 'text-gray-600' :
                             shiftVariance > 0 ? 'text-green-600' : 'text-red-600'
                           }`}>
-                            {shiftVariance >= 0 ? '+' : ''}{formatCurrency(shiftVariance, currency)}
+                            {shiftVariance >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true })}
                           </div>
                         </div>
                       </div>
@@ -314,14 +314,14 @@ export default function DailySummaryPage() {
                                 <td className="py-2 text-gray-900 dark:text-white">
                                   {PAYMENT_METHOD_LABELS[rec.paymentMethod] || rec.paymentMethod}
                                 </td>
-                                <td className="py-2 text-right text-gray-500">{formatCurrency(rec.openingAmount, currency)}</td>
-                                <td className="py-2 text-right text-gray-500">{formatCurrency(rec.expectedAmount, currency)}</td>
-                                <td className="py-2 text-right text-gray-900 dark:text-white">{formatCurrency(rec.actualAmount, currency)}</td>
+                                <td className="py-2 text-right text-gray-500">{displayMoney(rec.openingAmount, currency, { symbol: true })}</td>
+                                <td className="py-2 text-right text-gray-500">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>
+                                <td className="py-2 text-right text-gray-900 dark:text-white">{displayMoney(rec.actualAmount, currency, { symbol: true })}</td>
                                 <td className={`py-2 text-right font-medium ${
                                   rec.variance === 0 ? 'text-gray-500' :
                                   rec.variance > 0 ? 'text-green-600' : 'text-red-600'
                                 }`}>
-                                  {rec.variance >= 0 ? '+' : ''}{formatCurrency(rec.variance, currency)}
+                                  {rec.variance >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true })}
                                 </td>
                               </tr>
                             ))}

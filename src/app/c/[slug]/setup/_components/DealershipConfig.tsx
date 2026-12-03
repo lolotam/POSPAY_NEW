@@ -1,6 +1,7 @@
 'use client'
 
 import { dealershipCategories, autoServiceGroups } from '@/lib/setup/seed-data'
+import { moneyInputStep } from '@/lib/money'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
 import { useState, useEffect } from 'react'
@@ -261,7 +262,7 @@ export function DealershipConfig({ data, onChange, currency, suggestions, sugges
               <FormInput
                 type="number"
                 min="0"
-                step="0.01"
+                step={currency ? moneyInputStep(currency) : '0.01'}
                 value={data.defaultLaborRate || 50}
                 onChange={(e) => onChange({ defaultLaborRate: parseFloat(e.target.value) || 0 })}
                 className="w-40"

@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import type { LabelElement as LabelElementType, LabelItemData, TextElement } from '@/lib/labels/types'
 import { renderBarcodeDataUrl, getBarcodeFallbackData, validateBarcodeData } from '@/lib/labels/barcode-renderer'
 import { encodePriceCode, calculateAutoFitFontSize } from '@/lib/labels/label-renderer'
@@ -37,17 +39,17 @@ const SAMPLE_DATA: Record<string, string> = {
   'custom': 'Custom Text',
 }
 
-function resolveValue(element: { dataField: string; customValue?: string }, item?: LabelItemData | null, codeWord?: string): string {
+function resolveValue(element: { dataField: string; customValue?: string }, item: LabelItemData | null | undefined, codeWord: string | undefined, currency: string): string {
   if (element.dataField === 'custom') return element.customValue || 'Custom Text'
 
   if (item) {
     if (element.dataField === 'item.priceCode') {
       const cost = parseFloat(item.costPrice)
-      return codeWord?.length === 10 ? encodePriceCode(cost, codeWord) : cost.toFixed(2)
+      return codeWord?.length === 10 ? encodePriceCode(cost, codeWord, currency) : displayMoney(cost, currency)
     }
     if (element.dataField === 'item.discountCode') {
       const selling = parseFloat(item.sellingPrice)
-      return codeWord?.length === 10 ? encodePriceCode(selling, codeWord) : selling.toFixed(2)
+      return codeWord?.length === 10 ? encodePriceCode(selling, codeWord, currency) : displayMoney(selling, currency)
     }
     const fieldMap: Record<string, string | null> = {
       'item.name': item.name,
@@ -68,10 +70,10 @@ function resolveValue(element: { dataField: string; customValue?: string }, item
 
   // Designer mode (no item) — use sample data with price code encoding
   if (element.dataField === 'item.priceCode') {
-    return codeWord?.length === 10 ? encodePriceCode(5.50, codeWord) : SAMPLE_DATA['item.priceCode'] || ''
+    return codeWord?.length === 10 ? encodePriceCode(5.50, codeWord, currency) : SAMPLE_DATA['item.priceCode'] || ''
   }
   if (element.dataField === 'item.discountCode') {
-    return codeWord?.length === 10 ? encodePriceCode(9.99, codeWord) : SAMPLE_DATA['item.discountCode'] || ''
+    return codeWord?.length === 10 ? encodePriceCode(9.99, codeWord, currency) : SAMPLE_DATA['item.discountCode'] || ''
   }
   return SAMPLE_DATA[element.dataField] || ''
 }
@@ -89,6 +91,7 @@ const HANDLE_POSITIONS: { handle: ResizeHandle; x: string; y: string; cursor: st
 ]
 
 export function LabelElementComponent({ element, zoom, selected, onSelect, onDragStart, onResizeStart, codeWord }: LabelElementProps) {
+  const { currency } = useCurrency()
   const mmToPx = (mm: number) => mm * (96 / 25.4) * zoom
 
   const style: React.CSSProperties = {
@@ -114,8 +117,8 @@ export function LabelElementComponent({ element, zoom, selected, onSelect, onDra
         onDragStart(e)
       }}
     >
-      {element.type === 'barcode' && <BarcodePreview element={element} />}
-      {element.type === 'text' && <TextPreview element={element} zoom={zoom} codeWord={codeWord} />}
+      {element.type === 'barcode' && <BarcodePreview element={element} currency={currency} />}
+      {element.type === 'text' && <TextPreview element={element} zoom={zoom} codeWord={codeWord} currency={currency} />}
       {element.type === 'image' && <ImagePreview element={element} />}
       {element.type === 'shape' && <ShapePreview element={element} />}
 
@@ -149,9 +152,9 @@ export function LabelElementComponent({ element, zoom, selected, onSelect, onDra
   )
 }
 
-function BarcodePreview({ element }: { element: LabelElementType & { type: 'barcode' } }) {
+function BarcodePreview({ element, currency }: { element: LabelElementType & { type: 'barcode' }; currency: string }) {
   const [dataUrl, setDataUrl] = useState<string>('')
-  const rawData = resolveValue(element)
+  const rawData = resolveValue(element, undefined, undefined, currency)
   // Use format-appropriate fallback when data is empty or incompatible with
   // the selected format (e.g. 13-digit EAN-13 sample won't work for UPC-A)
   const data = (rawData && !validateBarcodeData(element.format, rawData))
@@ -174,9 +177,9 @@ function BarcodePreview({ element }: { element: LabelElementType & { type: 'barc
   )
 }
 
-function TextPreview({ element, zoom, codeWord }: { element: LabelElementType & { type: 'text' }; zoom: number; codeWord?: string }) {
+function TextPreview({ element, zoom, codeWord, currency }: { element: LabelElementType & { type: 'text' }; zoom: number; codeWord: string | undefined; currency: string }) {
   const textEl = element as TextElement
-  let text = resolveValue(textEl, undefined, codeWord)
+  let text = resolveValue(textEl, undefined, codeWord, currency)
   if (element.prefix) text = element.prefix + text
   if (element.suffix) text = text + element.suffix
 

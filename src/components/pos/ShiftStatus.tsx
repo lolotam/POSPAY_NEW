@@ -1,7 +1,8 @@
 'use client'
 
 import { Clock, Play, X, ChevronDown, ChevronUp, Store } from 'lucide-react'
-import { formatCurrency } from '@/lib/utils/currency'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useState } from 'react'
 
 interface Shift {
@@ -38,6 +39,7 @@ interface ShiftStatusProps {
 }
 
 export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, compact = false }: ShiftStatusProps) {
+  const { currency } = useCurrency()
   const [expanded, setExpanded] = useState(false)
 
   // No shift required view
@@ -97,7 +99,7 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
           {shift?.calculatedTotals && (
             <div className="text-right mr-2">
               <div className="text-sm font-medium text-green-600 dark:text-green-400">
-                {formatCurrency(shift.calculatedTotals.netSales)}
+                {displayMoney(shift.calculatedTotals.netSales, currency)}
               </div>
               <div className="text-xs text-gray-500 dark:text-gray-400">
                 {shift.calculatedTotals.totalTransactions} sales
@@ -138,19 +140,19 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
                 <div>
                   <p className="text-xs text-gray-500 dark:text-gray-400">Sales</p>
                   <p className="font-medium text-green-600 dark:text-green-400">
-                    {formatCurrency(shift.calculatedTotals.totalSales)}
+                    {displayMoney(shift.calculatedTotals.totalSales, currency)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 dark:text-gray-400">Returns</p>
                   <p className="font-medium text-red-600 dark:text-red-400">
-                    {formatCurrency(shift.calculatedTotals.totalReturns)}
+                    {displayMoney(shift.calculatedTotals.totalReturns, currency)}
                   </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 dark:text-gray-400">Net</p>
                   <p className="font-medium dark:text-white">
-                    {formatCurrency(shift.calculatedTotals.netSales)}
+                    {displayMoney(shift.calculatedTotals.netSales, currency)}
                   </p>
                 </div>
               </div>
@@ -167,7 +169,7 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
                       {balance.paymentMethod.replace('_', ' ')}
                     </span>
                     <span className="font-medium dark:text-white">
-                      {formatCurrency(parseFloat(balance.openingAmount))}
+                      {displayMoney(parseFloat(balance.openingAmount), currency)}
                     </span>
                   </div>
                 ))}

@@ -1,6 +1,8 @@
 'use client'
 
-import { formatCurrency } from '@/lib/utils/currency'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
 import { DollarSign, CreditCard, Banknote } from 'lucide-react'
 
 export interface PaymentMethodBreakdown {
@@ -58,6 +60,7 @@ export function PaymentMethodReconciliationTable({
   onActualAmountChange,
   readOnly = false,
 }: PaymentMethodReconciliationTableProps) {
+  const { currency } = useCurrency()
   // Collect all payment methods from any source (openingBalances, salesByMethod, expectedAmounts)
   const allMethods = Array.from(new Set([
     ...Object.keys(breakdown.openingBalances || {}),
@@ -132,18 +135,18 @@ export function PaymentMethodReconciliationTable({
                   </div>
                 </td>
                 <td className="p-3 text-right text-sm dark:text-gray-300">
-                  {formatCurrency(row.openingBalance)}
+                  {displayMoney(row.openingBalance, currency)}
                 </td>
                 <td className="p-3 text-right text-sm dark:text-gray-300">
-                  {formatCurrency(row.netSales)}
+                  {displayMoney(row.netSales, currency)}
                 </td>
                 <td className="p-3 text-right text-sm font-medium dark:text-white">
-                  {formatCurrency(row.expectedAmount)}
+                  {displayMoney(row.expectedAmount, currency)}
                 </td>
                 <td className="p-3 text-right">
                   {readOnly ? (
                     <div className="text-sm font-medium dark:text-white">
-                      {formatCurrency(row.actualAmount)}
+                      {displayMoney(row.actualAmount, currency)}
                     </div>
                   ) : (
                     <div className="relative">
@@ -160,9 +163,9 @@ export function PaymentMethodReconciliationTable({
                           )
                         }
                         className="w-32 pl-6 pr-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-                        placeholder="0.00"
+                        placeholder={moneyText(0, currency)}
                         min="0"
-                        step="0.01"
+                        step={moneyInputStep(currency)}
                       />
                     </div>
                   )}
@@ -178,7 +181,7 @@ export function PaymentMethodReconciliationTable({
                     }`}
                   >
                     {row.variance > 0 ? '+' : ''}
-                    {formatCurrency(row.variance)}
+                    {displayMoney(row.variance, currency)}
                   </div>
                 </td>
               </tr>
@@ -188,16 +191,16 @@ export function PaymentMethodReconciliationTable({
             <tr>
               <td className="p-3 text-sm font-medium dark:text-gray-300">Total</td>
               <td className="p-3 text-right text-sm font-medium dark:text-white">
-                {formatCurrency(totals.openingBalance)}
+                {displayMoney(totals.openingBalance, currency)}
               </td>
               <td className="p-3 text-right text-sm font-medium dark:text-white">
-                {formatCurrency(totals.netSales)}
+                {displayMoney(totals.netSales, currency)}
               </td>
               <td className="p-3 text-right text-sm font-medium dark:text-white">
-                {formatCurrency(totals.expectedAmount)}
+                {displayMoney(totals.expectedAmount, currency)}
               </td>
               <td className="p-3 text-right text-sm font-medium dark:text-white">
-                {formatCurrency(totals.actualAmount)}
+                {displayMoney(totals.actualAmount, currency)}
               </td>
               <td className="p-3 text-right">
                 <div
@@ -210,7 +213,7 @@ export function PaymentMethodReconciliationTable({
                   }`}
                 >
                   {totals.variance > 0 ? '+' : ''}
-                  {formatCurrency(totals.variance)}
+                  {displayMoney(totals.variance, currency)}
                 </div>
               </td>
             </tr>
@@ -223,13 +226,13 @@ export function PaymentMethodReconciliationTable({
         <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-4">
           <div className="text-sm text-blue-600 dark:text-blue-400 mb-1">Opening Balance</div>
           <div className="text-xl font-bold dark:text-white">
-            {formatCurrency(totals.openingBalance)}
+            {displayMoney(totals.openingBalance, currency)}
           </div>
         </div>
         <div className="bg-green-50 dark:bg-green-900/20 rounded p-4">
           <div className="text-sm text-green-600 dark:text-green-400 mb-1">Net Sales</div>
           <div className="text-xl font-bold dark:text-white">
-            {formatCurrency(totals.netSales)}
+            {displayMoney(totals.netSales, currency)}
           </div>
         </div>
         <div className={`p-4 rounded ${
@@ -248,7 +251,7 @@ export function PaymentMethodReconciliationTable({
               : 'text-red-600 dark:text-red-400'
           }`}>
             {totals.variance > 0 ? '+' : ''}
-            {formatCurrency(totals.variance)}
+            {displayMoney(totals.variance, currency)}
           </div>
           {Math.abs(totals.variance) > 0.01 && (
             <div className="text-xs mt-1 text-gray-600 dark:text-gray-400">

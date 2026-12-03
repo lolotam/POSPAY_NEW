@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -13,7 +15,6 @@ import { CancellationReasonModal, ItemModal, CreateSalesInvoiceModal, CustomerFo
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
@@ -1128,14 +1129,14 @@ export default function SalesOrderDetailPage() {
                               onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
                               className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                               min="0"
-                              step="0.01"
+                              step={moneyInputStep(currency)}
                             />
                           ) : (
-                            <span>{formatCurrency(item.unitPrice)}</span>
+                            <span>{displayMoney(item.unitPrice, currency)}</span>
                           )}
                         </td>
                         <td className="px-4 py-2 text-right font-medium">
-                          {formatCurrency(item.total)}
+                          {displayMoney(item.total, currency)}
                         </td>
                         {isDraft && (
                           <td className="px-4 py-2 text-center">
@@ -1174,7 +1175,7 @@ export default function SalesOrderDetailPage() {
                       </div>
                       <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
                         <span>Grand Total</span>
-                        <span>{formatCurrency(totalAmount)}</span>
+                        <span>{displayMoney(totalAmount, currency)}</span>
                       </div>
                     </div>
                   </div>
@@ -1211,7 +1212,7 @@ export default function SalesOrderDetailPage() {
                             invoice.status === 'void' ? 'bg-gray-100 text-gray-600' :
                             'bg-yellow-100 text-yellow-700'
                           }`}>{invoice.status}</span>
-                          <span className="text-sm font-medium">{formatCurrency(parseFloat(invoice.total))}</span>
+                          <span className="text-sm font-medium">{displayMoney(parseFloat(invoice.total), currency)}</span>
                           {invoice.status === 'pending' && (
                             <Link
                               href={tenantSlug ? `/c/${tenantSlug}/sales/${invoice.id}` : `/sales/${invoice.id}`}
@@ -1296,7 +1297,7 @@ export default function SalesOrderDetailPage() {
             <hr className="border-gray-200 dark:border-gray-700" />
             <div className="flex justify-between text-sm font-semibold">
               <span className="text-gray-900 dark:text-white">Total</span>
-              <span className="text-gray-900 dark:text-white">{formatCurrency(parseFloat(order.total))}</span>
+              <span className="text-gray-900 dark:text-white">{displayMoney(parseFloat(order.total), currency)}</span>
             </div>
           </div>
         </div>

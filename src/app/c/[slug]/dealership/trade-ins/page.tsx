@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import { TradeInFormModal } from '@/components/modals/TradeInFormModal'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -43,6 +45,7 @@ const statusLabels: Record<string, string> = {
 }
 
 export default function TradeInsPage() {
+  const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   // Modal states
@@ -196,10 +199,10 @@ export default function TradeInsPage() {
                     <span className="capitalize text-gray-700 dark:text-gray-300">{ti.condition}</span>
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
-                    {ti.appraisalValue ? parseFloat(ti.appraisalValue).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {ti.appraisalValue ? displayMoney(parseFloat(ti.appraisalValue), currency) : '-'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-green-600 dark:text-green-400">
-                    {ti.tradeInAllowance ? parseFloat(ti.tradeInAllowance).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {ti.tradeInAllowance ? displayMoney(parseFloat(ti.tradeInAllowance), currency) : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[ti.status] || 'bg-gray-100 text-gray-700'}`}>

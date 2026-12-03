@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useMemo, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import {
   Loader2,
   ArrowRightLeft,
@@ -14,7 +16,6 @@ import {
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 import { format } from 'date-fns'
 import { AsyncCreatableSelect, type AsyncSelectOption } from '@/components/ui/async-creatable-select'
 
@@ -99,7 +100,7 @@ export default function PaymentReconciliationPage() {
       const payRemaining = getPaymentRemaining(selectedPayment)
       const invRemaining = getInvoiceRemaining(selectedInvoice)
       const defaultAmount = Math.min(payRemaining, invRemaining)
-      setManualAmount(defaultAmount > 0 ? defaultAmount.toFixed(2) : '')
+      setManualAmount(defaultAmount > 0 ? moneyText(defaultAmount, currency) : '')
     } else {
       setManualAmount('')
     }
@@ -115,11 +116,11 @@ export default function PaymentReconciliationPage() {
     const payRemaining = getPaymentRemaining(selectedPayment)
     const invRemaining = getInvoiceRemaining(selectedInvoice)
     if (amount > payRemaining + 0.005) {
-      toast.error(`Amount exceeds payment remaining (${formatCurrency(payRemaining, currency)})`)
+      toast.error(`Amount exceeds payment remaining (${displayMoney(payRemaining, currency, { symbol: true })})`)
       return
     }
     if (amount > invRemaining + 0.005) {
-      toast.error(`Amount exceeds invoice outstanding (${formatCurrency(invRemaining, currency)})`)
+      toast.error(`Amount exceeds invoice outstanding (${displayMoney(invRemaining, currency, { symbol: true })})`)
       return
     }
 
@@ -337,14 +338,14 @@ export default function PaymentReconciliationPage() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400">{format(new Date(p.postingDate), 'MMM dd')}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(Number(p.paidAmount), currency)}</td>
+                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(p.paidAmount), currency, { symbol: true })}</td>
                           <td className="px-3 py-2 text-sm text-right font-medium">
                             {isFullyAllocated ? (
                               <span className="text-green-600 dark:text-green-400">Allocated</span>
                             ) : remaining < Number(p.unallocatedAmount) ? (
-                              <span className="text-amber-600 dark:text-amber-400">{formatCurrency(remaining, currency)}</span>
+                              <span className="text-amber-600 dark:text-amber-400">{displayMoney(remaining, currency, { symbol: true })}</span>
                             ) : (
-                              <span className="text-amber-600 dark:text-amber-400">{formatCurrency(Number(p.unallocatedAmount), currency)}</span>
+                              <span className="text-amber-600 dark:text-amber-400">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true })}</span>
                             )}
                           </td>
                         </tr>
@@ -407,14 +408,14 @@ export default function PaymentReconciliationPage() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400">{format(new Date(inv.postingDate), 'MMM dd')}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(inv.totalAmount, currency)}</td>
+                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(inv.totalAmount, currency, { symbol: true })}</td>
                           <td className="px-3 py-2 text-sm text-right font-medium">
                             {isFullyAllocated ? (
                               <span className="text-green-600 dark:text-green-400">Allocated</span>
                             ) : remaining < Math.abs(inv.outstandingAmount) ? (
-                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{formatCurrency(remaining, currency)}</span>
+                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{displayMoney(remaining, currency, { symbol: true })}</span>
                             ) : (
-                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{formatCurrency(Math.abs(inv.outstandingAmount), currency)}</span>
+                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true })}</span>
                             )}
                           </td>
                         </tr>
@@ -433,18 +434,18 @@ export default function PaymentReconciliationPage() {
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-medium text-blue-700 dark:text-blue-300">{selectedPayment.entryNumber}</span>
-                <span className="text-blue-500 dark:text-blue-400">({formatCurrency(getPaymentRemaining(selectedPayment), currency)} remaining)</span>
+                <span className="text-blue-500 dark:text-blue-400">({displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true })} remaining)</span>
               </div>
               <ArrowRight size={14} className="text-blue-400 shrink-0" />
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-medium text-blue-700 dark:text-blue-300">{selectedInvoice.referenceNumber}</span>
-                <span className="text-blue-500 dark:text-blue-400">({formatCurrency(getInvoiceRemaining(selectedInvoice), currency)} remaining)</span>
+                <span className="text-blue-500 dark:text-blue-400">({displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true })} remaining)</span>
               </div>
               <div className="flex items-center gap-2 ml-auto">
                 <span className="text-xs text-gray-500 dark:text-gray-400">Amount:</span>
                 <input
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   min="0"
                   value={manualAmount}
                   onChange={(e) => setManualAmount(e.target.value)}
@@ -532,7 +533,7 @@ export default function PaymentReconciliationPage() {
                           </td>
                           <td className="px-4 py-2 text-sm text-gray-900 dark:text-white">{alloc.referenceNumber}</td>
                           <td className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 capitalize">{alloc.referenceType === 'journal_entry' ? 'Journal Entry' : alloc.referenceType}</td>
-                          <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{formatCurrency(alloc.allocatedAmount, currency)}</td>
+                          <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(alloc.allocatedAmount, currency, { symbol: true })}</td>
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleRemoveAllocation(i)}
@@ -547,7 +548,7 @@ export default function PaymentReconciliationPage() {
                     })}
                     <tr className="bg-gray-50 dark:bg-gray-900">
                       <td colSpan={3} className="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 text-right">Total Allocated:</td>
-                      <td className="px-4 py-2 text-sm text-right font-semibold text-gray-900 dark:text-white">{formatCurrency(totalAllocated, currency)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-semibold text-gray-900 dark:text-white">{displayMoney(totalAllocated, currency, { symbol: true })}</td>
                       <td></td>
                     </tr>
                   </tbody>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, Plus, FileText, Loader2 } from 'lucide-react'
@@ -9,7 +10,6 @@ import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface Quotation {
   id: string
@@ -227,7 +227,7 @@ export default function SupplierQuotationsPage() {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{q.validUntil ? formatDate(q.validUntil) : '-'}</td>
                       <td className="px-4 py-3 text-center text-muted-foreground">{q.deliveryDays ? `${q.deliveryDays} days` : '-'}</td>
-                      <td className="px-4 py-3 text-right font-medium">{formatCurrency(parseFloat(q.total), currency)}</td>
+                      <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(q.total), currency, { symbol: true })}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(q.createdAt)}</td>
                     </tr>
                   )

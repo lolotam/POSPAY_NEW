@@ -7,6 +7,7 @@
  */
 
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { displayMoney } from '@/lib/utils/money-values'
 
 export interface SmartWarning {
   id: string
@@ -516,5 +517,5 @@ export function validatePaymentWarnings(data: {
 // ─── Helpers ────────────────────────────────────────────────────
 
 function formatAmount(amount: number, currency: string): string {
-  return `${currency} ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  return displayMoney(amount, currency, { symbol: 'code' })
 }

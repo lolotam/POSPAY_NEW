@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Search, Calendar, CreditCard } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
@@ -207,15 +208,15 @@ export default function LayawaysPage() {
                     {layaway.customerName || 'Unknown Customer'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium dark:text-white">
-                    {currencyCode} {parseFloat(layaway.total).toFixed(2)}
+                    {currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}
                   </td>
                   <td className="px-4 py-3 text-right text-green-600 dark:text-green-400">
-                    {currencyCode} {parseFloat(layaway.paidAmount).toFixed(2)}
+                    {currencyCode} {displayMoney(parseFloat(layaway.paidAmount), currencyCode)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {parseFloat(layaway.balanceDue) > 0 ? (
                       <span className="text-orange-600 dark:text-orange-400 font-medium">
-                        {currencyCode} {parseFloat(layaway.balanceDue).toFixed(2)}
+                        {currencyCode} {displayMoney(parseFloat(layaway.balanceDue), currencyCode)}
                       </span>
                     ) : (
                       <span className="text-gray-400">-</span>

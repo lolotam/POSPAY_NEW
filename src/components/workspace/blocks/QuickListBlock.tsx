@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import type { QuickListBlock as QuickListBlockType, QuickListData } from '@/lib/workspace/types'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney } from '@/lib/utils/money-values'
 
 interface QuickListBlockProps {
   block: QuickListBlockType
@@ -11,7 +13,7 @@ interface QuickListBlockProps {
   refreshKey?: number
 }
 
-function formatValue(value: unknown, type?: string): string {
+function formatValue(value: unknown, type: string | undefined, currency: string): string {
   if (value === null || value === undefined) return '-'
 
   // Guard against objects being rendered directly
@@ -21,7 +23,7 @@ function formatValue(value: unknown, type?: string): string {
 
   if (type === 'currency') {
     const num = Number(value)
-    return isNaN(num) ? String(value) : num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return isNaN(num) ? String(value) : displayMoney(num, currency)
   }
 
   if (type === 'date') {
@@ -58,6 +60,7 @@ const statusColors: Record<string, string> = {
 }
 
 export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockProps) {
+  const { currency } = useCurrency()
   const { title, listKey, limit = 5, href } = block.data
   const [data, setData] = useState<QuickListData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -141,14 +144,14 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                         return (
                           <td key={col.key} className="px-4 py-2.5">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${colorClass}`}>
-                              {formatValue(val, col.type)}
+                              {formatValue(val, col.type, currency)}
                             </span>
                           </td>
                         )
                       }
                       return (
                         <td key={col.key} className="px-4 py-2.5 text-gray-700 dark:text-gray-300 truncate max-w-[200px]">
-                          {formatValue(val, col.type)}
+                          {formatValue(val, col.type, currency)}
                         </td>
                       )
                     })}

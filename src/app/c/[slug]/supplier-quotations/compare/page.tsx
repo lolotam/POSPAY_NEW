@@ -1,11 +1,11 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Home, ChevronRight, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface QuotationHeader {
   id: string
@@ -125,10 +125,10 @@ export default function QuotationComparePage() {
                       return (
                         <td key={q.id} className="px-4 py-3 text-center">
                           <span className={`font-medium ${isBest ? 'text-green-600 dark:text-green-400' : 'text-foreground'}`}>
-                            {formatCurrency(parseFloat(data.unitPrice), currency)}
+                            {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true })}
                           </span>
                           <div className="text-xs text-muted-foreground">
-                            x {parseFloat(data.quantity)} = {formatCurrency(parseFloat(data.total), currency)}
+                            x {parseFloat(data.quantity)} = {displayMoney(parseFloat(data.total), currency, { symbol: true })}
                           </div>
                           {isBest && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 mt-1">
@@ -151,7 +151,7 @@ export default function QuotationComparePage() {
                     return (
                       <td key={q.id} className="px-4 py-3 text-center">
                         <span className={`text-lg font-bold ${isBestTotal ? 'text-green-600 dark:text-green-400' : 'text-foreground'}`}>
-                          {formatCurrency(parseFloat(q.total), currency)}
+                          {displayMoney(parseFloat(q.total), currency, { symbol: true })}
                         </span>
                         {isBestTotal && quotations.length > 1 && (
                           <div className="text-xs text-green-600 dark:text-green-400 mt-1">Lowest Total</div>

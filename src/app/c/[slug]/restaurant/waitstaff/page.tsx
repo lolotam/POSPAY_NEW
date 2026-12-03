@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import {
@@ -68,6 +70,7 @@ const orderStatusColors: Record<string, string> = {
 }
 
 export default function WaitstaffPage() {
+  const { currency } = useCurrency()
   const params = useParams()
   void params.slug
   const { data: session } = useSession()
@@ -421,7 +424,7 @@ export default function WaitstaffPage() {
                     <div className="border-t dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3">
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                          {order.items?.length || 0} items &middot; Total: {Number(order.total).toFixed(2)}
+                          {order.items?.length || 0} items &middot; Total: {displayMoney(Number(order.total), currency)}
                         </span>
                         <button
                           onClick={(e) => {
@@ -466,7 +469,7 @@ export default function WaitstaffPage() {
                               <Plus className="h-3 w-3" />
                             </button>
                             <span className="text-xs text-gray-500 w-14 text-right">
-                              {(Number(item.unitPrice) * item.quantity).toFixed(2)}
+                              {displayMoney((Number(item.unitPrice) * item.quantity), currency)}
                             </span>
                           </div>
                         </div>
@@ -518,7 +521,7 @@ export default function WaitstaffPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-semibold text-gray-900 dark:text-white">
-                      {Number(order.total).toFixed(2)}
+                      {displayMoney(Number(order.total), currency)}
                     </span>
                     {expandedOrders.has(order.id) ? (
                       <ChevronUp className="h-4 w-4 text-gray-400" />
@@ -575,7 +578,7 @@ export default function WaitstaffPage() {
                             <Plus className="h-3 w-3" />
                           </button>
                           <span className="text-xs text-gray-500 w-14 text-right">
-                            {(Number(item.unitPrice) * item.quantity).toFixed(2)}
+                            {displayMoney((Number(item.unitPrice) * item.quantity), currency)}
                           </span>
                         </div>
                       </div>
@@ -756,7 +759,7 @@ export default function WaitstaffPage() {
                       )}
                     </div>
                     <div className="text-sm font-semibold text-gray-900 dark:text-white">
-                      {Number(item.sellingPrice).toFixed(2)}
+                      {displayMoney(Number(item.sellingPrice), currency)}
                     </div>
                   </button>
                 ))
@@ -771,7 +774,7 @@ export default function WaitstaffPage() {
                     {activeOrderForTable.items.length} items in order
                   </span>
                   <span className="font-bold text-gray-900 dark:text-white">
-                    Total: {Number(activeOrderForTable.total).toFixed(2)}
+                    Total: {displayMoney(Number(activeOrderForTable.total), currency)}
                   </span>
                 </div>
               </div>

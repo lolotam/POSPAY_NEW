@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { UtensilsCrossed, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -18,8 +20,8 @@ interface TableRow {
   revenuePerSeat: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -33,6 +35,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function TableTurnoverPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<TableRow[] | null>(null)
@@ -84,7 +87,7 @@ export default function TableTurnoverPage() {
       exportColumns={exportColumns}
       exportName="Table Turnover"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue)} color="blue" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue, currency)} color="blue" />
         <SummaryCard label="Total Orders" value={totalOrders.toString()} color="purple" />
         <SummaryCard label="Total Customers" value={totalCustomers.toString()} color="green" />
         <SummaryCard label="Tables" value={(data?.length || 0).toString()} color="amber" />
@@ -115,9 +118,9 @@ export default function TableTurnoverPage() {
                     <td className="px-4 py-2.5 text-sm text-right text-gray-600 dark:text-gray-400">{row.capacity}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.orderCount}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.totalCustomers}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgOrderValue)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">{formatCurrency(row.revenuePerSeat)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgOrderValue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">{formatCurrency(row.revenuePerSeat, currency)}</td>
                   </tr>
                 ))}
               </tbody>

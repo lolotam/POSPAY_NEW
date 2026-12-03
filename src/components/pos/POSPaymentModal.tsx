@@ -1,6 +1,8 @@
 'use client'
 
 import { useMemo } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { X, Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle } from 'lucide-react'
 import { FormInput } from '@/components/ui/form-elements'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -175,7 +177,7 @@ export function POSPaymentModal({
               {!isReturnMode && (tipAmount || 0) > 0 && ' (incl. tip)'}
             </p>
             <p className={`text-4xl font-bold ${isReturnMode ? 'text-red-700' : 'text-white'}`}>
-              {currencyCode} {Math.abs(isReturnMode ? total : payableTotal).toFixed(2)}
+              {currencyCode} {displayMoney(Math.abs(isReturnMode ? total : payableTotal), currencyCode)}
             </p>
           </div>
         </div>
@@ -251,7 +253,7 @@ export function POSPaymentModal({
                         }
                         setShowLoyaltyRedeem(false)
                         const newTotal = Math.max(0, total - value)
-                        setAmountPaid(Math.max(0, newTotal - (parseFloat(creditAmount) || 0)).toFixed(2))
+                        setAmountPaid(moneyText(Math.max(0, newTotal - (parseFloat(creditAmount) || 0)), currencyCode))
                       }}
                       className="px-4 py-2 bg-purple-600 text-white rounded-md font-medium hover:bg-purple-700 text-sm"
                     >
@@ -260,7 +262,7 @@ export function POSPaymentModal({
                   </div>
                   {loyaltyRedeemPoints > 0 && (
                     <p className="text-xs text-purple-600">
-                      = {currencyCode} {loyaltyRedeemValueCalc.toFixed(2)} discount
+                      = {currencyCode} {displayMoney(loyaltyRedeemValueCalc, currencyCode)} discount
                     </p>
                   )}
                   <button
@@ -282,7 +284,7 @@ export function POSPaymentModal({
                     <button
                       onClick={() => {
                         setLoyaltyPointsToRedeem('')
-                        setAmountPaid(total.toFixed(2))
+                        setAmountPaid(moneyText(total, currencyCode))
                       }}
                       className="px-4 py-2 bg-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-300"
                     >
@@ -302,14 +304,14 @@ export function POSPaymentModal({
                   <Wallet className="text-green-600" size={20} />
                   <span className="font-medium text-green-800">Customer Credit</span>
                 </div>
-                <span className="text-lg font-bold text-green-700">{currencyCode} {customerCredit.toFixed(2)}</span>
+                <span className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
               </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => {
                     const useAmount = Math.min(customerCredit, payableTotal)
-                    setCreditAmount(useAmount.toFixed(2))
-                    setAmountPaid(Math.max(0, payableTotal - useAmount).toFixed(2))
+                    setCreditAmount(moneyText(useAmount, currencyCode))
+                    setAmountPaid(moneyText(Math.max(0, payableTotal - useAmount), currencyCode))
                   }}
                   className="flex-1 py-2 bg-green-600 text-white rounded-md font-medium hover:bg-green-700"
                 >
@@ -319,7 +321,7 @@ export function POSPaymentModal({
                   <button
                     onClick={() => {
                       setCreditAmount('')
-                      setAmountPaid(payableTotal.toFixed(2))
+                      setAmountPaid(moneyText(payableTotal, currencyCode))
                     }}
                     className="px-4 py-2 bg-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-300"
                   >
@@ -344,7 +346,7 @@ export function POSPaymentModal({
                       onClick={() => {
                         setPaymentMethod(pm.paymentMethod)
                         if (pm.paymentMethod !== 'cash' && cashCardPaid > remainingAfterCredit) {
-                          setAmountPaid(remainingAfterCredit.toFixed(2))
+                          setAmountPaid(moneyText(remainingAfterCredit, currencyCode))
                         }
                       }}
                       className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
@@ -402,12 +404,12 @@ export function POSPaymentModal({
                       <div className="text-center">
                         <p className="text-xs text-gray-500">Available Balance</p>
                         <p className="text-2xl font-bold text-amber-700">
-                          {currencyCode} {giftCardInfo.currentBalance.toFixed(2)}
+                          {currencyCode} {displayMoney(giftCardInfo.currentBalance, currencyCode)}
                         </p>
                       </div>
                       {giftCardInfo.currentBalance < remainingAfterCredit && (
                         <p className="text-xs text-amber-600 mt-2 text-center">
-                          Card balance is less than total. Remaining {currencyCode} {(remainingAfterCredit - giftCardInfo.currentBalance).toFixed(2)} will need another payment.
+                          Card balance is less than total. Remaining {currencyCode} {displayMoney((remainingAfterCredit - giftCardInfo.currentBalance), currencyCode)} will need another payment.
                         </p>
                       )}
                     </>
@@ -433,7 +435,7 @@ export function POSPaymentModal({
               <FormInput
                 type="number"
                 inputSize="lg"
-                step="0.01"
+                step={moneyInputStep(currencyCode)}
                 min={0}
                 value={amountPaid}
                 onChange={(e) => {
@@ -447,7 +449,7 @@ export function POSPaymentModal({
                 {quickAmounts.map((qa, i) => (
                   <button
                     key={i}
-                    onClick={() => setAmountPaid(qa.value.toFixed(2))}
+                    onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
                     className="px-4 py-2 bg-gray-100 rounded text-sm font-medium hover:bg-gray-200"
                   >
                     {qa.label}
@@ -464,7 +466,7 @@ export function POSPaymentModal({
               <p className="text-sm font-semibold text-blue-800">Full amount on credit</p>
               <p className="text-xs text-blue-600 mt-1">
                 {selectedCustomer
-                  ? `${selectedCustomer.name} will owe ${currencyCode} ${payableTotal.toFixed(2)}`
+                  ? `${selectedCustomer.name} will owe ${currencyCode} ${displayMoney(payableTotal, currencyCode)}`
                   : 'Please select a customer for credit sales'}
               </p>
             </div>
@@ -474,7 +476,7 @@ export function POSPaymentModal({
           {!isReturnMode && change > 0 && (
             <div className="bg-green-100 border-2 border-green-300 rounded-2xl p-5 text-center">
               <p className="text-sm text-green-700 font-medium uppercase tracking-wide">Change Due</p>
-              <p className="text-4xl font-black text-green-800 mt-1">{currencyCode} {change.toFixed(2)}</p>
+              <p className="text-4xl font-black text-green-800 mt-1">{currencyCode} {displayMoney(change, currencyCode)}</p>
             </div>
           )}
 
@@ -482,7 +484,7 @@ export function POSPaymentModal({
           {!isReturnMode && balanceDue > 0 && (
             <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 text-center">
               <p className="text-sm text-amber-700 font-medium">Balance Due</p>
-              <p className="text-2xl font-bold text-amber-800">{currencyCode} {balanceDue.toFixed(2)}</p>
+              <p className="text-2xl font-bold text-amber-800">{currencyCode} {displayMoney(balanceDue, currencyCode)}</p>
             </div>
           )}
         </div>

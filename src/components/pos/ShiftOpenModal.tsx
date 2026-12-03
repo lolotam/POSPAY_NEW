@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
@@ -54,6 +57,7 @@ const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
 }
 
 export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModalProps) {
+  const { currency } = useCurrency()
   const { data: session } = useSession()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
@@ -265,9 +269,9 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                           value={balance.amount || ''}
                           onChange={(e) => updateBalance(index, parseFloat(e.target.value) || 0)}
                           className="w-full pl-7 pr-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                           min="0"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                         />
                       </div>
                     </div>

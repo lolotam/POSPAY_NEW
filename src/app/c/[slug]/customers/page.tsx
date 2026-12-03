@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Car, ShoppingCart, Wrench, FileText, X, ExternalLink, Download, Upload } from 'lucide-react'
 import { usePaginatedData, useTerminology, useDateFormat } from '@/hooks'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
@@ -21,7 +22,6 @@ import {
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
@@ -383,7 +383,7 @@ export default function CustomersPage() {
                     <Field label="Mobile" value={selectedCustomer.mobilePhone} />
                     <Field label="City" value={selectedCustomer.city} />
                     <Field label="Tax ID" value={selectedCustomer.taxId} />
-                    <Field label="Credit Limit" value={selectedCustomer.creditLimit ? formatCurrency(parseFloat(selectedCustomer.creditLimit), currency) : null} />
+                    <Field label="Credit Limit" value={selectedCustomer.creditLimit ? displayMoney(parseFloat(selectedCustomer.creditLimit), currency, { symbol: true }) : null} />
                   </FieldGrid>
                 </SectionCard>
 
@@ -446,7 +446,7 @@ export default function CustomersPage() {
                             <StatusBadge status={sale.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(sale.total), currency)}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(sale.total), currency, { symbol: true })}</span>
                             <span className="text-xs text-gray-500">
                               {fDate(sale.createdAt)}
                             </span>
@@ -489,7 +489,7 @@ export default function CustomersPage() {
                             <StatusBadge status={wo.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(wo.grandTotal || '0'), currency)}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(wo.grandTotal || '0'), currency, { symbol: true })}</span>
                             <span className="text-xs text-gray-500">
                               {fDate(wo.createdAt)}
                             </span>
@@ -529,7 +529,7 @@ export default function CustomersPage() {
                             <StatusBadge status={est.status} size="sm" />
                           </div>
                           <div className="flex items-center gap-3">
-                            <span className="font-medium text-gray-900 dark:text-white">{formatCurrency(parseFloat(est.grandTotal || '0'), currency)}</span>
+                            <span className="font-medium text-gray-900 dark:text-white">{displayMoney(parseFloat(est.grandTotal || '0'), currency, { symbol: true })}</span>
                             <span className="text-xs text-gray-500">
                               {fDate(est.createdAt)}
                             </span>

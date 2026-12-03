@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { BookText, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -36,8 +38,8 @@ interface DayBookData {
   data: DayBookEntry[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -51,6 +53,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function DayBookPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<DayBookData | null>(null)
@@ -98,8 +101,8 @@ export default function DayBookPage() {
       exportColumns={exportColumns}
       exportName="Day Book"
       summaryCards={data ? <>
-        <SummaryCard label="Total Debits" value={formatCurrency(data.summary.totalDebits)} color="blue" />
-        <SummaryCard label="Total Credits" value={formatCurrency(data.summary.totalCredits)} color="green" />
+        <SummaryCard label="Total Debits" value={formatCurrency(data.summary.totalDebits, currency)} color="blue" />
+        <SummaryCard label="Total Credits" value={formatCurrency(data.summary.totalCredits, currency)} color="green" />
         <SummaryCard label="Transactions" value={data.summary.transactionCount.toString()} color="purple" />
         <SummaryCard label="Voucher Types" value={data.voucherSummary.length.toString()} color="amber" />
       </> : undefined}
@@ -138,8 +141,8 @@ export default function DayBookPage() {
                       <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                         <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
                         <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.count}</td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalDebit)}</td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalCredit)}</td>
+                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalDebit, currency)}</td>
+                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalCredit, currency)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -175,16 +178,16 @@ export default function DayBookPage() {
                         <span className="text-gray-500 dark:text-gray-400 text-xs mr-1">{row.accountNumber}</span>
                         {row.accountName}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.debit > 0 ? formatCurrency(row.debit) : '-'}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.credit > 0 ? formatCurrency(row.credit) : '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot className="bg-gray-50 dark:bg-gray-900">
                   <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                     <td colSpan={4} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalDebits)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalCredits)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalDebits, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalCredits, currency)}</td>
                   </tr>
                 </tfoot>
               </table>

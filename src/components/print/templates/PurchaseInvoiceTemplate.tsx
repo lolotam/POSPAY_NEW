@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface PurchaseItem {
@@ -66,9 +67,9 @@ export function PurchaseInvoiceTemplate({
   currencyCode
 }: PurchaseInvoiceTemplateProps) {
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
-  const formatCurrency = (value: string | null) => {
+  const formatAmount = (value: string | null) => {
     if (!value) return '-'
-    return `${currency} ${parseFloat(value).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+    return displayMoney(value, currency, { symbol: 'code' })
   }
 
   const formatDate = (date: string | null) => {
@@ -212,9 +213,9 @@ export function PurchaseInvoiceTemplate({
                   <td className="py-2 px-2">{item.itemName}</td>
                   <td className="py-2 px-2">{item.itemSku || '-'}</td>
                   <td className="text-right py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{item.tax ? formatCurrency(item.tax) : '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.total)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.unitPrice)}</td>
+                  <td className="text-right py-2 px-2">{item.tax ? formatAmount(item.tax) : '-'}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -228,24 +229,24 @@ export function PurchaseInvoiceTemplate({
           <div className="w-64">
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Subtotal:</span>
-              <span>{formatCurrency(purchase.subtotal)}</span>
+              <span>{formatAmount(purchase.subtotal)}</span>
             </div>
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Tax:</span>
-              <span>{formatCurrency(purchase.taxAmount)}</span>
+              <span>{formatAmount(purchase.taxAmount)}</span>
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-2">
               <span>Total:</span>
-              <span>{formatCurrency(purchase.total)}</span>
+              <span>{formatAmount(purchase.total)}</span>
             </div>
             <div className="flex justify-between text-sm mt-2 text-green-600">
               <span>Paid:</span>
-              <span>{formatCurrency(purchase.paidAmount)}</span>
+              <span>{formatAmount(purchase.paidAmount)}</span>
             </div>
             {balanceDue > 0 && (
               <div className="flex justify-between text-sm font-medium text-red-600">
                 <span>Balance Due:</span>
-                <span>{formatCurrency(balanceDue.toString())}</span>
+                <span>{formatAmount(balanceDue.toString())}</span>
               </div>
             )}
           </div>
@@ -272,7 +273,7 @@ export function PurchaseInvoiceTemplate({
                   <td className="py-2 px-2">{formatDateTime(payment.paidAt)}</td>
                   <td className="py-2 px-2">{getPaymentMethodLabel(payment.paymentMethod)}</td>
                   <td className="py-2 px-2">{payment.paymentReference || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(payment.amount)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(payment.amount)}</td>
                   <td className="py-2 px-2">{payment.createdByName || '-'}</td>
                 </tr>
               ))}

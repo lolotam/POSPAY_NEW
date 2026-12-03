@@ -4,7 +4,7 @@
  */
 
 import type { PaymentMethod } from '@/lib/db/schema'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { displayMoney } from '@/lib/utils/money-values'
 
 export interface PaymentMethodTotal {
   paymentMethod: PaymentMethod
@@ -72,16 +72,13 @@ export function calculateVariance(
 }
 
 /**
- * Format currency for display within POS calculations module.
- * For general use, prefer `formatCurrency` from `@/lib/utils/currency`.
+ * Format a money amount for the POS shift messages.
+ *
+ * The currency decides the decimals, so the message shows the amount the company
+ * bills in.
  */
-function formatPOSCurrency(amount: number, currency: string = DEFAULT_CURRENCY_CODE): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amount)
+function formatPOSCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency, { symbol: true })
 }
 
 /**
@@ -104,13 +101,13 @@ export function getVarianceSeverity(variance: number, tolerance: number = 0.01):
 /**
  * Generate variance description for UI tooltips
  */
-export function getVarianceDescription(variance: number): string {
+export function getVarianceDescription(variance: number, currency: string): string {
   if (Math.abs(variance) < 0.01) {
     return 'Perfect match'
   } else if (variance > 0) {
-    return `Overage of ${formatPOSCurrency(variance)}`
+    return `Overage of ${formatPOSCurrency(variance, currency)}`
   } else {
-    return `Shortage of ${formatPOSCurrency(Math.abs(variance))}`
+    return `Shortage of ${formatPOSCurrency(Math.abs(variance), currency)}`
   }
 }
 

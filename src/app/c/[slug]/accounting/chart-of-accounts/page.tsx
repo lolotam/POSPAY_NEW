@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import {
   Plus,
@@ -19,7 +20,6 @@ import { useRealtimeData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
-import { formatCurrency } from '@/lib/utils/currency'
 interface Account {
   id: string
   accountNumber: string
@@ -180,7 +180,7 @@ function AccountTreeNode({
         </td>
         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
           <span className={balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
-            {formatCurrency(balance, currency)}
+            {displayMoney(balance, currency, { symbol: true })}
           </span>
         </td>
         <td className="px-4 py-2.5 text-right">

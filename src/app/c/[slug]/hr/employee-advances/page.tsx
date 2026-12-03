@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -32,9 +33,9 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800',
 }
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 function statusLabel(status: string) {
@@ -42,7 +43,7 @@ function statusLabel(status: string) {
 }
 
 export default function EmployeeAdvancesPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState('')
 
   const {
@@ -130,10 +131,10 @@ export default function EmployeeAdvancesPage() {
                     <tr key={adv.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-sm font-mono">{adv.advanceNo}</td>
                       <td className="px-4 py-3 text-sm font-medium">{adv.employeeName}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount)}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.approvedAmount)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.approvedAmount, currency)}</td>
                       <td className="px-4 py-3 text-sm text-right font-medium">
-                        {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount) : '—'}
+                        {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount, currency) : '—'}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[adv.status] || ''}`}>

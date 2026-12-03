@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Users } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -47,7 +48,7 @@ const typeLabels: Record<string, string> = {
 
 export default function DealersPage() {
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   const {
@@ -75,9 +76,9 @@ export default function DealersPage() {
     { key: 'inactive', label: 'Inactive' },
   ]
 
-  function formatCurrency(value: string | null): string {
+  function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return parseFloat(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return displayMoney(value, currency)
   }
 
   function formatPercent(value: string | null): string {
@@ -186,12 +187,12 @@ export default function DealersPage() {
                     {formatPercent(dealer.commissionRate)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm text-gray-700 dark:text-gray-300">
-                    {formatCurrency(dealer.creditLimit)}
+                    {formatAmount(dealer.creditLimit, currency)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm">
                     {dealer.currentBalance ? (
                       <span className={parseFloat(dealer.currentBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
-                        {formatCurrency(dealer.currentBalance)}
+                        {formatAmount(dealer.currentBalance, currency)}
                       </span>
                     ) : (
                       <span className="text-gray-400">0.00</span>

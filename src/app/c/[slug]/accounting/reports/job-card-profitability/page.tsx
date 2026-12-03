@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Wrench, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -31,8 +33,8 @@ interface JobCardData {
   data: JobCardRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -47,6 +49,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function JobCardProfitabilityPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<JobCardData | null>(null)
@@ -96,9 +99,9 @@ export default function JobCardProfitabilityPage() {
       exportColumns={exportColumns}
       exportName="Job Card Profitability"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue)} color="blue" />
-        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost)} color="red" />
-        <SummaryCard label="Total Profit" value={formatCurrency(data.summary.totalProfit)} color="green" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue, currency)} color="blue" />
+        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost, currency)} color="red" />
+        <SummaryCard label="Total Profit" value={formatCurrency(data.summary.totalProfit, currency)} color="green" />
         <SummaryCard label="Avg Margin" value={`${data.summary.avgMargin}%`} color="purple" />
       </> : undefined}
       chart={top10.length > 0 ? (
@@ -135,10 +138,10 @@ export default function JobCardProfitabilityPage() {
                     <td className="px-4 py-2.5 text-sm font-medium text-blue-600 dark:text-blue-400">{row.workOrderNo}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.customerName}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 max-w-[200px] truncate">{row.vehicleInfo}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.partsCost)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.laborRevenue)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalBilled)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.profit)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.partsCost, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.laborRevenue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalBilled, currency)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.profit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.profit, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.margin >= 30 ? 'text-green-600 dark:text-green-400' : row.margin >= 15 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{row.margin}%</td>
                   </tr>
                 ))}
@@ -146,10 +149,10 @@ export default function JobCardProfitabilityPage() {
               <tfoot className="bg-gray-50 dark:bg-gray-900">
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total ({data.summary.jobCount} jobs)</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalCost)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalCost, currency)}</td>
                   <td></td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalRevenue)}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalProfit)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalRevenue, currency)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalProfit, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-right font-bold text-purple-600 dark:text-purple-400">{data.summary.avgMargin}%</td>
                 </tr>
               </tfoot>

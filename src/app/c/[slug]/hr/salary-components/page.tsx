@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
@@ -44,6 +47,7 @@ const emptyForm = {
 }
 
 export default function SalaryComponentsPage() {
+  const { currency } = useCurrency()
   const [typeFilter, setTypeFilter] = useState('')
   const additionalParams: Record<string, string> = {}
   if (typeFilter) additionalParams.componentType = typeFilter
@@ -299,9 +303,7 @@ export default function SalaryComponentsPage() {
                             </span>
                           ) : comp.defaultAmount ? (
                             <span>
-                              {new Intl.NumberFormat('en-US', {
-                                minimumFractionDigits: 2,
-                              }).format(Number(comp.defaultAmount))}
+                              {displayMoney(comp.defaultAmount, currency)}
                             </span>
                           ) : (
                             <span className="text-gray-400">--</span>
@@ -484,13 +486,13 @@ export default function SalaryComponentsPage() {
             >
               <FormInput
                 type="number"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 min="0"
                 value={form.defaultAmount}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, defaultAmount: e.target.value }))
                 }
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
               />
             </FormField>
 
@@ -666,9 +668,7 @@ export default function SalaryComponentsPage() {
                 <div>
                   <span className="text-gray-500 block text-xs mb-0.5">Default Amount</span>
                   <span>
-                    {new Intl.NumberFormat('en-US', {
-                      minimumFractionDigits: 2,
-                    }).format(Number(viewComponent.defaultAmount))}
+                    {displayMoney(viewComponent.defaultAmount, currency)}
                   </span>
                 </div>
               )}

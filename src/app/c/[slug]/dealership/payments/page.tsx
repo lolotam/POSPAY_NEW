@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, ArrowDownLeft, ArrowUpRight, CreditCard } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -63,7 +64,7 @@ const methodLabels: Record<string, string> = {
 }
 
 export default function DealerPaymentsPage() {
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [typeFilter, setTypeFilter] = useState<string>('')
   const [directionFilter, setDirectionFilter] = useState<string>('')
@@ -95,9 +96,9 @@ export default function DealerPaymentsPage() {
     { key: 'cancelled', label: 'Cancelled' },
   ]
 
-  function formatCurrency(value: string | null): string {
+  function formatAmount(value: string | null, currency: string): string {
     if (!value) return '-'
-    return parseFloat(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return displayMoney(value, currency)
   }
 
   function formatDate(value: string | null): string {
@@ -238,7 +239,7 @@ export default function DealerPaymentsPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatCurrency(payment.amount)}
+                    {formatAmount(payment.amount, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
                     {methodLabels[payment.paymentMethod || ''] || payment.paymentMethod || '-'}

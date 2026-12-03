@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -1259,7 +1261,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
     setCustomerCredit(creditBalance)
     setPaymentData({
       method: 'cash',
-      paidAmount: totals.total.toFixed(2),
+      paidAmount: moneyText(totals.total, currency),
       creditAmount: '',
       reference: '',
       overpaymentAction: 'return',
@@ -1951,16 +1953,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
             <div className="space-y-2">
               <div className="flex justify-between">
                 <span className="text-gray-600">Services</span>
-                <span>{totals.servicesTotal.toFixed(2)}</span>
+                <span>{displayMoney(totals.servicesTotal, currency)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600">Parts</span>
-                <span>{totals.partsTotal.toFixed(2)}</span>
+                <span>{displayMoney(totals.partsTotal, currency)}</span>
               </div>
               <div className="border-t pt-2 mt-2">
                 <div className="flex justify-between text-lg font-bold">
                   <span>Total</span>
-                  <span>{totals.total.toFixed(2)}</span>
+                  <span>{displayMoney(totals.total, currency)}</span>
                 </div>
               </div>
             </div>
@@ -2135,7 +2137,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 )}
                 <div className="flex justify-between text-lg font-bold mt-2">
                   <span>Total:</span>
-                  <span>{currency} {total.toFixed(2)}</span>
+                  <span>{currency} {displayMoney(total, currency)}</span>
                 </div>
               </div>
 
@@ -2144,7 +2146,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   <div className="flex justify-between items-center">
                     <div>
                       <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                      <div className="text-lg font-bold text-green-700">{currency} {customerCredit.toFixed(2)}</div>
+                      <div className="text-lg font-bold text-green-700">{currency} {displayMoney(customerCredit, currency)}</div>
                     </div>
                     <button
                       type="button"
@@ -2153,8 +2155,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                         const remaining = total - useAmount
                         setPaymentData({
                           ...paymentData,
-                          creditAmount: useAmount.toFixed(2),
-                          paidAmount: remaining > 0 ? remaining.toFixed(2) : '0',
+                          creditAmount: moneyText(useAmount, currency),
+                          paidAmount: remaining > 0 ? moneyText(remaining, currency) : '0',
                         })
                       }}
                       className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700"
@@ -2192,7 +2194,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 <label className="block text-sm font-medium mb-1">Amount</label>
                 <input
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   min="0"
                   value={paymentData.paidAmount}
                   onChange={(e) => setPaymentData({ ...paymentData, paidAmount: e.target.value })}
@@ -2205,30 +2207,30 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 {creditUsed > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>Credit Used:</span>
-                    <span className="text-green-600">{currency} {creditUsed.toFixed(2)}</span>
+                    <span className="text-green-600">{currency} {displayMoney(creditUsed, currency)}</span>
                   </div>
                 )}
                 {effectiveCashCardPaid > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
-                    <span>{currency} {effectiveCashCardPaid.toFixed(2)}</span>
+                    <span>{currency} {displayMoney(effectiveCashCardPaid, currency)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-medium border-t pt-1 mt-1">
                   <span>Total Paid:</span>
-                  <span>{currency} {totalPaid.toFixed(2)}</span>
+                  <span>{currency} {displayMoney(totalPaid, currency)}</span>
                 </div>
               </div>
 
               {balanceDue > 0 && (
                 <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
-                  <span className="text-yellow-800">Balance due: <strong>{currency} {balanceDue.toFixed(2)}</strong></span>
+                  <span className="text-yellow-800">Balance due: <strong>{currency} {displayMoney(balanceDue, currency)}</strong></span>
                 </div>
               )}
 
               {overpayment > 0 && paymentData.method === 'cash' && (
                 <div className="bg-blue-50 border border-blue-200 rounded p-3">
-                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>{currency} {overpayment.toFixed(2)}</strong></div>
+                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>{currency} {displayMoney(overpayment, currency)}</strong></div>
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -2270,7 +2272,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   balanceDue > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
                 }`}
               >
-                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: ${currency} ${balanceDue.toFixed(2)})` : 'Create Invoice'}
+                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: ${currency} ${displayMoney(balanceDue, currency)})` : 'Create Invoice'}
               </button>
             </div>
           </Modal>
