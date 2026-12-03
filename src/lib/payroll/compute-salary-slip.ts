@@ -54,6 +54,25 @@ interface ComputeOptions {
   includeAdvanceRecovery?: boolean
 }
 
+/** Evaluates a component and rounds once at the component boundary (after any proration). */
+function evaluateComponentAmount(
+  formula: string | null,
+  defaultAmount: number,
+  context: FormulaContext,
+  dependsOnPaymentDays: boolean,
+  paymentDays: number,
+  totalWorkingDays: number,
+  currency: string,
+): number {
+  const raw = formula
+    ? evaluateFormula(formula, context, currency, { unrounded: true })
+    : defaultAmount
+  if (dependsOnPaymentDays && paymentDays < totalWorkingDays) {
+    return Number(mulDivMoney(toAmountText(raw), String(paymentDays), String(totalWorkingDays), currency))
+  }
+  return Number(roundMoney(toAmountText(raw), currency))
+}
+
 export async function computeSalarySlip(
   db: TenantDb,
   options: ComputeOptions
@@ -177,7 +196,6 @@ export async function computeSalarySlip(
   }
 
   const computedComponents: ComputedComponent[] = []
-  const proRateRatio = paymentDays / totalWorkingDays
   let totalEmployerContributions = 0
 
   // 4. Process EARNING components
@@ -187,17 +205,15 @@ export async function computeSalarySlip(
     const defaultAmt = Number(comp.overrideAmount || comp.defaultAmount || 0)
     context.amount = defaultAmt
 
-    let amount: number
-    if (formula) {
-      amount = evaluateFormula(formula, context, currency)
-    } else {
-      amount = defaultAmt
-    }
-
-    // Pro-rate if depends on payment days AND ratio is not exactly 1 (full month)
-    if (comp.dependsOnPaymentDays && proRateRatio !== 1) {
-      amount = Number(mulDivMoney(toAmountText(amount), String(paymentDays), String(totalWorkingDays), currency))
-    }
+    const amount = evaluateComponentAmount(
+      formula,
+      defaultAmt,
+      context,
+      comp.dependsOnPaymentDays,
+      paymentDays,
+      totalWorkingDays,
+      currency,
+    )
 
     context[comp.abbreviation] = amount
 
@@ -238,17 +254,15 @@ export async function computeSalarySlip(
     const defaultAmt = Number(comp.overrideAmount || comp.defaultAmount || 0)
     context.amount = defaultAmt
 
-    let amount: number
-    if (formula) {
-      amount = evaluateFormula(formula, context, currency)
-    } else {
-      amount = defaultAmt
-    }
-
-    // Pro-rate if depends on payment days
-    if (comp.dependsOnPaymentDays && proRateRatio < 1) {
-      amount = Number(mulDivMoney(toAmountText(amount), String(paymentDays), String(totalWorkingDays), currency))
-    }
+    const amount = evaluateComponentAmount(
+      formula,
+      defaultAmt,
+      context,
+      comp.dependsOnPaymentDays,
+      paymentDays,
+      totalWorkingDays,
+      currency,
+    )
 
     context[comp.abbreviation] = amount
 

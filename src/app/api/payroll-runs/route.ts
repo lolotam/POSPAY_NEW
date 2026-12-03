@@ -11,7 +11,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { payrollRunsListSchema, createPayrollRunSchema } from '@/lib/validation/schemas/hr'
-import { addMoney, roundMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, addMoney, roundMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -87,24 +87,9 @@ export async function POST(request: NextRequest) {
 
     return await withTenantTransaction(session.user.tenantId, async (db) => {
       const currency = await getTenantCurrency(db, session.user.tenantId)
-      // Generate run number
       const monthStr = String(payrollMonth).padStart(2, '0')
-      const runNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.payrollRun, `PR-${payrollYear}-${monthStr}-`)
-
-      // Create payroll run
-      const [run] = await db
-        .insert(payrollRuns)
-        .values({
-          tenantId: session.user.tenantId,
-          runNo,
-          payrollMonth,
-          payrollYear,
-          employmentTypes: employmentTypes || null,
-          departments: departments || null,
-          status: 'draft',
-          createdBy: session.user.id,
-        })
-        .returning()
+      const startDate = `${payrollYear}-${monthStr}-01`
+      const endDate = new Date(payrollYear, payrollMonth, 0).toISOString().split('T')[0]
 
       // Find eligible employees
       const conditions = [eq(employeeProfiles.employmentStatus, 'active')]
@@ -125,13 +110,39 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Generate salary slips for each eligible employee
-      let totalGross = roundMoney('0', currency)
-      let totalDed = roundMoney('0', currency)
-      let totalEmployer = roundMoney('0', currency)
-      let totalNet = roundMoney('0', currency)
-      let totalComm = roundMoney('0', currency)
-      let slipCount = 0
+      // Compute and validate every slip and component before any insert so a storage
+      // scale/range failure aborts cleanly without leaving partial rows or inflated counts.
+      const preparedSlips: Array<{
+        profile: typeof eligibleProfiles[number]
+        computed: Awaited<ReturnType<typeof computeSalarySlip>>
+        dbHeader: {
+          baseSalary: string
+          grossPay: string
+          totalDeductions: string
+          totalEmployerContributions: string
+          netPay: string
+          commissionAmount: string
+          advanceDeduction: string
+        }
+        dbComponents: Array<{
+          componentId: string
+          componentName: string
+          componentType: 'earning' | 'deduction'
+          abbreviation: string
+          formulaUsed: string | null
+          amount: string
+          isStatutory: boolean
+          doNotIncludeInTotal: boolean
+          isPayableByEmployer: boolean
+          sortOrder: number
+        }>
+      }> = []
+
+      let preflightGross = roundMoney('0', currency)
+      let preflightDed = roundMoney('0', currency)
+      let preflightEmployer = roundMoney('0', currency)
+      let preflightNet = roundMoney('0', currency)
+      let preflightComm = roundMoney('0', currency)
       const warnings: string[] = []
 
       for (const profile of eligibleProfiles) {
@@ -146,8 +157,9 @@ export async function POST(request: NextRequest) {
 
         if (existingSlip && existingSlip.status !== 'cancelled') continue
 
+        let computed: Awaited<ReturnType<typeof computeSalarySlip>>
         try {
-          const computed = await computeSalarySlip(db, {
+          computed = await computeSalarySlip(db, {
             employeeProfileId: profile.id,
             payrollMonth,
             payrollYear,
@@ -155,73 +167,140 @@ export async function POST(request: NextRequest) {
             paymentDays: totalWorkingDays,
             includeAdvanceRecovery: true,
           })
-
-          slipCount++
-          // Each slip is inserted before the next number is read, so the numbers advance within this transaction
-          const slipNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.salarySlip, `SAL-${payrollYear}-${monthStr}-`)
-          const startDate = `${payrollYear}-${monthStr}-01`
-          const endDate = new Date(payrollYear, payrollMonth, 0).toISOString().split('T')[0]
-
-          const [slip] = await db
-            .insert(salarySlips)
-            .values({
-              tenantId: session.user.tenantId,
-              slipNo,
-              employeeProfileId: profile.id,
-              userId: profile.userId,
-              employeeName: profile.user.fullName,
-              payrollMonth,
-              payrollYear,
-              startDate,
-              endDate,
-              totalWorkingDays: String(totalWorkingDays),
-              paymentDays: String(totalWorkingDays),
-              baseSalary: toDbAmount(toAmountText(computed.baseSalary), currency, { integerDigits: 11 }),
-              grossPay: toDbAmount(toAmountText(computed.grossPay), currency, { integerDigits: 11 }),
-              totalDeductions: toDbAmount(toAmountText(computed.totalDeductions), currency, { integerDigits: 11 }),
-              totalEmployerContributions: toDbAmount(toAmountText(computed.totalEmployerContributions), currency, { integerDigits: 11 }),
-              netPay: toDbAmount(toAmountText(computed.netPay), currency, { integerDigits: 11 }),
-              commissionAmount: toDbAmount(toAmountText(computed.commissionAmount), currency, { integerDigits: 11 }),
-              advanceDeduction: toDbAmount(toAmountText(computed.advanceDeduction), currency, { integerDigits: 11 }),
-              salaryStructureId: computed.salaryStructureId,
-              salaryStructureName: computed.salaryStructureName,
-              payrollRunId: run.id,
-              status: 'draft',
-              createdBy: session.user.id,
-            })
-            .returning()
-
-          if (computed.components.length > 0) {
-            await db.insert(salarySlipComponents).values(
-              computed.components.map((c) => ({
-                tenantId: session.user.tenantId,
-                salarySlipId: slip.id,
-                componentId: c.componentId,
-                componentName: c.componentName,
-                componentType: c.componentType,
-                abbreviation: c.abbreviation,
-                formulaUsed: c.formulaUsed,
-                amount: toDbAmount(toAmountText(c.amount), currency, { integerDigits: 11 }),
-                isStatutory: c.isStatutory,
-                doNotIncludeInTotal: c.doNotIncludeInTotal,
-                isPayableByEmployer: c.isPayableByEmployer,
-                sortOrder: c.sortOrder,
-              }))
-            )
-          }
-
-          totalGross = addMoney(totalGross, toAmountText(computed.grossPay), currency)
-          totalDed = addMoney(totalDed, toAmountText(computed.totalDeductions), currency)
-          totalEmployer = addMoney(totalEmployer, toAmountText(computed.totalEmployerContributions), currency)
-          totalNet = addMoney(totalNet, toAmountText(computed.netPay), currency)
-          totalComm = addMoney(totalComm, toAmountText(computed.commissionAmount), currency)
-
-          // Without a structure only commission reaches gross, so tell the caller the slip is probably incomplete
-          if (computed.salaryStructureId === null) {
-            warnings.push(`${profile.user.fullName} has no active salary structure; the slip has no earnings except commission.`)
-          }
         } catch (err) {
+          if (err instanceof MoneyScaleError || err instanceof MoneyRangeError) {
+            throw err
+          }
           logError('api/payroll-runs', err)
+          continue
+        }
+
+        const dbHeader = {
+          baseSalary: toDbAmount(toAmountText(computed.baseSalary), currency, { integerDigits: 11 }),
+          grossPay: toDbAmount(toAmountText(computed.grossPay), currency, { integerDigits: 11 }),
+          totalDeductions: toDbAmount(toAmountText(computed.totalDeductions), currency, { integerDigits: 11 }),
+          totalEmployerContributions: toDbAmount(toAmountText(computed.totalEmployerContributions), currency, { integerDigits: 11 }),
+          netPay: toDbAmount(toAmountText(computed.netPay), currency, { integerDigits: 11 }),
+          commissionAmount: toDbAmount(toAmountText(computed.commissionAmount), currency, { integerDigits: 11 }),
+          advanceDeduction: toDbAmount(toAmountText(computed.advanceDeduction), currency, { integerDigits: 11 }),
+        }
+
+        const dbComponents = computed.components.map((c) => ({
+          componentId: c.componentId,
+          componentName: c.componentName,
+          componentType: c.componentType,
+          abbreviation: c.abbreviation,
+          formulaUsed: c.formulaUsed,
+          amount: toDbAmount(toAmountText(c.amount), currency, { integerDigits: 11 }),
+          isStatutory: c.isStatutory,
+          doNotIncludeInTotal: c.doNotIncludeInTotal,
+          isPayableByEmployer: c.isPayableByEmployer,
+          sortOrder: c.sortOrder,
+        }))
+
+        preflightGross = addMoney(preflightGross, toAmountText(computed.grossPay), currency)
+        preflightDed = addMoney(preflightDed, toAmountText(computed.totalDeductions), currency)
+        preflightEmployer = addMoney(preflightEmployer, toAmountText(computed.totalEmployerContributions), currency)
+        preflightNet = addMoney(preflightNet, toAmountText(computed.netPay), currency)
+        preflightComm = addMoney(preflightComm, toAmountText(computed.commissionAmount), currency)
+
+        preparedSlips.push({ profile, computed, dbHeader, dbComponents })
+      }
+
+      // Preflight run-level totals before any DB mutation.
+      toDbAmount(preflightGross, currency, { integerDigits: 13 })
+      toDbAmount(preflightDed, currency, { integerDigits: 13 })
+      toDbAmount(preflightEmployer, currency, { integerDigits: 13 })
+      toDbAmount(preflightNet, currency, { integerDigits: 13 })
+      toDbAmount(preflightComm, currency, { integerDigits: 13 })
+
+      // Generate run number and create payroll run after all amounts are validated
+      const runNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.payrollRun, `PR-${payrollYear}-${monthStr}-`)
+
+      const [run] = await db
+        .insert(payrollRuns)
+        .values({
+          tenantId: session.user.tenantId,
+          runNo,
+          payrollMonth,
+          payrollYear,
+          employmentTypes: employmentTypes || null,
+          departments: departments || null,
+          status: 'draft',
+          createdBy: session.user.id,
+        })
+        .returning()
+
+      let totalGross = roundMoney('0', currency)
+      let totalDed = roundMoney('0', currency)
+      let totalEmployer = roundMoney('0', currency)
+      let totalNet = roundMoney('0', currency)
+      let totalComm = roundMoney('0', currency)
+      let slipCount = 0
+
+      for (const { profile, computed, dbHeader, dbComponents } of preparedSlips) {
+        // Each slip is inserted before the next number is read, so the numbers advance within this transaction
+        const slipNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.salarySlip, `SAL-${payrollYear}-${monthStr}-`)
+
+        const [slip] = await db
+          .insert(salarySlips)
+          .values({
+            tenantId: session.user.tenantId,
+            slipNo,
+            employeeProfileId: profile.id,
+            userId: profile.userId,
+            employeeName: profile.user.fullName,
+            payrollMonth,
+            payrollYear,
+            startDate,
+            endDate,
+            totalWorkingDays: String(totalWorkingDays),
+            paymentDays: String(totalWorkingDays),
+            baseSalary: dbHeader.baseSalary,
+            grossPay: dbHeader.grossPay,
+            totalDeductions: dbHeader.totalDeductions,
+            totalEmployerContributions: dbHeader.totalEmployerContributions,
+            netPay: dbHeader.netPay,
+            commissionAmount: dbHeader.commissionAmount,
+            advanceDeduction: dbHeader.advanceDeduction,
+            salaryStructureId: computed.salaryStructureId,
+            salaryStructureName: computed.salaryStructureName,
+            payrollRunId: run.id,
+            status: 'draft',
+            createdBy: session.user.id,
+          })
+          .returning()
+
+        if (dbComponents.length > 0) {
+          await db.insert(salarySlipComponents).values(
+            dbComponents.map((c) => ({
+              tenantId: session.user.tenantId,
+              salarySlipId: slip.id,
+              componentId: c.componentId,
+              componentName: c.componentName,
+              componentType: c.componentType,
+              abbreviation: c.abbreviation,
+              formulaUsed: c.formulaUsed,
+              amount: c.amount,
+              isStatutory: c.isStatutory,
+              doNotIncludeInTotal: c.doNotIncludeInTotal,
+              isPayableByEmployer: c.isPayableByEmployer,
+              sortOrder: c.sortOrder,
+            }))
+          )
+        }
+
+        // Update counts and totals only after the complete slip (header + components) is persisted
+        slipCount++
+        totalGross = addMoney(totalGross, toAmountText(computed.grossPay), currency)
+        totalDed = addMoney(totalDed, toAmountText(computed.totalDeductions), currency)
+        totalEmployer = addMoney(totalEmployer, toAmountText(computed.totalEmployerContributions), currency)
+        totalNet = addMoney(totalNet, toAmountText(computed.netPay), currency)
+        totalComm = addMoney(totalComm, toAmountText(computed.commissionAmount), currency)
+
+        // Without a structure only commission reaches gross, so tell the caller the slip is probably incomplete
+        if (computed.salaryStructureId === null) {
+          warnings.push(`${profile.user.fullName} has no active salary structure; the slip has no earnings except commission.`)
         }
       }
 
@@ -246,6 +325,9 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('api/payroll-runs', error)
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to create payroll run' }, { status: 500 })
   }
 }

@@ -3,13 +3,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { db as rawDb, withTenant } from '@/lib/db'
 import { sales, saleItems, items, stockMovements, payments, customers, customerCreditTransactions, workOrders, workOrderParts, insuranceEstimates, insuranceEstimateItems, vehicles, warehouseStock, warehouses, loyaltyPrograms, loyaltyTiers, loyaltyTransactions, refunds, heldSales, salesOrders, posProfiles, posOpeningEntries, giftCards, giftCardTransactions } from '@/lib/db/schema'
-import { eq, and, desc, sql, or, ilike, inArray } from 'drizzle-orm'
+import { eq, and, desc, sql, or, ilike, inArray, ne } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
-import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
@@ -20,7 +20,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSerialAvailability, allocateSerials } from '@/lib/inventory/serial-numbers'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 
@@ -32,6 +32,10 @@ import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sale
 function moneyError(name: string, value: number | string, currency: string): string | null {
   const parsed = parseMoneyInput(toAmountText(value), currency)
   return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
+
+function absMoneyText(value: string, currency: string): string {
+  return compareMoney(value, '0', currency) < 0 ? subMoney('0', value, currency) : roundMoney(value, currency)
 }
 
 // GET all sales for the tenant (with pagination)
@@ -162,10 +166,9 @@ export async function GET(request: NextRequest) {
               total: r.total,
             }))
 
-            // Calculate total returned amount. The amounts are exact: a negative amount
-            // is subtracted from zero, so no float arithmetic is involved.
+            // Calculate total returned amount (handle both positive and legacy negative return totals).
             const totalReturned = sumMoney(
-              returns.map(r => subMoney('0', moneyText(r.total, currency), currency)),
+              returns.map(r => absMoneyText(moneyText(r.total, currency), currency)),
               currency,
             )
             const originalTotal = moneyText(sale.total, currency)
@@ -380,107 +383,9 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // For returns, validate the original sale exists and can be returned (RLS scopes)
-      if (isReturn && returnAgainst) {
-        const originalSale = await db.query.sales.findFirst({
-          where: eq(sales.id, returnAgainst),
-          with: {
-            items: true,
-          },
-        })
-        if (!originalSale) {
-          return NextResponse.json({ error: 'Original sale not found' }, { status: 400 })
-        }
-
-        // Issue 16: Prevent returns against voided sales
-        if (originalSale.status === 'void') {
-          return NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 })
-        }
-
-        // Issue 3 & 6: Check for double returns - calculate already returned amounts (RLS scopes)
-        const existingReturns = await db.query.sales.findMany({
-          where: and(
-            eq(sales.returnAgainst, returnAgainst),
-            eq(sales.isReturn, true)
-          ),
-          with: {
-            items: true,
-          },
-        })
-
-        // RC-2: Build map of already returned quantities per item+price combination
-        // Same item at different prices = separate lines
-        const returnedQuantities: Record<string, number> = {}
-        for (const returnSale of existingReturns) {
-          for (const returnItem of returnSale.items) {
-            const itemId = returnItem.itemId || returnItem.itemName
-            const price = moneyText(returnItem.unitPrice, currency)
-            // Key includes both itemId and price for precise matching
-            const key = `${itemId}:${price}`
-            const qty = Math.abs(parseFloat(returnItem.quantity))
-            returnedQuantities[key] = (returnedQuantities[key] || 0) + qty
-          }
-        }
-
-        // Issue 17: Validate each return item against original sale
-        for (const cartItem of cartItems) {
-          const returnQty = Math.abs(cartItem.quantity)
-          const returnPrice = moneyText(cartItem.unitPrice, currency)
-
-          // RC-2: Match by itemId AND price first (same item, different price = different line)
-          let originalItem = originalSale.items.find(
-            (si: { itemId: string | null; itemName: string; unitPrice: string }) =>
-              (si.itemId === cartItem.itemId || si.itemName === cartItem.name) &&
-              compareMoney(si.unitPrice, cartItem.unitPrice, currency) === 0
-          )
-
-          // Fallback to itemId only for legacy data without price matching
-          if (!originalItem) {
-            originalItem = originalSale.items.find(
-              (si: { itemId: string | null; itemName: string }) =>
-                si.itemId === cartItem.itemId || si.itemName === cartItem.name
-            )
-          }
-
-          if (!originalItem) {
-            return NextResponse.json({
-              error: `Item "${cartItem.name}" was not in the original sale`
-            }, { status: 400 })
-          }
-
-          const originalQty = Math.abs(parseFloat(originalItem.quantity))
-          // RC-2: Use item+price key for lookup
-          const returnKey = `${cartItem.itemId}:${returnPrice}`
-          const legacyKey = cartItem.itemId || cartItem.name
-          const originalPrice = moneyText(originalItem.unitPrice, currency)
-          const alreadyReturned = returnedQuantities[returnKey] || returnedQuantities[`${legacyKey}:${originalPrice}`] || 0
-          const maxReturnable = originalQty - alreadyReturned
-
-          if (returnQty > maxReturnable) {
-            if (maxReturnable <= 0) {
-              return NextResponse.json({
-                error: `Item "${cartItem.name}" has already been fully returned`
-              }, { status: 400 })
-            }
-            return NextResponse.json({
-              error: `Cannot return ${returnQty} of "${cartItem.name}". Only ${maxReturnable} remaining (${alreadyReturned} already returned)`
-            }, { status: 400 })
-          }
-        }
-
-        // Check if entire sale has been fully returned. The amounts are compared
-        // exactly, at the currency's decimals.
-        const originalTotal = subMoney('0', moneyText(originalSale.total, currency), currency)
-        const totalAlreadyReturned = sumMoney(
-          existingReturns.map(r => subMoney('0', moneyText(r.total, currency), currency)),
-          currency,
-        )
-        if (compareMoney(totalAlreadyReturned, originalTotal, currency) >= 0) {
-          return NextResponse.json({
-            error: 'This sale has already been fully returned'
-          }, { status: 400 })
-        }
-      }
+      // Returns linked to an original sale are validated and priced atomically inside
+      // the transaction under a row lock on the original sale so concurrent returns cannot
+      // race or under-refund the remainder.
 
       // Verify all items belong to this tenant before processing (RLS scopes)
       // Issue #3: For returns, skip validation for items with null/empty itemId (deleted items)
@@ -520,6 +425,10 @@ export async function POST(request: NextRequest) {
       total: number
       costPrice: number
       serialNumberIds?: string[]
+      taxRate?: number
+      taxAmount?: number
+      taxTemplateId?: string | null
+      taxBreakdown?: TaxBreakdownItem[] | null
     }
 
     const expandedCartItems: ExpandedCartItem[] = []
@@ -762,7 +671,347 @@ export async function POST(request: NextRequest) {
       }
 
       // Create sale and items in transaction (RLS scopes)
-      const result = await db.transaction(async (tx) => {
+      type SalesTxResult =
+        | { errorResponse: NextResponse }
+        | {
+            sale: typeof sales.$inferSelect & { generatedGiftCards: { cardNumber: string; balance: number }[] }
+            refundAmount: number
+            originalSaleTotal: number
+            affectedItemIds: string[]
+          }
+      const txResult: SalesTxResult = await db.transaction(async (tx): Promise<SalesTxResult> => {
+        let txSubtotal = finalSubtotal
+        let txDiscount = finalDiscount
+        let txTax = finalTax
+        let txTotal = finalTotal
+        let txTaxBreakdown: TaxBreakdownItem[] | null = (bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null) as TaxBreakdownItem[] | null
+        let txRefundAmountText = isReturn ? moneyText(refundAmount ?? 0, currency) : roundMoney('0', currency)
+        let txCartItems: ExpandedCartItem[] = expandedCartItems
+        let txOriginalSaleTotal = finalTotal
+
+        if (isReturn && returnAgainst) {
+          const [originalSale] = await tx
+            .select()
+            .from(sales)
+            .where(eq(sales.id, returnAgainst))
+            .for('update')
+
+          if (!originalSale) {
+            return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
+          }
+          if (originalSale.status === 'void') {
+            return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
+          }
+
+          const originalSaleItems = await tx
+            .select()
+            .from(saleItems)
+            .where(eq(saleItems.saleId, returnAgainst))
+
+          const existingReturns = await tx
+            .select()
+            .from(sales)
+            .where(and(
+              eq(sales.returnAgainst, returnAgainst),
+              eq(sales.isReturn, true),
+              ne(sales.status, 'void'),
+            ))
+
+          const existingReturnIds = existingReturns.map((r) => r.id)
+          const existingReturnItems = existingReturnIds.length > 0
+            ? await tx.select().from(saleItems).where(inArray(saleItems.saleId, existingReturnIds))
+            : []
+
+          const originalTotalText = absMoneyText(moneyText(originalSale.total, currency), currency)
+          const totalAlreadyReturnedText = sumMoney(
+            existingReturns.map((r) => absMoneyText(moneyText(r.total, currency), currency)),
+            currency,
+          )
+          if (compareMoney(originalTotalText, '0', currency) > 0 && compareMoney(totalAlreadyReturnedText, originalTotalText, currency) >= 0) {
+            return {
+              errorResponse: NextResponse.json({
+                error: 'This sale has already been fully returned',
+              }, { status: 400 }),
+            }
+          }
+
+          interface SaleLineRefundState {
+            item: typeof originalSaleItems[0]
+            origQty: number
+            storedLineTotal: string
+            storedLineDiscount: string
+            storedLineTax: string
+            storedBreakdown: TaxBreakdownItem[]
+            returnedQty: number
+            refundedLineTotal: string
+            refundedLineDiscount: string
+            refundedLineTax: string
+          }
+
+          const lineStates: SaleLineRefundState[] = originalSaleItems.map((si) => ({
+            item: si,
+            origQty: Math.abs(parseFloat(si.quantity)),
+            storedLineTotal: absMoneyText(moneyText(si.total, currency), currency),
+            storedLineDiscount: absMoneyText(moneyText(si.discount || '0', currency), currency),
+            storedLineTax: absMoneyText(moneyText(si.taxAmount || '0', currency), currency),
+            storedBreakdown: (si.taxBreakdown as TaxBreakdownItem[] | null) || [],
+            returnedQty: 0,
+            refundedLineTotal: roundMoney('0', currency),
+            refundedLineDiscount: roundMoney('0', currency),
+            refundedLineTax: roundMoney('0', currency),
+          }))
+
+          const attributeExistingReturnItem = (eri: typeof originalSaleItems[0], candidates: SaleLineRefundState[]) => {
+            let remainingQty = Math.abs(parseFloat(eri.quantity))
+            if (remainingQty <= 0 || candidates.length === 0) return
+
+            const eriTotal = absMoneyText(moneyText(eri.total, currency), currency)
+            const eriDiscount = absMoneyText(moneyText(eri.discount || '0', currency), currency)
+            const eriTax = absMoneyText(moneyText(eri.taxAmount || '0', currency), currency)
+            const initialQty = remainingQty
+            let remTotal = eriTotal
+            let remDiscount = eriDiscount
+            let remTax = eriTax
+
+            for (let idx = 0; idx < candidates.length && remainingQty > 0; idx++) {
+              const state = candidates[idx]
+              const available = state.origQty - state.returnedQty
+              if (available <= 0) continue
+
+              const takeQty = Math.min(available, remainingQty)
+              const isLastSlice = takeQty >= remainingQty
+              const sliceTotal = isLastSlice
+                ? remTotal
+                : mulDivMoney(eriTotal, String(takeQty), String(initialQty), currency)
+              const sliceDiscount = isLastSlice
+                ? remDiscount
+                : mulDivMoney(eriDiscount, String(takeQty), String(initialQty), currency)
+              const sliceTax = isLastSlice
+                ? remTax
+                : mulDivMoney(eriTax, String(takeQty), String(initialQty), currency)
+
+              state.returnedQty += takeQty
+              state.refundedLineTotal = addMoney(state.refundedLineTotal, sliceTotal, currency)
+              state.refundedLineDiscount = addMoney(state.refundedLineDiscount, sliceDiscount, currency)
+              state.refundedLineTax = addMoney(state.refundedLineTax, sliceTax, currency)
+
+              remainingQty -= takeQty
+              remTotal = subMoney(remTotal, sliceTotal, currency)
+              remDiscount = subMoney(remDiscount, sliceDiscount, currency)
+              remTax = subMoney(remTax, sliceTax, currency)
+            }
+          }
+
+          for (const eri of existingReturnItems) {
+            const matchesItem = (s: SaleLineRefundState) =>
+              (eri.itemId && s.item.itemId === eri.itemId) || s.item.itemName === eri.itemName
+            const exactPrice = lineStates.filter(
+              (s) => matchesItem(s) && compareMoney(s.item.unitPrice, eri.unitPrice, currency) === 0 && s.origQty - s.returnedQty > 0
+            )
+            const fallback = lineStates.filter(
+              (s) => matchesItem(s) && s.origQty - s.returnedQty > 0
+            )
+            attributeExistingReturnItem(eri, exactPrice.length > 0 ? exactPrice : fallback)
+          }
+
+          const storedSaleSubtotalText = absMoneyText(moneyText(originalSale.subtotal, currency), currency)
+          const storedSaleDiscountText = absMoneyText(moneyText(originalSale.discountAmount || '0', currency), currency)
+          const saleHasExclusiveTaxFallback = compareMoney(
+            originalTotalText,
+            subMoney(storedSaleSubtotalText, storedSaleDiscountText, currency),
+            currency,
+          ) > 0
+
+          const resolvedLines: Array<{
+            expanded: ExpandedCartItem
+            lineTotalRefund: string
+            lineTaxRefund: string
+            exclusiveLineTaxRefund: string
+            taxBreakdown: TaxBreakdownItem[]
+          }> = []
+
+          for (const cartItem of cartItems) {
+            const returnQty = Math.abs(cartItem.quantity)
+            const matchesItem = (s: SaleLineRefundState) =>
+              (cartItem.itemId && s.item.itemId === cartItem.itemId) || s.item.itemName === cartItem.name
+
+            const candidateExact = lineStates.find(
+              (s) => matchesItem(s) && compareMoney(s.item.unitPrice, cartItem.unitPrice, currency) === 0 && s.origQty - s.returnedQty > 0
+            )
+            const candidateFallback = lineStates.find(
+              (s) => matchesItem(s) && s.origQty - s.returnedQty > 0
+            )
+            const anyMatch = lineStates.find(matchesItem)
+            const matchedState = candidateExact || candidateFallback || anyMatch
+
+            if (!matchedState) {
+              return {
+                errorResponse: NextResponse.json({
+                  error: `Item "${cartItem.name}" was not in the original sale`,
+                }, { status: 400 }),
+              }
+            }
+
+            const maxReturnable = matchedState.origQty - matchedState.returnedQty
+            if (returnQty > maxReturnable) {
+              if (maxReturnable <= 0) {
+                return {
+                  errorResponse: NextResponse.json({
+                    error: `Item "${cartItem.name}" has already been fully returned`,
+                  }, { status: 400 }),
+                }
+              }
+              return {
+                errorResponse: NextResponse.json({
+                  error: `Cannot return ${returnQty} of "${cartItem.name}". Only ${maxReturnable} remaining (${matchedState.returnedQty} already returned)`,
+                }, { status: 400 }),
+              }
+            }
+
+            const lineTotalRefund = proratedRefund(
+              matchedState.storedLineTotal,
+              matchedState.origQty,
+              returnQty,
+              matchedState.refundedLineTotal,
+              matchedState.returnedQty,
+              currency,
+            )
+            const lineDiscountRefund = proratedRefund(
+              matchedState.storedLineDiscount,
+              matchedState.origQty,
+              returnQty,
+              matchedState.refundedLineDiscount,
+              matchedState.returnedQty,
+              currency,
+            )
+            const lineTaxRefund = proratedRefund(
+              matchedState.storedLineTax,
+              matchedState.origQty,
+              returnQty,
+              matchedState.refundedLineTax,
+              matchedState.returnedQty,
+              currency,
+            )
+
+            matchedState.returnedQty += returnQty
+            matchedState.refundedLineTotal = addMoney(matchedState.refundedLineTotal, lineTotalRefund, currency)
+            matchedState.refundedLineDiscount = addMoney(matchedState.refundedLineDiscount, lineDiscountRefund, currency)
+            matchedState.refundedLineTax = addMoney(matchedState.refundedLineTax, lineTaxRefund, currency)
+
+            const lineTaxBreakdown: TaxBreakdownItem[] = matchedState.storedBreakdown.map((component) => ({
+              ...component,
+              amount: Number(component.amount),
+            }))
+            if (lineTaxBreakdown.length > 0) {
+              const componentAmounts = lineTaxBreakdown.map((component) => moneyText(component.amount, currency))
+              const allocated = allocate(lineTaxRefund, componentAmounts, currency)
+              lineTaxBreakdown.forEach((component, index) => {
+                component.amount = Number(allocated[index])
+              })
+            }
+
+            const exclusiveLineTaxRefund = lineTaxBreakdown.length > 0
+              ? sumMoney(
+                  lineTaxBreakdown
+                    .filter((b) => !b.includedInPrice)
+                    .map((b) => moneyText(b.amount, currency)),
+                  currency,
+                )
+              : (saleHasExclusiveTaxFallback ? lineTaxRefund : roundMoney('0', currency))
+
+            const tenantItem = tenantItems.find((i) => i.id === (matchedState.item.itemId || cartItem.itemId))
+            resolvedLines.push({
+              expanded: {
+                itemId: matchedState.item.itemId || '',
+                name: matchedState.item.itemName || cartItem.name || '',
+                quantity: -returnQty,
+                unitPrice: moneyNumber(matchedState.item.unitPrice, currency),
+                discount: moneyNumber(lineDiscountRefund, currency),
+                total: moneyNumber(subMoney('0', lineTotalRefund, currency), currency),
+                costPrice: tenantItem ? moneyNumber(tenantItem.costPrice, currency) : 0,
+                serialNumberIds: cartItem.serialNumberIds || undefined,
+                taxRate: parseFloat(matchedState.item.taxRate || '0'),
+                taxAmount: moneyNumber(lineTaxRefund, currency),
+                taxTemplateId: matchedState.item.taxTemplateId || null,
+                taxBreakdown: lineTaxBreakdown.length > 0 ? lineTaxBreakdown : null,
+              },
+              lineTotalRefund,
+              lineTaxRefund,
+              exclusiveLineTaxRefund,
+              taxBreakdown: lineTaxBreakdown,
+            })
+          }
+
+          const returnSubtotalText = sumMoney(resolvedLines.map((l) => l.lineTotalRefund), currency)
+          const returnTaxText = sumMoney(resolvedLines.map((l) => l.lineTaxRefund), currency)
+          const returnExclusiveTaxText = sumMoney(resolvedLines.map((l) => l.exclusiveLineTaxRefund), currency)
+          const aggregatedReturnTaxBreakdown = aggregateTaxBreakdownForCurrency(
+            resolvedLines.map((l) => l.taxBreakdown),
+            currency,
+          )
+
+          const alreadyRefundedSaleDiscountText = sumMoney(
+            existingReturns.map((r) => absMoneyText(moneyText(r.discountAmount || '0', currency), currency)),
+            currency,
+          )
+          const remainingSaleDiscountRaw = subMoney(storedSaleDiscountText, alreadyRefundedSaleDiscountText, currency)
+          const remainingSaleDiscountText = compareMoney(remainingSaleDiscountRaw, '0', currency) > 0
+            ? remainingSaleDiscountRaw
+            : roundMoney('0', currency)
+
+          const allOriginalLinesReturned = lineStates.every((s) => s.returnedQty >= s.origQty)
+          let returnSaleDiscountText = roundMoney('0', currency)
+          if (allOriginalLinesReturned) {
+            returnSaleDiscountText = remainingSaleDiscountText
+          } else if (
+            compareMoney(storedSaleSubtotalText, '0', currency) > 0 &&
+            compareMoney(storedSaleDiscountText, '0', currency) > 0
+          ) {
+            const proratedDiscount = mulDivMoney(
+              storedSaleDiscountText,
+              returnSubtotalText,
+              storedSaleSubtotalText,
+              currency,
+            )
+            returnSaleDiscountText = compareMoney(proratedDiscount, remainingSaleDiscountText, currency) > 0
+              ? remainingSaleDiscountText
+              : proratedDiscount
+          }
+
+          const remainingOriginalTotalRaw = subMoney(originalTotalText, totalAlreadyReturnedText, currency)
+          const remainingOriginalTotalText = compareMoney(remainingOriginalTotalRaw, '0', currency) > 0
+            ? remainingOriginalTotalRaw
+            : roundMoney('0', currency)
+
+          let returnTotalText: string
+          if (allOriginalLinesReturned) {
+            // The final return settles the exact remaining balance of the original sale.
+            returnTotalText = remainingOriginalTotalText
+          } else {
+            const computedReturnTotal = addMoney(
+              subMoney(returnSubtotalText, returnSaleDiscountText, currency),
+              returnExclusiveTaxText,
+              currency,
+            )
+            if (compareMoney(computedReturnTotal, '0', currency) <= 0) {
+              returnTotalText = roundMoney('0', currency)
+            } else if (compareMoney(computedReturnTotal, remainingOriginalTotalText, currency) > 0) {
+              returnTotalText = remainingOriginalTotalText
+            } else {
+              returnTotalText = computedReturnTotal
+            }
+          }
+
+          txSubtotal = moneyNumber(returnSubtotalText, currency)
+          txDiscount = moneyNumber(returnSaleDiscountText, currency)
+          txTax = moneyNumber(returnTaxText, currency)
+          txTotal = moneyNumber(returnTotalText, currency)
+          txTaxBreakdown = aggregatedReturnTaxBreakdown.length > 0 ? aggregatedReturnTaxBreakdown : null
+          txRefundAmountText = returnTotalText
+          txCartItems = resolvedLines.map((l) => l.expanded)
+          txOriginalSaleTotal = moneyNumber(originalTotalText, currency)
+        }
+
         // Generate invoice/return number atomically inside transaction
         // Use advisory lock to prevent duplicate invoice numbers under concurrency
         const prefix = isReturn ? 'RTN' : 'INV'
@@ -797,13 +1046,13 @@ export async function POST(request: NextRequest) {
         vehiclePlate: resolvedVehiclePlate || null,
         vehicleDescription: resolvedVehicleDescription || null,
         invoiceNo,
-        subtotal: toDbAmount(finalSubtotal, currency, { integerDigits: 11 }),
-        discountAmount: toDbAmount(finalDiscount, currency, { integerDigits: 11 }),
+        subtotal: toDbAmount(txSubtotal, currency, { integerDigits: 11 }),
+        discountAmount: toDbAmount(txDiscount, currency, { integerDigits: 11 }),
         discountType: discountType || null,
         discountReason: discountReason || null,
-        taxAmount: toDbAmount(finalTax, currency, { integerDigits: 11 }),
-        taxBreakdown: toTaxBreakdownJson(bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null),
-        total: toDbAmount(finalTotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(txTax, currency, { integerDigits: 11 }),
+        taxBreakdown: toTaxBreakdownJson(txTaxBreakdown),
+        total: toDbAmount(txTotal, currency, { integerDigits: 11 }),
         paidAmount: toDbAmount(isReturn ? 0 : actualPaidAmount, currency, { integerDigits: 11 }), // Returns don't have payments received
         paymentMethod: isReturn ? 'cash' : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),
         // Issue #13: Differentiate between pending (no payment) and partial payment
@@ -956,20 +1205,22 @@ export async function POST(request: NextRequest) {
         // This section uses FOR UPDATE locks to prevent race conditions.
         // Even if the pre-transaction check passed, we re-verify here with exclusive locks.
         // This ensures consistency even with concurrent bundle sales.
-        for (const cartItem of expandedCartItems) {
+        for (const cartItem of txCartItems) {
           // Get item info (for trackStock flag) - RLS scopes inside transaction
-          const [lockedItem] = await tx
-            .select()
-            .from(items)
-            .where(eq(items.id, cartItem.itemId))
-            .for('update')
+          const [lockedItem] = cartItem.itemId
+            ? await tx
+                .select()
+                .from(items)
+                .where(eq(items.id, cartItem.itemId))
+                .for('update')
+            : [undefined]
 
-        // Calculate per-item tax: use client-provided per-item data or server-computed template data
+        // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
         const clientCartItem = cartItems.find(ci => ci.itemId === cartItem.itemId)
-        const itemTaxRate = clientCartItem?.taxRate ?? 0
-        let itemTaxAmount = clientCartItem?.taxAmount ?? 0
-        const itemTaxTemplateId = clientCartItem?.taxTemplateId ?? null
-        let itemTaxBreakdown = clientCartItem?.taxBreakdown ?? null
+        const itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
+        let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
+        const itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
+        let itemTaxBreakdown = cartItem.taxBreakdown !== undefined ? cartItem.taxBreakdown : (clientCartItem?.taxBreakdown ?? null)
 
         // If client didn't provide per-item tax, use server-computed template results
         if (!clientCartItem?.taxAmount && serverTaxResult && !isReturn) {
@@ -985,7 +1236,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(saleItems).values({
           tenantId: session.user.tenantId,
           saleId: newSale.id,
-          itemId: cartItem.itemId,
+          itemId: cartItem.itemId || null,
           itemName: cartItem.name,
           quantity: String(cartItem.quantity), // Negative for returns; a quantity is not money
           unitPrice: toDbAmount(cartItem.unitPrice, currency, { integerDigits: 11 }),
@@ -1115,8 +1366,8 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // For returns, handle refund based on method
-        if (isReturn && (refundAmount ?? 0) > 0) {
+        // For returns, handle refund based on method using server-derived txRefundAmountText
+        if (isReturn && compareMoney(txRefundAmountText, '0', currency) > 0) {
           if (refundMethod === 'credit' && customerId) {
             // Add refund amount to customer credit
             // Use row lock to prevent race conditions on credit balance update - RLS scopes
@@ -1128,14 +1379,14 @@ export async function POST(request: NextRequest) {
 
           if (customer) {
             const newBalance = moneyNumber(
-              addMoney(customer.balance || '0', refundAmount ?? 0, currency),
+              addMoney(customer.balance || '0', txRefundAmountText, currency),
               currency,
             )
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
               customerId,
               type: 'refund',
-              amount: toDbAmount(refundAmount ?? 0, currency, { integerDigits: 11 }),
+              amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
               balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
               referenceType: 'return',
               referenceId: newSale.id,
@@ -1156,7 +1407,7 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             // Negative to indicate money out
-            amount: toDbAmount(subMoney('0', refundAmount ?? 0, currency), currency, { integerDigits: 11 }),
+            amount: toDbAmount(subMoney('0', txRefundAmountText, currency), currency, { integerDigits: 11 }),
             method: refundMethod,
             receivedBy: userId,
           })
@@ -1167,7 +1418,7 @@ export async function POST(request: NextRequest) {
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             originalSaleId: returnAgainst || null,
-            amount: toDbAmount(refundAmount ?? 0, currency, { integerDigits: 11 }),
+            amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
             method: refundMethod || 'cash',
             processedBy: userId,
             reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
@@ -1284,7 +1535,7 @@ export async function POST(request: NextRequest) {
               .from(sales)
               .where(eq(sales.id, returnAgainst))
             const originalSaleTotal = originalSaleData ? Math.abs(parseFloat(originalSaleData.total)) : 0
-            const returnProportion = originalSaleTotal > 0 ? Math.abs(finalTotal) / originalSaleTotal : 0
+            const returnProportion = originalSaleTotal > 0 ? Math.abs(txTotal) / originalSaleTotal : 0
             const pointsToReverse = Math.min(totalEarnedFromOriginal, Math.floor(totalEarnedFromOriginal * returnProportion))
 
             if (pointsToReverse > 0) {
@@ -1319,14 +1570,14 @@ export async function POST(request: NextRequest) {
         // Auto-post to General Ledger
         {
           // Separate gift card items from regular items for GL posting
-          const giftCardItemTotal = moneyNumber(sumMoney(expandedCartItems.map((ci) => {
+          const giftCardItemTotal = moneyNumber(sumMoney(txCartItems.map((ci) => {
             const item = tenantItems.find(i => i.id === ci.itemId)
             return item?.isGiftCard ? ci.total : '0'
           }), currency), currency)
-          const regularTotal = moneyNumber(subMoney(finalTotal, giftCardItemTotal, currency), currency)
+          const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
 
           // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
-          const totalCOGS = moneyNumber(sumMoney(expandedCartItems.map((ci) => {
+          const totalCOGS = moneyNumber(sumMoney(txCartItems.map((ci) => {
             const item = tenantItems.find(i => i.id === ci.itemId)
             if (item?.isGiftCard) return '0'
             return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
@@ -1338,9 +1589,9 @@ export async function POST(request: NextRequest) {
               saleId: newSale.id,
               invoiceNumber: newSale.invoiceNo,
               saleDate: new Date().toISOString().split('T')[0],
-              subtotal: moneyNumber(subMoney(finalSubtotal, giftCardItemTotal, currency), currency),
-              tax: finalTax,
-              discount: finalDiscount,
+              subtotal: moneyNumber(subMoney(txSubtotal, giftCardItemTotal, currency), currency),
+              tax: txTax,
+              discount: txDiscount,
               total: regularTotal,
               amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
               creditAmount: creditUsed,
@@ -1350,7 +1601,7 @@ export async function POST(request: NextRequest) {
               customerId: customerId || null,
               isReturn,
               costCenterId: costCenterId || null,
-              taxBreakdown: (bodyTaxBreakdown || serverTaxResult?.taxBreakdown) as TaxBreakdownItem[] | undefined,
+              taxBreakdown: txTaxBreakdown ?? undefined,
             })
           }
 
@@ -1368,8 +1619,18 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        return { ...newSale, generatedGiftCards }
+        return {
+          sale: { ...newSale, generatedGiftCards },
+          refundAmount: moneyNumber(txRefundAmountText, currency),
+          originalSaleTotal: txOriginalSaleTotal,
+          affectedItemIds: [...new Set(txCartItems.map((i) => i.itemId).filter(Boolean))],
+        }
       })
+
+      if ('errorResponse' in txResult) {
+        return txResult.errorResponse
+      }
+      const result = txResult.sale
 
       // Broadcast the change to connected clients
       logAndBroadcast(session.user.tenantId, 'sale', 'created', result.id, {
@@ -1380,8 +1641,7 @@ export async function POST(request: NextRequest) {
           : generateActivityDescription('create', 'sale', result.invoiceNo),
       })
       // WS-3: Broadcast specific item stock updates (not 'all')
-      const affectedItemIds = [...new Set(expandedCartItems.map(i => i.itemId))]
-      for (const itemId of affectedItemIds) {
+      for (const itemId of txResult.affectedItemIds) {
         logAndBroadcast(session.user.tenantId, 'item', 'updated', itemId)
       }
       // WS-2: Broadcast warehouse-stock updates
@@ -1464,14 +1724,14 @@ export async function POST(request: NextRequest) {
         })
       } else {
         // AI: Refund anomaly detection (fire-and-forget)
-        if ((refundAmount ?? 0) > 0 && returnAgainst) {
+        if (txResult.refundAmount > 0 && returnAgainst) {
           checkRefundAnomalies(session.user.tenantId, {
             id: result.id,
             saleId: result.id,
             invoiceNo: result.invoiceNo,
-            refundAmount: refundAmount ?? 0,
+            refundAmount: txResult.refundAmount,
             refundMethod: refundMethod || 'cash',
-            originalSaleTotal: finalTotal,
+            originalSaleTotal: txResult.originalSaleTotal,
             originalSaleDate: new Date().toISOString(),
             originalPaymentMethod: paymentMethod,
             cashierName: session.user.name || undefined,

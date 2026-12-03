@@ -97,7 +97,8 @@ export function calculateItemTaxForCurrency(
   // Step 1: the inclusive taxes share one total. The net is rounded once and the tax
   // that was extracted is shared by the largest remainder, so the components are never
   // rounded apart from each other.
-  let baseAmount = roundMoney(amount, currency)
+  const grossAmount = roundMoney(amount, currency)
+  let baseAmount = grossAmount
   if (inclusiveItems.length > 0) {
     const inclusive = allocateInclusiveTaxes(
       amount,
@@ -132,7 +133,7 @@ export function calculateItemTaxForCurrency(
   }
 
   const totalTax = sumMoney(breakdown.map((item) => String(item.amount)), currency)
-  const totalAmount = addMoney(baseAmount, exclusiveTotal, currency)
+  const totalAmount = addMoney(grossAmount, exclusiveTotal, currency)
 
   // The effective rate is a percentage, not money, so it is rounded as a plain decimal.
   const effectiveRate =

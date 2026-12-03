@@ -3,32 +3,11 @@
 
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm'
 import { glEntries, chartOfAccounts } from '@/lib/db/schema'
-import { addMoney, subMoney, sumMoney } from '@/lib/money'
-import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
-
-/**
- * The currency the money module rounds at for a caller that has not been migrated to
- * the tenant's currency yet.
- *
- * Two decimals on purpose: it keeps the precision the report used before the money
- * module, and the amount never reaches a column. Any two-decimal currency would do;
- * 'SAR' is one of the six codes the product accepts.
- *
- * TODO(slice 3c): the callers that still pass no currency pass the tenant's currency;
- * this constant and the optional parameters go with them.
- */
-const LEGACY_TWO_DECIMAL_CURRENCY = 'SAR'
-
-/**
- * The currency a report rounds at: the tenant's currency, or the two-decimal
- * fallback for a caller that has not been migrated to the tenant's currency yet.
- */
-function reportCurrency(currency?: string): string {
-  return currency ?? LEGACY_TWO_DECIMAL_CURRENCY
-}
 
 export interface TrialBalanceRow {
   accountId: string
@@ -141,11 +120,12 @@ export async function getTrialBalance(
     const opening = openingMap.get(account.id) || zeroEntry
     const period = periodMap.get(account.id) || zeroEntry
 
-    // Money: the movements are rounded at the tenant's currency decimals.
-    const openingDebit = moneyNumber(opening.totalDebit, currency)
-    const openingCredit = moneyNumber(opening.totalCredit, currency)
-    const periodDebit = moneyNumber(period.totalDebit, currency)
-    const periodCredit = moneyNumber(period.totalCredit, currency)
+    // Money: keep SQL aggregates as decimal strings through netting so wide values
+    // never lose precision or fail JS number significance checks.
+    const openingDebitText = roundMoney(toAmountText(opening.totalDebit), currency)
+    const openingCreditText = roundMoney(toAmountText(opening.totalCredit), currency)
+    const periodDebitText = roundMoney(toAmountText(period.totalDebit), currency)
+    const periodCreditText = roundMoney(toAmountText(period.totalCredit), currency)
 
     // Fix #7: Include all accounts in trial balance per accounting standards,
     // even those with zero balances (previously excluded)
@@ -153,23 +133,27 @@ export async function getTrialBalance(
     // Calculate NET balances for proper trial balance presentation
     // Opening and closing show net balance (debit OR credit, not both)
     // Period shows gross movements (both debit and credit)
-    const netOpening = moneyNumber(subMoney(openingDebit, openingCredit, currency), currency)
-    const netClosing = moneyNumber(
-      subMoney(addMoney(netOpening, periodDebit, currency), periodCredit, currency),
+    const netOpeningText = subMoney(openingDebitText, openingCreditText, currency)
+    const netClosingText = subMoney(
+      addMoney(netOpeningText, periodDebitText, currency),
+      periodCreditText,
       currency,
     )
+
+    const openingCmp = compareMoney(netOpeningText, '0', currency)
+    const closingCmp = compareMoney(netClosingText, '0', currency)
 
     rows.push({
       accountId: account.id,
       accountNumber: account.accountNumber,
       accountName: account.name,
       rootType: account.rootType,
-      openingDebit: netOpening > 0 ? netOpening : 0,
-      openingCredit: netOpening < 0 ? Math.abs(netOpening) : 0,
-      periodDebit,
-      periodCredit,
-      closingDebit: netClosing > 0 ? netClosing : 0,
-      closingCredit: netClosing < 0 ? Math.abs(netClosing) : 0,
+      openingDebit: openingCmp > 0 ? Number(netOpeningText) : 0,
+      openingCredit: openingCmp < 0 ? Number(subMoney('0', netOpeningText, currency)) : 0,
+      periodDebit: Number(periodDebitText),
+      periodCredit: Number(periodCreditText),
+      closingDebit: closingCmp > 0 ? Number(netClosingText) : 0,
+      closingCredit: closingCmp < 0 ? Number(subMoney('0', netClosingText, currency)) : 0,
     })
   }
 
@@ -180,20 +164,14 @@ export async function getTrialBalance(
  * Profit & Loss: Shows income and expense accounts for a period.
  * Income accounts have natural credit balances (shown as positive).
  * Expense accounts have natural debit balances (shown as positive).
- *
- * The currency is optional: the callers that have not been migrated to the tenant's
- * currency yet keep the two decimals they had before the money module.
- *
- * TODO(slice 3c): the period-closing callers pass the tenant's currency; the optional
- * parameter and the two-decimal fallback go with them.
  */
 export async function getProfitAndLoss(
   db: DbInstance,
   tenantId: string,
   fromDate: string,
   toDate: string,
-  costCenterId?: string,
-  currency?: string
+  costCenterId: string | undefined,
+  currency: string
 ): Promise<{
   income: ProfitAndLossRow[]
   expenses: ProfitAndLossRow[]
@@ -201,7 +179,6 @@ export async function getProfitAndLoss(
   totalExpenses: number
   netProfit: number
 }> {
-  const money = reportCurrency(currency)
 
   const result = await db.select({
     accountId: glEntries.accountId,
@@ -230,64 +207,58 @@ export async function getProfitAndLoss(
   const expenseAmounts: string[] = []
 
   for (const row of result) {
-    const debit = moneyNumber(row.totalDebit, money)
-    const credit = moneyNumber(row.totalCredit, money)
+    const debitText = roundMoney(toAmountText(row.totalDebit), currency)
+    const creditText = roundMoney(toAmountText(row.totalCredit), currency)
 
     if (row.rootType === 'income') {
-      const amount = moneyNumber(subMoney(credit, debit, money), money) // Natural credit balance
+      const amountText = subMoney(creditText, debitText, currency) // Natural credit balance
       income.push({
         accountId: row.accountId,
         accountNumber: row.accountNumber,
         accountName: row.accountName,
         rootType: row.rootType,
         accountType: row.accountType,
-        amount,
+        amount: Number(amountText),
       })
-      incomeAmounts.push(toAmountText(amount))
+      incomeAmounts.push(amountText)
     } else if (row.rootType === 'expense') {
-      const amount = moneyNumber(subMoney(debit, credit, money), money) // Natural debit balance
+      const amountText = subMoney(debitText, creditText, currency) // Natural debit balance
       expenses.push({
         accountId: row.accountId,
         accountNumber: row.accountNumber,
         accountName: row.accountName,
         rootType: row.rootType,
         accountType: row.accountType,
-        amount,
+        amount: Number(amountText),
       })
-      expenseAmounts.push(toAmountText(amount))
+      expenseAmounts.push(amountText)
     }
   }
 
   // Money: the totals are exact sums of the account balances.
-  const totalIncome = moneyNumber(sumMoney(incomeAmounts, money), money)
-  const totalExpenses = moneyNumber(sumMoney(expenseAmounts, money), money)
+  const totalIncomeText = sumMoney(incomeAmounts, currency)
+  const totalExpensesText = sumMoney(expenseAmounts, currency)
 
   return {
     income,
     expenses,
-    totalIncome,
-    totalExpenses,
-    netProfit: moneyNumber(subMoney(totalIncome, totalExpenses, money), money),
+    totalIncome: Number(totalIncomeText),
+    totalExpenses: Number(totalExpensesText),
+    netProfit: Number(subMoney(totalIncomeText, totalExpensesText, currency)),
   }
 }
 
 /**
  * Balance Sheet: Shows asset, liability, and equity balances as of a date.
  * Also includes net profit from P&L (beginning of fiscal year to asOfDate).
- *
- * The currency is optional: the callers that have not been migrated to the tenant's
- * currency yet keep the two decimals they had before the money module.
- *
- * TODO(slice 3c): the balance-sheet route passes the tenant's currency; the optional
- * parameter and the two-decimal fallback go with it.
  */
 export async function getBalanceSheet(
   db: DbInstance,
   tenantId: string,
   asOfDate: string,
-  fiscalYearStartDate?: string,
-  costCenterId?: string,
-  currency?: string
+  fiscalYearStartDate: string | undefined,
+  costCenterId: string | undefined,
+  currency: string
 ): Promise<{
   assets: BalanceSheetRow[]
   liabilities: BalanceSheetRow[]
@@ -297,7 +268,6 @@ export async function getBalanceSheet(
   totalEquity: number
   netProfit: number
 }> {
-  const money = reportCurrency(currency)
 
   const result = await db.select({
     accountId: glEntries.accountId,
@@ -327,42 +297,42 @@ export async function getBalanceSheet(
   const equityBalances: string[] = []
 
   for (const row of result) {
-    const debit = moneyNumber(row.totalDebit, money)
-    const credit = moneyNumber(row.totalCredit, money)
+    const debitText = roundMoney(toAmountText(row.totalDebit), currency)
+    const creditText = roundMoney(toAmountText(row.totalCredit), currency)
 
     if (row.rootType === 'asset') {
-      const balance = moneyNumber(subMoney(debit, credit, money), money) // Natural debit balance
+      const balanceText = subMoney(debitText, creditText, currency) // Natural debit balance
       assets.push({
         accountId: row.accountId,
         accountNumber: row.accountNumber,
         accountName: row.accountName,
         rootType: row.rootType,
         accountType: row.accountType,
-        balance,
+        balance: Number(balanceText),
       })
-      assetBalances.push(toAmountText(balance))
+      assetBalances.push(balanceText)
     } else if (row.rootType === 'liability') {
-      const balance = moneyNumber(subMoney(credit, debit, money), money) // Natural credit balance
+      const balanceText = subMoney(creditText, debitText, currency) // Natural credit balance
       liabilities.push({
         accountId: row.accountId,
         accountNumber: row.accountNumber,
         accountName: row.accountName,
         rootType: row.rootType,
         accountType: row.accountType,
-        balance,
+        balance: Number(balanceText),
       })
-      liabilityBalances.push(toAmountText(balance))
+      liabilityBalances.push(balanceText)
     } else if (row.rootType === 'equity') {
-      const balance = moneyNumber(subMoney(credit, debit, money), money) // Natural credit balance
+      const balanceText = subMoney(creditText, debitText, currency) // Natural credit balance
       equity.push({
         accountId: row.accountId,
         accountNumber: row.accountNumber,
         accountName: row.accountName,
         rootType: row.rootType,
         accountType: row.accountType,
-        balance,
+        balance: Number(balanceText),
       })
-      equityBalances.push(toAmountText(balance))
+      equityBalances.push(balanceText)
     }
   }
 
@@ -384,9 +354,9 @@ export async function getBalanceSheet(
     liabilities,
     equity,
     // Money: the totals are exact sums of the account balances.
-    totalAssets: moneyNumber(sumMoney(assetBalances, money), money),
-    totalLiabilities: moneyNumber(sumMoney(liabilityBalances, money), money),
-    totalEquity: moneyNumber(sumMoney(equityBalances, money), money),
+    totalAssets: Number(sumMoney(assetBalances, currency)),
+    totalLiabilities: Number(sumMoney(liabilityBalances, currency)),
+    totalEquity: Number(sumMoney(equityBalances, currency)),
     netProfit,
   }
 }

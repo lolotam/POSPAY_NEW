@@ -7,7 +7,14 @@
  * rounding happens in one place at the currency's decimals.
  */
 
-import { formatMoney, mulDivMoney, roundMoney, subMoney, type MoneyInput } from '@/lib/money'
+import {
+  compareMoney,
+  formatMoney,
+  mulDivMoney,
+  roundMoney,
+  subMoney,
+  type MoneyInput,
+} from '@/lib/money'
 
 /**
  * The decimal text of a legacy float amount.
@@ -87,10 +94,24 @@ export function proratedRefund(
   alreadyReturnedQuantity: number,
   currency: string,
 ): string {
+  const remaining = subMoney(stored, alreadyRefunded, currency)
+  const boundedRemaining =
+    compareMoney(stored, '0', currency) >= 0 && compareMoney(remaining, '0', currency) <= 0
+      ? roundMoney('0', currency)
+      : remaining
+
   if (alreadyReturnedQuantity + returnedQuantity >= soldQuantity) {
     // The last return takes the remainder of the stored line.
-    return subMoney(stored, alreadyRefunded, currency)
+    return boundedRemaining
   }
 
-  return mulDivMoney(stored, String(returnedQuantity), String(soldQuantity), currency)
+  const prorated = mulDivMoney(stored, String(returnedQuantity), String(soldQuantity), currency)
+  if (
+    compareMoney(stored, '0', currency) >= 0 &&
+    compareMoney(prorated, boundedRemaining, currency) > 0
+  ) {
+    // An intermediate return cannot take more than what remains of the stored line.
+    return boundedRemaining
+  }
+  return prorated
 }

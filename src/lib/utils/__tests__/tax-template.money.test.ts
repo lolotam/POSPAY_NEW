@@ -34,7 +34,7 @@ describe('the inclusive taxes of a line', () => {
     expect(result.baseAmount).toBe(0.01)
     expect(result.totalTax).toBe(0.001)
     expect(result.breakdown.map((item) => item.amount)).toEqual([0.001, 0])
-    expect(result.totalAmount).toBe(0.01)
+    expect(result.totalAmount).toBe(0.011)
   })
 
   it('adds up to the gross', () => {

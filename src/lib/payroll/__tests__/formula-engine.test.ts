@@ -87,6 +87,13 @@ describe('formula-engine', () => {
       const contextWithZero = { ...baseContext, base: 0 }
       expect(() => evaluateFormula('base / 0', contextWithZero)).toThrow('Division by zero (or near-zero)')
     })
+
+    test('returns unrounded result when unrounded option is set', () => {
+      const result = evaluateFormula('base * 0.001145', { base: 1000, gross: 0, net: 0, amount: 0 }, 'SAR', {
+        unrounded: true,
+      })
+      expect(result).toBeCloseTo(1.145, 9)
+    })
   })
 
   describe('validateFormula', () => {

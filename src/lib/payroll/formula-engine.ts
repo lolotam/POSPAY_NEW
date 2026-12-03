@@ -286,9 +286,15 @@ class SyntaxChecker extends Parser {
 /**
  * Evaluate a salary formula expression with the given context.
  * Returns the computed amount, rounded to the currency's decimals (or 2 decimals when
- * no currency is provided).
+ * no currency is provided), unless `options.unrounded` is set so a downstream proration
+ * step can round once at the component boundary.
  */
-export function evaluateFormula(expression: string, context: FormulaContext, currency?: string): number {
+export function evaluateFormula(
+  expression: string,
+  context: FormulaContext,
+  currency?: string,
+  options?: { unrounded?: boolean },
+): number {
   if (!expression || expression.trim() === '') {
     return context.amount || 0
   }
@@ -300,6 +306,10 @@ export function evaluateFormula(expression: string, context: FormulaContext, cur
   // Guard against NaN/Infinity
   if (!isFinite(result)) {
     throw new FormulaError(`Formula result is not a finite number: ${result}`)
+  }
+
+  if (options?.unrounded) {
+    return result
   }
 
   if (currency) {

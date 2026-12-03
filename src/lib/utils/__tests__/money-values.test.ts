@@ -5,7 +5,8 @@
  * float with representation noise is still read as the amount it means.
  */
 
-import { displayMoney, toAmountText } from '../money-values'
+import { addMoney, sumMoney } from '@/lib/money'
+import { displayMoney, proratedRefund, toAmountText } from '../money-values'
 
 describe('toAmountText', () => {
   it('keeps a text amount as it is', () => {
@@ -59,5 +60,23 @@ describe('displayMoney', () => {
 
   it('keeps a negative amount negative', () => {
     expect(displayMoney('-1.5', 'KWD')).toBe('-1.500')
+  })
+})
+
+describe('proratedRefund', () => {
+  it('bounds intermediate refunds to remaining balance so the final return never goes negative', () => {
+    const stored = '0.02'
+    const sold = 7
+
+    const r1 = proratedRefund(stored, sold, 2, '0', 0, 'SAR')
+    const after1 = addMoney('0', r1, 'SAR')
+    const r2 = proratedRefund(stored, sold, 2, after1, 2, 'SAR')
+    const after2 = addMoney(after1, r2, 'SAR')
+    const r3 = proratedRefund(stored, sold, 2, after2, 4, 'SAR')
+    const after3 = addMoney(after2, r3, 'SAR')
+    const r4 = proratedRefund(stored, sold, 1, after3, 6, 'SAR')
+
+    expect([r1, r2, r3, r4]).toEqual(['0.01', '0.01', '0.00', '0.00'])
+    expect(sumMoney([r1, r2, r3, r4], 'SAR')).toBe(stored)
   })
 })

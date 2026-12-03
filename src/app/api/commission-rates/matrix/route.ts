@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
-import { withTenant } from '@/lib/db'
+import { withTenant, withTenantTransaction } from '@/lib/db'
 import { commissionRates } from '@/lib/db/schema'
 import { eq, and, isNull } from 'drizzle-orm'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -105,11 +108,47 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const { userId, rates: rateEntries } = parsed.data
 
-    return await withTenant(session.user.tenantId, async (db) => {
-      const results: string[] = []
+    return await withTenantTransaction(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const preparedEntries: Array<{
+        categoryId: string | null | undefined
+        serviceTypeId: string | null | undefined
+        rate: number | null | undefined
+        rateType: 'percentage' | 'fixed'
+        dbRate: string | null
+      }> = []
 
+      // Preflight every entry before any delete/update/insert runs.
       for (const entry of rateEntries) {
         const { categoryId, serviceTypeId, rate, rateType = 'percentage' } = entry
+        let dbRate: string | null = null
+
+        if (rate !== null && rate !== undefined) {
+          if (rateType === 'percentage') {
+            if (rate < 0 || rate > 100) {
+              return NextResponse.json({ error: 'Percentage rate must be between 0 and 100' }, { status: 400 })
+            }
+            dbRate = String(rate)
+          } else {
+            const rateText = toAmountText(rate)
+            const valid = parseMoneyInput(rateText, currency)
+            if (!valid.ok) {
+              return NextResponse.json(
+                { error: `Fixed rate is not valid for ${currency}: ${valid.reason}` },
+                { status: 400 },
+              )
+            }
+            dbRate = toDbAmount(rateText, currency, { integerDigits: 4 })
+          }
+        }
+
+        preparedEntries.push({ categoryId, serviceTypeId, rate, rateType, dbRate })
+      }
+
+      const results: string[] = []
+
+      for (const entry of preparedEntries) {
+        const { categoryId, serviceTypeId, rate, rateType, dbRate } = entry
 
         // Build condition to find existing rate
         const conditions = [eq(commissionRates.userId, userId)]
@@ -128,7 +167,7 @@ export async function PUT(request: NextRequest) {
           where: and(...conditions),
         })
 
-        if (rate === null || rate === undefined) {
+        if (rate === null || rate === undefined || dbRate === null) {
           // Delete the rate if it exists and rate is null
           if (existing) {
             await db.delete(commissionRates).where(eq(commissionRates.id, existing.id))
@@ -138,7 +177,7 @@ export async function PUT(request: NextRequest) {
           // Update existing rate
           await db
             .update(commissionRates)
-            .set({ rate: String(rate), rateType, isActive: true })
+            .set({ rate: dbRate, rateType, isActive: true })
             .where(eq(commissionRates.id, existing.id))
           results.push(`updated:${existing.id}`)
         } else {
@@ -150,7 +189,7 @@ export async function PUT(request: NextRequest) {
               userId,
               categoryId: categoryId || null,
               serviceTypeId: serviceTypeId || null,
-              rate: String(rate),
+              rate: dbRate,
               rateType,
               isActive: true,
             })
@@ -165,6 +204,9 @@ export async function PUT(request: NextRequest) {
     })
   } catch (error) {
     logError('api/commission-rates/matrix', error)
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to update commission rate matrix' }, { status: 500 })
   }
 }

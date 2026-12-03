@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { commissionRates, users, serviceTypes, categories } from '@/lib/db/schema'
 import { eq, and, isNull, ne } from 'drizzle-orm'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -78,6 +81,7 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
       // Check if rate exists
       const existingRate = await db.query.commissionRates.findFirst({
         where: eq(commissionRates.id, id),
@@ -90,12 +94,24 @@ export async function PUT(
       // Build update data
       const updateData: Partial<typeof commissionRates.$inferInsert> = {}
 
-      if (rate !== undefined) {
-        // Validate percentage cap with effective rate type
-        const effectiveRateType = rateType || existingRate.rateType
-        if (effectiveRateType === 'percentage' && rate > 100) {
-          return NextResponse.json({ error: 'Percentage rate cannot exceed 100%' }, { status: 400 })
+      const effectiveRateType = rateType || existingRate.rateType
+      const effectiveRate = rate !== undefined ? rate : Number(existingRate.rate)
+
+      if (effectiveRateType === 'percentage' && effectiveRate > 100) {
+        return NextResponse.json({ error: 'Percentage rate cannot exceed 100%' }, { status: 400 })
+      }
+
+      if ((rate !== undefined || rateType !== undefined) && effectiveRateType === 'fixed') {
+        const rateText = toAmountText(effectiveRate)
+        const valid = parseMoneyInput(rateText, currency)
+        if (!valid.ok) {
+          return NextResponse.json(
+            { error: `Fixed rate is not valid for ${currency}: ${valid.reason}` },
+            { status: 400 },
+          )
         }
+        updateData.rate = toDbAmount(rateText, currency, { integerDigits: 4 })
+      } else if (rate !== undefined) {
         updateData.rate = String(rate)
       }
 
@@ -181,6 +197,9 @@ export async function PUT(
     })
   } catch (error) {
     logError('api/commission-rates/[id]', error)
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to update commission rate' }, { status: 500 })
   }
 }

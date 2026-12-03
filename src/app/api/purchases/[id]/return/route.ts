@@ -9,7 +9,7 @@ import {
   purchases, purchaseItems, suppliers, warehouseStock, stockMovements, supplierBalanceAudit,
 } from '@/lib/db/schema'
 import { eq, and, sql, inArray, ne } from 'drizzle-orm'
-import { addMoney, allocate, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, allocate, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyText, proratedRefund } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -73,6 +73,9 @@ export async function POST(
       // The currency of the tenant decides the number of decimals of every amount.
       const currency = await getTenantCurrency(tx, session.user.tenantId)
 
+      const absMoney = (value: string) =>
+        compareMoney(value, '0', currency) < 0 ? subMoney('0', value, currency) : roundMoney(value, currency)
+
       // Get original purchase items
       const originalItems = await tx
         .select()
@@ -81,7 +84,7 @@ export async function POST(
 
       const originalItemMap = new Map(originalItems.map(i => [i.id, i]))
 
-      // Check already-returned quantities from previous returns
+      // Check already-returned quantities and amounts from previous returns
       const existingReturns = await tx
         .select({ id: purchases.id })
         .from(purchases)
@@ -91,35 +94,95 @@ export async function POST(
           ne(purchases.status, 'cancelled')
         ))
 
-      const alreadyReturnedMap = new Map<string, number>()
       let existingReturnItems: typeof originalItems = []
       if (existingReturns.length > 0) {
         existingReturnItems = await tx
           .select()
           .from(purchaseItems)
           .where(inArray(purchaseItems.purchaseId, existingReturns.map(r => r.id)))
+      }
 
-        for (const eri of existingReturnItems) {
-          if (eri.itemId) {
-            const prev = alreadyReturnedMap.get(eri.itemId) || 0
-            alreadyReturnedMap.set(eri.itemId, prev + Math.abs(parseFloat(eri.quantity)))
-          }
+      // Track original line identity (purchase_items.id), so same-SKU lines keep their
+      // own stored amounts and repeated/batched returns update running totals in order.
+      interface PurchaseLineRefundState {
+        item: typeof originalItems[0]
+        origQty: number
+        storedLineTotal: string
+        storedTax: string
+        storedBreakdown: TaxBreakdownItem[]
+        returnedQty: number
+        refundedLine: string
+        refundedTax: string
+      }
+
+      const lineStates: PurchaseLineRefundState[] = originalItems.map((oi) => {
+        const storedTotal = moneyText(oi.total, currency)
+        const storedTax = moneyText(oi.taxAmount, currency)
+        return {
+          item: oi,
+          origQty: parseFloat(oi.quantity),
+          storedLineTotal: subMoney(storedTotal, storedTax, currency),
+          storedTax,
+          storedBreakdown: (oi.taxBreakdown as TaxBreakdownItem[] | null) || [],
+          returnedQty: 0,
+          refundedLine: roundMoney('0', currency),
+          refundedTax: roundMoney('0', currency),
+        }
+      })
+      const lineStateById = new Map(lineStates.map((s) => [s.item.id, s]))
+
+      // Attribute prior return lines to original lines (matching itemId/itemName and
+      // unitPrice first, then falling back to itemId/itemName).
+      const attributeReturnItem = (eri: typeof originalItems[0], candidates: PurchaseLineRefundState[]) => {
+        let remainingQty = Math.abs(parseFloat(eri.quantity))
+        if (remainingQty <= 0 || candidates.length === 0) return
+
+        const eriTotal = absMoney(moneyText(eri.total, currency))
+        const eriTax = absMoney(moneyText(eri.taxAmount, currency))
+        const eriLine = subMoney(eriTotal, eriTax, currency)
+        const initialQty = remainingQty
+        let remainingLine = eriLine
+        let remainingTax = eriTax
+
+        for (let idx = 0; idx < candidates.length && remainingQty > 0; idx++) {
+          const state = candidates[idx]
+          const available = state.origQty - state.returnedQty
+          if (available <= 0) continue
+
+          const takeQty = Math.min(available, remainingQty)
+          const isLastSlice = takeQty >= remainingQty
+          const sliceLine = isLastSlice
+            ? remainingLine
+            : mulDivMoney(eriLine, String(takeQty), String(initialQty), currency)
+          const sliceTax = isLastSlice
+            ? remainingTax
+            : mulDivMoney(eriTax, String(takeQty), String(initialQty), currency)
+
+          state.returnedQty += takeQty
+          state.refundedLine = addMoney(state.refundedLine, sliceLine, currency)
+          state.refundedTax = addMoney(state.refundedTax, sliceTax, currency)
+
+          remainingQty -= takeQty
+          remainingLine = subMoney(remainingLine, sliceLine, currency)
+          remainingTax = subMoney(remainingTax, sliceTax, currency)
         }
       }
 
-      // Aggregate total original quantities per itemId (same item may appear on multiple lines)
-      const totalOriginalQtyByItemId = new Map<string, number>()
-      for (const oi of originalItems) {
-        if (oi.itemId) {
-          const prev = totalOriginalQtyByItemId.get(oi.itemId) || 0
-          totalOriginalQtyByItemId.set(oi.itemId, prev + parseFloat(oi.quantity))
-        }
+      for (const eri of existingReturnItems) {
+        const sameItem = (s: PurchaseLineRefundState) =>
+          eri.itemId ? s.item.itemId === eri.itemId : s.item.itemName === eri.itemName
+        const exactPriceMatches = lineStates.filter(
+          (s) => sameItem(s) && compareMoney(s.item.unitPrice, eri.unitPrice, currency) === 0 && s.origQty - s.returnedQty > 0
+        )
+        const fallbackMatches = lineStates.filter(
+          (s) => sameItem(s) && s.origQty - s.returnedQty > 0
+        )
+        attributeReturnItem(eri, exactPriceMatches.length > 0 ? exactPriceMatches : fallbackMatches)
       }
 
-      // Validate return quantities
+      // Validate return quantities per original line
       const validatedItems: { item: typeof originalItems[0]; returnQty: number }[] = []
-      // Track return quantities requested in this batch per itemId to prevent over-returning
-      const batchReturnByItemId = new Map<string, number>()
+      const batchReturnByLineId = new Map<string, number>()
 
       for (const ri of returnItems) {
         const origItem = originalItemMap.get(ri.purchaseItemId)
@@ -131,82 +194,24 @@ export async function POST(
           return { error: NextResponse.json({ error: 'Return quantity must be positive' }, { status: 400 }) }
         }
 
-        // For items with itemId, validate against total original qty for that item across all lines
-        // This correctly handles the same inventory item appearing on multiple purchase lines
-        if (origItem.itemId) {
-          const totalOriginalQty = totalOriginalQtyByItemId.get(origItem.itemId) || 0
-          const alreadyReturned = alreadyReturnedMap.get(origItem.itemId) || 0
-          const batchReturned = batchReturnByItemId.get(origItem.itemId) || 0
-          const maxReturnable = totalOriginalQty - alreadyReturned - batchReturned
+        const state = lineStateById.get(origItem.id)!
+        const batchReturned = batchReturnByLineId.get(origItem.id) || 0
+        const maxReturnable = state.origQty - state.returnedQty - batchReturned
 
-          if (ri.returnQuantity > maxReturnable) {
-            return { error: NextResponse.json({
-              error: alreadyReturned > 0
-                ? `Cannot return ${ri.returnQuantity} of ${origItem.itemName}. Only ${maxReturnable} remaining (${alreadyReturned} already returned)`
-                : `Return quantity (${ri.returnQuantity}) exceeds original quantity (${totalOriginalQty}) for ${origItem.itemName}`,
-            }, { status: 400 }) }
-          }
-
-          batchReturnByItemId.set(origItem.itemId, batchReturned + ri.returnQuantity)
-        } else {
-          // For items without itemId, validate against the specific line item quantity only
-          const originalQty = parseFloat(origItem.quantity)
-          if (ri.returnQuantity > originalQty) {
-            return { error: NextResponse.json({
-              error: `Return quantity (${ri.returnQuantity}) exceeds original quantity (${originalQty}) for ${origItem.itemName}`,
-            }, { status: 400 }) }
-          }
+        if (ri.returnQuantity > maxReturnable) {
+          return { error: NextResponse.json({
+            error: state.returnedQty > 0
+              ? `Cannot return ${ri.returnQuantity} of ${origItem.itemName}. Only ${maxReturnable} remaining (${state.returnedQty} already returned)`
+              : `Return quantity (${ri.returnQuantity}) exceeds original quantity (${state.origQty}) for ${origItem.itemName}`,
+          }, { status: 400 }) }
         }
 
+        batchReturnByLineId.set(origItem.id, batchReturned + ri.returnQuantity)
         validatedItems.push({ item: origItem, returnQty: ri.returnQuantity })
       }
 
-      // The stored lines of the purchase, per item: the line part (the total without its
-      // tax) and the tax, so a partial refund can take a share of each of them.
-      const storedLineTotalByItemId = new Map<string, string>()
-      const storedTaxByItemId = new Map<string, string>()
-      const storedBreakdownByItemId = new Map<string, TaxBreakdownItem[]>()
-
-      // The parts that earlier returns already took, per item.
-      const refundedLineTotalByItemId = new Map<string, string>()
-      const refundedTaxByItemId = new Map<string, string>()
-
-      for (const oi of originalItems) {
-        if (!oi.itemId) continue
-        const storedTotal = moneyText(oi.total, currency)
-        const storedTax = moneyText(oi.taxAmount, currency)
-        const storedLine = subMoney(storedTotal, storedTax, currency)
-
-        storedLineTotalByItemId.set(
-          oi.itemId,
-          addMoney(storedLineTotalByItemId.get(oi.itemId) || '0', storedLine, currency),
-        )
-        storedTaxByItemId.set(
-          oi.itemId,
-          addMoney(storedTaxByItemId.get(oi.itemId) || '0', storedTax, currency),
-        )
-
-        const breakdown = (oi.taxBreakdown as TaxBreakdownItem[] | null) || []
-        storedBreakdownByItemId.set(oi.itemId, [...(storedBreakdownByItemId.get(oi.itemId) || []), ...breakdown])
-      }
-
-      for (const eri of existingReturnItems) {
-        if (!eri.itemId) continue
-        const refundedTotal = moneyText(Math.abs(parseFloat(eri.total)), currency)
-        const refundedTax = moneyText(Math.abs(parseFloat(eri.taxAmount)), currency)
-
-        refundedLineTotalByItemId.set(
-          eri.itemId,
-          addMoney(refundedLineTotalByItemId.get(eri.itemId) || '0', subMoney(refundedTotal, refundedTax, currency), currency),
-        )
-        refundedTaxByItemId.set(
-          eri.itemId,
-          addMoney(refundedTaxByItemId.get(eri.itemId) || '0', refundedTax, currency),
-        )
-      }
-
       // The refund of every returned line: the stored line prorated by the returned
-      // quantity, and the return that brings the returned quantity to the sold
+      // quantity, and the return that brings the returned quantity to the purchased
       // quantity takes the remainder (owner decision 3).
       const returnLines: Array<{
         item: typeof originalItems[0]
@@ -219,48 +224,44 @@ export async function POST(
       }> = []
 
       for (const { item, returnQty } of validatedItems) {
-        const itemId = item.itemId
-        const soldQuantity = itemId ? totalOriginalQtyByItemId.get(itemId) || 0 : parseFloat(item.quantity)
-        const alreadyReturnedQuantity = itemId ? alreadyReturnedMap.get(itemId) || 0 : 0
-
-        const storedLineTotal = itemId
-          ? storedLineTotalByItemId.get(itemId) || '0'
-          : subMoney(moneyText(item.total, currency), moneyText(item.taxAmount, currency), currency)
-        const storedTax = itemId
-          ? storedTaxByItemId.get(itemId) || '0'
-          : moneyText(item.taxAmount, currency)
-        const alreadyRefundedLine = itemId ? refundedLineTotalByItemId.get(itemId) || '0' : '0'
-        const alreadyRefundedTax = itemId ? refundedTaxByItemId.get(itemId) || '0' : '0'
+        const state = lineStateById.get(item.id)!
 
         const lineTotal = proratedRefund(
-          storedLineTotal,
-          soldQuantity,
+          state.storedLineTotal,
+          state.origQty,
           returnQty,
-          alreadyRefundedLine,
-          alreadyReturnedQuantity,
+          state.refundedLine,
+          state.returnedQty,
           currency,
         )
         const taxAmount = proratedRefund(
-          storedTax,
-          soldQuantity,
+          state.storedTax,
+          state.origQty,
           returnQty,
-          alreadyRefundedTax,
-          alreadyReturnedQuantity,
+          state.refundedTax,
+          state.returnedQty,
           currency,
         )
 
+        // Update the line's running totals immediately so subsequent lines in the same
+        // batch against the same original line see what this line already took.
+        state.returnedQty += returnQty
+        state.refundedLine = addMoney(state.refundedLine, lineTotal, currency)
+        state.refundedTax = addMoney(state.refundedTax, taxAmount, currency)
+
         // The tax components of the stored line are shared over the refund the same
         // way, so the components always add up to the tax of the return.
-        const storedComponents = (itemId ? storedBreakdownByItemId.get(itemId) : []) || []
-        const taxBreakdown: TaxBreakdownItem[] = storedComponents.map((component) => ({
+        const taxBreakdown: TaxBreakdownItem[] = state.storedBreakdown.map((component) => ({
           ...component,
           amount: Number(component.amount),
         }))
-        const componentAmounts = taxBreakdown.map((component) => moneyText(component.amount, currency))
-        const allocated = allocate(taxAmount, componentAmounts, currency)
-        taxBreakdown.forEach((component, index) => {
-          component.amount = Number(allocated[index])
-        })
+        if (taxBreakdown.length > 0) {
+          const componentAmounts = taxBreakdown.map((component) => moneyText(component.amount, currency))
+          const allocated = allocate(taxAmount, componentAmounts, currency)
+          taxBreakdown.forEach((component, index) => {
+            component.amount = Number(allocated[index])
+          })
+        }
 
         returnLines.push({
           item,
@@ -299,14 +300,14 @@ export async function POST(
         warehouseId: originalPurchase.warehouseId,
         supplierInvoiceNo: originalPurchase.supplierInvoiceNo ? `RET-${originalPurchase.supplierInvoiceNo}` : null,
         paymentTerm: originalPurchase.paymentTerm,
-        subtotal: toDbAmount(moneyText(-Number(returnSubtotal), currency), currency, { integerDigits: 11 }),
-        taxAmount: toDbAmount(moneyText(-Number(returnTax), currency), currency, { integerDigits: 11 }),
+        subtotal: toDbAmount(subMoney('0', returnSubtotal, currency), currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(subMoney('0', returnTax, currency), currency, { integerDigits: 11 }),
         taxBreakdown: toTaxBreakdownJson(
           returnTaxBreakdown
             ? returnTaxBreakdown.map((b) => ({ ...b, amount: -b.amount }))
             : null
         ),
-        total: toDbAmount(moneyText(-Number(returnTotal), currency), currency, { integerDigits: 11 }),
+        total: toDbAmount(subMoney('0', returnTotal, currency), currency, { integerDigits: 11 }),
         paidAmount: '0',
         status: 'pending',
         isReturn: true,
@@ -327,11 +328,11 @@ export async function POST(
           itemName: line.item.itemName,
           quantity: (-line.returnQty).toString(),
           unitPrice: toDbAmount(line.item.unitPrice, currency, { integerDigits: 11 }),
-          tax: toDbAmount(moneyText(-Number(line.taxAmount), currency), currency, { integerDigits: 13 }),
+          tax: toDbAmount(subMoney('0', line.taxAmount, currency), currency, { integerDigits: 13 }),
           taxRate: line.taxRate.toString(),
-          taxAmount: toDbAmount(moneyText(-Number(line.taxAmount), currency), currency, { integerDigits: 13 }),
+          taxAmount: toDbAmount(subMoney('0', line.taxAmount, currency), currency, { integerDigits: 13 }),
           taxBreakdown: toTaxBreakdownJson(line.taxBreakdown.length > 0 ? line.taxBreakdown : null),
-          total: toDbAmount(moneyText(-Number(line.total), currency), currency, { integerDigits: 11 }),
+          total: toDbAmount(subMoney('0', line.total, currency), currency, { integerDigits: 11 }),
         })
       }
 
@@ -381,8 +382,8 @@ export async function POST(
           .where(eq(suppliers.id, originalPurchase.supplierId))
           .for('update')
 
-        const previousBalance = parseFloat(currentSupplier?.balance || '0')
-        const newBalance = moneyText(previousBalance - Number(returnTotal), currency)
+        const previousBalance = moneyText(currentSupplier?.balance || '0', currency)
+        const newBalance = subMoney(previousBalance, returnTotal, currency)
 
         await tx.update(suppliers)
           .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }) })
@@ -392,8 +393,8 @@ export async function POST(
           tenantId: session.user.tenantId,
           supplierId: originalPurchase.supplierId,
           type: 'return',
-          amount: toDbAmount(moneyText(-Number(returnTotal), currency), currency, { integerDigits: 11 }),
-          previousBalance: toDbAmount(moneyText(previousBalance, currency), currency, { integerDigits: 11 }),
+          amount: toDbAmount(subMoney('0', returnTotal, currency), currency, { integerDigits: 11 }),
+          previousBalance: toDbAmount(previousBalance, currency, { integerDigits: 11 }),
           newBalance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
           referenceType: 'purchase',
           referenceId: returnPurchase.id,

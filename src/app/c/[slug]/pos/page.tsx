@@ -1,7 +1,14 @@
 'use client'
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { mulMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import {
+  cartPricesEqual,
+  computePosTotal,
+  computeWeightedLinePrice,
+  normalizeCartPrice,
+} from '@/lib/pos/cart-money'
 import { useRouter, useParams } from 'next/navigation'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
@@ -49,7 +56,6 @@ import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { quickPrint } from '@/hooks/usePrint'
 import type { PaperSize } from '@/lib/print/types'
 import { useCurrency } from '@/hooks/useCurrency'
-import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type ResolvedTaxTemplate, type TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POS_ITEMS_LIMIT } from '@/components/pos/types'
 import { usePOSBusinessConfig } from '@/hooks/usePOSBusinessConfig'
@@ -514,8 +520,8 @@ export default function POSPage() {
   }
 
   function addToCartWithWeight(item: Item, weight: number) {
-    const unitPrice = parseFloat(item.sellingPrice)
-    const total = weight * unitPrice
+    const weightedPriceText = computeWeightedLinePrice(item.sellingPrice, weight, currencyCode)
+    const total = Number(weightedPriceText)
     setCart([...cart, {
       cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
       itemId: item.id,
@@ -579,16 +585,20 @@ export default function POSPage() {
   }
 
   function addToCartDirect(item: Item) {
-    const price = parseFloat(item.sellingPrice)
+    const price = normalizeCartPrice(item.sellingPrice, currencyCode)
     const stock = parseFloat(item.availableStock)
 
     if (isReturnMode) {
       setCart(prev => {
-        const existing = prev.find(c => c.itemId === item.id && c.unitPrice === price)
+        const existing = prev.find(c => c.itemId === item.id && cartPricesEqual(c.unitPrice, price, currencyCode))
         if (existing) {
           return prev.map(c =>
             c.cartLineId === existing.cartLineId
-              ? { ...c, quantity: c.quantity - 1, total: (c.quantity - 1) * c.unitPrice }
+              ? {
+                  ...c,
+                  quantity: c.quantity - 1,
+                  total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(c.quantity - 1), currencyCode), currencyCode),
+                }
               : c
           )
         } else {
@@ -612,7 +622,7 @@ export default function POSPage() {
     }
 
     setCart(prev => {
-      const existing = prev.find(c => c.itemId === item.id && c.unitPrice === price)
+      const existing = prev.find(c => c.itemId === item.id && cartPricesEqual(c.unitPrice, price, currencyCode))
       const totalInCart = prev.filter(c => c.itemId === item.id).reduce((sum, c) => sum + c.quantity, 0)
 
       if (item.trackStock && totalInCart >= stock) {
@@ -623,7 +633,11 @@ export default function POSPage() {
       if (existing) {
         return prev.map(c =>
           c.cartLineId === existing.cartLineId
-            ? { ...c, quantity: c.quantity + 1, total: (c.quantity + 1) * c.unitPrice }
+            ? {
+                ...c,
+                quantity: c.quantity + 1,
+                total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(c.quantity + 1), currencyCode), currencyCode),
+              }
             : c
         )
       } else {
@@ -671,7 +685,11 @@ export default function POSPage() {
 
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? {
+            ...c,
+            quantity: newQty,
+            total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(newQty), currencyCode), currencyCode),
+          }
         : c
     ))
   }
@@ -685,9 +703,14 @@ export default function POSPage() {
       toast.error('Price must be greater than zero')
       return
     }
+    const normalizedPrice = normalizeCartPrice(newPrice, currencyCode)
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, unitPrice: newPrice, total: c.quantity * newPrice }
+        ? {
+            ...c,
+            unitPrice: normalizedPrice,
+            total: moneyNumber(mulMoney(toAmountText(normalizedPrice), String(c.quantity), currencyCode), currencyCode),
+          }
         : c
     ))
   }
@@ -696,7 +719,11 @@ export default function POSPage() {
     if (newQty === 0) { removeFromCart(cartLineId); return }
     setCart(cart.map(c =>
       c.cartLineId === cartLineId
-        ? { ...c, quantity: newQty, total: newQty * c.unitPrice }
+        ? {
+            ...c,
+            quantity: newQty,
+            total: moneyNumber(mulMoney(toAmountText(c.unitPrice), String(newQty), currencyCode), currencyCode),
+          }
         : c
     ))
   }
@@ -874,14 +901,16 @@ export default function POSPage() {
         if (item.trackStock && availableStock <= 0) {
           outOfStockItems.push(cartItem.name)
         } else {
+          const unitPrice = normalizeCartPrice(cartItem.unitPrice as unknown as MoneyInput, currencyCode)
           const adjustedQty = item.trackStock ? Math.min(cartItem.quantity, availableStock) : cartItem.quantity
           validCartItems.push({
             cartLineId: cartItem.cartLineId || `${cartItem.itemId}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             itemId: cartItem.itemId,
             name: cartItem.name,
             quantity: adjustedQty,
-            unitPrice: cartItem.unitPrice,
-            total: adjustedQty * cartItem.unitPrice,
+            unitPrice,
+            total: moneyNumber(mulMoney(toAmountText(unitPrice), String(adjustedQty), currencyCode), currencyCode),
+            taxTemplateId: cartItem.taxTemplateId ?? item.taxTemplateId ?? null,
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
             toast.warning(`${cartItem.name}: quantity adjusted to ${adjustedQty} (stock limited)`)
@@ -1039,7 +1068,7 @@ export default function POSPage() {
 
   // ─── Computed Values ──────────────────────────────────────────
 
-  const subtotal = cart.reduce((sum, item) => sum + item.total, 0)
+  const subtotal = moneyNumber(sumMoney(cart.map(item => toAmountText(item.total)), currencyCode), currencyCode)
   const itemCount = cart.reduce((sum, item) => sum + Math.abs(item.quantity), 0)
 
   const discountAmount = saleDiscount.value > 0
@@ -1095,12 +1124,9 @@ export default function POSPage() {
     }
   }, [cart, subtotal, discountAmount, isTaxExempt, isReturnMode, taxTemplatesMap, defaultTaxTemplate, currencyCode])
 
-  // Check if any template has inclusive components
-  const hasInclusiveTax = useMemo(() => {
-    return saleTaxBreakdown.some(b => b.includedInPrice)
-  }, [saleTaxBreakdown])
-
-  const total = hasInclusiveTax ? afterDiscount : afterDiscount + tax
+  const total = useMemo(() => {
+    return moneyNumber(computePosTotal(afterDiscount, saleTaxBreakdown, currencyCode), currencyCode)
+  }, [afterDiscount, saleTaxBreakdown, currencyCode])
 
   const filteredVehicles = useMemo(() => {
     if (!selectedCustomer?.id) return vehicles
@@ -1281,15 +1307,19 @@ export default function POSPage() {
           customerName: selectedCustomer?.name,
           vehiclePlate: selectedVehicle?.licensePlate,
           vehicleDescription: selectedVehicle ? `${selectedVehicle.year ? `${selectedVehicle.year} ` : ''}${selectedVehicle.make} ${selectedVehicle.model}` : undefined,
-          cartItems: cartWithTax,
+          cartItems: cartWithTax.map((ci) => ({
+            ...ci,
+            unitPrice: moneyText(ci.unitPrice, currencyCode),
+            total: moneyText(ci.total, currencyCode),
+          })),
           paymentMethod,
-          subtotal,
-          discount: discountAmount,
+          subtotal: moneyText(subtotal, currencyCode),
+          discount: moneyText(discountAmount, currencyCode),
           discountType: saleDiscount.value > 0 ? saleDiscount.type : undefined,
           discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
-          tax,
+          tax: moneyText(tax, currencyCode),
           taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
-          total: Math.max(0, total - loyaltyRedeemValue + tip),
+          total: moneyText(Math.max(0, total - loyaltyRedeemValue + tip), currencyCode),
           amountPaid: effectiveCashCardPaid,
           creditAmount: creditUsed,
           addOverpaymentToCredit: false,
