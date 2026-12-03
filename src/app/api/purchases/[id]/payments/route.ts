@@ -12,6 +12,9 @@ import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchasePaymentSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { addMoney, compareMoney, formatMoneyPlain, subMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET payments for a purchase
 export async function GET(
@@ -157,6 +160,9 @@ export async function POST(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the number of decimals of every amount.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Get purchase with lock to prevent concurrent payment race conditions (RLS filters by tenant)
     const [purchase] = await tx
       .select()
@@ -181,27 +187,28 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Purchase is already fully paid' }, { status: 400 }) }
     }
 
-    const totalAmount = Math.round(parseFloat(purchase.total) * 100) / 100
-    const currentPaid = Math.round(parseFloat(purchase.paidAmount) * 100) / 100
-    const remaining = Math.round((totalAmount - currentPaid) * 100) / 100
-    const paymentAmount = Math.round(amount * 100) / 100
+    const totalAmountStr = subMoney(purchase.total, '0', currency)
+    const currentPaidStr = subMoney(purchase.paidAmount, '0', currency)
+    const remainingStr = subMoney(totalAmountStr, currentPaidStr, currency)
+    const paymentAmountStr = subMoney(toAmountText(amount), '0', currency)
 
-    // Account for floating point precision with small tolerance
-    if (paymentAmount > remaining + 0.01) {
+    // Account for small tolerance when comparing against remaining balance
+    if (compareMoney(paymentAmountStr, addMoney(remainingStr, '0.01', currency), currency) > 0) {
       return { error: NextResponse.json({
-        error: `Payment amount exceeds remaining balance. Maximum payment: ${remaining.toFixed(2)}`
+        error: `Payment amount exceeds remaining balance. Maximum payment: ${formatMoneyPlain(remainingStr, currency)}`
       }, { status: 400 }) }
     }
 
-    // Clamp to remaining if very close (due to floating point)
-    const effectiveAmount = Math.min(paymentAmount, remaining)
+    // Clamp to remaining if within tolerance
+    const effectiveAmountStr = compareMoney(paymentAmountStr, remainingStr, currency) > 0 ? remainingStr : paymentAmountStr
+    const effectiveAmount = Number(effectiveAmountStr)
     const effectiveMethod = (paymentMethod || 'cash') as 'cash' | 'card' | 'bank_transfer' | 'credit' | 'gift_card'
     const effectiveReference = effectiveMethod === 'cash' ? null : (paymentReference || null)
 
     const [payment] = await tx.insert(purchasePayments).values({
       tenantId: session.user.tenantId,
       purchaseId: id,
-      amount: effectiveAmount.toString(),
+      amount: toDbAmount(effectiveAmountStr, currency, { integerDigits: 11 }),
       paymentMethod: effectiveMethod,
       paymentReference: effectiveReference,
       notes: notes || null,
@@ -209,19 +216,22 @@ export async function POST(
     }).returning()
 
     // Update purchase paidAmount and status
-    const newPaidAmount = Math.round((currentPaid + effectiveAmount) * 100) / 100
+    const newPaidAmountStr = addMoney(currentPaidStr, effectiveAmountStr, currency)
+    const newPaidAmount = Number(newPaidAmountStr)
     let newStatus: 'pending' | 'partial' | 'paid' = purchase.status as 'pending' | 'partial' | 'paid'
 
     // Use tolerance for "paid" check
-    if (Math.abs(newPaidAmount - totalAmount) < 0.01 || newPaidAmount >= totalAmount) {
+    const diffStr = subMoney(totalAmountStr, newPaidAmountStr, currency)
+    const absDiff = Math.abs(Number(diffStr))
+    if (absDiff < 0.01 || compareMoney(newPaidAmountStr, totalAmountStr, currency) >= 0) {
       newStatus = 'paid'
-    } else if (newPaidAmount > 0) {
+    } else if (compareMoney(newPaidAmountStr, '0', currency) > 0) {
       newStatus = 'partial'
     }
 
     await tx.update(purchases)
       .set({
-        paidAmount: newPaidAmount.toString(),
+        paidAmount: toDbAmount(newPaidAmountStr, currency, { integerDigits: 11 }),
         status: newStatus,
         updatedAt: new Date(),
       })
@@ -236,11 +246,11 @@ export async function POST(
         .where(eq(suppliers.id, purchase.supplierId))
         .for('update')
 
-      const previousBalance = parseFloat(currentSupplier?.balance || '0')
-      const newBalance = Math.round((previousBalance - effectiveAmount) * 100) / 100
+      const previousBalanceStr = currentSupplier?.balance || '0'
+      const newBalanceStr = subMoney(previousBalanceStr, effectiveAmountStr, currency)
 
       await tx.update(suppliers)
-        .set({ balance: newBalance.toString() })
+        .set({ balance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }) })
         .where(eq(suppliers.id, purchase.supplierId))
 
       // Create audit record
@@ -248,9 +258,9 @@ export async function POST(
         tenantId: session.user.tenantId,
         supplierId: purchase.supplierId,
         type: 'payment',
-        amount: (-effectiveAmount).toString(),
-        previousBalance: previousBalance.toString(),
-        newBalance: newBalance.toString(),
+        amount: toDbAmount(subMoney('0', effectiveAmountStr, currency), currency, { integerDigits: 11 }),
+        previousBalance: toDbAmount(previousBalanceStr, currency, { integerDigits: 11 }),
+        newBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
         referenceType: 'purchase_payment',
         referenceId: payment.id,
         notes: `Payment for purchase ${purchase.purchaseNo} via ${effectiveMethod}`,
@@ -275,7 +285,7 @@ export async function POST(
         payment,
         purchaseStatus: newStatus,
         newPaidAmount,
-        remaining: Math.round((totalAmount - newPaidAmount) * 100) / 100,
+        remaining: Number(subMoney(totalAmountStr, newPaidAmountStr, currency)),
       },
       tenantId: session.user.tenantId,
       supplierId: purchase.supplierId,

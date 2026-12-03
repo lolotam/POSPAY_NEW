@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { recurringJournalTemplates, journalEntries, journalEntryItems } from '@/lib/db/schema'
 import { eq, desc, sql } from 'drizzle-orm'
+import { sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -12,8 +15,10 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 
 interface TemplateItem {
   accountId: string
-  debit: number
-  credit: number
+  // The amounts are decimal text in the rows written now; the rows written before
+  // the money module hold numbers.
+  debit: number | string
+  credit: number | string
   partyType: string | null
   partyId: string | null
   costCenterId: string | null
@@ -61,6 +66,9 @@ export async function POST(
 
     return await withTenant(tenantId, async (db) => {
       const result = await db.transaction(async (tx) => {
+        // The currency of the tenant decides the decimals of every amount.
+        const currency = await getTenantCurrency(tx, tenantId)
+
         // 1. Read the template
         const [template] = await tx
           .select()
@@ -101,13 +109,12 @@ export async function POST(
         }
         const entryNumber = `JE-${String(nextNum).padStart(4, '0')}`
 
-        // 3. Calculate totals
-        let totalDebit = 0
-        let totalCredit = 0
-        for (const item of items) {
-          totalDebit += Number(item.debit || 0)
-          totalCredit += Number(item.credit || 0)
-        }
+        // 3. Calculate totals. The template amounts are read at the currency's
+        // decimals; the sums are exact.
+        const debits = items.map((item) => moneyText(item.debit ?? '0', currency))
+        const credits = items.map((item) => moneyText(item.credit ?? '0', currency))
+        const totalDebit = sumMoney(debits, currency)
+        const totalCredit = sumMoney(credits, currency)
 
         // 4. Create journal entry with posting date = nextRunDate
         const [newEntry] = await tx.insert(journalEntries).values({
@@ -115,8 +122,8 @@ export async function POST(
           entryNumber,
           entryType: template.entryType as 'journal' | 'opening' | 'adjustment' | 'depreciation' | 'closing',
           postingDate: template.nextRunDate,
-          totalDebit: String(totalDebit),
-          totalCredit: String(totalCredit),
+          totalDebit: toDbAmount(totalDebit, currency, { integerDigits: 13 }),
+          totalCredit: toDbAmount(totalCredit, currency, { integerDigits: 13 }),
           status: 'draft',
           remarks: template.remarks
             ? `[Auto-generated from "${template.name}"] ${template.remarks}`
@@ -125,13 +132,13 @@ export async function POST(
         }).returning()
 
         // 5. Create line items
-        for (const item of items) {
+        for (const [index, item] of items.entries()) {
           await tx.insert(journalEntryItems).values({
             tenantId,
             journalEntryId: newEntry.id,
             accountId: item.accountId,
-            debit: String(Number(item.debit || 0)),
-            credit: String(Number(item.credit || 0)),
+            debit: toDbAmount(debits[index], currency, { integerDigits: 13 }),
+            credit: toDbAmount(credits[index], currency, { integerDigits: 13 }),
             partyType: item.partyType as 'customer' | 'supplier' | 'employee' | null,
             partyId: item.partyId || null,
             costCenterId: item.costCenterId || null,

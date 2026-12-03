@@ -5,6 +5,9 @@ import { items } from '@/lib/db/schema'
 import { inArray } from 'drizzle-orm'
 import { validateBody } from '@/lib/validation/helpers'
 import { bulkPriceUpdatePreviewSchema } from '@/lib/validation/schemas/items'
+import { parseMoneyInput } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
 
 // POST - Preview bulk price updates (shows current vs new prices)
 export async function POST(request: NextRequest) {
@@ -15,6 +18,9 @@ export async function POST(request: NextRequest) {
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'manageItems')
     if (permError) return { error: permError }
+
+    // The currency of the tenant decides the number of decimals of every price below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
 
     const itemIds = body.updates.map(u => u.itemId)
     const currentItems = await db.select({
@@ -33,16 +39,32 @@ export async function POST(request: NextRequest) {
       const current = itemMap.get(update.itemId)
       if (!current) return { itemId: update.itemId, error: 'Not found' }
 
+      // The prices are shown as the decimal text of the currency, so a KWD price keeps
+      // its third decimal and a SAR price keeps its two.
+      const newCostPrice = update.costPrice !== undefined
+        ? parseMoneyInput(toAmountText(update.costPrice), currency)
+        : null
+      const newSellingPrice = update.sellingPrice !== undefined
+        ? parseMoneyInput(toAmountText(update.sellingPrice), currency)
+        : null
+
+      if (newCostPrice && !newCostPrice.ok) {
+        return { itemId: update.itemId, error: `Cost price is not valid for ${currency}: ${newCostPrice.reason}` }
+      }
+      if (newSellingPrice && !newSellingPrice.ok) {
+        return { itemId: update.itemId, error: `Selling price is not valid for ${currency}: ${newSellingPrice.reason}` }
+      }
+
       return {
         itemId: update.itemId,
         name: current.name,
         sku: current.sku,
         currentCostPrice: current.costPrice,
-        newCostPrice: update.costPrice !== undefined ? update.costPrice.toFixed(2) : current.costPrice,
-        costPriceChanged: update.costPrice !== undefined && update.costPrice.toFixed(2) !== current.costPrice,
+        newCostPrice: newCostPrice ? newCostPrice.value : current.costPrice,
+        costPriceChanged: newCostPrice !== null && newCostPrice.value !== moneyText(current.costPrice, currency),
         currentSellingPrice: current.sellingPrice,
-        newSellingPrice: update.sellingPrice !== undefined ? update.sellingPrice.toFixed(2) : current.sellingPrice,
-        sellingPriceChanged: update.sellingPrice !== undefined && update.sellingPrice.toFixed(2) !== current.sellingPrice,
+        newSellingPrice: newSellingPrice ? newSellingPrice.value : current.sellingPrice,
+        sellingPriceChanged: newSellingPrice !== null && newSellingPrice.value !== moneyText(current.sellingPrice, currency),
       }
     })
 

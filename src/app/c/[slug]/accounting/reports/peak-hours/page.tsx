@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Clock, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -26,8 +28,8 @@ interface PeakHoursData {
   data: PeakHourRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -38,6 +40,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function PeakHoursPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<PeakHoursData | null>(null)
@@ -89,8 +92,8 @@ export default function PeakHoursPage() {
       summaryCards={data ? <>
         <SummaryCard label="Peak Hour" value={data.summary.peakHour} color="amber" />
         <SummaryCard label="Total Orders" value={data.summary.totalOrders.toString()} color="blue" />
-        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue)} color="green" />
-        <SummaryCard label="Avg Hourly Revenue" value={formatCurrency(data.summary.avgHourlyRevenue)} color="purple" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue, currency)} color="green" />
+        <SummaryCard label="Avg Hourly Revenue" value={formatCurrency(data.summary.avgHourlyRevenue, currency)} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
         <BarChart
@@ -127,8 +130,8 @@ export default function PeakHoursPage() {
                         {isPeak && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400 font-semibold">PEAK</span>}
                       </td>
                       <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.orderCount}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgOrderValue)}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgOrderValue, currency)}</td>
                       <td className="px-4 py-2.5">
                         <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
                           <div
@@ -145,7 +148,7 @@ export default function PeakHoursPage() {
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
                   <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{data.summary.totalOrders}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalRevenue)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalRevenue, currency)}</td>
                   <td></td>
                   <td></td>
                 </tr>

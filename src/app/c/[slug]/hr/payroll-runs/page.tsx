@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
@@ -34,12 +35,12 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-gray-100 text-gray-600',
 }
 
-function fmt(val: string | number) {
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+function fmt(val: string | number, currency: string) {
+  return displayMoney(val, currency)
 }
 
 export default function PayrollRunsPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const currentYear = new Date().getFullYear()
   const currentMonth = new Date().getMonth() + 1
 
@@ -136,8 +137,8 @@ export default function PayrollRunsPage() {
                       <td className="px-4 py-3 text-sm font-mono">{run.runNo}</td>
                       <td className="px-4 py-3 text-sm">{MONTHS[run.payrollMonth]} {run.payrollYear}</td>
                       <td className="px-4 py-3 text-sm text-right">{run.totalEmployees}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(run.totalGrossPay)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">{fmt(run.totalNetPay)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{fmt(run.totalGrossPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right font-medium">{fmt(run.totalNetPay, currency)}</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[run.status] || ''}`}>
                           {run.status}

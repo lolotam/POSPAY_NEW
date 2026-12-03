@@ -3,6 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { getBalanceSheet } from '@/lib/accounting/reports'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { accountingSettings, fiscalYears } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
     const compareAsOfDate = parsed.data.compareAsOfDate || null
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Try to get fiscal year start date from settings
       let fiscalYearStartDate: string | undefined
       const [settings] = await db.select()
@@ -44,7 +46,7 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      const result = await getBalanceSheet(db, session.user.tenantId, asOfDate, fiscalYearStartDate, costCenterId)
+      const result = await getBalanceSheet(db, session.user.tenantId, asOfDate, fiscalYearStartDate, costCenterId, currency)
 
       const response: Record<string, unknown> = {
         ...result,
@@ -53,7 +55,7 @@ export async function GET(request: NextRequest) {
 
       // Run comparison if requested
       if (compareAsOfDate) {
-        const compResult = await getBalanceSheet(db, session.user.tenantId, compareAsOfDate, fiscalYearStartDate, costCenterId)
+        const compResult = await getBalanceSheet(db, session.user.tenantId, compareAsOfDate, fiscalYearStartDate, costCenterId, currency)
         response.comparison = {
           assets: compResult.assets,
           liabilities: compResult.liabilities,

@@ -10,6 +10,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { dealersListSchema, createDealerSchema } from '@/lib/validation/schemas/dealership'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 export async function GET(request: NextRequest) {
   try {
@@ -82,6 +85,22 @@ export async function POST(request: NextRequest) {
     const body = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of the credit limit.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the credit limit is checked against it.
+      let creditLimit: string | null = null
+      if (body.creditLimit != null) {
+        const parsed = parseMoneyInput(toAmountText(body.creditLimit), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `Credit limit is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+        creditLimit = parsed.value
+      }
+
       // Check for duplicate code
       const [existing] = await db.select().from(dealers)
         .where(eq(dealers.code, body.code))
@@ -101,7 +120,9 @@ export async function POST(request: NextRequest) {
         warehouseId: body.warehouseId || null,
         territory: body.territory || null,
         commissionRate: body.commissionRate != null ? String(body.commissionRate) : null,
-        creditLimit: body.creditLimit != null ? String(body.creditLimit) : null,
+        creditLimit: creditLimit !== null
+          ? toDbAmount(creditLimit, currency, { integerDigits: 13 })
+          : null,
         paymentTermDays: body.paymentTermDays,
         status: body.status,
         contractStartDate: body.contractStartDate || null,
@@ -118,6 +139,10 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('POST /api/dealers', error)
+    // A credit limit that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to create dealer' }, { status: 500 })
   }
 }

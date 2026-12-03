@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Filter, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -28,8 +30,8 @@ interface PipelineData {
   inventoryByStatus: Record<string, number>
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const FUNNEL_COLORS = ['#3b82f6', '#f59e0b', '#22c55e']
@@ -41,6 +43,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function SalesPipelinePage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<PipelineData | null>(null)
@@ -132,7 +135,7 @@ export default function SalesPipelinePage() {
                         <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white">{stage.stage}</td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{stage.count}</td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">{rate === '-' ? '-' : `${rate}%`}</td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{stage.value !== null ? formatCurrency(stage.value) : '-'}</td>
+                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{stage.value !== null ? formatCurrency(stage.value, currency) : '-'}</td>
                       </tr>
                     )
                   })}

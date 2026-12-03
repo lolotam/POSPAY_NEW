@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -63,7 +64,7 @@ const statusLabels: Record<string, string> = {
 export default function VehicleDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
 
   const [vehicle, setVehicle] = useState<VehicleDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -215,19 +216,19 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
                 <div className="bg-gray-50 dark:bg-gray-900 rounded p-3">
                   <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Purchase Price</div>
                   <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">
-                    {purchasePrice > 0 ? purchasePrice.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {purchasePrice > 0 ? displayMoney(purchasePrice, currency) : '-'}
                   </div>
                 </div>
                 <div className="bg-green-50 dark:bg-green-900/20 rounded p-3">
                   <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asking Price</div>
                   <div className="text-lg font-bold text-green-600 dark:text-green-400 mt-1">
-                    {askingPrice > 0 ? askingPrice.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {askingPrice > 0 ? displayMoney(askingPrice, currency) : '-'}
                   </div>
                 </div>
                 <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded p-3">
                   <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Minimum Price</div>
                   <div className="text-lg font-bold text-yellow-600 dark:text-yellow-400 mt-1">
-                    {minimumPrice > 0 ? minimumPrice.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                    {minimumPrice > 0 ? displayMoney(minimumPrice, currency) : '-'}
                   </div>
                 </div>
                 <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3">

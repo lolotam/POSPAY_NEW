@@ -3,6 +3,10 @@
 // getVolumeDiscountPercentAsync() from '@/lib/billing/settings'
 // which reads dynamic tiers from the database.
 
+import { percentOf, subMoney, sumMoney } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { toAmountText } from '@/lib/utils/round'
+
 /**
  * Volume discount tiers (hardcoded fallback):
  * 1 company: 0% discount
@@ -27,21 +31,32 @@ export function getVolumeDiscountPercent(companyCount: number): number {
   return 0
 }
 
+/**
+ * The volume discount on a set of plan prices.
+ *
+ * The prices are platform billing money, so they are discounted in the platform billing
+ * currency (owner decision 1.1): the discount is rounded once and the total is the
+ * subtotal minus it.
+ */
 export function calculateVolumeDiscount(
   companies: Array<{ planPrice: number }>
 ): VolumeDiscountResult {
   const companyCount = companies.length
-  const subtotal = companies.reduce((sum, c) => sum + c.planPrice, 0)
+  const currency = PLATFORM_BILLING_CURRENCY
+  const subtotalText = sumMoney(
+    companies.map((company) => toAmountText(company.planPrice)),
+    currency
+  )
   const discountPercent = getVolumeDiscountPercent(companyCount)
-  const discountAmount = Math.round(subtotal * (discountPercent / 100) * 100) / 100
-  const total = Math.round((subtotal - discountAmount) * 100) / 100
+  const discountText = percentOf(subtotalText, discountPercent, currency)
+  const totalText = subMoney(subtotalText, discountText, currency)
 
   return {
     companyCount,
     discountPercent,
-    subtotal,
-    discountAmount,
-    total,
+    subtotal: Number(subtotalText),
+    discountAmount: Number(discountText),
+    total: Number(totalText),
   }
 }
 

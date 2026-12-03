@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,7 +13,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, usePermission } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
-import { formatCurrency } from '@/lib/utils/currency'
 import { CancellationReasonModal } from '@/components/modals'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { AsyncCreatableSelect } from '@/components/ui/async-creatable-select'
@@ -285,7 +286,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         </div>
         <div className="bg-card rounded border p-4">
           <h3 className="text-xs text-muted-foreground mb-1">Total</h3>
-          <p className="text-lg font-bold text-foreground">{formatCurrency(parseFloat(quotation.total), currency)}</p>
+          <p className="text-lg font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</p>
           {quotation.paymentTerms && (
             <p className="text-xs text-muted-foreground mt-1">{quotation.paymentTerms}</p>
           )}
@@ -332,7 +333,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">Unit Price</label>
-                <input type="number" value={newItemPrice} onChange={e => setNewItemPrice(e.target.value)} min="0" step="0.01" className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+                <input type="number" value={newItemPrice} onChange={e => setNewItemPrice(e.target.value)} min="0" step={moneyInputStep(currency)} className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">Tax</label>
@@ -367,9 +368,9 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                   <tr key={item.id} className="border-b">
                     <td className="px-4 py-3 font-medium text-foreground">{item.itemName}</td>
                     <td className="px-4 py-3 text-right">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(parseFloat(item.unitPrice), currency)}</td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(parseFloat(item.tax), currency)}</td>
-                    <td className="px-4 py-3 text-right font-medium">{formatCurrency(parseFloat(item.total), currency)}</td>
+                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
                   </tr>
                 ))
               )}
@@ -379,17 +380,17 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-right text-sm text-muted-foreground">Subtotal</td>
-                  <td className="px-4 py-2 text-right font-medium">{formatCurrency(parseFloat(quotation.subtotal), currency)}</td>
+                  <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-right text-sm text-muted-foreground">Tax</td>
-                  <td className="px-4 py-2 text-right font-medium">{formatCurrency(parseFloat(quotation.taxAmount), currency)}</td>
+                  <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
                   <td className="px-4 py-2 text-right text-sm font-medium text-foreground">Total</td>
-                  <td className="px-4 py-2 text-right font-bold text-foreground">{formatCurrency(parseFloat(quotation.total), currency)}</td>
+                  <td className="px-4 py-2 text-right font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
                 </tr>
               </tfoot>
             )}

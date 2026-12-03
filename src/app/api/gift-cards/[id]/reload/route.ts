@@ -5,7 +5,9 @@ import { withTenant } from '@/lib/db'
 import { giftCards, giftCardTransactions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency, addCurrency } from '@/lib/utils/currency'
+import { addMoney, compareMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -33,10 +35,19 @@ export async function POST(
     if (!parsed.success) return parsed.response
     const { amount } = parsed.data
 
-    const reloadAmount = roundCurrency(amount)
-
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+      const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
+      if (!parsedAmount.ok) {
+        return NextResponse.json(
+          { error: `Reload amount is not valid for ${currency}: ${parsedAmount.reason}` },
+          { status: 400 },
+        )
+      }
+      const reloadAmountStr = parsedAmount.value
+      const reloadAmount = Number(reloadAmountStr)
+
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current card
@@ -59,12 +70,12 @@ export async function POST(
         }
 
         // Calculate new balance
-        const currentBalance = parseCurrency(currentCard.currentBalance)
-        const newBalance = addCurrency(currentBalance, reloadAmount)
+        const currentBalanceStr = currentCard.currentBalance || '0'
+        const newBalanceStr = addMoney(currentBalanceStr, reloadAmountStr, currency)
 
         // Enforce maximum balance cap to prevent unlimited reloads
         const MAX_GIFT_CARD_BALANCE = 1_000_000
-        if (newBalance > MAX_GIFT_CARD_BALANCE) {
+        if (compareMoney(newBalanceStr, MAX_GIFT_CARD_BALANCE, currency) > 0) {
           throw new Error('MAX_BALANCE_EXCEEDED')
         }
 
@@ -74,7 +85,7 @@ export async function POST(
         // Update gift card balance
         const [updatedCard] = await tx.update(giftCards)
           .set({
-            currentBalance: String(newBalance),
+            currentBalance: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
             status: newStatus,
           })
           .where(eq(giftCards.id, id))
@@ -85,8 +96,8 @@ export async function POST(
           tenantId: session!.user.tenantId,
           giftCardId: id,
           type: 'reload',
-          amount: String(reloadAmount),
-          balanceAfter: String(newBalance),
+          amount: toDbAmount(reloadAmountStr, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(newBalanceStr, currency, { integerDigits: 11 }),
           saleId: null,
           createdBy: session!.user.id,
         }).returning()
@@ -105,9 +116,9 @@ export async function POST(
         return {
           card: updatedCard,
           transaction,
-          previousBalance: currentBalance,
+          previousBalance: Number(currentBalanceStr),
           amountReloaded: reloadAmount,
-          newBalance,
+          newBalance: Number(newBalanceStr),
         }
       })
 

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Users, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -17,8 +19,8 @@ interface TechnicianRow {
   avgJobValue: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -31,6 +33,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function TechnicianPerformancePage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<TechnicianRow[] | null>(null)
@@ -83,7 +86,7 @@ export default function TechnicianPerformancePage() {
       exportColumns={exportColumns}
       exportName="Technician Performance"
       summaryCards={data ? <>
-        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue)} color="blue" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(totalRevenue, currency)} color="blue" />
         <SummaryCard label="Total Jobs" value={totalJobs.toString()} color="purple" />
         <SummaryCard label="Completed" value={totalCompleted.toString()} color="green" />
         <SummaryCard label="Completion Rate" value={`${avgRate}%`} color="amber" />
@@ -113,8 +116,8 @@ export default function TechnicianPerformancePage() {
                     <td className="px-4 py-2.5 text-sm text-right text-green-600 dark:text-green-400">{row.jobsCompleted}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.jobsTotal}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.completionRate >= 80 ? 'text-green-600 dark:text-green-400' : row.completionRate >= 50 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{row.completionRate}%</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgJobValue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgJobValue, currency)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { logError } from '@/lib/ai/error-logger'
 import { sql } from 'drizzle-orm'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +26,8 @@ export async function GET(request: NextRequest) {
     const asOfDate = searchParams.get('asOfDate') || new Date().toISOString().split('T')[0]
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       const rows = await db.execute(sql`
         SELECT
           vi.id,
@@ -57,8 +62,10 @@ export async function GET(request: NextRequest) {
         status: r.status,
         vehicleCondition: r.vehicleCondition || 'N/A',
         acquiredDate: r.acquiredDate,
-        listPrice: Number(r.listPrice) || 0,
-        purchasePrice: Number(r.purchasePrice) || 0,
+        // Money.
+        listPrice: moneyNumber(Number(r.listPrice) || 0, currency),
+        purchasePrice: moneyNumber(Number(r.purchasePrice) || 0, currency),
+        // A day count, not money.
         daysInInventory: Number(r.daysInInventory) || 0,
       }))
 
@@ -78,12 +85,19 @@ export async function GET(request: NextRequest) {
         return {
           label: bucket.label,
           count: vehicles.length,
-          totalValue: vehicles.reduce((s: number, v: { listPrice: number }) => s + v.listPrice, 0),
+          // Money: the bucket value is the exact sum of the listed prices.
+          totalValue: moneyNumber(
+            sumMoney(vehicles.map((v: { listPrice: number }) => toAmountText(v.listPrice)), currency),
+            currency,
+          ),
         }
       })
 
       const totalVehicles = data.length
-      const totalInventoryValue = data.reduce((s: number, d: { listPrice: number }) => s + d.listPrice, 0)
+      const totalInventoryValue = moneyNumber(
+        sumMoney(data.map((d: { listPrice: number }) => toAmountText(d.listPrice)), currency),
+        currency,
+      )
       const avgDays = totalVehicles > 0
         ? data.reduce((s: number, d: { daysInInventory: number }) => s + d.daysInInventory, 0) / totalVehicles
         : 0

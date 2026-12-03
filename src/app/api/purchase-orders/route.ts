@@ -10,8 +10,22 @@ import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { logError } from '@/lib/ai/error-logger'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
+import { addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { purchaseOrdersListSchema, createPurchaseOrderSchema } from '@/lib/validation/schemas/purchases'
+
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
 
 // GET all purchase orders for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -216,33 +230,46 @@ export async function POST(request: NextRequest) {
 
     // Add items if provided
     if (items && items.length > 0) {
-      let subtotal = 0
-      let taxAmount = 0
+      // The currency of the tenant decides the decimals of every amount below.
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
 
-      const orderItems = items.map((item) => {
-        const itemTotal = item.quantity * item.unitPrice
-        const itemTax = Math.max(0, item.tax || 0)
-        subtotal += itemTotal
-        taxAmount += itemTax
+      for (const item of items) {
+        for (const [name, value] of [
+          [`Unit price of "${item.itemName}"`, item.unitPrice],
+          [`Tax of "${item.itemName}"`, item.tax ?? 0],
+        ] as Array<[string, number]>) {
+          const error = moneyError(name, value, currency)
+          if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
+        }
+      }
+
+      const itemTotals: string[] = []
+      let taxAmount = '0'
+
+      const orderItems = items.map((item, index) => {
+        const itemTotal = mulMoney(item.unitPrice, item.quantity, currency)
+        const itemTax = moneyText(Math.max(0, item.tax || 0), currency)
+        itemTotals.push(itemTotal)
+        taxAmount = addMoney(taxAmount, itemTax, currency)
 
         return {
           tenantId: session.user.tenantId,
           purchaseOrderId: newOrder.id,
           itemId: item.itemId || null,
           itemName: item.itemName,
-          quantity: item.quantity.toString(),
-          unitPrice: item.unitPrice.toString(),
-          tax: itemTax.toString(),
-          total: (Math.round((itemTotal + itemTax) * 100) / 100).toString(),
+          quantity: item.quantity.toString(), // A quantity is not money
+          unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+          tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+          total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
         }
       })
 
       await tx.insert(purchaseOrderItems).values(orderItems)
 
       // Dual mode: try template-based tax recalculation
-      const lineItems = items.map(item => ({
+      const lineItems = items.map((item, index) => ({
         itemId: item.itemId || null,
-        lineTotal: item.quantity * item.unitPrice,
+        lineTotal: itemTotals[index],
       }))
       const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
 
@@ -250,23 +277,22 @@ export async function POST(request: NextRequest) {
         // Template configured — use computed values
         await tx.update(purchaseOrders)
           .set({
-            subtotal: taxResult.subtotal.toString(),
-            taxAmount: taxResult.totalTax.toString(),
-            taxBreakdown: taxResult.taxBreakdown,
-            total: taxResult.total.toString(),
+            subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(taxResult.totalTax, currency, { integerDigits: 11 }),
+            taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+            total: toDbAmount(taxResult.total, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrders.id, newOrder.id))
       } else {
         // No template — use manual flat tax
-        subtotal = Math.round(subtotal * 100) / 100
-        taxAmount = Math.round(taxAmount * 100) / 100
+        const subtotal = sumMoney(itemTotals, currency)
 
         await tx.update(purchaseOrders)
           .set({
-            subtotal: subtotal.toString(),
-            taxAmount: taxAmount.toString(),
-            total: (Math.round((subtotal + taxAmount) * 100) / 100).toString(),
+            subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+            total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrders.id, newOrder.id))

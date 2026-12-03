@@ -4,6 +4,9 @@
 import { eq, and, sql, lte, inArray } from 'drizzle-orm'
 import { glEntries, chartOfAccounts, fiscalYears } from '@/lib/db/schema'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
+import { parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/round'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
 // Both support insert/select/update which is all we need
@@ -32,25 +35,47 @@ export interface GLPostingInput {
   isOpening?: boolean
   skipFiscalYearValidation?: boolean // Only for period-closing entries
   entries: GLEntryInput[]
+  /**
+   * The currency of the tenant. When it is missing the currency is read from the
+   * tenant row, so a caller that already knows it does not pay for a second query.
+   */
+  currency?: string
+}
+
+/**
+ * Reads a money amount a request sent, at the currency's decimals.
+ *
+ * The amount arrives as decimal text; the currency decides how many decimals it may
+ * carry. An amount with more decimals than the currency has is refused (null) instead
+ * of being rounded, so `1.235` is accepted for KWD and refused for SAR.
+ */
+export function readMoneyAmount(text: string, currency: string): string | null {
+  const parsed = parseMoneyInput(text, currency)
+  return parsed.ok ? parsed.value : null
 }
 
 /**
  * Validates that total debits equal total credits (fundamental double-entry rule)
+ *
+ * The sums are exact: the amounts are decimal text at the currency's decimals.
  */
-export function validateDoubleEntry(entries: GLEntryInput[]): { valid: boolean; difference: number } {
-  let totalDebit = 0
-  let totalCredit = 0
+export function validateDoubleEntry(
+  entries: GLEntryInput[],
+  currency: string
+): { valid: boolean; difference: string } {
+  const totalDebit = sumMoney(
+    entries.map((entry) => toAmountText(entry.debit || 0)),
+    currency
+  )
+  const totalCredit = sumMoney(
+    entries.map((entry) => toAmountText(entry.credit || 0)),
+    currency
+  )
 
-  for (const entry of entries) {
-    totalDebit += Number(entry.debit || 0)
-    totalCredit += Number(entry.credit || 0)
-  }
-
-  // Round to 2 decimal places to avoid floating point issues
-  const difference = Math.round((totalDebit - totalCredit) * 100) / 100
+  const difference = subMoney(totalDebit, totalCredit, currency)
 
   return {
-    valid: difference === 0,
+    valid: difference === '0.000' || difference === '0.00' || Number(difference) === 0,
     difference,
   }
 }
@@ -69,8 +94,11 @@ export async function createGLEntries(
     throw new Error('At least one GL entry is required')
   }
 
+  // The currency of the tenant decides the number of decimals of every amount.
+  const currency = input.currency || (await getTenantCurrency(tx, tenantId))
+
   // Validate double-entry
-  const validation = validateDoubleEntry(entries)
+  const validation = validateDoubleEntry(entries, currency)
   if (!validation.valid) {
     throw new Error(`Double-entry validation failed: debits and credits differ by ${validation.difference}`)
   }
@@ -125,8 +153,8 @@ export async function createGLEntries(
       tenantId,
       postingDate,
       accountId: entry.accountId,
-      debit: String(debit),
-      credit: String(credit),
+      debit: toDbAmount(debit, currency, { integerDigits: 13 }),
+      credit: toDbAmount(credit, currency, { integerDigits: 13 }),
       partyType: entry.partyType || null,
       partyId: entry.partyId || null,
       costCenterId: entry.costCenterId || null,
@@ -147,11 +175,15 @@ export async function createGLEntries(
     // For asset/expense accounts, a positive stored balance = normal (debit) balance.
     // For liability/income/equity, a negative stored balance = normal (credit) balance.
     // Reports interpret the sign based on rootType (see reports.ts).
-    // Fix #16: Round the balanceChange to avoid floating-point drift
-    const balanceChange = Math.round((debit - credit) * 100) / 100
+    // The change is exact: it is the difference of two amounts at the currency's decimals.
+    const balanceChange = subMoney(
+      toAmountText(debit),
+      toAmountText(credit),
+      currency
+    )
     await tx.update(chartOfAccounts)
       .set({
-        balance: sql`CAST(CAST(${chartOfAccounts.balance} AS numeric) + ${balanceChange} AS numeric(15,2))`,
+        balance: sql`CAST(CAST(${chartOfAccounts.balance} AS numeric) + ${balanceChange} AS numeric(16,3))`,
         updatedAt: new Date(),
       })
       .where(eq(chartOfAccounts.id, entry.accountId))
@@ -257,8 +289,13 @@ export async function getAccountBalance(
     .from(glEntries)
     .where(and(...conditions))
 
-  const totalDebit = Number(result[0]?.totalDebit || 0)
-  const totalCredit = Number(result[0]?.totalCredit || 0)
+  const currency = await getTenantCurrency(db, tenantId)
 
-  return Math.round((totalDebit - totalCredit) * 100) / 100
+  return Number(
+    subMoney(
+      String(result[0]?.totalDebit || 0),
+      String(result[0]?.totalCredit || 0),
+      currency
+    )
+  )
 }

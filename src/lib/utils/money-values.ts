@@ -1,0 +1,117 @@
+/**
+ * The money values the server code passes around, and the text a screen shows.
+ *
+ * A money amount is decimal text at the currency's decimals. The helpers here take
+ * the legacy float shapes that still travel through the request and the rows, drop
+ * their representation noise and hand the amount to the money module, so every
+ * rounding happens in one place at the currency's decimals.
+ */
+
+import {
+  compareMoney,
+  formatMoney,
+  mulDivMoney,
+  roundMoney,
+  subMoney,
+  type MoneyInput,
+} from '@/lib/money'
+
+/**
+ * The decimal text of a legacy float amount.
+ *
+ * A number that was computed with floats carries representation noise below the sixth
+ * decimal; it is dropped here so the money module can read the amount exactly. An
+ * amount that is already text is kept as it is.
+ */
+export function toAmountText(value: number | string): string {
+  if (typeof value === 'string') return value
+  return String(Number(value.toFixed(6)))
+}
+
+/**
+ * The money value as decimal text at the currency's decimals.
+ */
+export function moneyText(value: MoneyInput, currency: string): string {
+  return roundMoney(toAmountText(value), currency)
+}
+
+/**
+ * The money value as a number at the currency's decimals.
+ *
+ * A number is exact up to `Number.MAX_SAFE_INTEGER` minor units; the money itself
+ * stays text (the module's string API) wherever it is stored.
+ */
+export function moneyNumber(value: MoneyInput, currency: string): number {
+  return Number(moneyText(value, currency))
+}
+
+/**
+ * A money value as the text a screen shows.
+ *
+ * The value may be a float that carries representation noise (a sum of prices
+ * computed in the browser), so the noise is dropped before the money module reads
+ * the amount; otherwise the module refuses a number that is not exact. The currency
+ * decides how many decimals the text has: three for KWD, BHD and OMR, two for the
+ * rest.
+ *
+ * `symbol` picks the prefix: nothing at all by default, so the text can stand next
+ * to a currency the screen already shows; the currency symbol when it is true, and
+ * the currency code when it is `'code'`.
+ */
+export function displayMoney(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  options?: { symbol?: boolean | 'code' },
+): string {
+  const amount =
+    value === null || value === undefined || value === '' ? '0' : toAmountText(value)
+
+  const prefix =
+    options?.symbol === true ? true : options?.symbol === 'code' ? undefined : false
+
+  return formatMoney(amount, currency, { symbol: prefix })
+}
+
+/**
+ * The refund of a stored money line for a partial quantity.
+ *
+ * A partial refund is the stored line prorated by the returned quantity, rounded once.
+ * The return that brings the returned quantity to the sold quantity takes what is left
+ * of the stored line, so repeated partial returns sum exactly to the stored line and
+ * never exceed it (owner decision 3).
+ *
+ * @param stored - The stored line amount
+ * @param soldQuantity - The quantity that was sold
+ * @param returnedQuantity - The quantity returned by this return
+ * @param alreadyRefunded - The part of the stored line that earlier returns took
+ * @param alreadyReturnedQuantity - The quantity earlier returns took
+ */
+export function proratedRefund(
+  stored: MoneyInput,
+  soldQuantity: number,
+  returnedQuantity: number,
+  alreadyRefunded: MoneyInput,
+  alreadyReturnedQuantity: number,
+  currency: string,
+): string {
+  const remaining = subMoney(stored, alreadyRefunded, currency)
+  const boundedRemaining =
+    compareMoney(stored, '0', currency) >= 0 && compareMoney(remaining, '0', currency) <= 0
+      ? roundMoney('0', currency)
+      : remaining
+
+  if (alreadyReturnedQuantity + returnedQuantity >= soldQuantity) {
+    // The last return takes the remainder of the stored line.
+    return boundedRemaining
+  }
+
+  const prorated = mulDivMoney(stored, String(returnedQuantity), String(soldQuantity), currency)
+  if (
+    compareMoney(stored, '0', currency) >= 0 &&
+    compareMoney(prorated, boundedRemaining, currency) > 0
+  ) {
+    // An intermediate return cannot take more than what remains of the stored line.
+    return boundedRemaining
+  }
+  return prorated
+}

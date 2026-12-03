@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { logError } from '@/lib/ai/error-logger'
 import { sql } from 'drizzle-orm'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { mulDivMoney, sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +31,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Query vehicle warranties with related vehicle and sale info
       const rows = await db.execute(sql`
         SELECT
@@ -68,7 +73,8 @@ export async function GET(request: NextRequest) {
         endDate: r.endDate,
         mileageLimit: r.mileageLimit,
         coverageDetails: r.coverageDetails,
-        price: Number(r.price) || 0,
+        // Money.
+        price: moneyNumber(Number(r.price) || 0, currency),
         status: r.status,
         createdAt: r.createdAt,
         invoiceNo: r.invoiceNo,
@@ -78,8 +84,15 @@ export async function GET(request: NextRequest) {
       }))
 
       const totalClaims = data.length
-      const totalCost = data.reduce((s: number, d: { price: number }) => s + d.price, 0)
-      const avgCost = totalClaims > 0 ? totalCost / totalClaims : 0
+      // Money: the total and the average per claim are exact, at the tenant's
+      // currency decimals.
+      const totalCost = moneyNumber(
+        sumMoney(data.map((d: { price: number }) => toAmountText(d.price)), currency),
+        currency,
+      )
+      const avgCost = totalClaims > 0
+        ? moneyNumber(mulDivMoney(totalCost, 1, totalClaims, currency), currency)
+        : 0
 
       const byType: Record<string, number> = {}
       for (const d of data) {

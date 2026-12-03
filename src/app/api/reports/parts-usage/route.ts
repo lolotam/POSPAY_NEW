@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, items } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +32,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       const data = await db.select({
         itemId: workOrderParts.itemId,
         itemName: items.name,
@@ -49,22 +54,24 @@ export async function GET(request: NextRequest) {
         .groupBy(workOrderParts.itemId, items.name, items.sku)
         .orderBy(sql`SUM(CAST(${workOrderParts.quantity} AS numeric)) DESC`)
 
+      // A quantity, not money.
       let totalPartsUsed = 0
-      let totalCostSum = 0
+      // Money: the costs are summed exactly, at the tenant's currency decimals.
+      const costs: string[] = []
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const parts = data.map((row: any) => {
         const qty = Number(row.totalQuantity)
-        const cost = Number(row.totalCost)
+        const cost = moneyNumber(row.totalCost, currency)
         totalPartsUsed += qty
-        totalCostSum += cost
+        costs.push(toAmountText(cost))
 
         return {
           itemId: row.itemId,
           itemName: row.itemName || 'Unknown Part',
           sku: row.sku || '-',
           totalQuantity: Math.round(qty * 1000) / 1000,
-          totalCost: Math.round(cost * 100) / 100,
+          totalCost: cost,
           workOrderCount: row.workOrderCount,
         }
       })
@@ -72,7 +79,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         summary: {
           totalPartsUsed: Math.round(totalPartsUsed * 1000) / 1000,
-          totalCost: Math.round(totalCostSum * 100) / 100,
+          totalCost: moneyNumber(sumMoney(costs, currency), currency),
           uniqueParts: parts.length,
         },
         data: parts,

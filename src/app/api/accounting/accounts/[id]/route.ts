@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { chartOfAccounts, glEntries } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
+import { formatMoneyPlain } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -62,6 +65,9 @@ export async function PUT(
     const tenantId = session!.user.tenantId
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of the balance.
+      const currency = await getTenantCurrency(db, tenantId)
+
       // Fetch existing account
       const existing = await db.query.chartOfAccounts.findFirst({
         where: eq(chartOfAccounts.id, id),
@@ -97,10 +103,11 @@ export async function PUT(
       if (isActive !== undefined) {
         // Safety check: prevent deactivating accounts with non-zero balance
         if (isActive === false && existing.isActive) {
-          const balance = Number(existing.balance || 0)
-          if (Math.abs(balance) > 0.01) {
+          const balance = moneyText(existing.balance || '0', currency)
+          // 0.01 is a tolerance on the balance, not an amount the account holds.
+          if (Math.abs(Number(balance)) > 0.01) {
             return NextResponse.json(
-              { error: `Cannot deactivate account with non-zero balance (${balance.toFixed(2)}). Transfer or write off the balance first.` },
+              { error: `Cannot deactivate account with non-zero balance (${formatMoneyPlain(balance, currency)}). Transfer or write off the balance first.` },
               { status: 400 }
             )
           }

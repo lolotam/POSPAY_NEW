@@ -4,6 +4,8 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { periodClosingVouchers, fiscalYears, chartOfAccounts } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { getProfitAndLoss } from '@/lib/accounting/reports'
 import { logError } from '@/lib/ai/error-logger'
@@ -66,6 +68,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of the net result.
+      const currency = await getTenantCurrency(db, tenantId)
+
       // Get the fiscal year to determine date range
       const [fiscalYear] = await db
         .select()
@@ -104,7 +109,9 @@ export async function POST(request: NextRequest) {
         db,
         tenantId,
         fiscalYear.startDate,
-        fiscalYear.endDate
+        fiscalYear.endDate,
+        undefined,
+        currency
       )
 
       const netProfitLoss = plReport.netProfit
@@ -115,7 +122,7 @@ export async function POST(request: NextRequest) {
         fiscalYearId,
         closingDate,
         closingAccountId,
-        netProfitLoss: String(netProfitLoss),
+        netProfitLoss: toDbAmount(netProfitLoss, currency, { integerDigits: 13 }),
         status: 'draft',
       }).returning()
 

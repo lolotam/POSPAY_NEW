@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
@@ -107,6 +110,7 @@ interface ItemFormModalProps {
 }
 
 export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormModalProps) {
+  const { currency } = useCurrency()
   const t = useTerminology()
   const company = useCompanyOptional()
   const businessType = company?.businessType
@@ -911,7 +915,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   <FormLabel>Cost Price</FormLabel>
                   <FormInput
                     type="number"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                     value={formData.costPrice}
                     onChange={(e) => setFormData({ ...formData, costPrice: e.target.value })}
                     disabled={editItem !== null}
@@ -921,7 +925,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   <FormLabel required>Selling Price</FormLabel>
                   <FormInput
                     type="number"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                     value={formData.sellingPrice}
                     onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
                     required
@@ -1411,7 +1415,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           {supplierCosts.map((sc) => (
                             <tr key={sc.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
                               <td className="px-3 py-2 text-gray-900 dark:text-gray-100">{sc.supplierName}</td>
-                              <td className="px-3 py-2 text-right font-mono text-gray-900 dark:text-gray-100">{parseFloat(sc.lastCostPrice).toFixed(2)}</td>
+                              <td className="px-3 py-2 text-right font-mono text-gray-900 dark:text-gray-100">{displayMoney(parseFloat(sc.lastCostPrice), currency)}</td>
                               <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{parseFloat(sc.totalPurchasedQty).toFixed(0)}</td>
                               <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
                                 {sc.lastPurchaseDate ? new Date(sc.lastPurchaseDate).toLocaleDateString() : '-'}
@@ -1461,9 +1465,9 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               </td>
                               <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{ch.supplierName || '-'}</td>
                               <td className="px-3 py-2 text-right font-mono whitespace-nowrap">
-                                <span className="text-gray-400">{parseFloat(ch.previousCostPrice).toFixed(2)}</span>
+                                <span className="text-gray-400">{displayMoney(parseFloat(ch.previousCostPrice), currency)}</span>
                                 <ArrowRight size={12} className="inline mx-1 text-gray-400" />
-                                <span className="text-gray-900 dark:text-gray-100">{parseFloat(ch.newCostPrice).toFixed(2)}</span>
+                                <span className="text-gray-900 dark:text-gray-100">{displayMoney(parseFloat(ch.newCostPrice), currency)}</span>
                               </td>
                               <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">{ch.quantity ? parseFloat(ch.quantity).toFixed(0) : '-'}</td>
                               <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{ch.referenceNo || '-'}</td>

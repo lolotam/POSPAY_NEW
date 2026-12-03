@@ -9,8 +9,12 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesOrdersListSchema, createSalesOrderSchema } from '@/lib/validation/schemas/sales'
+import { addMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all sales orders for the tenant (with pagination support)
 export async function GET(request: NextRequest) {
@@ -170,6 +174,8 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Validate warehouse exists (RLS filters by tenant)
     const [warehouse] = await tx
       .select({ id: warehouses.id })
@@ -215,18 +221,19 @@ export async function POST(request: NextRequest) {
 
     // Add items if provided
     if (items && items.length > 0) {
-      let subtotal = 0
-      let totalDiscount = 0
-      let totalTax = 0
+      const lineSubtotals: string[] = []
+      const itemDiscounts: string[] = []
+      const itemTaxes: string[] = []
 
       const orderItems = items.map((item) => {
-        const itemSubtotal = item.quantity * item.unitPrice
-        const itemDiscount = Math.max(0, item.discount || 0)
-        const itemTaxAmount = Math.max(0, item.taxAmount || item.tax || 0)
-        subtotal += itemSubtotal
-        totalDiscount += itemDiscount
-        totalTax += itemTaxAmount
-        const itemTotal = itemSubtotal - itemDiscount + itemTaxAmount
+        const unitPriceText = toAmountText(item.unitPrice)
+        const itemSubtotal = mulMoney(unitPriceText, item.quantity, currency)
+        const itemDiscount = roundMoney(toAmountText(Math.max(0, item.discount || 0)), currency)
+        const itemTaxAmount = roundMoney(toAmountText(Math.max(0, item.taxAmount || item.tax || 0)), currency)
+        lineSubtotals.push(itemSubtotal)
+        itemDiscounts.push(itemDiscount)
+        itemTaxes.push(itemTaxAmount)
+        const itemTotal = addMoney(subMoney(itemSubtotal, itemDiscount, currency), itemTaxAmount, currency)
 
         return {
           tenantId: session.user.tenantId,
@@ -234,13 +241,13 @@ export async function POST(request: NextRequest) {
           itemId: item.itemId || null,
           itemName: item.itemName,
           quantity: item.quantity.toString(),
-          unitPrice: item.unitPrice.toString(),
-          discount: itemDiscount.toString(),
+          unitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
+          discount: toDbAmount(itemDiscount, currency, { integerDigits: 11 }),
           discountType: item.discountType || null,
-          tax: (item.tax || 0).toString(),
-          taxAmount: itemTaxAmount.toString(),
+          tax: toDbAmount(toAmountText(item.tax || 0), currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
           taxRate: (item.taxRate || 0).toString(),
-          total: (Math.round(itemTotal * 100) / 100).toString(),
+          total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
         }
       })
 
@@ -249,35 +256,39 @@ export async function POST(request: NextRequest) {
       // Dual mode: try template-based tax recalculation
       const lineItems = items.map(item => ({
         itemId: item.itemId || null,
-        lineTotal: item.quantity * item.unitPrice,
+        lineTotal: mulMoney(toAmountText(item.unitPrice), item.quantity, currency),
       }))
       const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
 
-      totalDiscount = Math.round(totalDiscount * 100) / 100
+      const totalDiscount = sumMoney(itemDiscounts, currency)
 
       if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
         // Template configured — use computed values
+        const taxSubtotal = moneyText(taxResult.subtotal, currency)
+        const taxTotal = moneyText(taxResult.totalTax, currency)
+        const grandTotal = addMoney(subMoney(taxSubtotal, totalDiscount, currency), taxTotal, currency)
         await tx.update(salesOrders)
           .set({
-            subtotal: taxResult.subtotal.toString(),
-            discountAmount: totalDiscount.toString(),
-            taxAmount: taxResult.totalTax.toString(),
-            taxBreakdown: taxResult.taxBreakdown,
-            total: (Math.round((taxResult.subtotal - totalDiscount + taxResult.totalTax) * 100) / 100).toString(),
+            subtotal: toDbAmount(taxSubtotal, currency, { integerDigits: 11 }),
+            discountAmount: toDbAmount(totalDiscount, currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(taxTotal, currency, { integerDigits: 11 }),
+            taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+            total: toDbAmount(grandTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(salesOrders.id, newOrder.id))
       } else {
         // No template — use manual flat tax
-        subtotal = Math.round(subtotal * 100) / 100
-        totalTax = Math.round(totalTax * 100) / 100
+        const subtotal = sumMoney(lineSubtotals, currency)
+        const totalTax = sumMoney(itemTaxes, currency)
+        const grandTotal = addMoney(subMoney(subtotal, totalDiscount, currency), totalTax, currency)
 
         await tx.update(salesOrders)
           .set({
-            subtotal: subtotal.toString(),
-            discountAmount: totalDiscount.toString(),
-            taxAmount: totalTax.toString(),
-            total: (Math.round((subtotal - totalDiscount + totalTax) * 100) / 100).toString(),
+            subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+            discountAmount: toDbAmount(totalDiscount, currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(totalTax, currency, { integerDigits: 11 }),
+            total: toDbAmount(grandTotal, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(salesOrders.id, newOrder.id))

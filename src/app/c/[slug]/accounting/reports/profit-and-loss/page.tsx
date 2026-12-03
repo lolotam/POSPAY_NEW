@@ -1,13 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, TrendingUp, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ReportExportButton } from '@/components/reports/ReportExportButton'
-import { formatCurrency } from '@/lib/utils/currency'
 import type { ExportColumn } from '@/lib/reports/export'
 
 interface AccountRow {
@@ -158,7 +158,7 @@ export default function ProfitAndLossPage() {
     return (
       <>
         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
-          {variance > 0 ? '+' : ''}{formatCurrency(variance, currency)}
+          {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
         </td>
         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
           {formatVariancePercent(current, comparison)}
@@ -314,12 +314,12 @@ export default function ProfitAndLossPage() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                            {formatCurrency(row.amount, currency)}
+                            {displayMoney(row.amount, currency, { symbol: true })}
                           </td>
                           {hasComparison && (
                             <>
                               <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                                {formatCurrency(compAmount, currency)}
+                                {displayMoney(compAmount, currency, { symbol: true })}
                               </td>
                               {renderVariance(row.amount, compAmount, true)}
                             </>
@@ -340,10 +340,10 @@ export default function ProfitAndLossPage() {
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                          {formatCurrency(0, currency)}
+                          {displayMoney(0, currency, { symbol: true })}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                          {formatCurrency(cr.amount, currency)}
+                          {displayMoney(cr.amount, currency, { symbol: true })}
                         </td>
                         {renderVariance(0, cr.amount, true)}
                       </tr>
@@ -356,12 +356,12 @@ export default function ProfitAndLossPage() {
                       Total Income
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-green-800 dark:text-green-300">
-                      {formatCurrency(data.totalIncome, currency)}
+                      {displayMoney(data.totalIncome, currency, { symbol: true })}
                     </td>
                     {hasComparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                          {formatCurrency(data.comparison!.totalIncome, currency)}
+                          {displayMoney(data.comparison!.totalIncome, currency, { symbol: true })}
                         </td>
                         {renderVariance(data.totalIncome, data.comparison!.totalIncome, true)}
                       </>
@@ -428,12 +428,12 @@ export default function ProfitAndLossPage() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                            {formatCurrency(row.amount, currency)}
+                            {displayMoney(row.amount, currency, { symbol: true })}
                           </td>
                           {hasComparison && (
                             <>
                               <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                                {formatCurrency(compAmount, currency)}
+                                {displayMoney(compAmount, currency, { symbol: true })}
                               </td>
                               {/* Expenses: decrease is favorable, so favorableWhenPositive = false */}
                               {renderVariance(row.amount, compAmount, false)}
@@ -455,10 +455,10 @@ export default function ProfitAndLossPage() {
                           </span>
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                          {formatCurrency(0, currency)}
+                          {displayMoney(0, currency, { symbol: true })}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                          {formatCurrency(cr.amount, currency)}
+                          {displayMoney(cr.amount, currency, { symbol: true })}
                         </td>
                         {renderVariance(0, cr.amount, false)}
                       </tr>
@@ -471,12 +471,12 @@ export default function ProfitAndLossPage() {
                       Total Expenses
                     </td>
                     <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-red-800 dark:text-red-300">
-                      {formatCurrency(data.totalExpenses, currency)}
+                      {displayMoney(data.totalExpenses, currency, { symbol: true })}
                     </td>
                     {hasComparison && (
                       <>
                         <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
-                          {formatCurrency(data.comparison!.totalExpenses, currency)}
+                          {displayMoney(data.comparison!.totalExpenses, currency, { symbol: true })}
                         </td>
                         {renderVariance(data.totalExpenses, data.comparison!.totalExpenses, false)}
                       </>
@@ -507,12 +507,12 @@ export default function ProfitAndLossPage() {
                     ? 'text-green-800 dark:text-green-300'
                     : 'text-red-800 dark:text-red-300'
                 }`}>
-                  {formatCurrency(Math.abs(data.netProfitLoss), currency)}
+                  {displayMoney(Math.abs(data.netProfitLoss), currency, { symbol: true })}
                 </span>
                 {hasComparison && (
                   <>
                     <span className="text-sm text-gray-500 dark:text-gray-400 font-mono tabular-nums">
-                      vs {formatCurrency(Math.abs(data.comparison!.netProfitLoss), currency)}
+                      vs {displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true })}
                     </span>
                     {(() => {
                       const variance = data.netProfitLoss - data.comparison!.netProfitLoss
@@ -524,7 +524,7 @@ export default function ProfitAndLossPage() {
                           : 'text-red-600 dark:text-red-400'
                       return (
                         <span className={`text-sm font-mono tabular-nums font-semibold ${colorClass}`}>
-                          {variance > 0 ? '+' : ''}{formatCurrency(variance, currency)}
+                          {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
                           {' '}
                           ({formatVariancePercent(data.netProfitLoss, data.comparison!.netProfitLoss)})
                         </span>

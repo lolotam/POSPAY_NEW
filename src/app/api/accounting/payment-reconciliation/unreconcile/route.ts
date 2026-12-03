@@ -3,6 +3,8 @@ import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { paymentEntries, paymentEntryReferences, sales, purchases, paymentLedger } from '@/lib/db/schema'
 import { eq, and, sql } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { paymentReconciliationUnreconcileSchema } from '@/lib/validation/schemas/accounting'
@@ -19,6 +21,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session.user.tenantId
     const { paymentEntryReferenceIds } = parsed.data
 
+    // The currency of the tenant decides the decimals of every amount.
+    const currency = await getTenantCurrency(tx, tenantId)
+
     let unreconciled = 0
 
     for (const refId of paymentEntryReferenceIds) {
@@ -26,13 +31,14 @@ export async function POST(request: NextRequest) {
       const [ref] = await tx.select().from(paymentEntryReferences).where(eq(paymentEntryReferences.id, refId))
       if (!ref) continue
 
-      const allocatedAmount = Number(ref.allocatedAmount)
+      // The reversal subtracts exactly the amount that was allocated.
+      const allocatedAmount = toDbAmount(ref.allocatedAmount, currency, { integerDigits: 13 })
 
       // Reverse payment entry amounts (only if PE-based)
       if (ref.paymentEntryId) {
         await tx.update(paymentEntries).set({
-          totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) - ${allocatedAmount} AS numeric(15,2))`,
-          unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) + ${allocatedAmount} AS numeric(15,2))`,
+          totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) - ${allocatedAmount} AS numeric(16,3))`,
+          unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) + ${allocatedAmount} AS numeric(16,3))`,
           updatedAt: new Date(),
         }).where(eq(paymentEntries.id, ref.paymentEntryId))
       }
@@ -41,19 +47,19 @@ export async function POST(request: NextRequest) {
       // Reverse invoice outstanding
       if (ref.referenceType === 'sale') {
         await tx.update(sales).set({
-          paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2))`,
+          paidAmount: sql`CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2)) <= 0 THEN 'pending'
-            WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2)) < CAST(${sales.total} AS numeric) THEN 'partial'
+            WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) <= 0 THEN 'pending'
+            WHEN CAST(GREATEST(CAST(${sales.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}
           END`,
         }).where(eq(sales.id, ref.referenceId))
       } else if (ref.referenceType === 'purchase') {
         await tx.update(purchases).set({
-          paidAmount: sql`CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2))`,
+          paidAmount: sql`CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2)) <= 0 THEN 'received'
-            WHEN CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(12,2)) < CAST(${purchases.total} AS numeric) THEN 'partial'
+            WHEN CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) <= 0 THEN 'received'
+            WHEN CAST(GREATEST(CAST(${purchases.paidAmount} AS numeric) - ${allocatedAmount}, 0) AS numeric(14,3)) < CAST(${purchases.total} AS numeric) THEN 'partial'
             ELSE ${purchases.status}
           END`,
         }).where(eq(purchases.id, ref.referenceId))

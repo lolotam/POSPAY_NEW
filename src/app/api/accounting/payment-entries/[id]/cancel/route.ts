@@ -50,19 +50,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     for (const ref of references) {
       if (ref.referenceType === 'sale') {
         await tx.update(sales).set({
-          paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2))`,
+          paidAmount: sql`CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2)) <= 0 THEN 'pending'
-            WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2)) < CAST(${sales.total} AS numeric) THEN 'partial'
+            WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) <= 0 THEN 'pending'
+            WHEN CAST(GREATEST(0, CAST(${sales.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${sales.total} AS numeric) THEN 'partial'
             ELSE ${sales.status}
           END`,
         }).where(eq(sales.id, ref.referenceId))
       } else if (ref.referenceType === 'purchase') {
         await tx.update(purchases).set({
-          paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2))`,
+          paidAmount: sql`CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2)) <= 0 THEN 'pending'
-            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(12,2)) < CAST(${purchases.total} AS numeric) THEN 'partial'
+            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) <= 0 THEN 'pending'
+            WHEN CAST(GREATEST(0, CAST(${purchases.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(14,3)) < CAST(${purchases.total} AS numeric) THEN 'partial'
             ELSE ${purchases.status}
           END`,
         }).where(eq(purchases.id, ref.referenceId))
@@ -71,10 +71,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       // Reverse payment schedule updates
       if (ref.paymentScheduleId) {
         await tx.update(paymentSchedules).set({
-          paidAmount: sql`CAST(GREATEST(0, CAST(${paymentSchedules.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(15,2))`,
-          outstanding: sql`CAST(CAST(${paymentSchedules.outstanding} AS numeric) + ${Number(ref.allocatedAmount)} AS numeric(15,2))`,
+          paidAmount: sql`CAST(GREATEST(0, CAST(${paymentSchedules.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(16,3))`,
+          outstanding: sql`CAST(CAST(${paymentSchedules.outstanding} AS numeric) + ${Number(ref.allocatedAmount)} AS numeric(16,3))`,
           status: sql`CASE
-            WHEN CAST(GREATEST(0, CAST(${paymentSchedules.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(15,2)) <= 0 THEN 'unpaid'
+            WHEN CAST(GREATEST(0, CAST(${paymentSchedules.paidAmount} AS numeric) - ${Number(ref.allocatedAmount)}) AS numeric(16,3)) <= 0 THEN 'unpaid'
             ELSE 'partly_paid'
           END`,
         }).where(eq(paymentSchedules.id, ref.paymentScheduleId))

@@ -2,12 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { purchaseRequisitions, purchaseRequisitionItems, suppliers, warehouses } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addRequisitionItemSchema, updateRequisitionItemsSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function GET(
   request: NextRequest,
@@ -63,6 +66,8 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     const [requisition] = await tx.select()
       .from(purchaseRequisitions)
       .where(eq(purchaseRequisitions.id, id))
@@ -73,7 +78,8 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Can only add items to draft requisitions' }, { status: 400 }) }
     }
 
-    const estimatedTotal = (body.quantity || 0) * (body.estimatedUnitPrice || 0)
+    const unitPriceText = toAmountText(body.estimatedUnitPrice || 0)
+    const estimatedTotal = mulMoney(unitPriceText, body.quantity || 0, currency)
 
     const [item] = await tx.insert(purchaseRequisitionItems).values({
       tenantId: session.user.tenantId,
@@ -81,21 +87,22 @@ export async function POST(
       itemId: body.itemId || null,
       itemName: body.itemName,
       quantity: body.quantity.toString(),
-      estimatedUnitPrice: (body.estimatedUnitPrice || 0).toFixed(2),
-      estimatedTotal: estimatedTotal.toFixed(2),
+      estimatedUnitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
+      estimatedTotal: toDbAmount(estimatedTotal, currency, { integerDigits: 11 }),
       preferredSupplierId: body.preferredSupplierId || null,
       warehouseId: body.warehouseId || null,
       notes: body.notes || null,
     }).returning()
 
     // Recalculate total
-    const [totalResult] = await tx
-      .select({ total: sql<string>`COALESCE(SUM(estimated_total), 0)` })
+    const allReqItems = await tx
+      .select({ estimatedTotal: purchaseRequisitionItems.estimatedTotal })
       .from(purchaseRequisitionItems)
       .where(eq(purchaseRequisitionItems.requisitionId, id))
+    const newTotal = sumMoney(allReqItems.map((row) => row.estimatedTotal), currency)
 
     await tx.update(purchaseRequisitions)
-      .set({ estimatedTotal: totalResult.total, updatedAt: new Date() })
+      .set({ estimatedTotal: toDbAmount(newTotal, currency, { integerDigits: 11 }), updatedAt: new Date() })
       .where(eq(purchaseRequisitions.id, id))
 
     logAndBroadcast(session.user.tenantId, 'purchase-requisition', 'updated', id)
@@ -123,6 +130,8 @@ export async function PUT(
     const permError = requirePermission(session, 'createRequisitions')
     if (permError) return { error: permError }
 
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     const [requisition] = await tx.select()
       .from(purchaseRequisitions)
       .where(eq(purchaseRequisitions.id, id))
@@ -137,7 +146,9 @@ export async function PUT(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const updates: Record<string, any> = {}
       if (update.quantity !== undefined) updates.quantity = update.quantity.toString()
-      if (update.estimatedUnitPrice !== undefined) updates.estimatedUnitPrice = update.estimatedUnitPrice.toFixed(2)
+      if (update.estimatedUnitPrice !== undefined) {
+        updates.estimatedUnitPrice = toDbAmount(toAmountText(update.estimatedUnitPrice), currency, { integerDigits: 11 })
+      }
       if (update.preferredSupplierId !== undefined) updates.preferredSupplierId = update.preferredSupplierId
       if (update.warehouseId !== undefined) updates.warehouseId = update.warehouseId
       if (update.notes !== undefined) updates.notes = update.notes
@@ -149,8 +160,10 @@ export async function PUT(
 
         if (current) {
           const qty = update.quantity !== undefined ? update.quantity : parseFloat(current.quantity)
-          const price = update.estimatedUnitPrice !== undefined ? update.estimatedUnitPrice : parseFloat(current.estimatedUnitPrice)
-          updates.estimatedTotal = (qty * price).toFixed(2)
+          const priceText = update.estimatedUnitPrice !== undefined
+            ? toAmountText(update.estimatedUnitPrice)
+            : current.estimatedUnitPrice
+          updates.estimatedTotal = toDbAmount(mulMoney(priceText, qty, currency), currency, { integerDigits: 11 })
         }
       }
 
@@ -162,13 +175,14 @@ export async function PUT(
     }
 
     // Recalculate total
-    const [totalResult] = await tx
-      .select({ total: sql<string>`COALESCE(SUM(estimated_total), 0)` })
+    const allReqItems = await tx
+      .select({ estimatedTotal: purchaseRequisitionItems.estimatedTotal })
       .from(purchaseRequisitionItems)
       .where(eq(purchaseRequisitionItems.requisitionId, id))
+    const newTotal = sumMoney(allReqItems.map((row) => row.estimatedTotal), currency)
 
     await tx.update(purchaseRequisitions)
-      .set({ estimatedTotal: totalResult.total, updatedAt: new Date() })
+      .set({ estimatedTotal: toDbAmount(newTotal, currency, { integerDigits: 11 }), updatedAt: new Date() })
       .where(eq(purchaseRequisitions.id, id))
 
     logAndBroadcast(session.user.tenantId, 'purchase-requisition', 'updated', id)

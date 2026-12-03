@@ -6,7 +6,9 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -96,6 +98,9 @@ export async function PUT(
     return await withTenant(session.user.tenantId, async (db) => {
       // Use transaction for atomic operations
       const result = await db.transaction(async (tx) => {
+        // The currency of the tenant decides the decimals of every amount below.
+        const currency = await getTenantCurrency(tx, session.user.tenantId)
+
         // Lock and get current sale (RLS scopes the query)
         const [sale] = await tx
           .select()
@@ -235,40 +240,42 @@ export async function PUT(
               .for('update')
 
             if (customer) {
-              const originalBalance = parseFloat(customer.balance || '0')
+              const originalBalance = moneyText(customer.balance || '0', currency)
               let newBalance = originalBalance
 
               for (const trans of creditTransactions) {
-                const amount = parseFloat(trans.amount)
+                const amount = moneyText(trans.amount, currency)
                 if (trans.type === 'use') {
                   // Credit was used for payment - restore it
-                  newBalance = roundCurrency(newBalance + Math.abs(amount))
+                  newBalance = addMoney(newBalance, subMoney('0', amount, currency), currency)
                 } else if (trans.type === 'overpayment') {
                   // Overpayment was added to credit - deduct it back
-                  newBalance = roundCurrency(newBalance - Math.abs(amount))
+                  newBalance = subMoney(newBalance, subMoney('0', amount, currency), currency)
                 }
               }
 
               // Prevent negative balance
-              newBalance = Math.max(0, newBalance)
+              if (compareMoney(newBalance, '0', currency) < 0) {
+                newBalance = '0'
+              }
 
               // Update customer balance
               await tx.update(customers)
                 .set({
-                  balance: newBalance.toFixed(2),
+                  balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                   updatedAt: new Date(),
                 })
                 .where(eq(customers.id, sale.customerId))
 
               // Create reversal credit transaction record
-              const balanceChange = roundCurrency(newBalance - originalBalance)
-              if (balanceChange !== 0) {
+              const balanceChange = subMoney(newBalance, originalBalance, currency)
+              if (compareMoney(balanceChange, '0', currency) !== 0) {
                 await tx.insert(customerCreditTransactions).values({
                   tenantId: session.user.tenantId,
                   customerId: sale.customerId,
                   type: 'adjustment',
-                  amount: balanceChange.toFixed(2),
-                  balanceAfter: newBalance.toFixed(2),
+                  amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
+                  balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                   referenceType: 'sale_void',
                   referenceId: id,
                   notes: `Credit adjusted from voided sale ${sale.invoiceNo}`,
@@ -411,11 +418,12 @@ export async function PUT(
               .from(salesOrderItems)
               .where(eq(salesOrderItems.salesOrderId, sale.salesOrderId))
 
+            // A fulfilled quantity is a count, not money.
             const allZero = updatedSoItems.every(item =>
-              parseCurrency(item.fulfilledQuantity || '0') === 0
+              parseFloat(item.fulfilledQuantity || '0') === 0
             )
             const allFulfilled = updatedSoItems.every(item =>
-              parseCurrency(item.fulfilledQuantity || '0') >= parseCurrency(item.quantity)
+              parseFloat(item.fulfilledQuantity || '0') >= parseFloat(item.quantity)
             )
 
             let newStatus: 'confirmed' | 'partially_fulfilled' | 'fulfilled'

@@ -4,7 +4,10 @@ import { salesOrders, salesOrderItems, sales, saleItems, items as itemsTable, wa
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requirePermission } from '@/lib/auth/roles'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, mulDivMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -40,6 +43,9 @@ export async function POST(
     // Permission check
     const permError = requirePermission(session, 'createSales')
     if (permError) return { error: permError }
+
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
     // Get sales order with lock to prevent double invoicing (RLS filters by tenant)
     const [order] = await tx
       .select()
@@ -88,9 +94,9 @@ export async function POST(
     }
 
     // Calculate invoice items and totals
-    let subtotal = 0
-    let totalDiscount = 0
-    let totalTax = 0
+    const lineSubtotals: string[] = []
+    const itemDiscounts: string[] = []
+    const itemTaxes: string[] = []
 
     const invoiceItems = orderItems.map(item => {
       const orderedQty = parseFloat(item.quantity)
@@ -102,29 +108,36 @@ export async function POST(
         ? parseFloat(String(fulfilledQuantities[item.id]))
         : remaining
 
-      const unitPrice = parseFloat(item.unitPrice)
-      const ratio = orderedQty > 0 ? fulfillQty / orderedQty : 0
-      const itemDiscount = roundCurrency(parseFloat(item.discount) * ratio)
-      const itemTaxAmount = roundCurrency(parseFloat(item.taxAmount) * ratio)
-      const lineSubtotal = roundCurrency(fulfillQty * unitPrice)
-      const itemTotal = roundCurrency(lineSubtotal - itemDiscount + itemTaxAmount)
+      const itemDiscountStr = orderedQty > 0
+        ? mulDivMoney(item.discount, String(fulfillQty), String(orderedQty), currency)
+        : roundMoney('0', currency)
+      const itemTaxAmountStr = orderedQty > 0
+        ? mulDivMoney(item.taxAmount, String(fulfillQty), String(orderedQty), currency)
+        : roundMoney('0', currency)
+      const itemLegacyTaxStr = orderedQty > 0
+        ? mulDivMoney(item.tax, String(fulfillQty), String(orderedQty), currency)
+        : roundMoney('0', currency)
+      const lineSubtotalStr = mulMoney(item.unitPrice, fulfillQty, currency)
+      const itemTotalStr = addMoney(subMoney(lineSubtotalStr, itemDiscountStr, currency), itemTaxAmountStr, currency)
 
-      subtotal += lineSubtotal
-      totalDiscount += itemDiscount
-      totalTax += itemTaxAmount
+      if (fulfillQty > 0) {
+        lineSubtotals.push(lineSubtotalStr)
+        itemDiscounts.push(itemDiscountStr)
+        itemTaxes.push(itemTaxAmountStr)
+      }
 
       return {
         tenantId: session.user.tenantId,
         itemId: item.itemId,
         itemName: item.itemName,
         quantity: fulfillQty.toString(),
-        unitPrice: item.unitPrice,
-        discount: itemDiscount.toString(),
+        unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+        discount: toDbAmount(itemDiscountStr, currency, { integerDigits: 11 }),
         discountType: item.discountType,
-        tax: roundCurrency(parseFloat(item.tax) * ratio).toString(),
-        taxAmount: itemTaxAmount.toString(),
+        tax: toDbAmount(itemLegacyTaxStr, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(itemTaxAmountStr, currency, { integerDigits: 13 }),
         taxRate: item.taxRate,
-        total: itemTotal.toString(),
+        total: toDbAmount(itemTotalStr, currency, { integerDigits: 11 }),
         soItemId: item.id,
         fulfillQty,
       }
@@ -134,25 +147,25 @@ export async function POST(
       return { error: NextResponse.json({ error: 'No items to fulfill (all quantities are 0)' }, { status: 400 }) }
     }
 
-    subtotal = roundCurrency(subtotal)
-    totalDiscount = roundCurrency(totalDiscount)
-    totalTax = roundCurrency(totalTax)
-    let total = roundCurrency(subtotal - totalDiscount + totalTax)
+    let subtotalStr = sumMoney(lineSubtotals, currency)
+    const totalDiscountStr = sumMoney(itemDiscounts, currency)
+    let totalTaxStr = sumMoney(itemTaxes, currency)
+    let totalStr = addMoney(subMoney(subtotalStr, totalDiscountStr, currency), totalTaxStr, currency)
 
     // Dual mode: try template-based tax recalculation
     const lineItems = invoiceItems.map(item => ({
       itemId: item.itemId,
-      lineTotal: parseFloat(item.quantity) * parseFloat(item.unitPrice),
+      lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
     }))
     const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'sales' })
-    let invoiceTaxBreakdown: typeof taxResult.taxBreakdown = null
+    let invoiceTaxBreakdown: ReturnType<typeof toTaxBreakdownJson> | null = null
 
     if (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) {
       // Template configured — override with computed values
-      subtotal = taxResult.subtotal
-      totalTax = taxResult.totalTax
-      total = roundCurrency(subtotal - totalDiscount + totalTax)
-      invoiceTaxBreakdown = taxResult.taxBreakdown
+      subtotalStr = moneyText(taxResult.subtotal, currency)
+      totalTaxStr = moneyText(taxResult.totalTax, currency)
+      totalStr = addMoney(subMoney(subtotalStr, totalDiscountStr, currency), totalTaxStr, currency)
+      invoiceTaxBreakdown = toTaxBreakdownJson(taxResult.taxBreakdown)
     }
 
     // Generate invoice number (INV-NNNNNN format)
@@ -179,11 +192,11 @@ export async function POST(
       customerName: order.customerName,
       vehiclePlate: order.vehiclePlate,
       vehicleDescription: order.vehicleDescription,
-      subtotal: subtotal.toString(),
-      discountAmount: totalDiscount.toString(),
-      taxAmount: totalTax.toString(),
+      subtotal: toDbAmount(subtotalStr, currency, { integerDigits: 11 }),
+      discountAmount: toDbAmount(totalDiscountStr, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(totalTaxStr, currency, { integerDigits: 11 }),
       taxBreakdown: invoiceTaxBreakdown,
-      total: total.toString(),
+      total: toDbAmount(totalStr, currency, { integerDigits: 11 }),
       paidAmount: '0',
       status: 'pending',
       costCenterId: costCenterId || null,

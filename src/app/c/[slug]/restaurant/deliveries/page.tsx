@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { Truck, MapPin, Phone, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
@@ -47,6 +49,7 @@ const deliveryStatusLabels: Record<string, string> = {
 }
 
 export default function DeliveriesPage() {
+  const { currency } = useCurrency()
   const params = useParams()
   const _slug = params.slug as string
 
@@ -171,7 +174,7 @@ export default function DeliveriesPage() {
                   </div>
                   <div className="text-right">
                     <div className="text-lg font-bold text-gray-900 dark:text-white">
-                      {parseFloat(order.total).toFixed(2)}
+                      {displayMoney(parseFloat(order.total), currency)}
                     </div>
                     <div className="text-xs text-gray-400">
                       {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

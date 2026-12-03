@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -14,7 +16,6 @@ import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { AsyncCreatableSelect } from '@/components/ui/async-creatable-select'
-import { formatCurrency } from '@/lib/utils/currency'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
 // ============================================
@@ -85,7 +86,7 @@ interface ModifierFormData {
 const INITIAL_MODIFIER_FORM: ModifierFormData = {
   name: '',
   description: '',
-  price: '0.00',
+  price: '0',
   sku: '',
   isDefault: false,
   allergens: [],
@@ -276,7 +277,7 @@ export default function ModifierGroupDetailPage({
     setModifierFormData({
       name: modifier.name,
       description: modifier.description || '',
-      price: parseFloat(modifier.price).toFixed(2),
+      price: moneyText(parseFloat(modifier.price), currency),
       sku: modifier.sku || '',
       isDefault: modifier.isDefault,
       allergens: modifier.allergens || [],
@@ -734,7 +735,7 @@ export default function ModifierGroupDetailPage({
                         </div>
                         <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400 mt-0.5">
                           <span className={`font-medium ${parseFloat(modifier.price) > 0 ? 'text-green-600 dark:text-green-400' : ''}`}>
-                            {parseFloat(modifier.price) > 0 ? `+${formatCurrency(modifier.price, currency)}` : 'No extra charge'}
+                            {parseFloat(modifier.price) > 0 ? `+${displayMoney(modifier.price, currency, { symbol: true })}` : 'No extra charge'}
                           </span>
                           {modifier.description && (
                             <span className="truncate max-w-xs">{modifier.description}</span>
@@ -850,7 +851,7 @@ export default function ModifierGroupDetailPage({
                         </div>
                         <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                           {item.sku && <span>SKU: {item.sku}</span>}
-                          <span>{formatCurrency(item.sellingPrice, currency)}</span>
+                          <span>{displayMoney(item.sellingPrice, currency, { symbol: true })}</span>
                         </div>
                       </div>
                     </div>
@@ -912,10 +913,10 @@ export default function ModifierGroupDetailPage({
               <FormInput
                 type="number"
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={modifierFormData.price}
                 onChange={(e) => setModifierFormData((prev) => ({ ...prev, price: e.target.value }))}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Additional cost for this modifier

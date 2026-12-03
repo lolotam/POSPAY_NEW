@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { CategoryModal } from './CategoryModal'
@@ -29,6 +32,7 @@ export function ItemModal({
   initialName = '',
   initialCategoryId = '',
 }: ItemModalProps) {
+  const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [localCategories, setLocalCategories] = useState<Category[]>(categories || [])
@@ -201,11 +205,11 @@ export function ItemModal({
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={formData.costPrice}
                 onChange={(e) => setFormData({ ...formData, costPrice: e.target.value })}
                 className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
               />
             </div>
 
@@ -214,11 +218,11 @@ export function ItemModal({
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={formData.sellingPrice}
                 onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
                 className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
                 required
               />
             </div>

@@ -41,6 +41,10 @@ jest.mock('@/lib/db/schema', () => ({
     balanceAmount: 'balanceAmount',
     recoveryAmountPerInstallment: 'recoveryAmountPerInstallment',
   },
+  tenants: {
+    id: 'id',
+    currency: 'currency',
+  },
 }))
 
 // Mock drizzle-orm functions
@@ -87,6 +91,11 @@ describe('computeSalarySlip', () => {
       employeeAdvances: {
         findMany: jest.fn(),
       },
+      // The currency of the tenant: the slip rounds at its decimals, so the mock
+      // tenant is a two-decimal (SAR) company.
+      tenants: {
+        findFirst: jest.fn().mockResolvedValue({ currency: 'SAR' }),
+      },
     }
 
     mockDb = {
@@ -113,6 +122,11 @@ describe('computeSalarySlip', () => {
         where: jest.fn().mockReturnValue({
           orderBy: jest.fn().mockResolvedValue([]),
         }),
+      }),
+      // The currency of the tenant: the slip rounds at its decimals, so the mock
+      // tenant is a two-decimal (SAR) company.
+      where: jest.fn().mockReturnValue({
+        limit: jest.fn().mockResolvedValue([{ currency: 'SAR' }]),
       }),
     })
 

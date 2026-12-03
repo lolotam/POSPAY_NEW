@@ -1,9 +1,9 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { X, Loader2, Search, Link2, CheckCircle2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 import { useDebouncedValue, useCurrency } from '@/hooks'
 
 interface BankTransaction {
@@ -178,7 +178,7 @@ export function MatchBankTransactionModal({
             <div>
               <span className="text-gray-500 dark:text-gray-400 text-xs">Amount</span>
               <p className={`font-semibold font-mono ${txnDebit > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                {txnDebit > 0 ? '-' : '+'}{formatCurrency(txnAmount, currency)}
+                {txnDebit > 0 ? '-' : '+'}{displayMoney(txnAmount, currency, { symbol: true })}
               </p>
             </div>
             {transaction.referenceNumber && (
@@ -283,7 +283,7 @@ export function MatchBankTransactionModal({
                                   ? 'text-red-600 dark:text-red-400'
                                   : 'text-green-600 dark:text-green-400'
                               }`}>
-                                {c.direction === 'debit' ? '-' : '+'}{formatCurrency(c.amount, currency)}
+                                {c.direction === 'debit' ? '-' : '+'}{displayMoney(c.amount, currency, { symbol: true })}
                               </span>
                             </div>
                           </div>

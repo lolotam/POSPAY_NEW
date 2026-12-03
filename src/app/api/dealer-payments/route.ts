@@ -11,6 +11,9 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { dealerPaymentsListSchema, createDealerPaymentSchema } from '@/lib/validation/schemas/dealership'
+import { addMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET all dealer payments for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -122,6 +125,16 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const parsedAmount = parseMoneyInput(toAmountText(amount), currency)
+      if (!parsedAmount.ok) {
+        return NextResponse.json(
+          { error: `Payment amount is not valid for ${currency}: ${parsedAmount.reason}` },
+          { status: 400 },
+        )
+      }
+      const parsedAmountStr = parsedAmount.value
+
       const result = await db.transaction(async (tx) => {
         // Lock dealer row to prevent stale balance reads (race condition fix)
         const [dealer] = await tx.select().from(dealers).where(eq(dealers.id, dealerId)).for('update')
@@ -135,13 +148,12 @@ export async function POST(request: NextRequest) {
         const paymentNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.dealerPayment, `DP-${dateStr}-`)
 
         // Calculate balance changes
-        const parsedAmount = amount
-        const balanceBefore = parseFloat(dealer.currentBalance || '0')
+        const balanceBeforeStr = roundMoney(dealer.currentBalance || '0', currency)
         // inbound (dealer -> company): decrease balance (dealer owes less)
         // outbound (company -> dealer): increase balance (company pays dealer)
-        const balanceAfter = direction === 'inbound'
-          ? balanceBefore - parsedAmount
-          : balanceBefore + parsedAmount
+        const balanceAfterStr = direction === 'inbound'
+          ? subMoney(balanceBeforeStr, parsedAmountStr, currency)
+          : addMoney(balanceBeforeStr, parsedAmountStr, currency)
 
         // Create payment
         const [payment] = await tx.insert(dealerPayments).values({
@@ -150,14 +162,14 @@ export async function POST(request: NextRequest) {
           paymentNo,
           type,
           direction,
-          amount: String(parsedAmount),
+          amount: toDbAmount(parsedAmountStr, currency, { integerDigits: 11 }),
           paymentMethod: paymentMethod || null,
           referenceNo: referenceNo || null,
           vehicleInventoryId: vehInvId || null,
           dealerAllocationId: dealerAllocationId || null,
           saleId: saleId || null,
-          balanceBefore: String(balanceBefore),
-          balanceAfter: String(balanceAfter),
+          balanceBefore: toDbAmount(balanceBeforeStr, currency, { integerDigits: 11 }),
+          balanceAfter: toDbAmount(balanceAfterStr, currency, { integerDigits: 11 }),
           paymentDate: paymentDate || today.toISOString().slice(0, 10),
           dueDate: dueDate || null,
           status: 'pending',
@@ -168,7 +180,7 @@ export async function POST(request: NextRequest) {
         // Update dealer's current balance
         await tx.update(dealers)
           .set({
-            currentBalance: String(balanceAfter),
+            currentBalance: toDbAmount(balanceAfterStr, currency, { integerDigits: 11 }),
             updatedAt: new Date(),
           })
           .where(eq(dealers.id, dealerId))

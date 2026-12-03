@@ -1,6 +1,8 @@
 'use client'
 
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart } from 'lucide-react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput } from '@/components/ui/form-elements'
 import { OrderTypeSelector } from './OrderTypeSelector'
@@ -242,17 +244,17 @@ export function CartPanel({
                     )}
                     {item.weight && item.isWeighable && (
                       <p className="text-xs text-orange-600 mt-0.5">
-                        {item.weight.toFixed(3)} kg @ {currencyCode} {item.unitPrice.toFixed(2)}/kg
+                        {item.weight.toFixed(3)} kg @ {currencyCode} {displayMoney(item.unitPrice, currencyCode)}/kg
                       </p>
                     )}
                     {item.modifiers && item.modifiers.length > 0 && (
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {item.modifiers.map(m => m.price > 0 ? `${m.name} (+${m.price.toFixed(0)})` : m.name).join(', ')}
+                        {item.modifiers.map(m => m.price > 0 ? `${m.name} (+${displayMoney(m.price, currencyCode)})` : m.name).join(', ')}
                       </p>
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
                       <p className="text-xs text-purple-600 mt-0.5">
-                        Core charge: {currencyCode} {(item.coreCharge * Math.abs(item.quantity)).toFixed(2)}
+                        Core charge: {currencyCode} {displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode)}
                       </p>
                     )}
                   </div>
@@ -296,14 +298,14 @@ export function CartPanel({
                   {/* Price */}
                   <div className="text-right">
                     <div className={`text-lg font-bold ${item.total < 0 ? 'text-red-600' : 'text-gray-900'}`}>
-                      {currencyCode} {Math.abs(item.total).toFixed(2)}
+                      {currencyCode} {displayMoney(Math.abs(item.total), currencyCode)}
                     </div>
                     <div className="flex items-center gap-1 text-xs text-gray-500 justify-end">
                       <span>@</span>
                       <FormInput
                         type="number"
                         inputSize="sm"
-                        step="0.01"
+                        step={moneyInputStep(currencyCode)}
                         min={0.01}
                         key={`price-${item.cartLineId}-${item.unitPrice}`}
                         defaultValue={item.unitPrice}
@@ -343,7 +345,7 @@ export function CartPanel({
         <div className="px-5 py-4 space-y-2">
           <div className="flex justify-between text-gray-600">
             <span>Items ({itemCount})</span>
-            <span>{currencyCode} {Math.abs(subtotal).toFixed(2)}</span>
+            <span>{currencyCode} {displayMoney(Math.abs(subtotal), currencyCode)}</span>
           </div>
           {/* Discount Row */}
           {!isReturnMode && (
@@ -364,7 +366,7 @@ export function CartPanel({
                 )}
               </span>
               <span>
-                {discountAmount > 0 ? `-${currencyCode} ${discountAmount.toFixed(2)}` : `${currencyCode} 0.00`}
+                {discountAmount > 0 ? `-${currencyCode} ${displayMoney(discountAmount, currencyCode)}` : `${currencyCode} 0.00`}
               </span>
             </button>
           )}
@@ -375,7 +377,7 @@ export function CartPanel({
                 Tax
                 {isTaxExempt && <span className="text-xs text-amber-600 ml-1">Exempt</span>}
               </span>
-              <span>{currencyCode} {tax.toFixed(2)}</span>
+              <span>{currencyCode} {displayMoney(tax, currencyCode)}</span>
             </div>
           )}
           {/* Tip Row (Restaurant) */}
@@ -388,7 +390,7 @@ export function CartPanel({
               <FormInput
                 type="number"
                 inputSize="sm"
-                step="0.01"
+                step={moneyInputStep(currencyCode)}
                 min={0}
                 key={`tip-${tipAmount}`}
                 defaultValue={tipAmount || 0}
@@ -408,12 +410,12 @@ export function CartPanel({
                 <Star size={14} />
                 Points ({loyaltyRedeemPoints} pts)
               </span>
-              <span>-{currencyCode} {loyaltyRedeemValue.toFixed(2)}</span>
+              <span>-{currencyCode} {displayMoney(loyaltyRedeemValue, currencyCode)}</span>
             </div>
           )}
           <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-red-700' : 'text-gray-900'}`}>
             <span>{isReturnMode ? 'Refund' : 'Total'}</span>
-            <span>{currencyCode} {Math.abs(isReturnMode ? total : Math.max(0, total - loyaltyRedeemValue + (config.enableTips ? (tipAmount || 0) : 0))).toFixed(2)}</span>
+            <span>{currencyCode} {displayMoney(Math.abs(isReturnMode ? total : Math.max(0, total - loyaltyRedeemValue + (config.enableTips ? (tipAmount || 0) : 0))), currencyCode)}</span>
           </div>
         </div>
 

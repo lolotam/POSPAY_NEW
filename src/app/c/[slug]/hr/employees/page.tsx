@@ -1,7 +1,10 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { moneyInputStep } from '@/lib/money'
 import { usePaginatedData } from '@/hooks'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { toast } from '@/components/ui/toast'
 import { Pagination } from '@/components/ui/pagination'
@@ -117,8 +120,8 @@ const emptyFormData: EmployeeFormData = {
   notes: '',
 }
 
-function formatCurrency(value: string | number): string {
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(value))
+function formatAmount(value: string | number, currency: string): string {
+  return displayMoney(value, currency)
 }
 
 // ============================================
@@ -126,6 +129,7 @@ function formatCurrency(value: string | number): string {
 // ============================================
 
 export default function EmployeesPage() {
+  const { currency } = useCurrency()
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [showModal, setShowModal] = useState(false)
   const [editingEmployee, setEditingEmployee] = useState<EmployeeProfile | null>(null)
@@ -489,7 +493,7 @@ export default function EmployeesPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-right text-gray-900 dark:text-white font-medium">
-                        {formatCurrency(emp.baseSalary || '0')}
+                        {formatAmount(emp.baseSalary || '0', currency)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
@@ -629,11 +633,11 @@ export default function EmployeesPage() {
             <FormField label="Base Salary">
               <FormInput
                 type="number"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 min="0"
                 value={formData.baseSalary}
                 onChange={(e) => updateForm('baseSalary', e.target.value)}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
               />
             </FormField>
 

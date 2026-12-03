@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { UtensilsCrossed, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -29,8 +31,8 @@ interface FoodCostData {
   data: FoodCostRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -44,6 +46,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function FoodCostAnalysisPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<FoodCostData | null>(null)
@@ -94,9 +97,9 @@ export default function FoodCostAnalysisPage() {
       exportName="Food Cost Analysis"
       summaryCards={data ? <>
         <SummaryCard label="Food Cost %" value={`${data.summary.overallFoodCostPct}%`} color={data.summary.overallFoodCostPct <= 35 ? 'green' : data.summary.overallFoodCostPct <= 45 ? 'amber' : 'red'} />
-        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue)} color="blue" />
-        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost)} color="red" />
-        <SummaryCard label="Gross Profit" value={formatCurrency(data.summary.totalProfit)} color="green" />
+        <SummaryCard label="Total Revenue" value={formatCurrency(data.summary.totalRevenue, currency)} color="blue" />
+        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost, currency)} color="red" />
+        <SummaryCard label="Gross Profit" value={formatCurrency(data.summary.totalProfit, currency)} color="green" />
       </> : undefined}
       chart={top10.length > 0 ? (
         <BarChart
@@ -131,20 +134,20 @@ export default function FoodCostAnalysisPage() {
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.itemName}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">{row.categoryName}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.totalSold}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.revenue)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.costOfGoods)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.revenue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.costOfGoods, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.foodCostPct <= 35 ? 'text-green-600 dark:text-green-400' : row.foodCostPct <= 45 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>{row.foodCostPct}%</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.grossProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.grossProfit)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.grossProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>{formatCurrency(row.grossProfit, currency)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot className="bg-gray-50 dark:bg-gray-900">
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total ({data.summary.itemCount} items)</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalRevenue)}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalCost)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalRevenue, currency)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalCost, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-right font-bold text-purple-600 dark:text-purple-400">{data.summary.overallFoodCostPct}%</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalProfit)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalProfit, currency)}</td>
                 </tr>
               </tfoot>
             </table>

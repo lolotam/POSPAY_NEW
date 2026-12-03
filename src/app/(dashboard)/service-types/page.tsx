@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Plus, Pencil, Trash2, Search, FolderPlus, ChevronDown, ChevronRight } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 import { usePaginatedData } from '@/hooks'
@@ -29,6 +31,7 @@ interface ServiceType {
 }
 
 export default function ServiceTypesPage() {
+  const { currency } = useCurrency()
   const [groups, setGroups] = useState<ServiceTypeGroup[]>([])
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set(['ungrouped']))
 
@@ -321,10 +324,10 @@ export default function ServiceTypesPage() {
                             {hours > 0 ? hours.toFixed(2) : '-'}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {rate > 0 ? rate.toFixed(2) : '-'}
+                            {rate > 0 ? displayMoney(rate, currency) : '-'}
                           </td>
                           <td className="px-4 py-3 text-right font-medium">
-                            {total > 0 ? total.toFixed(2) : '-'}
+                            {total > 0 ? displayMoney(total, currency) : '-'}
                           </td>
                           <td className="px-4 py-3 text-right">
                             <button
@@ -396,10 +399,10 @@ export default function ServiceTypesPage() {
                           {hours > 0 ? hours.toFixed(2) : '-'}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {rate > 0 ? rate.toFixed(2) : '-'}
+                          {rate > 0 ? displayMoney(rate, currency) : '-'}
                         </td>
                         <td className="px-4 py-3 text-right font-medium">
-                          {total > 0 ? total.toFixed(2) : '-'}
+                          {total > 0 ? displayMoney(total, currency) : '-'}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <button

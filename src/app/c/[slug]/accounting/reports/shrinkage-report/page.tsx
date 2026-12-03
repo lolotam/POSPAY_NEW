@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { PackageSearch, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -33,8 +35,8 @@ interface ShrinkageData {
   data: ShrinkageRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -50,6 +52,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function ShrinkageReportPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<ShrinkageData | null>(null)
@@ -104,9 +107,9 @@ export default function ShrinkageReportPage() {
       exportColumns={exportColumns}
       exportName="Shrinkage Report"
       summaryCards={data ? <>
-        <SummaryCard label="Shortage Value" value={formatCurrency(data.summary.totalShortageValue)} color="red" />
-        <SummaryCard label="Excess Value" value={formatCurrency(data.summary.totalExcessValue)} color="green" />
-        <SummaryCard label="Net Variance" value={formatCurrency(data.summary.netVariance)} color={data.summary.netVariance >= 0 ? 'blue' : 'amber'} />
+        <SummaryCard label="Shortage Value" value={formatCurrency(data.summary.totalShortageValue, currency)} color="red" />
+        <SummaryCard label="Excess Value" value={formatCurrency(data.summary.totalExcessValue, currency)} color="green" />
+        <SummaryCard label="Net Variance" value={formatCurrency(data.summary.netVariance, currency)} color={data.summary.netVariance >= 0 ? 'blue' : 'amber'} />
         <SummaryCard label="Items Affected" value={data.summary.itemsAffected.toString()} color="purple" />
       </> : undefined}
       chart={chartData.length > 0 ? (
@@ -150,9 +153,9 @@ export default function ShrinkageReportPage() {
                     <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.variance < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
                       {row.variance > 0 ? '+' : ''}{row.variance}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice, currency)}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.varianceValue < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                      {row.varianceValue > 0 ? '+' : ''}{formatCurrency(row.varianceValue)}
+                      {row.varianceValue > 0 ? '+' : ''}{formatCurrency(row.varianceValue, currency)}
                     </td>
                   </tr>
                 ))}

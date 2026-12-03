@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Wallet, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -12,8 +14,8 @@ interface PaymentCollectionData {
   grandTotal: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -32,6 +34,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function PaymentCollectionPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<PaymentCollectionData | null>(null)
@@ -80,7 +83,7 @@ export default function PaymentCollectionPage() {
       exportColumns={exportColumns}
       exportName="Payment Collection"
       summaryCards={data ? <>
-        <SummaryCard label="Total Collected" value={formatCurrency(data.grandTotal)} color="green" />
+        <SummaryCard label="Total Collected" value={formatCurrency(data.grandTotal, currency)} color="green" />
         <SummaryCard label="Transactions" value={totalTxn.toString()} color="blue" />
         <SummaryCard label="Payment Methods" value={data.data.length.toString()} color="purple" />
       </> : undefined}
@@ -108,7 +111,7 @@ export default function PaymentCollectionPage() {
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white capitalize">{METHOD_LABELS[row.method] || row.method}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalAmount)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalAmount, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.transactionCount}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">{(Number(row.percentage) || 0).toFixed(1)}%</td>
                   </tr>
@@ -117,7 +120,7 @@ export default function PaymentCollectionPage() {
               <tfoot>
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
                   <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">Total</td>
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.grandTotal)}</td>
+                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.grandTotal, currency)}</td>
                   <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700 dark:text-gray-300">{totalTxn}</td>
                   <td className="px-4 py-3 text-sm text-right text-gray-500 dark:text-gray-400">100%</td>
                 </tr>

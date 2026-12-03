@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -12,7 +13,6 @@ import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
@@ -85,7 +85,7 @@ function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: s
 
 export default function SalesOrdersPage() {
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
 
   // Filters state
@@ -482,7 +482,7 @@ export default function SalesOrdersPage() {
                     </div>
                     <div className="w-32 px-4 py-3 text-right">
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {formatCurrency(parseFloat(order.total))}
+                        {displayMoney(parseFloat(order.total), currency)}
                       </span>
                     </div>
                   </div>

@@ -18,12 +18,12 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
       id: string; invoice_no: string; expected: string; actual: string
     }>(sql`
       SELECT id, invoice_no,
-        ROUND(subtotal::numeric - discount_amount::numeric + tax_amount::numeric, 2) AS expected,
+        ROUND(subtotal::numeric - discount_amount::numeric + tax_amount::numeric, 3) AS expected,
         total AS actual
       FROM sales
       WHERE tenant_id = ${tenantId}
         AND status != 'void'
-        AND ABS((subtotal::numeric - discount_amount::numeric + tax_amount::numeric) - total::numeric) > 0.01
+        AND ABS((subtotal::numeric - discount_amount::numeric + tax_amount::numeric) - total::numeric) > 0
       LIMIT 500
     `)
     for (const r of grandTotalMismatches.rows) {
@@ -46,14 +46,14 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
         s.subtotal AS actual
       FROM sales s
       JOIN (
-        SELECT sale_id, ROUND(COALESCE(SUM(total::numeric), 0), 2) AS item_sum
+        SELECT sale_id, ROUND(COALESCE(SUM(total::numeric), 0), 3) AS item_sum
         FROM sale_items
         WHERE tenant_id = ${tenantId}
         GROUP BY sale_id
       ) si ON si.sale_id = s.id
       WHERE s.tenant_id = ${tenantId}
         AND s.status != 'void'
-        AND ABS(si.item_sum - s.subtotal::numeric) > 0.01
+        AND ABS(si.item_sum - s.subtotal::numeric) > 0
       LIMIT 500
     `)
     for (const r of subtotalMismatches.rows) {
@@ -76,7 +76,7 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
         s.paid_amount AS actual
       FROM sales s
       LEFT JOIN (
-        SELECT sale_id, ROUND(SUM(amount::numeric), 2) AS pay_sum
+        SELECT sale_id, ROUND(SUM(amount::numeric), 3) AS pay_sum
         FROM payments
         WHERE voided_at IS NULL
           AND tenant_id = ${tenantId}
@@ -84,7 +84,7 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
       ) p ON p.sale_id = s.id
       WHERE s.tenant_id = ${tenantId}
         AND s.status != 'void'
-        AND ABS(COALESCE(p.pay_sum, 0) - s.paid_amount::numeric) > 0.01
+        AND ABS(COALESCE(p.pay_sum, 0) - s.paid_amount::numeric) > 0
       LIMIT 500
     `)
     for (const r of paymentMismatches.rows) {
@@ -137,13 +137,13 @@ async function runSaleAudit(tenantId: string): Promise<AuditFinding[]> {
       FROM sales s
       JOIN (
         SELECT voucher_id,
-          ROUND(SUM(debit::numeric), 2) AS debit_sum,
-          ROUND(SUM(credit::numeric), 2) AS credit_sum
+          ROUND(SUM(debit::numeric), 3) AS debit_sum,
+          ROUND(SUM(credit::numeric), 3) AS credit_sum
         FROM gl_entries
         WHERE voucher_type = 'sale'
           AND tenant_id = ${tenantId}
         GROUP BY voucher_id
-        HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0.01
+        HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0
       ) g ON g.voucher_id = s.id
       WHERE s.tenant_id = ${tenantId}
         AND s.status != 'void'

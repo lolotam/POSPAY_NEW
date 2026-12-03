@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Phone, Mail, Building2, X, History, ArrowRight, ExternalLink, Download, Upload, Package } from 'lucide-react'
 import { usePaginatedData, useRealtimeData, useCurrency } from '@/hooks'
 import { SupplierFormModal } from '@/components/modals'
@@ -21,7 +22,6 @@ import {
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 
@@ -340,7 +340,7 @@ export default function SuppliersPage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span className={`font-medium ${parseFloat(supplier.balance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                            {formatCurrency(parseFloat(supplier.balance), currency)}
+                            {displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
@@ -421,7 +421,7 @@ export default function SuppliersPage() {
               <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded p-4 border border-blue-100 dark:border-blue-800">
                 <div className="text-sm font-medium text-blue-600 dark:text-blue-400 mb-1">Current Balance</div>
                 <div className={`text-3xl font-bold ${parseFloat(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                  {formatCurrency(parseFloat(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance), currency)}
+                  {displayMoney(parseFloat(balanceHistory?.supplier?.currentBalance || selectedSupplier.balance), currency, { symbol: true })}
                 </div>
                 <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                   {parseFloat(selectedSupplier.balance) > 0 ? 'Amount owed to supplier' : parseFloat(selectedSupplier.balance) < 0 ? 'Credit with supplier' : 'No outstanding balance'}
@@ -479,14 +479,14 @@ export default function SuppliersPage() {
                                   </LabelBadge>
                                 </td>
                                 <td className={`px-3 py-2 text-right font-medium ${isIncrease ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                                  {isIncrease ? '+' : ''}{formatCurrency(amount, currency)}
+                                  {isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="flex items-center justify-center gap-1 text-xs text-gray-500">
-                                    <span>{formatCurrency(parseFloat(record.previousBalance), currency)}</span>
+                                    <span>{displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}</span>
                                     <ArrowRight size={12} />
                                     <span className="font-medium text-gray-700 dark:text-gray-300">
-                                      {formatCurrency(parseFloat(record.newBalance), currency)}
+                                      {displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}
                                     </span>
                                   </div>
                                 </td>
@@ -580,7 +580,7 @@ export default function SuppliersPage() {
                                 {ic.itemSku && <div className="text-xs text-gray-400">{ic.itemSku}</div>}
                               </td>
                               <td className="px-3 py-2 text-right font-mono text-gray-900 dark:text-gray-100">
-                                {formatCurrency(parseFloat(ic.lastCostPrice), currency)}
+                                {displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}
                               </td>
                               <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">
                                 {parseFloat(ic.totalPurchasedQty).toFixed(0)}

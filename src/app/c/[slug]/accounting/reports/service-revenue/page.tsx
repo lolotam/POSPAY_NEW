@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Wrench, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -19,8 +21,8 @@ interface ServiceRevenueData {
   grandTotal: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -31,6 +33,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function ServiceRevenuePage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<ServiceRevenueData | null>(null)
@@ -79,9 +82,9 @@ export default function ServiceRevenuePage() {
       exportColumns={exportColumns}
       exportName="Service Revenue"
       summaryCards={data ? <>
-        <SummaryCard label="Service Revenue" value={formatCurrency(data.totalServiceRevenue)} color="blue" />
-        <SummaryCard label="Parts Revenue" value={formatCurrency(data.totalPartsRevenue)} color="amber" />
-        <SummaryCard label="Grand Total" value={formatCurrency(data.grandTotal)} color="green" />
+        <SummaryCard label="Service Revenue" value={formatCurrency(data.totalServiceRevenue, currency)} color="blue" />
+        <SummaryCard label="Parts Revenue" value={formatCurrency(data.totalPartsRevenue, currency)} color="amber" />
+        <SummaryCard label="Grand Total" value={formatCurrency(data.grandTotal, currency)} color="green" />
         <SummaryCard label="Services" value={(data.services.length).toString()} color="purple" />
       </> : undefined}
       chart={top10.length > 0 ? (
@@ -106,18 +109,18 @@ export default function ServiceRevenuePage() {
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.description}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.jobCount}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.totalHours}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot className="bg-gray-50 dark:bg-gray-900">
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-semibold text-gray-900 dark:text-white">Parts Revenue</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(data.totalPartsRevenue)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(data.totalPartsRevenue, currency)}</td>
                 </tr>
                 <tr className="border-t border-gray-200 dark:border-gray-700">
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Grand Total</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.grandTotal)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.grandTotal, currency)}</td>
                 </tr>
               </tfoot>
             </table>

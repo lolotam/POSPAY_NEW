@@ -7,7 +7,8 @@
  * when old POS clients don't send template data. Do not add new callers.
  */
 
-import { roundCurrency } from './currency'
+import { roundMoney } from '@/lib/money'
+import { toAmountText } from './round'
 
 export interface TaxCalculationOptions {
   /** Tax rate as a decimal (e.g., 0.15 for 15%) */
@@ -18,8 +19,6 @@ export interface TaxCalculationOptions {
   taxExempt?: boolean
   /** Whether to round the tax amount (default: true) */
   roundTax?: boolean
-  /** Precision for rounding (default: 2 decimal places) */
-  precision?: number
 }
 
 export interface TaxCalculationResult {
@@ -47,14 +46,14 @@ export interface TaxCalculationResult {
  */
 export function calculateTax(
   amount: number,
-  options: TaxCalculationOptions
+  options: TaxCalculationOptions,
+  currency: string
 ): TaxCalculationResult {
   const {
     taxRate,
     taxInclusive,
     taxExempt = false,
     roundTax = true,
-    precision = 2
   } = options
 
   // Handle tax exempt
@@ -88,20 +87,20 @@ export function calculateTax(
 
   // Round tax amount if requested
   if (roundTax) {
-    taxAmount = roundTaxAmount(taxAmount, precision)
+    taxAmount = Number(roundMoney(toAmountText(taxAmount), currency))
     
     // Recalculate total to ensure consistency
     if (taxInclusive) {
-      baseAmount = roundCurrency(amount - taxAmount, precision)
+      baseAmount = Number(roundMoney(toAmountText(amount - taxAmount), currency))
     } else {
-      totalAmount = roundCurrency(baseAmount + taxAmount, precision)
+      totalAmount = Number(roundMoney(toAmountText(baseAmount + taxAmount), currency))
     }
   }
 
   return {
-    baseAmount: roundCurrency(baseAmount, precision),
+    baseAmount: Number(roundMoney(toAmountText(baseAmount), currency)),
     taxAmount,
-    totalAmount: roundCurrency(totalAmount, precision),
+    totalAmount: Number(roundMoney(toAmountText(totalAmount), currency)),
     taxRate,
     taxInclusive,
     taxExempt
@@ -109,12 +108,10 @@ export function calculateTax(
 }
 
 /**
- * Round tax amount to specified precision
- * Uses same rounding logic as roundCurrency but allows custom precision
+ * Round a tax amount to the currency's decimals, through the money module.
  */
-function roundTaxAmount(amount: number, precision: number = 2): number {
-  const factor = Math.pow(10, precision)
-  return Math.round(amount * factor) / factor
+function roundTaxAmount(amount: number, currency: string): number {
+  return Number(roundMoney(toAmountText(amount), currency))
 }
 
 /**
@@ -131,14 +128,15 @@ export function calculateTaxFromPercent(
   amount: number,
   taxRatePercent: number,
   taxInclusive: boolean,
-  taxExempt: boolean = false
+  taxExempt: boolean = false,
+  currency: string = ''
 ): TaxCalculationResult {
   const taxRateDecimal = taxRatePercent / 100
   return calculateTax(amount, {
     taxRate: taxRateDecimal,
     taxInclusive,
     taxExempt
-  })
+  }, currency)
 }
 
 /**
@@ -151,11 +149,11 @@ export function calculateTaxFromPercent(
 export function extractTaxFromInclusive(
   totalAmount: number,
   taxRate: number,
-  precision: number = 2
+  currency: string
 ): { baseAmount: number; taxAmount: number } {
   if (taxRate <= 0) {
     return {
-      baseAmount: roundCurrency(totalAmount, precision),
+      baseAmount: Number(roundMoney(toAmountText(totalAmount), currency)),
       taxAmount: 0
     }
   }
@@ -164,14 +162,14 @@ export function extractTaxFromInclusive(
   const taxAmount = totalAmount - baseAmount
 
   return {
-    baseAmount: roundCurrency(baseAmount, precision),
-    taxAmount: roundTaxAmount(taxAmount, precision)
+    baseAmount: Number(roundMoney(toAmountText(baseAmount), currency)),
+    taxAmount: roundTaxAmount(taxAmount, currency)
   }
 }
 
 /**
  * Add tax to a tax-exclusive amount
- * 
+ *
  * @param baseAmount - Amount before tax
  * @param taxRate - Tax rate as decimal
  * @returns Object with tax amount and total amount
@@ -179,12 +177,12 @@ export function extractTaxFromInclusive(
 export function addTaxToExclusive(
   baseAmount: number,
   taxRate: number,
-  precision: number = 2
+  currency: string
 ): { taxAmount: number; totalAmount: number } {
   if (taxRate <= 0) {
     return {
       taxAmount: 0,
-      totalAmount: roundCurrency(baseAmount, precision)
+      totalAmount: Number(roundMoney(toAmountText(baseAmount), currency))
     }
   }
 
@@ -192,8 +190,8 @@ export function addTaxToExclusive(
   const totalAmount = baseAmount + taxAmount
 
   return {
-    taxAmount: roundTaxAmount(taxAmount, precision),
-    totalAmount: roundCurrency(totalAmount, precision)
+    taxAmount: roundTaxAmount(taxAmount, currency),
+    totalAmount: Number(roundMoney(toAmountText(totalAmount), currency))
   }
 }
 
@@ -205,7 +203,8 @@ export function calculateTaxForItems<T extends { amount: number; taxRate?: numbe
   items: T[],
   defaultTaxRate: number,
   defaultTaxInclusive: boolean,
-  taxExempt: boolean = false
+  taxExempt: boolean = false,
+  currency: string = ''
 ): {
   items: Array<T & { taxAmount: number; totalAmount: number }>,
   subtotal: number,
@@ -220,9 +219,9 @@ export function calculateTaxForItems<T extends { amount: number; taxRate?: numbe
         taxAmount: 0,
         totalAmount: item.amount
       })),
-      subtotal: roundCurrency(subtotal),
+      subtotal: Number(roundMoney(toAmountText(subtotal), currency)),
       taxTotal: 0,
-      grandTotal: roundCurrency(subtotal)
+      grandTotal: Number(roundMoney(toAmountText(subtotal), currency))
     }
   }
 
@@ -238,7 +237,7 @@ export function calculateTaxForItems<T extends { amount: number; taxRate?: numbe
       taxRate: itemTaxRate,
       taxInclusive: itemTaxInclusive,
       taxExempt: false
-    })
+    }, currency)
 
     subtotal += result.baseAmount
     taxTotal += result.taxAmount
@@ -253,9 +252,9 @@ export function calculateTaxForItems<T extends { amount: number; taxRate?: numbe
 
   return {
     items: processedItems,
-    subtotal: roundCurrency(subtotal),
-    taxTotal: roundCurrency(taxTotal),
-    grandTotal: roundCurrency(grandTotal)
+    subtotal: Number(roundMoney(toAmountText(subtotal), currency)),
+    taxTotal: Number(roundMoney(toAmountText(taxTotal), currency)),
+    grandTotal: Number(roundMoney(toAmountText(grandTotal), currency))
   }
 }
 

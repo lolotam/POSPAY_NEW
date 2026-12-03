@@ -3,6 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { getProfitAndLoss } from '@/lib/accounting/reports'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { profitAndLossQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -23,7 +24,8 @@ export async function GET(request: NextRequest) {
     const costCenterId = parsed.data.costCenterId || undefined
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const result = await getProfitAndLoss(db, session.user.tenantId, fromDate, toDate, costCenterId)
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const result = await getProfitAndLoss(db, session.user.tenantId, fromDate, toDate, costCenterId, currency)
 
       const response: Record<string, unknown> = {
         income: result.income,
@@ -36,7 +38,7 @@ export async function GET(request: NextRequest) {
 
       // Run comparison period if requested
       if (compareFromDate && compareToDate) {
-        const compResult = await getProfitAndLoss(db, session.user.tenantId, compareFromDate, compareToDate, costCenterId)
+        const compResult = await getProfitAndLoss(db, session.user.tenantId, compareFromDate, compareToDate, costCenterId, currency)
         response.comparison = {
           income: compResult.income,
           expenses: compResult.expenses,

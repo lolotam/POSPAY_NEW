@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, useRef } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Upload, Loader2, CheckCircle, AlertCircle } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface PriceUpdate {
   itemId: string
@@ -174,11 +175,11 @@ export default function BulkPriceUpdatePage() {
           </div>
           <div>
             <label className="text-xs text-muted-foreground">Cost Price</label>
-            <input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step="0.01" min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
+            <input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
           </div>
           <div>
             <label className="text-xs text-muted-foreground">Selling Price</label>
-            <input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step="0.01" min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
+            <input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
           </div>
           <button onClick={addManualEntry} disabled={!manualItemId} className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded disabled:opacity-50">
             Add
@@ -250,13 +251,13 @@ export default function BulkPriceUpdatePage() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentCostPrice ? formatCurrency(parseFloat(row.currentCostPrice), currency) : '-'}</td>
+                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentCostPrice ? displayMoney(parseFloat(row.currentCostPrice), currency, { symbol: true }) : '-'}</td>
                     <td className={`px-4 py-3 text-right font-medium ${row.costPriceChanged ? 'text-blue-600' : 'text-muted-foreground'}`}>
-                      {row.newCostPrice ? formatCurrency(parseFloat(row.newCostPrice), currency) : '-'}
+                      {row.newCostPrice ? displayMoney(parseFloat(row.newCostPrice), currency, { symbol: true }) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentSellingPrice ? formatCurrency(parseFloat(row.currentSellingPrice), currency) : '-'}</td>
+                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentSellingPrice ? displayMoney(parseFloat(row.currentSellingPrice), currency, { symbol: true }) : '-'}</td>
                     <td className={`px-4 py-3 text-right font-medium ${row.sellingPriceChanged ? 'text-blue-600' : 'text-muted-foreground'}`}>
-                      {row.newSellingPrice ? formatCurrency(parseFloat(row.newSellingPrice), currency) : '-'}
+                      {row.newSellingPrice ? displayMoney(parseFloat(row.newSellingPrice), currency, { symbol: true }) : '-'}
                     </td>
                   </tr>
                 ))}

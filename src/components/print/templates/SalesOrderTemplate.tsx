@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface SalesOrderItem {
@@ -53,9 +54,9 @@ export function SalesOrderTemplate({
   currencyCode
 }: SalesOrderTemplateProps) {
   const currency = currencyCode || DEFAULT_CURRENCY_CODE
-  const formatCurrency = (value: string | null) => {
+  const formatAmount = (value: string | null) => {
     if (!value) return '-'
-    return `${currency} ${parseFloat(value).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+    return displayMoney(value, currency, { symbol: 'code' })
   }
 
   const formatDateTime = (date: string | null) => {
@@ -176,10 +177,10 @@ export function SalesOrderTemplate({
                   <td className="py-2 px-2">{item.itemSku || '-'}</td>
                   <td className="text-right py-2 px-2">{parseFloat(item.quantity).toLocaleString()}</td>
                   <td className="text-right py-2 px-2">{parseFloat(item.fulfilledQuantity).toLocaleString()}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{item.discount && parseFloat(item.discount) > 0 ? formatCurrency(item.discount) : '-'}</td>
-                  <td className="text-right py-2 px-2">{item.tax && parseFloat(item.tax) > 0 ? formatCurrency(item.tax) : '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(item.total)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.unitPrice)}</td>
+                  <td className="text-right py-2 px-2">{item.discount && parseFloat(item.discount) > 0 ? formatAmount(item.discount) : '-'}</td>
+                  <td className="text-right py-2 px-2">{item.tax && parseFloat(item.tax) > 0 ? formatAmount(item.tax) : '-'}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(item.total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -193,21 +194,21 @@ export function SalesOrderTemplate({
           <div className="w-64">
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Subtotal:</span>
-              <span>{formatCurrency(salesOrder.subtotal)}</span>
+              <span>{formatAmount(salesOrder.subtotal)}</span>
             </div>
             {salesOrder.discountAmount && parseFloat(salesOrder.discountAmount) > 0 && (
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-gray-600">Discount:</span>
-                <span>-{formatCurrency(salesOrder.discountAmount)}</span>
+                <span>-{formatAmount(salesOrder.discountAmount)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Tax:</span>
-              <span>{formatCurrency(salesOrder.taxAmount)}</span>
+              <span>{formatAmount(salesOrder.taxAmount)}</span>
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-2">
               <span>Total:</span>
-              <span>{formatCurrency(salesOrder.total)}</span>
+              <span>{formatAmount(salesOrder.total)}</span>
             </div>
           </div>
         </div>

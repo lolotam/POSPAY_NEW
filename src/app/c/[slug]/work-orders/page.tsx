@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useRouter, useSearchParams, useParams } from 'next/navigation'
 import { Car, Download, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
@@ -76,6 +78,7 @@ const paymentStatusLabels: Record<string, string> = {
 }
 
 export default function WorkOrdersPage() {
+  const { currency } = useCurrency()
   const router = useRouter()
   const params = useParams()
   const { showExportDialog, openExport, closeExport } = useExport()
@@ -216,7 +219,7 @@ export default function WorkOrdersPage() {
                     ) : '-'}
                   </td>
                   <td className="px-4 py-3 text-right font-medium dark:text-white">
-                    {parseFloat(wo.total).toFixed(2)}
+                    {displayMoney(parseFloat(wo.total), currency)}
                   </td>
                   <td className="px-4 py-3">
                     {wo.paymentStatus ? (

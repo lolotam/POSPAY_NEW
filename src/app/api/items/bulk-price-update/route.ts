@@ -7,6 +7,9 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
 import { bulkPriceUpdateSchema } from '@/lib/validation/schemas/items'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 // POST - Apply bulk price updates
 export async function POST(request: NextRequest) {
@@ -21,20 +24,60 @@ export async function POST(request: NextRequest) {
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // The currency of the tenant decides the number of decimals of every price below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
+    // The currency is known now, so the prices are checked against it before any
+    // statement runs: a third decimal is refused for a two-decimal currency.
+    const checkedUpdates: Array<{
+      itemId: string
+      costPrice?: string
+      sellingPrice?: string
+    }> = []
+
+    for (const update of updates) {
+      let costPrice: string | undefined
+      let sellingPrice: string | undefined
+
+      if (update.costPrice !== undefined) {
+        const parsed = parseMoneyInput(toAmountText(update.costPrice), currency)
+        if (!parsed.ok) {
+          return { error: NextResponse.json(
+            { error: `Cost price of item ${update.itemId} is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          ) }
+        }
+        costPrice = parsed.value
+      }
+
+      if (update.sellingPrice !== undefined) {
+        const parsed = parseMoneyInput(toAmountText(update.sellingPrice), currency)
+        if (!parsed.ok) {
+          return { error: NextResponse.json(
+            { error: `Selling price of item ${update.itemId} is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          ) }
+        }
+        sellingPrice = parsed.value
+      }
+
+      checkedUpdates.push({ itemId: update.itemId, costPrice, sellingPrice })
+    }
+
     let updated = 0
     const errors: string[] = []
 
-    for (const update of updates) {
+    for (const update of checkedUpdates) {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const changes: Record<string, any> = { updatedAt: new Date() }
 
         if (update.costPrice !== undefined) {
-          changes.costPrice = update.costPrice.toFixed(2)
+          changes.costPrice = toDbAmount(update.costPrice, currency, { integerDigits: 11 })
         }
 
         if (update.sellingPrice !== undefined) {
-          changes.sellingPrice = update.sellingPrice.toFixed(2)
+          changes.sellingPrice = toDbAmount(update.sellingPrice, currency, { integerDigits: 11 })
         }
 
         const [updatedItem] = await tx.update(items)
@@ -48,8 +91,13 @@ export async function POST(request: NextRequest) {
         } else {
           errors.push(`Item ${update.itemId}: not found`)
         }
-      } catch {
-        errors.push(`Item ${update.itemId}: update failed`)
+      } catch (error) {
+        // A price that does not fit the money column is reported with its reason.
+        errors.push(
+          error instanceof MoneyScaleError || error instanceof MoneyRangeError
+            ? `Item ${update.itemId}: ${error.message}`
+            : `Item ${update.itemId}: update failed`,
+        )
       }
     }
 

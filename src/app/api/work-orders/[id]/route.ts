@@ -13,6 +13,9 @@ import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -256,6 +259,9 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (tenantDb) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(tenantDb, session.user.tenantId)
+
       // Use transaction with FOR UPDATE to prevent TOCTOU race condition
       const result = await tenantDb.transaction(async (tx) => {
         // Lock and get current work order to validate status transition (RLS scopes the query)
@@ -466,32 +472,34 @@ export async function PUT(
                 .for('update')
 
               if (customer && creditTransactions.length > 0) {
-                let newBalance = parseFloat(customer.balance || '0')
+                // The customer balance is money: it is changed exactly at the currency's
+                // decimals.
+                let newBalance = moneyText(customer.balance || '0', currency)
                 const originalBalance = newBalance
 
                 for (const trans of creditTransactions) {
-                  const amount = parseFloat(trans.amount)
+                  const amount = moneyText(trans.amount, currency)
                   if (trans.type === 'use') {
                     // Credit was used for payment - restore it
-                    newBalance += Math.abs(amount)
+                    newBalance = addMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
                   } else if (trans.type === 'overpayment') {
                     // Overpayment was added to credit - deduct it back
-                    newBalance -= Math.abs(amount)
+                    newBalance = subMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
                   }
                 }
 
                 // Issue 11: Prevent negative balance (customer may have used the credit elsewhere)
-                newBalance = Math.max(0, newBalance)
+                newBalance = Number(newBalance) > 0 ? newBalance : moneyText('0', currency)
 
                 // Calculate actual balance change (accounting for any clamping)
-                const balanceChange = newBalance - originalBalance
+                const balanceChange = subMoney(newBalance, originalBalance, currency)
 
                 // Only update if there's an actual change
-                if (balanceChange !== 0) {
+                if (Number(balanceChange) !== 0) {
                   // Update customer balance
                   await tx.update(customers)
                     .set({
-                      balance: newBalance.toFixed(2),
+                      balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                       updatedAt: new Date(),
                     })
                     .where(eq(customers.id, sale.customerId))
@@ -501,8 +509,8 @@ export async function PUT(
                     tenantId: session.user.tenantId,
                     customerId: sale.customerId,
                     type: 'adjustment',
-                    amount: balanceChange.toFixed(2),
-                    balanceAfter: newBalance.toFixed(2),
+                    amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
+                    balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                     referenceType: 'work_order_cancelled',
                     referenceId: id,
                     notes: `Credit reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
@@ -773,6 +781,11 @@ export async function PUT(
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
     logError('api/work-orders/[id]', error)
+
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     if (message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Work order not found' }, { status: 404 })

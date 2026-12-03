@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { CalendarDays, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -15,8 +17,8 @@ interface DailyRow {
   payments: Record<string, number>
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const METHOD_LABELS: Record<string, string> = {
@@ -28,6 +30,7 @@ const METHOD_LABELS: Record<string, string> = {
 }
 
 export default function DailySalesPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<DailyRow[] | null>(null)
@@ -123,9 +126,9 @@ export default function DailySalesPage() {
       exportColumns={exportColumns}
       exportName="Daily Sales"
       summaryCards={data ? <>
-        <SummaryCard label="Total Sales" value={formatCurrency(totalSales)} color="blue" />
+        <SummaryCard label="Total Sales" value={formatCurrency(totalSales, currency)} color="blue" />
         <SummaryCard label="Total Orders" value={totalOrders.toString()} color="green" />
-        <SummaryCard label="Avg Daily Sales" value={formatCurrency(data.length > 0 ? totalSales / data.length : 0)} color="purple" />
+        <SummaryCard label="Avg Daily Sales" value={formatCurrency(data.length > 0 ? totalSales / data.length : 0, currency)} color="purple" />
         <SummaryCard label="Days" value={data.length.toString()} color="amber" />
       </> : undefined}
       chart={data && data.length > 0 && paymentMethods.length > 0 ? (
@@ -158,12 +161,12 @@ export default function DailySalesPage() {
                 {data.map((row, i) => (
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.date}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalSales)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalSales, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.orderCount}</td>
                     {paymentMethods.map((method) => (
-                      <td key={method} className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.payments[method] || 0)}</td>
+                      <td key={method} className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.payments[method] || 0, currency)}</td>
                     ))}
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">{formatCurrency(row.avgOrder)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">{formatCurrency(row.avgOrder, currency)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -3,6 +3,9 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { dunnings, dunningTypes, customers, sales } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
+import { mulMoney, mulDivMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -71,6 +74,9 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return parsed.response
     const body = parsed.data
 
+    // The currency of the tenant decides the decimals of every amount.
+    const currency = await getTenantCurrency(tx, tenantId)
+
     // Generate dunning number
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('dunning_' || ${tenantId}))`)
     const [maxResult] = await tx.select({
@@ -82,14 +88,19 @@ export async function POST(request: NextRequest) {
     const [sale] = await tx.select().from(sales).where(eq(sales.id, body.saleId))
     if (!sale) return NextResponse.json({ error: 'Sale not found' }, { status: 404 })
 
-    const outstandingAmount = Math.round((Number(sale.total) - Number(sale.paidAmount)) * 100) / 100
+    const outstandingAmount = subMoney(sale.total, sale.paidAmount, currency)
 
     // Get dunning type for fee/interest
     const [dt] = await tx.select().from(dunningTypes).where(eq(dunningTypes.id, body.dunningTypeId))
-    const dunningFee = dt ? Number(dt.dunningFee) : 0
-    const interestRate = dt ? Number(dt.interestRate) : 0
-    const dunningInterest = Math.round((outstandingAmount * interestRate / 100 / 365 * (dt?.endDay || 30)) * 100) / 100
-    const grandTotal = Math.round((outstandingAmount + dunningFee + dunningInterest) * 100) / 100
+    const dunningFee = moneyText(dt?.dunningFee || '0', currency)
+    // The interest rate is a percentage, not money; the days are a day count.
+    const interestRate = dt?.interestRate || '0'
+    const days = dt?.endDay || 30
+    // The interest is the outstanding amount times the rate over a year, for the
+    // dunning window: one exact step, rounded once at the currency's decimals.
+    const rateTimesDays = mulMoney(interestRate, String(days), currency)
+    const dunningInterest = mulDivMoney(outstandingAmount, rateTimesDays, '36500', currency)
+    const grandTotal = sumMoney([outstandingAmount, dunningFee, dunningInterest], currency)
 
     const [dunning] = await tx.insert(dunnings).values({
       tenantId,
@@ -97,10 +108,10 @@ export async function POST(request: NextRequest) {
       dunningTypeId: body.dunningTypeId,
       customerId: body.customerId,
       saleId: body.saleId,
-      outstandingAmount: String(outstandingAmount),
-      dunningFee: String(dunningFee),
-      dunningInterest: String(dunningInterest),
-      grandTotal: String(grandTotal),
+      outstandingAmount: toDbAmount(outstandingAmount, currency, { integerDigits: 13 }),
+      dunningFee: toDbAmount(dunningFee, currency, { integerDigits: 11 }),
+      dunningInterest: toDbAmount(dunningInterest, currency, { integerDigits: 11 }),
+      grandTotal: toDbAmount(grandTotal, currency, { integerDigits: 13 }),
       status: 'draft',
       createdBy: session.user.id,
     }).returning()

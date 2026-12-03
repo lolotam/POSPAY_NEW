@@ -4,15 +4,28 @@ import { requirePermission } from '@/lib/auth/roles'
 import { purchaseOrders, purchaseOrderItems, items as itemsTable } from '@/lib/db/schema'
 import { eq, and, isNull } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addPurchaseItemSchema, updatePurchaseOrderItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 
+/**
+ * A money amount must fit the decimals of the currency of the tenant: a third decimal
+ * is refused for a two-decimal company instead of being rounded away. The request
+ * schema cannot know the currency, so the route checks the amount once it knows it.
+ */
+function moneyError(name: string, value: number | string, currency: string): string | null {
+  const parsed = parseMoneyInput(toAmountText(value), currency)
+  return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
+}
+
 // Recalculate and update purchase order totals (dual mode: template or manual flat tax)
-async function recalculateTotals(db: TenantDb, tenantId: string, purchaseOrderId: string) {
+async function recalculateTotals(db: TenantDb, tenantId: string, purchaseOrderId: string, currency: string) {
   const items = await db
     .select({
       itemId: purchaseOrderItems.itemId,
@@ -26,7 +39,7 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseOrderId
   // Try template-based tax calculation
   const lineItems = items.map(item => ({
     itemId: item.itemId,
-    lineTotal: parseCurrency(item.quantity) * parseCurrency(item.unitPrice),
+    lineTotal: mulMoney(item.quantity, item.unitPrice, currency),
   }))
   const taxResult = await recalculateDocumentTax(db, tenantId, lineItems, { type: 'purchase' })
 
@@ -34,31 +47,24 @@ async function recalculateTotals(db: TenantDb, tenantId: string, purchaseOrderId
     // Template configured — use computed values
     await db.update(purchaseOrders)
       .set({
-        subtotal: taxResult.subtotal.toString(),
-        taxAmount: taxResult.totalTax.toString(),
-        taxBreakdown: taxResult.taxBreakdown,
-        total: taxResult.total.toString(),
+        subtotal: toDbAmount(taxResult.subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxResult.totalTax, currency, { integerDigits: 11 }),
+        taxBreakdown: toTaxBreakdownJson(taxResult.taxBreakdown),
+        total: toDbAmount(taxResult.total, currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
       .where(eq(purchaseOrders.id, purchaseOrderId))
   } else {
     // No template — use manual flat tax from items
-    let subtotal = 0
-    let taxAmount = 0
-    items.forEach(item => {
-      subtotal += parseCurrency(item.quantity) * parseCurrency(item.unitPrice)
-      taxAmount += parseCurrency(item.tax)
-    })
-    subtotal = roundCurrency(subtotal)
-    taxAmount = roundCurrency(taxAmount)
-    const total = roundCurrency(subtotal + taxAmount)
+    const subtotal = sumMoney(items.map(item => mulMoney(item.quantity, item.unitPrice, currency)), currency)
+    const taxAmount = sumMoney(items.map(item => item.tax), currency)
 
     await db.update(purchaseOrders)
       .set({
-        subtotal: subtotal.toString(),
-        taxAmount: taxAmount.toString(),
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
         taxBreakdown: null,
-        total: total.toString(),
+        total: toDbAmount(addMoney(subtotal, taxAmount, currency), currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
       .where(eq(purchaseOrders.id, purchaseOrderId))
@@ -135,6 +141,9 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     const [order] = await db
       .select()
       .from(purchaseOrders)
@@ -148,8 +157,13 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Items can only be added to draft orders' }, { status: 400 }) }
     }
 
-    const itemTax = Math.max(0, tax || 0)
-    const itemTotal = roundCurrency(quantity * unitPrice + itemTax)
+    for (const [name, value] of [['unitPrice', unitPrice], ['tax', tax ?? 0]] as Array<[string, number]>) {
+      const error = moneyError(name, value, currency)
+      if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
+    }
+
+    const itemTax = moneyText(Math.max(0, tax || 0), currency)
+    const itemTotal = addMoney(mulMoney(unitPrice, quantity, currency), itemTax, currency)
 
     // Check for existing item with same itemId/name and price
     let existingItem: (typeof purchaseOrderItems.$inferSelect)[] = []
@@ -160,7 +174,7 @@ export async function POST(
         .where(and(
           eq(purchaseOrderItems.purchaseOrderId, id),
           eq(purchaseOrderItems.itemId, itemId),
-          eq(purchaseOrderItems.unitPrice, unitPrice.toString())
+          eq(purchaseOrderItems.unitPrice, moneyText(unitPrice, currency))
         ))
         .limit(1)
     } else {
@@ -171,21 +185,22 @@ export async function POST(
           eq(purchaseOrderItems.purchaseOrderId, id),
           isNull(purchaseOrderItems.itemId),
           eq(purchaseOrderItems.itemName, itemName),
-          eq(purchaseOrderItems.unitPrice, unitPrice.toString())
+          eq(purchaseOrderItems.unitPrice, moneyText(unitPrice, currency))
         ))
         .limit(1)
     }
 
     if (existingItem.length > 0) {
-      const newQuantity = roundCurrency(parseCurrency(existingItem[0].quantity) + quantity)
-      const newTax = roundCurrency(parseCurrency(existingItem[0].tax) + itemTax)
-      const newTotal = roundCurrency(newQuantity * unitPrice + newTax)
+      // A quantity is not money.
+      const newQuantity = parseFloat(existingItem[0].quantity) + quantity
+      const newTax = addMoney(existingItem[0].tax, itemTax, currency)
+      const newTotal = addMoney(mulMoney(unitPrice, newQuantity, currency), newTax, currency)
 
       await db.update(purchaseOrderItems)
         .set({
-          quantity: newQuantity.toString(),
-          tax: newTax.toString(),
-          total: newTotal.toString(),
+          quantity: newQuantity.toString(), // A quantity is not money
+          tax: toDbAmount(newTax, currency, { integerDigits: 11 }),
+          total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
         })
         .where(eq(purchaseOrderItems.id, existingItem[0].id))
     } else {
@@ -194,14 +209,14 @@ export async function POST(
         purchaseOrderId: id,
         itemId: itemId || null,
         itemName,
-        quantity: quantity.toString(),
-        unitPrice: unitPrice.toString(),
-        tax: itemTax.toString(),
-        total: itemTotal.toString(),
+        quantity: quantity.toString(), // A quantity is not money
+        unitPrice: toDbAmount(unitPrice, currency, { integerDigits: 11 }),
+        tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+        total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
       })
     }
 
-    await recalculateTotals(db, session.user.tenantId, id)
+    await recalculateTotals(db, session.user.tenantId, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })
@@ -239,6 +254,9 @@ export async function PUT(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     const [order] = await db
       .select()
       .from(purchaseOrders)
@@ -267,21 +285,28 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    const newQty = quantity !== undefined ? quantity : parseCurrency(currentItem.quantity)
-    const newPrice = unitPrice !== undefined ? unitPrice : parseCurrency(currentItem.unitPrice)
-    const newTax = tax !== undefined ? Math.max(0, tax) : parseCurrency(currentItem.tax)
-    const newTotal = roundCurrency(newQty * newPrice + newTax)
+    for (const [name, value] of [['unitPrice', unitPrice], ['tax', tax]] as Array<[string, number | undefined]>) {
+      if (value === undefined) continue
+      const error = moneyError(name, value, currency)
+      if (error) return { error: NextResponse.json({ error }, { status: 400 }) }
+    }
+
+    // A quantity is not money.
+    const newQty = quantity !== undefined ? quantity : parseFloat(currentItem.quantity)
+    const newPrice = unitPrice !== undefined ? unitPrice : moneyNumber(currentItem.unitPrice, currency)
+    const newTax = tax !== undefined ? moneyText(Math.max(0, tax), currency) : moneyText(currentItem.tax, currency)
+    const newTotal = addMoney(mulMoney(newPrice, newQty, currency), newTax, currency)
 
     await db.update(purchaseOrderItems)
       .set({
-        quantity: newQty.toString(),
-        unitPrice: newPrice.toString(),
-        tax: newTax.toString(),
-        total: newTotal.toString(),
+        quantity: newQty.toString(), // A quantity is not money
+        unitPrice: toDbAmount(newPrice, currency, { integerDigits: 11 }),
+        tax: toDbAmount(newTax, currency, { integerDigits: 11 }),
+        total: toDbAmount(newTotal, currency, { integerDigits: 11 }),
       })
       .where(eq(purchaseOrderItems.id, poItemId))
 
-    await recalculateTotals(db, session.user.tenantId, id)
+    await recalculateTotals(db, session.user.tenantId, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })
@@ -321,6 +346,9 @@ export async function DELETE(
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     const [order] = await db
       .select()
       .from(purchaseOrders)
@@ -345,7 +373,7 @@ export async function DELETE(
       return { error: NextResponse.json({ error: 'Item not found' }, { status: 404 }) }
     }
 
-    await recalculateTotals(db, session.user.tenantId, id)
+    await recalculateTotals(db, session.user.tenantId, id, currency)
 
     const [updatedOrder] = await db
       .select({ updatedAt: purchaseOrders.updatedAt })

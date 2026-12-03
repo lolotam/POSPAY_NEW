@@ -7,6 +7,9 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSalesOrderSchema } from '@/lib/validation/schemas/sales'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { addMoney, mulMoney, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // Valid status transitions
 const validTransitions: Record<string, string[]> = {
@@ -147,6 +150,8 @@ export async function PUT(
   const result = await withAuthTenantTransaction(async (session, tx) => {
     const permError = requirePermission(session, 'manageSales')
     if (permError) return { error: permError }
+
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
 
     // Get current order with lock (RLS filters by tenant)
     const [currentOrder] = await tx
@@ -336,18 +341,19 @@ export async function PUT(
         .where(eq(salesOrderItems.salesOrderId, id))
 
       if (items.length > 0) {
-        let subtotal = 0
-        let totalDiscount = 0
-        let totalTax = 0
+        const lineSubtotals: string[] = []
+        const itemDiscounts: string[] = []
+        const itemTaxes: string[] = []
 
         const orderItems = items.map((item) => {
-          const itemSubtotal = item.quantity * item.unitPrice
-          const itemDiscount = Math.max(0, item.discount || 0)
-          const itemTaxAmount = Math.max(0, item.taxAmount || item.tax || 0)
-          subtotal += itemSubtotal
-          totalDiscount += itemDiscount
-          totalTax += itemTaxAmount
-          const itemTotal = itemSubtotal - itemDiscount + itemTaxAmount
+          const unitPriceText = toAmountText(item.unitPrice)
+          const itemSubtotal = mulMoney(unitPriceText, item.quantity, currency)
+          const itemDiscount = roundMoney(toAmountText(Math.max(0, item.discount || 0)), currency)
+          const itemTaxAmount = roundMoney(toAmountText(Math.max(0, item.taxAmount || item.tax || 0)), currency)
+          lineSubtotals.push(itemSubtotal)
+          itemDiscounts.push(itemDiscount)
+          itemTaxes.push(itemTaxAmount)
+          const itemTotal = addMoney(subMoney(itemSubtotal, itemDiscount, currency), itemTaxAmount, currency)
 
           return {
             tenantId: session.user.tenantId,
@@ -355,31 +361,32 @@ export async function PUT(
             itemId: item.itemId || null,
             itemName: item.itemName,
             quantity: item.quantity.toString(),
-            unitPrice: item.unitPrice.toString(),
-            discount: itemDiscount.toString(),
+            unitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
+            discount: toDbAmount(itemDiscount, currency, { integerDigits: 11 }),
             discountType: item.discountType || null,
-            tax: (item.tax || 0).toString(),
-            taxAmount: itemTaxAmount.toString(),
+            tax: toDbAmount(toAmountText(item.tax || 0), currency, { integerDigits: 11 }),
+            taxAmount: toDbAmount(itemTaxAmount, currency, { integerDigits: 13 }),
             taxRate: (item.taxRate || 0).toString(),
-            total: (Math.round(itemTotal * 100) / 100).toString(),
+            total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
           }
         })
 
         await tx.insert(salesOrderItems).values(orderItems)
 
-        subtotal = Math.round(subtotal * 100) / 100
-        totalDiscount = Math.round(totalDiscount * 100) / 100
-        totalTax = Math.round(totalTax * 100) / 100
+        const subtotal = sumMoney(lineSubtotals, currency)
+        const totalDiscount = sumMoney(itemDiscounts, currency)
+        const totalTax = sumMoney(itemTaxes, currency)
+        const total = addMoney(subMoney(subtotal, totalDiscount, currency), totalTax, currency)
 
-        updateData.subtotal = subtotal.toString()
-        updateData.discountAmount = totalDiscount.toString()
-        updateData.taxAmount = totalTax.toString()
-        updateData.total = (Math.round((subtotal - totalDiscount + totalTax) * 100) / 100).toString()
+        updateData.subtotal = toDbAmount(subtotal, currency, { integerDigits: 11 })
+        updateData.discountAmount = toDbAmount(totalDiscount, currency, { integerDigits: 11 })
+        updateData.taxAmount = toDbAmount(totalTax, currency, { integerDigits: 11 })
+        updateData.total = toDbAmount(total, currency, { integerDigits: 11 })
       } else {
-        updateData.subtotal = '0'
-        updateData.discountAmount = '0'
-        updateData.taxAmount = '0'
-        updateData.total = '0'
+        updateData.subtotal = toDbAmount('0', currency, { integerDigits: 11 })
+        updateData.discountAmount = toDbAmount('0', currency, { integerDigits: 11 })
+        updateData.taxAmount = toDbAmount('0', currency, { integerDigits: 11 })
+        updateData.total = toDbAmount('0', currency, { integerDigits: 11 })
       }
     }
 

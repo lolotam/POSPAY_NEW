@@ -9,6 +9,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { purchaseRequisitionsListSchema, createPurchaseRequisitionSchema } from '@/lib/validation/schemas/purchases'
+import { mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function GET(request: NextRequest) {
   try {
@@ -122,12 +125,11 @@ export async function POST(request: NextRequest) {
       const quotaError = await requireQuota(session.user.tenantId, 'standard')
       if (quotaError) return { error: quotaError }
 
-      let estimatedTotal = 0
-      if (body.items?.length) {
-        for (const item of body.items) {
-          estimatedTotal += (item.quantity || 0) * (item.estimatedUnitPrice || 0)
-        }
-      }
+      const currency = await getTenantCurrency(tx, session.user.tenantId)
+      const itemTotals = (body.items || []).map((item) =>
+        mulMoney(toAmountText(item.estimatedUnitPrice || 0), item.quantity || 0, currency),
+      )
+      const estimatedTotal = sumMoney(itemTotals, currency)
 
       const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
       const requisitionNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseRequisition, `PR-${dateStr}-`)
@@ -141,19 +143,19 @@ export async function POST(request: NextRequest) {
         requiredByDate: body.requiredByDate || null,
         purpose: body.purpose || null,
         notes: body.notes || null,
-        estimatedTotal: estimatedTotal.toFixed(2),
+        estimatedTotal: toDbAmount(estimatedTotal, currency, { integerDigits: 11 }),
       }).returning()
 
       if (body.items?.length) {
         await tx.insert(purchaseRequisitionItems).values(
-          body.items.map(item => ({
+          body.items.map((item, idx) => ({
             tenantId: session.user.tenantId,
             requisitionId: requisition.id,
             itemId: item.itemId || null,
             itemName: item.itemName,
             quantity: item.quantity.toString(),
-            estimatedUnitPrice: (item.estimatedUnitPrice || 0).toFixed(2),
-            estimatedTotal: ((item.quantity || 0) * (item.estimatedUnitPrice || 0)).toFixed(2),
+            estimatedUnitPrice: toDbAmount(toAmountText(item.estimatedUnitPrice || 0), currency, { integerDigits: 11 }),
+            estimatedTotal: toDbAmount(itemTotals[idx], currency, { integerDigits: 11 }),
             preferredSupplierId: item.preferredSupplierId || null,
             warehouseId: item.warehouseId || null,
             notes: item.notes || null,

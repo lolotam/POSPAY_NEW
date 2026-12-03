@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -12,7 +13,6 @@ import { usePaginatedData } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -519,12 +519,12 @@ export default function PurchasesPage() {
                     </div>
                     <div className="w-32 px-4 py-3 text-right">
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {formatCurrency(parseFloat(purchase.total), currency)}
+                        {displayMoney(parseFloat(purchase.total), currency, { symbol: true })}
                       </span>
                     </div>
                     <div className="w-32 px-4 py-3 text-right">
                       <span className={`text-sm font-medium ${outstanding > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
-                        {formatCurrency(outstanding, currency)}
+                        {displayMoney(outstanding, currency, { symbol: true })}
                       </span>
                     </div>
                   </div>

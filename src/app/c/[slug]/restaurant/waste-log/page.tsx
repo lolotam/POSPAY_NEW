@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Trash2, Calendar, TrendingDown, DollarSign, AlertTriangle, Download } from 'lucide-react'
 import { usePaginatedData, useRealtimeData, useCurrency } from '@/hooks'
 import { useExport } from '@/hooks/useExport'
@@ -10,7 +11,6 @@ import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { EmptyState, Button } from '@/components/ui'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 
@@ -369,7 +369,7 @@ export default function WasteLogPage() {
               {summary.todayCount} <span className="text-sm font-normal text-gray-500">entries</span>
             </div>
             <div className="text-sm font-medium text-red-600 dark:text-red-400 mt-1">
-              {formatCurrency(summary.todayCost, currency)} lost
+              {displayMoney(summary.todayCost, currency, { symbol: true })} lost
             </div>
           </div>
 
@@ -382,7 +382,7 @@ export default function WasteLogPage() {
               {summary.weekCount} <span className="text-sm font-normal text-gray-500">entries</span>
             </div>
             <div className="text-sm font-medium text-red-600 dark:text-red-400 mt-1">
-              {formatCurrency(summary.weekCost, currency)} lost
+              {displayMoney(summary.weekCost, currency, { symbol: true })} lost
             </div>
           </div>
 
@@ -392,7 +392,7 @@ export default function WasteLogPage() {
               Total Cost (All Time)
             </div>
             <div className="text-2xl font-bold text-red-600 dark:text-red-400">
-              {formatCurrency(summary.totalCost, currency)}
+              {displayMoney(summary.totalCost, currency, { symbol: true })}
             </div>
           </div>
         </div>
@@ -502,7 +502,7 @@ export default function WasteLogPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400 text-right whitespace-nowrap">
-                      {formatCurrency(entry.cost, currency)}
+                      {displayMoney(entry.cost, currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
                       {entry.recordedByName}
@@ -586,7 +586,7 @@ export default function WasteLogPage() {
                     <span className="text-gray-900 dark:text-white">{item.label}</span>
                     {item.data?.costPrice && (
                       <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                        Cost: {formatCurrency(item.data.costPrice, currency)}
+                        Cost: {displayMoney(item.data.costPrice, currency, { symbol: true })}
                       </span>
                     )}
                   </button>

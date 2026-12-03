@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Plus, Trash2, Search, Eye, RefreshCw, Download, Upload, Play, Check, X, Users } from 'lucide-react'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -61,7 +62,7 @@ interface PayrollRunSummary {
 }
 
 export default function PayrollRunsPage() {
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
 
@@ -482,16 +483,10 @@ export default function PayrollRunsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-medium">
-                    {parseFloat(run.totalGrossPay).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(run.totalGrossPay), currency)}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-green-600 hidden md:table-cell">
-                    {parseFloat(run.totalNetPay).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(run.totalNetPay), currency)}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 text-sm">
                     {new Date(run.createdAt).toLocaleDateString()}
@@ -719,19 +714,19 @@ export default function PayrollRunsPage() {
               <div className="bg-green-50 p-3 rounded">
                 <div className="text-sm text-gray-500">Gross Pay</div>
                 <div className="text-2xl font-bold text-green-600">
-                  {parseFloat(selectedRun.totalGrossPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(parseFloat(selectedRun.totalGrossPay), currency)}
                 </div>
               </div>
               <div className="bg-red-50 p-3 rounded">
                 <div className="text-sm text-gray-500">Deductions</div>
                 <div className="text-2xl font-bold text-red-600">
-                  {parseFloat(selectedRun.totalDeductions).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(parseFloat(selectedRun.totalDeductions), currency)}
                 </div>
               </div>
               <div className="bg-purple-50 p-3 rounded">
                 <div className="text-sm text-gray-500">Net Pay</div>
                 <div className="text-2xl font-bold text-purple-600">
-                  {parseFloat(selectedRun.totalNetPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(parseFloat(selectedRun.totalNetPay), currency)}
                 </div>
               </div>
             </div>
@@ -822,10 +817,10 @@ export default function PayrollRunsPage() {
                           </td>
                           <td className="px-3 py-2">{slip.employeeName}</td>
                           <td className="px-3 py-2 text-right">
-                            {parseFloat(slip.grossPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {displayMoney(parseFloat(slip.grossPay), currency)}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            {parseFloat(slip.netPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {displayMoney(parseFloat(slip.netPay), currency)}
                           </td>
                           <td className="px-3 py-2">
                             <span className={`px-2 py-0.5 rounded text-xs ${

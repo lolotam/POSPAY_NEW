@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter, useParams } from 'next/navigation'
 import {
@@ -14,7 +15,6 @@ import { CancellationReasonModal, ItemModal, SupplierModal, ReceiveItemsModal, R
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
@@ -1494,11 +1494,11 @@ export default function PurchaseOrderDetailPage() {
                                     className="w-24 px-2 py-1 text-right text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
                                   />
                                 ) : (
-                                  <span className="text-sm">{formatCurrency(item.unitPrice)}</span>
+                                  <span className="text-sm">{displayMoney(item.unitPrice, currency)}</span>
                                 )}
                               </td>
                               <td className="px-3 py-2 text-right">
-                                <span className="text-sm font-medium">{formatCurrency(item.total)}</span>
+                                <span className="text-sm font-medium">{displayMoney(item.total, currency)}</span>
                               </td>
                               {isDraft && (
                                 <td className="px-3 py-2">
@@ -1543,12 +1543,12 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-gray-500">Total Amount</span>
-                    <span className="font-medium">{formatCurrency(totalAmount)}</span>
+                    <span className="font-medium">{displayMoney(totalAmount, currency)}</span>
                   </div>
                   <hr className="border-gray-200 dark:border-gray-700" />
                   <div className="flex justify-between">
                     <span className="font-semibold">Grand Total</span>
-                    <span className="font-bold text-lg">{formatCurrency(totalAmount)}</span>
+                    <span className="font-bold text-lg">{displayMoney(totalAmount, currency)}</span>
                   </div>
                 </div>
               </div>

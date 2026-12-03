@@ -4,8 +4,11 @@ import { workOrderServices, workOrders, workOrderParts, serviceTypes } from '@/l
 import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
-import { calculateItemTax, aggregateTaxBreakdown } from '@/lib/utils/tax-template'
+import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { calculateItemTaxForCurrency, aggregateTaxBreakdownForCurrency, type TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { resolveTaxTemplatesForItems, getDefaultTaxTemplate, getEffectiveTaxTemplate } from '@/lib/utils/tax-template-resolver'
 import { checkWorkOrderAnomalies } from '@/lib/ai/anomaly-detector'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -15,6 +18,9 @@ import { idParamSchema } from '@/lib/validation/schemas/common'
 
 // Helper function to recalculate work order totals with per-item tax templates
 async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, tenantId: string) {
+  // The currency of the tenant decides the number of decimals of every amount below.
+  const currency = await getTenantCurrency(db, tenantId)
+
   // Get line-level data for per-item tax calculation
   const parts = await db.query.workOrderParts.findMany({
     where: eq(workOrderParts.workOrderId, workOrderId),
@@ -28,9 +34,10 @@ async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, ten
     .from(sql`work_order_services`)
     .where(sql`work_order_id = ${workOrderId} AND tenant_id = ${tenantId}`)
 
-  const servicesTotal = parseFloat(servicesResult?.servicesTotal || '0')
-  const partsTotal = roundCurrency(parts.reduce((s, p) => s + parseFloat(p.total), 0))
-  const subtotal = roundCurrency(servicesTotal + partsTotal)
+  // The subtotal is money: the lines are summed exactly at the currency's decimals.
+  const servicesTotal = moneyText(servicesResult?.servicesTotal || '0', currency)
+  const partsTotal = sumMoney(parts.map(p => moneyText(p.total, currency)), currency)
+  const subtotal = addMoney(servicesTotal, partsTotal, currency)
 
   // Per-item tax calculation using tax templates
   const defaultTemplate = await getDefaultTaxTemplate(db, tenantId)
@@ -39,41 +46,44 @@ async function recalculateWorkOrderTotals(db: TenantDb, workOrderId: string, ten
     ? await resolveTaxTemplatesForItems(db, partItemIds)
     : new Map()
 
-  const allBreakdowns = []
-  let totalTax = 0
+  const allBreakdowns: TaxBreakdownItem[][] = []
+  const taxAmounts: string[] = []
 
   // Tax on parts (per-item template)
   for (const part of parts) {
-    const lineTotal = parseFloat(part.total)
-    if (lineTotal <= 0) continue
+    const lineTotal = moneyText(part.total, currency)
+    if (Number(lineTotal) <= 0) continue
     const template = getEffectiveTaxTemplate(itemTemplateMap, part.itemId, defaultTemplate)
-    const taxResult = calculateItemTax(lineTotal, template)
-    totalTax += taxResult.totalTax
+    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template)
+    taxAmounts.push(moneyText(taxResult.totalTax, currency))
     if (taxResult.breakdown.length > 0) allBreakdowns.push(taxResult.breakdown)
   }
 
   // Tax on services (default template only — services have no itemId)
-  if (servicesTotal > 0) {
-    const taxResult = calculateItemTax(servicesTotal, defaultTemplate)
-    totalTax += taxResult.totalTax
+  if (Number(servicesTotal) > 0) {
+    const taxResult = calculateItemTaxForCurrency(servicesTotal, currency, defaultTemplate)
+    taxAmounts.push(moneyText(taxResult.totalTax, currency))
     if (taxResult.breakdown.length > 0) allBreakdowns.push(taxResult.breakdown)
   }
 
-  totalTax = roundCurrency(totalTax)
-  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdown(allBreakdowns) : null
+  const totalTax = sumMoney(taxAmounts, currency)
+  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency) : null
 
   // Determine total: inclusive tax is already in subtotal, only add exclusive
-  const exclusiveTax = roundCurrency(
-    (taxBreakdown || []).filter(b => !b.includedInPrice).reduce((s, b) => s + b.amount, 0)
+  const exclusiveTax = sumMoney(
+    (taxBreakdown || []).filter(b => !b.includedInPrice).map(b => moneyText(b.amount, currency)),
+    currency,
   )
-  const total = roundCurrency(subtotal + exclusiveTax)
+  const total = addMoney(subtotal, exclusiveTax, currency)
 
   await db.update(workOrders)
     .set({
-      subtotal: String(subtotal),
-      taxAmount: String(totalTax),
-      taxBreakdown: taxBreakdown,
-      total: String(total),
+      subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+      taxAmount: toDbAmount(totalTax, currency, { integerDigits: 11 }),
+      // The tax breakdown is stored as decimal text, so a reader gets the same amount
+      // back whatever wrote it.
+      taxBreakdown: toTaxBreakdownJson(taxBreakdown),
+      total: toDbAmount(total, currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
     .where(eq(workOrders.id, workOrderId))
@@ -101,6 +111,18 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
+    // The currency is known now, so the rate is checked against it.
+    const rateAmount = parseMoneyInput(toAmountText(parsedRate), currency)
+    if (!rateAmount.ok) {
+      return { error: NextResponse.json(
+        { error: `Rate is not valid for ${currency}: ${rateAmount.reason}` },
+        { status: 400 },
+      ) }
+    }
+
     // Lock work order with FOR UPDATE to prevent concurrent service additions from producing incorrect totals
     const [workOrder] = await db
       .select()
@@ -127,7 +149,22 @@ export async function POST(
       }
     }
 
-    const amount = roundCurrency(parsedHours * parsedRate)
+    // The amount of the line is money: the hours times the rate, rounded once at the
+    // currency's decimals.
+    const amount = mulMoney(parsedHours, rateAmount.value, currency)
+
+    // The money the line is stored in, or the reason the amount does not fit the column.
+    let rateStored: string
+    let amountStored: string
+    try {
+      rateStored = toDbAmount(rateAmount.value, currency, { integerDigits: 11 })
+      amountStored = toDbAmount(amount, currency, { integerDigits: 11 })
+    } catch (error) {
+      if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+        return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+      }
+      throw error
+    }
 
     // AEW-7: Warn if rate is $0 (service will have no revenue)
     const zeroRateWarning = parsedRate === 0
@@ -138,8 +175,8 @@ export async function POST(
       serviceTypeId: serviceTypeId || null,
       description: description || null,
       hours: String(parsedHours),
-      rate: String(parsedRate),
-      amount: String(amount),
+      rate: rateStored,
+      amount: amountStored,
       technicianId: technicianId || null,
     }).returning()
 
@@ -179,6 +216,12 @@ export async function POST(
         zeroRateWarning, // AEW-7: Client can show warning if true
       }
     }
+  }).catch((error) => {
+    // A money value that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+    }
+    throw error
   })
 
   if (!result) {
@@ -209,6 +252,18 @@ export async function PUT(
     const permError = requirePermission(session, 'manageWorkOrders')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
+    // The currency is known now, so the rate is checked against it.
+    const rateAmount = parseMoneyInput(toAmountText(parsedRate), currency)
+    if (!rateAmount.ok) {
+      return { error: NextResponse.json(
+        { error: `Rate is not valid for ${currency}: ${rateAmount.reason}` },
+        { status: 400 },
+      ) }
+    }
+
     // Lock work order with FOR UPDATE to prevent concurrent modifications from producing incorrect totals
     const [workOrder] = await db
       .select()
@@ -237,13 +292,28 @@ export async function PUT(
       return { error: NextResponse.json({ error: 'Cannot modify invoiced or cancelled work orders' }, { status: 400 }) }
     }
 
-    const amount = roundCurrency(parsedHours * parsedRate)
+    // The amount of the line is money: the hours times the rate, rounded once at the
+    // currency's decimals.
+    const amount = mulMoney(parsedHours, rateAmount.value, currency)
+
+    // The money the line is stored in, or the reason the amount does not fit the column.
+    let rateStored: string
+    let amountStored: string
+    try {
+      rateStored = toDbAmount(rateAmount.value, currency, { integerDigits: 11 })
+      amountStored = toDbAmount(amount, currency, { integerDigits: 11 })
+    } catch (error) {
+      if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+        return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+      }
+      throw error
+    }
 
     const [updated] = await db.update(workOrderServices)
       .set({
         hours: String(parsedHours),
-        rate: String(parsedRate),
-        amount: String(amount),
+        rate: rateStored,
+        amount: amountStored,
         // W21: Update technician if provided (can be null to unassign)
         ...(technicianId !== undefined && { technicianId: technicianId || null }),
       })
@@ -270,6 +340,12 @@ export async function PUT(
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
 
     return { data: { ...updated, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
+  }).catch((error) => {
+    // A money value that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+    }
+    throw error
   })
 
   if (!result) {
@@ -342,6 +418,12 @@ export async function DELETE(
     logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId, { userId: session.user.id })
 
     return { data: { success: true, workOrderUpdatedAt: updatedWorkOrder?.updatedAt } }
+  }).catch((error) => {
+    // A money value that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+    }
+    throw error
   })
 
   if (!result) {

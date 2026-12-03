@@ -1,7 +1,15 @@
 // Proration engine for plan upgrades/downgrades
 
+import { formatMoneyPlain, mulDivMoney, subMoney } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { toAmountText } from '@/lib/utils/round'
+
 /**
  * Calculate prorated amount for a plan change
+ *
+ * The plan prices are platform billing money, so they are prorated in the platform
+ * billing currency (owner decision 1.1). The pro-rating is one exact step: the price
+ * times the days left over the days in the period, rounded once.
  */
 export function calculateProration(options: {
   currentPlanPrice: number    // Monthly or yearly price of current plan
@@ -28,12 +36,31 @@ export function calculateProration(options: {
     (periodEnd.getTime() - changeDate.getTime()) / (1000 * 60 * 60 * 24)
   ))
 
-  const dailyRateCurrent = options.currentPlanPrice / totalDaysInPeriod
-  const dailyRateNew = options.newPlanPrice / totalDaysInPeriod
-
-  const creditAmount = Math.round(dailyRateCurrent * daysRemaining * 100) / 100
-  const newPlanCost = Math.round(dailyRateNew * daysRemaining * 100) / 100
-  const amountDue = Math.round((newPlanCost - creditAmount) * 100) / 100
+  const creditAmount = Number(
+    mulDivMoney(
+      toAmountText(options.currentPlanPrice),
+      String(daysRemaining),
+      String(totalDaysInPeriod),
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
+  const newPlanCost = Number(
+    mulDivMoney(
+      toAmountText(options.newPlanPrice),
+      String(daysRemaining),
+      String(totalDaysInPeriod),
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
+  const amountDue = Number(
+    mulDivMoney(
+      // The credit and the new cost are money: their difference is exact.
+      subMoney(newPlanCost, creditAmount, PLATFORM_BILLING_CURRENCY),
+      '1',
+      '1',
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
 
   return {
     daysRemaining,
@@ -128,18 +155,18 @@ export function describeProration(options: {
   )
 
   details.push(
-    `Credit for unused time on ${currentPlanName}: ${creditAmount.toFixed(2)}`
+    `Credit for unused time on ${currentPlanName}: ${formatMoneyPlain(creditAmount, PLATFORM_BILLING_CURRENCY)}`
   )
 
   details.push(
-    `Cost of ${newPlanName} for ${daysRemaining} remaining days: ${newPlanCost.toFixed(2)}`
+    `Cost of ${newPlanName} for ${daysRemaining} remaining days: ${formatMoneyPlain(newPlanCost, PLATFORM_BILLING_CURRENCY)}`
   )
 
   let summary: string
   if (amountDue > 0) {
-    summary = `${action}: Pay ${amountDue.toFixed(2)} for the remainder of this billing period`
+    summary = `${action}: Pay ${formatMoneyPlain(amountDue, PLATFORM_BILLING_CURRENCY)} for the remainder of this billing period`
   } else if (amountDue < 0) {
-    summary = `${action}: ${Math.abs(amountDue).toFixed(2)} will be credited to your wallet`
+    summary = `${action}: ${formatMoneyPlain(Math.abs(amountDue), PLATFORM_BILLING_CURRENCY)} will be credited to your wallet`
   } else {
     summary = `${action}: No additional charge for this billing period`
   }

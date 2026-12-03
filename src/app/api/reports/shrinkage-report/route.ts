@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { logError } from '@/lib/ai/error-logger'
 import { sql } from 'drizzle-orm'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney, subMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,6 +27,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Stock take items with non-zero variance, joined with stock takes for date filtering
       const rows = await db.execute(sql`
         SELECT
@@ -54,39 +59,42 @@ export async function GET(request: NextRequest) {
         id: r.id,
         itemName: r.itemName,
         sku: r.sku || '',
+        // Quantities, not money.
         expectedQty: Number(r.expectedQty) || 0,
         actualQty: Number(r.actualQty) || 0,
         variance: Number(r.variance) || 0,
-        costPrice: Number(r.costPrice) || 0,
-        varianceValue: Number(r.varianceValue) || 0,
+        // Money.
+        costPrice: moneyNumber(Number(r.costPrice) || 0, currency),
+        varianceValue: moneyNumber(Number(r.varianceValue) || 0, currency),
         stockTakeNo: r.stockTakeNo,
         stockTakeDate: r.stockTakeDate,
         notes: r.notes,
       }))
 
-      // Calculate summary
-      let totalShortageValue = 0
-      let totalExcessValue = 0
+      // Calculate summary. Money: the shortage and the excess values are summed
+      // exactly, at the tenant's currency decimals.
+      let totalShortageValue = '0'
+      let totalExcessValue = '0'
       let shortageCount = 0
       let excessCount = 0
 
       for (const d of data) {
         if (d.varianceValue < 0) {
-          totalShortageValue += Math.abs(d.varianceValue)
+          totalShortageValue = addMoney(totalShortageValue, toAmountText(Math.abs(d.varianceValue)), currency)
           shortageCount++
         } else {
-          totalExcessValue += d.varianceValue
+          totalExcessValue = addMoney(totalExcessValue, toAmountText(d.varianceValue), currency)
           excessCount++
         }
       }
 
-      const netVariance = totalExcessValue - totalShortageValue
+      const netVariance = subMoney(totalExcessValue, totalShortageValue, currency)
 
       return NextResponse.json({
         summary: {
-          totalShortageValue,
-          totalExcessValue,
-          netVariance,
+          totalShortageValue: moneyNumber(totalShortageValue, currency),
+          totalExcessValue: moneyNumber(totalExcessValue, currency),
+          netVariance: moneyNumber(netVariance, currency),
           itemsAffected: data.length,
           shortageCount,
           excessCount,

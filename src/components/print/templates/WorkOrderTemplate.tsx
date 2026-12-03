@@ -2,7 +2,7 @@
 
 import { PrintSettings } from '@/lib/print/types'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
-import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { displayMoney } from '@/lib/utils/money-values'
 
 interface WorkOrderService {
   id: string
@@ -81,10 +81,9 @@ export function WorkOrderTemplate({
   businessEmail,
   currencyCode = DEFAULT_CURRENCY_CODE
 }: WorkOrderTemplateProps) {
-  const formatCurrency = (value: string | null) => {
+  const formatAmount = (value: string | null) => {
     if (!value) return '-'
-    const amount = parseFloat(value)
-    return formatCurrencyWithSymbol(amount, currencyCode)
+    return displayMoney(value, currencyCode, { symbol: true })
   }
 
   const formatDate = (date: string | null) => {
@@ -237,8 +236,8 @@ export function WorkOrderTemplate({
                   </td>
                   <td className="py-2 px-2">{service.technician?.name || '-'}</td>
                   <td className="text-right py-2 px-2">{service.hours || '-'}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(service.rate)}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(service.amount)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(service.rate)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(service.amount)}</td>
                 </tr>
               ))}
             </tbody>
@@ -266,8 +265,8 @@ export function WorkOrderTemplate({
                   <td className="py-2 px-2">{part.item?.name || part.partName || '-'}</td>
                   <td className="py-2 px-2">{part.item?.sku || '-'}</td>
                   <td className="text-right py-2 px-2">{part.quantity}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(part.unitPrice)}</td>
-                  <td className="text-right py-2 px-2">{formatCurrency(part.totalPrice)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(part.unitPrice)}</td>
+                  <td className="text-right py-2 px-2">{formatAmount(part.totalPrice)}</td>
                 </tr>
               ))}
             </tbody>
@@ -281,15 +280,15 @@ export function WorkOrderTemplate({
           <div className="w-64">
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Subtotal:</span>
-              <span>{formatCurrency(workOrder.subtotal)}</span>
+              <span>{formatAmount(workOrder.subtotal)}</span>
             </div>
             <div className="flex justify-between text-sm mb-1">
               <span className="text-gray-600">Tax:</span>
-              <span>{formatCurrency(workOrder.taxAmount)}</span>
+              <span>{formatAmount(workOrder.taxAmount)}</span>
             </div>
             <div className="flex justify-between font-bold text-lg border-t pt-2">
               <span>Total:</span>
-              <span>{formatCurrency(workOrder.total)}</span>
+              <span>{formatAmount(workOrder.total)}</span>
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -26,7 +27,6 @@ import { useRealtimeData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 import { MatchBankTransactionModal } from '@/components/modals'
 
 interface CoAAccount {
@@ -515,7 +515,7 @@ export default function BankAccountDetailPage() {
               <div>
                 <span className="text-gray-500 dark:text-gray-400">Balance</span>
                 <p className={`font-semibold font-mono text-lg ${balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                  {formatCurrency(balance, currency)}
+                  {displayMoney(balance, currency, { symbol: true })}
                 </p>
               </div>
               <div>
@@ -721,14 +721,14 @@ export default function BankAccountDetailPage() {
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                           {debit > 0 ? (
-                            <span className="text-red-600 dark:text-red-400">{formatCurrency(debit, currency)}</span>
+                            <span className="text-red-600 dark:text-red-400">{displayMoney(debit, currency, { symbol: true })}</span>
                           ) : (
                             <span className="text-gray-300 dark:text-gray-600">-</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                           {credit > 0 ? (
-                            <span className="text-green-600 dark:text-green-400">{formatCurrency(credit, currency)}</span>
+                            <span className="text-green-600 dark:text-green-400">{displayMoney(credit, currency, { symbol: true })}</span>
                           ) : (
                             <span className="text-gray-300 dark:text-gray-600">-</span>
                           )}
@@ -797,13 +797,13 @@ export default function BankAccountDetailPage() {
                 <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
                   <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Book Balance</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatCurrency(parseFloat(reconciliation.bookBalance), currency)}
+                    {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true })}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
                   <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Statement Balance</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatCurrency(parseFloat(reconciliation.statementBalance), currency)}
+                    {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true })}
                   </div>
                 </div>
                 <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded border border-yellow-200 dark:border-yellow-800 p-4">
@@ -833,13 +833,13 @@ export default function BankAccountDetailPage() {
                   <div className="bg-red-50 dark:bg-red-900/20 rounded p-3">
                     <div className="text-xs text-red-600 dark:text-red-400 mb-1">Total Unmatched Debits</div>
                     <div className="text-lg font-bold font-mono text-red-700 dark:text-red-300">
-                      {formatCurrency(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency)}
+                      {displayMoney(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency, { symbol: true })}
                     </div>
                   </div>
                   <div className="bg-green-50 dark:bg-green-900/20 rounded p-3">
                     <div className="text-xs text-green-600 dark:text-green-400 mb-1">Total Unmatched Credits</div>
                     <div className="text-lg font-bold font-mono text-green-700 dark:text-green-300">
-                      {formatCurrency(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency)}
+                      {displayMoney(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency, { symbol: true })}
                     </div>
                   </div>
                 </div>

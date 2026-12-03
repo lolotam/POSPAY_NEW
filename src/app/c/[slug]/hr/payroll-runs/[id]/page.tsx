@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useRealtimeDocument } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -38,8 +40,8 @@ interface PayrollRunDetail {
 
 const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-function fmt(val: string | number) {
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+function fmt(val: string | number, currency: string) {
+  return displayMoney(val, currency)
 }
 
 const statusColors: Record<string, string> = {
@@ -52,6 +54,7 @@ const statusColors: Record<string, string> = {
 }
 
 export default function PayrollRunDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { currency } = useCurrency()
   const { slug, id } = use(params)
   const [run, setRun] = useState<PayrollRunDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -156,23 +159,23 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Total Gross</p>
-            <p className="text-lg font-semibold mt-1">{fmt(run.totalGrossPay)}</p>
+            <p className="text-lg font-semibold mt-1">{fmt(run.totalGrossPay, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Total Deductions</p>
-            <p className="text-lg font-semibold mt-1 text-red-600">{fmt(run.totalDeductions)}</p>
+            <p className="text-lg font-semibold mt-1 text-red-600">{fmt(run.totalDeductions, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Employer Contributions</p>
-            <p className="text-lg font-semibold mt-1 text-purple-600">{fmt(run.totalEmployerContributions)}</p>
+            <p className="text-lg font-semibold mt-1 text-purple-600">{fmt(run.totalEmployerContributions, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Total Net Pay</p>
-            <p className="text-lg font-bold mt-1">{fmt(run.totalNetPay)}</p>
+            <p className="text-lg font-bold mt-1">{fmt(run.totalNetPay, currency)}</p>
           </div>
           <div className="bg-white rounded border p-4">
             <p className="text-xs text-gray-500 uppercase">Commissions</p>
-            <p className="text-lg font-semibold mt-1 text-blue-600">{fmt(run.totalCommissions)}</p>
+            <p className="text-lg font-semibold mt-1 text-blue-600">{fmt(run.totalCommissions, currency)}</p>
           </div>
         </div>
 
@@ -198,9 +201,9 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
                 <tr key={slip.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
                   <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                  <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay)}</td>
-                  <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions)}</td>
-                  <td className="px-4 py-3 text-sm text-right font-medium">{fmt(slip.netPay)}</td>
+                  <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-right font-medium">{fmt(slip.netPay, currency)}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
                       {slip.status}

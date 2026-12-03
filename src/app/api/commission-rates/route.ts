@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { commissionRates, users, serviceTypes, categories } from '@/lib/db/schema'
 import { and, eq, sql, isNull } from 'drizzle-orm'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -130,6 +133,19 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+      let dbRate = String(rate)
+      if (rateType === 'fixed') {
+        const rateText = toAmountText(rate)
+        const valid = parseMoneyInput(rateText, currency)
+        if (!valid.ok) {
+          return NextResponse.json(
+            { error: `Fixed rate is not valid for ${currency}: ${valid.reason}` },
+            { status: 400 },
+          )
+        }
+        dbRate = toDbAmount(rateText, currency, { integerDigits: 4 })
+      }
       // Check for duplicate rate configuration (same user/serviceType/category combination)
       const existingRate = await db.query.commissionRates.findFirst({
         where: and(
@@ -179,7 +195,7 @@ export async function POST(request: NextRequest) {
         userId: userId || null,
         serviceTypeId: serviceTypeId || null,
         categoryId: categoryId || null,
-        rate: String(rate),
+        rate: dbRate,
         rateType,
         isActive: true,
       }).returning()
@@ -191,6 +207,9 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     logError('api/commission-rates', error)
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to create commission rate' }, { status: 500 })
   }
 }

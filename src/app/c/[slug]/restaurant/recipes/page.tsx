@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, ChefHat, Clock } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
@@ -10,7 +11,6 @@ import { Modal, ModalFooter } from '@/components/ui/modal'
 import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 import { EmptyState, Button } from '@/components/ui'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
@@ -246,7 +246,7 @@ export default function RecipesPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <span className="text-sm font-medium text-gray-900 dark:text-white">
-                        {formatCurrency(recipe.totalCost, currency)}
+                        {displayMoney(recipe.totalCost, currency, { symbol: true })}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">

@@ -9,6 +9,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { authWithCompany } from '@/lib/auth'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
 import { stockTakesListSchema, createStockTakeSchema } from '@/lib/validation/schemas/stock'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET - List stock takes with pagination and filters
 export async function GET(request: NextRequest) {
@@ -80,6 +82,9 @@ export async function POST(request: NextRequest) {
     const permError = requirePermission(session, 'manageInventory')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the number of decimals of the unit cost below.
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     // Advisory lock for atomic count number generation
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('stock_take_' || ${session.user.tenantId}))`)
 
@@ -147,7 +152,7 @@ export async function POST(request: NextRequest) {
         itemSku: si.itemSku || null,
         binLocation: si.binLocation || null,
         expectedQuantity: si.currentStock,
-        costPrice: si.costPrice,
+        costPrice: toDbAmount(si.costPrice, currency, { integerDigits: 11 }),
       })
     }
 

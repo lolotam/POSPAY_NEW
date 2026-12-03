@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db'
 import { aiAlerts } from '@/lib/db/schema'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { sql } from 'drizzle-orm'
+import { roundDecimal } from '@/lib/money'
 
 interface RealtimeFinding {
   tenantId: string
@@ -59,7 +60,7 @@ async function _auditSale(saleId: string, tenantId: string): Promise<void> {
     }>(sql`
       SELECT s.invoice_no, s.paid_amount,
         COALESCE(
-          (SELECT ROUND(SUM(amount::numeric), 2) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),
+          (SELECT ROUND(SUM(amount::numeric), 3) FROM payments WHERE sale_id = s.id AND voided_at IS NULL),
           0
         ) AS pay_sum
       FROM sales s
@@ -69,9 +70,10 @@ async function _auditSale(saleId: string, tenantId: string): Promise<void> {
 
   if (result.rows.length === 0) return
   const row = result.rows[0]
-  const diff = Math.abs(parseFloat(row.paid_amount) - parseFloat(String(row.pay_sum)))
+  // The amounts are compared as decimal text, so a difference of one fil is a finding.
+  const diff = roundDecimal(row.paid_amount, 3) !== roundDecimal(String(row.pay_sum), 3)
 
-  if (diff > 0.01) {
+  if (diff) {
     await storeFinding({
       tenantId,
       severity: 'high',
@@ -101,7 +103,7 @@ async function _auditPurchase(purchaseId: string, tenantId: string): Promise<voi
     }>(sql`
       SELECT p.purchase_no, p.total,
         COALESCE(
-          (SELECT ROUND(SUM(total::numeric), 2) FROM purchase_items WHERE purchase_id = p.id),
+          (SELECT ROUND(SUM(total::numeric), 3) FROM purchase_items WHERE purchase_id = p.id),
           0
         ) AS item_sum
       FROM purchases p
@@ -111,9 +113,10 @@ async function _auditPurchase(purchaseId: string, tenantId: string): Promise<voi
 
   if (result.rows.length === 0) return
   const row = result.rows[0]
-  const diff = Math.abs(parseFloat(row.total) - parseFloat(String(row.item_sum)))
+  // The amounts are compared as decimal text, so a difference of one fil is a finding.
+  const diff = roundDecimal(row.total, 3) !== roundDecimal(String(row.item_sum), 3)
 
-  if (diff > 0.01) {
+  if (diff) {
     await storeFinding({
       tenantId,
       severity: 'high',
@@ -127,7 +130,7 @@ async function _auditPurchase(purchaseId: string, tenantId: string): Promise<voi
 }
 
 /**
- * Fire-and-forget: check WO→Sale linkage after invoicing.
+ * Fire-and-forget: check WOâ†’Sale linkage after invoicing.
  */
 export function auditWorkOrderInvoiceIntegrity(workOrderId: string, tenantId: string): void {
   _auditWorkOrderInvoice(workOrderId, tenantId).catch(err =>
@@ -165,8 +168,9 @@ async function _auditWorkOrderInvoice(workOrderId: string, tenantId: string): Pr
     return
   }
 
-  const diff = Math.abs(parseFloat(row.wo_total) - parseFloat(row.sale_total))
-  if (diff > 0.01) {
+  // The amounts are compared as decimal text, so a difference of one fil is a finding.
+  const diff = roundDecimal(row.wo_total, 3) !== roundDecimal(row.sale_total, 3)
+  if (diff) {
     await storeFinding({
       tenantId,
       severity: 'high',

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { TrendingUp, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -20,8 +22,8 @@ interface SalesSummaryData {
   data: { group: string; totalSales: number; totalReturns: number; netSales: number; orderCount: number }[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -33,6 +35,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function SalesSummaryPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [groupBy, setGroupBy] = useState<string>('day')
@@ -92,10 +95,10 @@ export default function SalesSummaryPage() {
       exportColumns={exportColumns}
       exportName="Sales Summary"
       summaryCards={data ? <>
-        <SummaryCard label="Total Sales" value={formatCurrency(data.summary.totalSales)} color="blue" />
-        <SummaryCard label="Returns" value={formatCurrency(data.summary.totalReturns)} color="red" />
-        <SummaryCard label="Net Sales" value={formatCurrency(data.summary.netSales)} color="green" />
-        <SummaryCard label="Avg Order Value" value={formatCurrency(data.summary.avgOrderValue)} color="purple" />
+        <SummaryCard label="Total Sales" value={formatCurrency(data.summary.totalSales, currency)} color="blue" />
+        <SummaryCard label="Returns" value={formatCurrency(data.summary.totalReturns, currency)} color="red" />
+        <SummaryCard label="Net Sales" value={formatCurrency(data.summary.netSales, currency)} color="green" />
+        <SummaryCard label="Avg Order Value" value={formatCurrency(data.summary.avgOrderValue, currency)} color="purple" />
       </> : undefined}
       chart={data && data.data.length > 0 ? (
         <BarChart
@@ -123,9 +126,9 @@ export default function SalesSummaryPage() {
                 {data.data.map((row, i) => (
                   <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                     <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.group}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalSales)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.totalReturns)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.netSales)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalSales, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.totalReturns, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.netSales, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.orderCount}</td>
                   </tr>
                 ))}

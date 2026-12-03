@@ -25,6 +25,9 @@ import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { formatMoneyPlain, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // POST close a shift with enhanced payment method validation and optimistic locking
 export async function POST(
@@ -55,6 +58,7 @@ export async function POST(
     const { actualAmounts, notes, version: _version } = parsed.data
 
     return await withTenantTransaction(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Get the opening entry with optimistic locking check
       const openingEntry = await db.query.posOpeningEntries.findFirst({
         where: and(
@@ -235,16 +239,18 @@ export async function POST(
           tenantId: session.user.tenantId,
           closingEntryId: '', // Will be set after closing entry is created
           paymentMethod: method,
-          openingAmount: String(Math.round(openingAmount * 100) / 100),
-          expectedAmount: String(Math.round(expectedAmount * 100) / 100),
-          actualAmount: String(Math.round(actualAmount * 100) / 100),
+          openingAmount: toDbAmount(toAmountText(openingAmount), currency, { integerDigits: 11 }),
+          expectedAmount: toDbAmount(toAmountText(expectedAmount), currency, { integerDigits: 11 }),
+          actualAmount: toDbAmount(toAmountText(actualAmount), currency, { integerDigits: 11 }),
         }
       })
 
       // Calculate total variance
-      const totalVariance = reconciliationValues.reduce((sum, item) => {
-        return sum + (parseFloat(item.actualAmount) - parseFloat(item.expectedAmount))
-      }, 0)
+      const totalVarianceStr = sumMoney(
+        reconciliationValues.map((item) => subMoney(item.actualAmount, item.expectedAmount, currency)),
+        currency,
+      )
+      const totalVariance = Number(totalVarianceStr)
 
       // Generate closing entry number on this transaction's handle
       // (no nested db.transaction(): nested transactions reset SET LOCAL RLS context on commit).
@@ -284,11 +290,12 @@ export async function POST(
 
       // Post cash over/short to GL if there's a variance
       if (totalVariance !== 0) {
+        const absVarianceStr = formatMoneyPlain(Math.abs(totalVariance), currency)
         await postPosShiftVarianceToGL(db, session.user.tenantId, {
           closingEntryId: closingEntry.id,
           postingDate: new Date().toISOString().split('T')[0],
-          totalVariance: Math.round(totalVariance * 100) / 100,
-          notes: `POS shift ${entryNumber}: cash ${totalVariance > 0 ? 'overage' : 'shortage'} of ${Math.abs(Math.round(totalVariance * 100) / 100)}`,
+          totalVariance,
+          notes: `POS shift ${entryNumber}: cash ${totalVariance > 0 ? 'overage' : 'shortage'} of ${absVarianceStr}`,
         })
       }
 
@@ -346,7 +353,7 @@ export async function POST(
           totalReturns,
           netSales,
           totalTransactions: openingEntry.sales.length,
-          totalVariance: Math.round(totalVariance * 100) / 100,
+          totalVariance,
         },
         paymentMethodBreakdown: {
           openingBalances: openingBalanceMap,
@@ -356,10 +363,10 @@ export async function POST(
             return acc
           }, {} as Record<string, number>),
           varianceByMethod: finalReconciliationValues.reduce((acc, item) => {
-            acc[item.paymentMethod] = parseFloat(item.actualAmount) - parseFloat(item.expectedAmount)
+            acc[item.paymentMethod] = Number(subMoney(item.actualAmount, item.expectedAmount, currency))
             return acc
           }, {} as Record<string, number>),
-          totalVariance: Math.round(totalVariance * 100) / 100,
+          totalVariance,
         },
       })
     })

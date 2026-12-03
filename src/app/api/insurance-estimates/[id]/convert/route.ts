@@ -6,7 +6,10 @@ import { eq, and, sql } from 'drizzle-orm'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { MoneyRangeError, MoneyScaleError, mulMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
@@ -53,6 +56,9 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get estimate with items (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
@@ -287,33 +293,36 @@ export async function POST(
 
       // Calculate totals from items that will actually be converted
       // Build line items for tax template calculation
-      const lineItems: { itemId: string | null; lineTotal: number }[] = []
+      const lineItems: { itemId: string | null; lineTotal: string }[] = []
       for (const service of approvedServices) {
-        const amount = parseFloat(isDirectEstimate ? service.originalAmount : (service.approvedAmount || service.originalAmount))
+        const amount = moneyText(
+          isDirectEstimate ? service.originalAmount : (service.approvedAmount || service.originalAmount),
+          currency,
+        )
         lineItems.push({ itemId: null, lineTotal: amount })
       }
       for (const part of partsToConvert) {
         const hasAdjustedQty = 'adjustedQuantity' in part && part.adjustedQuantity !== undefined
-        const originalUnitPrice = parseFloat(part.unitPrice || '0')
-        const originalAmount = parseFloat(part.originalAmount)
-        const approvedAmount = parseFloat(part.approvedAmount || part.originalAmount)
+        const originalUnitPrice = moneyText(part.unitPrice || '0', currency)
+        const originalAmount = moneyText(part.originalAmount, currency)
+        const approvedAmount = moneyText(part.approvedAmount || part.originalAmount, currency)
 
         // Compute the same adjusted unit price used for work order line items
-        let finalUnitPrice: number
+        let finalUnitPrice: string
         if (isDirectEstimate) {
           finalUnitPrice = originalUnitPrice
         } else {
-          if (approvedAmount !== originalAmount && originalAmount > 0) {
-            const adjustmentRatio = approvedAmount / originalAmount
-            finalUnitPrice = roundCurrency(originalUnitPrice * adjustmentRatio)
+          if (approvedAmount !== originalAmount && Number(originalAmount) > 0) {
+            const adjustmentRatio = Number(approvedAmount) / Number(originalAmount)
+            finalUnitPrice = mulMoney(originalUnitPrice, adjustmentRatio, currency)
           } else {
             finalUnitPrice = originalUnitPrice
           }
         }
 
-        let lineTotal: number
+        let lineTotal: string
         if (hasAdjustedQty) {
-          lineTotal = roundCurrency(finalUnitPrice * part.adjustedQuantity!)
+          lineTotal = mulMoney(finalUnitPrice, part.adjustedQuantity!, currency)
         } else {
           lineTotal = isDirectEstimate ? originalAmount : approvedAmount
         }
@@ -373,30 +382,32 @@ export async function POST(
           customerComplaint,
           odometerIn: estimate.odometerIn, // Carry forward from estimate
           createdBy: userId,
-          subtotal: String(subtotal),
-          taxAmount: String(taxAmount),
-          taxBreakdown,
-          total: String(total),
+          subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+          // The tax breakdown is stored as decimal text, so a reader gets the same amount
+          // back whatever wrote it.
+          taxBreakdown: toTaxBreakdownJson(taxBreakdown),
+          total: toDbAmount(total, currency, { integerDigits: 11 }),
         }).returning()
 
         // Insert services and mark as converted
         if (approvedServices.length > 0) {
           await tx.insert(workOrderServices).values(
             approvedServices.map(s => {
-              const originalAmount = parseFloat(s.originalAmount)
-              const approvedAmount = parseFloat(s.approvedAmount || s.originalAmount)
-              const originalRate = parseFloat(s.rate || '0')
+              const originalAmount = moneyText(s.originalAmount, currency)
+              const approvedAmount = moneyText(s.approvedAmount || s.originalAmount, currency)
+              const originalRate = moneyText(s.rate || '0', currency)
 
-              let finalRate: number
-              let finalAmount: number
+              let finalRate: string
+              let finalAmount: string
 
               if (isDirectEstimate) {
                 finalRate = originalRate
                 finalAmount = originalAmount
               } else {
-                if (approvedAmount !== originalAmount && originalAmount > 0) {
-                  const adjustmentRatio = approvedAmount / originalAmount
-                  finalRate = roundCurrency(originalRate * adjustmentRatio)
+                if (approvedAmount !== originalAmount && Number(originalAmount) > 0) {
+                  const adjustmentRatio = Number(approvedAmount) / Number(originalAmount)
+                  finalRate = mulMoney(originalRate, adjustmentRatio, currency)
                 } else {
                   finalRate = originalRate
                 }
@@ -409,8 +420,8 @@ export async function POST(
                 serviceTypeId: s.serviceTypeId,
                 description: s.description,
                 hours: s.hours || '1',
-                rate: String(finalRate.toFixed(2)),
-                amount: String(finalAmount.toFixed(2)),
+                rate: toDbAmount(finalRate, currency, { integerDigits: 11 }),
+                amount: toDbAmount(finalAmount, currency, { integerDigits: 11 }),
               }
             })
           )
@@ -462,32 +473,32 @@ export async function POST(
 
           await tx.insert(workOrderParts).values(
             partsToConvert.map(p => {
-              const originalUnitPrice = parseFloat(p.unitPrice || '0')
+              const originalUnitPrice = moneyText(p.unitPrice || '0', currency)
 
               // Use adjusted quantity if available
               const hasAdjustedQty = 'adjustedQuantity' in p && p.adjustedQuantity !== undefined
               const finalQuantity = hasAdjustedQty ? p.adjustedQuantity! : parseFloat(p.quantity || '1')
 
-              let finalUnitPrice: number
-              let finalAmount: number
+              let finalUnitPrice: string
+              let finalAmount: string
 
               if (isDirectEstimate) {
                 finalUnitPrice = originalUnitPrice
-                finalAmount = roundCurrency(originalUnitPrice * finalQuantity)
+                finalAmount = mulMoney(originalUnitPrice, finalQuantity, currency)
               } else {
-                const originalAmount = parseFloat(p.originalAmount)
-                const approvedAmount = parseFloat(p.approvedAmount || p.originalAmount)
+                const originalAmount = moneyText(p.originalAmount, currency)
+                const approvedAmount = moneyText(p.approvedAmount || p.originalAmount, currency)
 
-                if (approvedAmount !== originalAmount && originalAmount > 0) {
-                  const adjustmentRatio = approvedAmount / originalAmount
-                  finalUnitPrice = roundCurrency(originalUnitPrice * adjustmentRatio)
+                if (approvedAmount !== originalAmount && Number(originalAmount) > 0) {
+                  const adjustmentRatio = Number(approvedAmount) / Number(originalAmount)
+                  finalUnitPrice = mulMoney(originalUnitPrice, adjustmentRatio, currency)
                 } else {
                   finalUnitPrice = originalUnitPrice
                 }
 
                 // If quantity was adjusted, recalculate amount
                 if (hasAdjustedQty) {
-                  finalAmount = roundCurrency(finalUnitPrice * finalQuantity)
+                  finalAmount = mulMoney(finalUnitPrice, finalQuantity, currency)
                 } else {
                   finalAmount = approvedAmount
                 }
@@ -498,8 +509,8 @@ export async function POST(
                 workOrderId: newWorkOrder.id,
                 itemId: p.itemId!,
                 quantity: String(finalQuantity),
-                unitPrice: String(finalUnitPrice.toFixed(2)),
-                total: String(finalAmount.toFixed(2)),
+                unitPrice: toDbAmount(finalUnitPrice, currency, { integerDigits: 11 }),
+                total: toDbAmount(finalAmount, currency, { integerDigits: 11 }),
               }
             })
           )
@@ -662,6 +673,10 @@ export async function POST(
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
     logError('api/insurance-estimates/[id]/convert', error)
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     if (message === 'ESTIMATE_NOT_FOUND') {
       return NextResponse.json({ error: 'Estimate not found' }, { status: 404 })
     }

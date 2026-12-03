@@ -3,6 +3,9 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { dunningTypes } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateDunningTypeSchema } from '@/lib/validation/schemas/accounting'
@@ -35,10 +38,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     const body = parsed.data
     const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
+    // The currency of the tenant decides the decimals of the fee.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
     if (body.name !== undefined) updateData.name = body.name
     if (body.startDay !== undefined) updateData.startDay = body.startDay
     if (body.endDay !== undefined) updateData.endDay = body.endDay
-    if (body.dunningFee !== undefined) updateData.dunningFee = String(body.dunningFee)
+    if (body.dunningFee !== undefined) {
+      const dunningFee = readMoneyAmount(body.dunningFee, currency)
+      if (dunningFee === null) {
+        return NextResponse.json({
+          error: 'The dunning fee must have at most the decimals of the currency',
+        }, { status: 400 })
+      }
+      updateData.dunningFee = toDbAmount(dunningFee, currency, { integerDigits: 11 })
+    }
+    // The interest rate is a percentage, not money.
     if (body.interestRate !== undefined) updateData.interestRate = String(body.interestRate)
     if (body.bodyText !== undefined) updateData.bodyText = body.bodyText || null
     if (body.isActive !== undefined) updateData.isActive = body.isActive

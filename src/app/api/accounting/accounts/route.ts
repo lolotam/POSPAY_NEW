@@ -4,7 +4,10 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { chartOfAccounts, tenants } from '@/lib/db/schema'
 import { eq, and, ilike, sql, asc, or } from 'drizzle-orm'
+import { addMoney } from '@/lib/money'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -28,24 +31,25 @@ interface AccountTreeNode {
   children: AccountTreeNode[]
 }
 
-// Recursively compute group account balances from their descendants
-function rollUpBalances(nodes: AccountTreeNode[]): number {
-  let total = 0
+// Recursively compute group account balances from their descendants.
+// The balances are money: they are added exactly, at the currency's decimals.
+function rollUpBalances(nodes: AccountTreeNode[], currency: string): string {
+  let total = '0'
   for (const node of nodes) {
     if (node.children.length > 0) {
-      const childrenTotal = rollUpBalances(node.children)
+      const childrenTotal = rollUpBalances(node.children, currency)
       if (node.isGroup) {
-        node.balance = String(Math.round(childrenTotal * 100) / 100)
+        node.balance = moneyText(childrenTotal, currency)
       }
-      total += parseFloat(node.balance)
+      total = addMoney(total, node.balance, currency)
     } else {
-      total += parseFloat(node.balance || '0')
+      total = addMoney(total, node.balance || '0', currency)
     }
   }
   return total
 }
 
-function buildTree(accounts: typeof chartOfAccounts.$inferSelect[]): AccountTreeNode[] {
+function buildTree(accounts: typeof chartOfAccounts.$inferSelect[], currency: string): AccountTreeNode[] {
   const map = new Map<string, AccountTreeNode>()
   const roots: AccountTreeNode[] = []
 
@@ -79,7 +83,7 @@ function buildTree(accounts: typeof chartOfAccounts.$inferSelect[]): AccountTree
   }
 
   // Roll up child balances into parent/group accounts
-  rollUpBalances(roots)
+  rollUpBalances(roots, currency)
 
   return roots
 }
@@ -99,6 +103,9 @@ export async function GET(request: NextRequest) {
     const { search, page, pageSize, all, tree } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every balance.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Tree mode: return all accounts in hierarchical structure
       if (tree) {
         const accounts = await db
@@ -106,7 +113,7 @@ export async function GET(request: NextRequest) {
           .from(chartOfAccounts)
           .orderBy(asc(chartOfAccounts.accountNumber))
 
-        const treeData = buildTree(accounts)
+        const treeData = buildTree(accounts, currency)
         return NextResponse.json(treeData)
       }
 

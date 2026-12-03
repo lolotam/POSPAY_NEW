@@ -1,6 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -42,6 +45,7 @@ const initialFormData = {
 }
 
 export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: TradeInFormModalProps) {
+  const { currency } = useCurrency()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState(initialFormData)
@@ -236,9 +240,9 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
                 type="number"
                 value={formData.appraisalValue}
                 onChange={(e) => setFormData(prev => ({ ...prev, appraisalValue: e.target.value }))}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
               />
             </div>
             <div>
@@ -248,9 +252,9 @@ export function TradeInFormModal({ isOpen, onClose, onSuccess, editItem }: Trade
                 type="number"
                 value={formData.tradeInAllowance}
                 onChange={(e) => setFormData(prev => ({ ...prev, tradeInAllowance: e.target.value }))}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
                 min="0"
-                step="0.01"
+                step={moneyInputStep(currency)}
               />
             </div>
             <div>

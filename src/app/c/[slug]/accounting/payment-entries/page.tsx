@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import {
   Plus,
@@ -13,7 +14,6 @@ import { usePaginatedData, useCurrency } from '@/hooks'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 import { format } from 'date-fns'
 
 interface PaymentEntry {
@@ -204,10 +204,10 @@ export default function PaymentEntriesPage() {
                       {entry.modeName || '-'}
                     </td>
                     <td className="px-4 py-3 text-right text-sm font-medium text-gray-900 dark:text-white">
-                      {formatCurrency(Number(entry.paidAmount), currency)}
+                      {displayMoney(Number(entry.paidAmount), currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-3 text-right text-sm text-gray-600 dark:text-gray-400">
-                      {Number(entry.unallocatedAmount) > 0 ? formatCurrency(Number(entry.unallocatedAmount), currency) : '-'}
+                      {Number(entry.unallocatedAmount) > 0 ? displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true }) : '-'}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <StatusBadge status={entry.status} size="sm" />

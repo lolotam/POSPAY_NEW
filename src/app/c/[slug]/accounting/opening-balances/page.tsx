@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import { Upload, FileText, Plus, Trash2, Loader2, AlertTriangle } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface Account {
   id: string
@@ -213,19 +214,19 @@ export default function OpeningBalancesPage() {
                 <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Customer Receivables</p>
                   <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
-                    {formatCurrency(summary.totalReceivables, currency)}
+                    {displayMoney(summary.totalReceivables, currency, { symbol: true })}
                   </p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Supplier Payables</p>
                   <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
-                    {formatCurrency(summary.totalPayables, currency)}
+                    {displayMoney(summary.totalPayables, currency, { symbol: true })}
                   </p>
                 </div>
                 <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Inventory Value</p>
                   <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
-                    {formatCurrency(summary.totalInventoryValue, currency)}
+                    {displayMoney(summary.totalInventoryValue, currency, { symbol: true })}
                   </p>
                 </div>
               </div>
@@ -320,23 +321,23 @@ export default function OpeningBalancesPage() {
                       <td className="px-3 py-2">
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                           min="0"
                           value={row.debit}
                           onChange={(e) => updateRow(index, 'debit', e.target.value)}
                           className={`${inputClass} text-right font-mono`}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                         />
                       </td>
                       <td className="px-3 py-2">
                         <input
                           type="number"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                           min="0"
                           value={row.credit}
                           onChange={(e) => updateRow(index, 'credit', e.target.value)}
                           className={`${inputClass} text-right font-mono`}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                         />
                       </td>
                       <td className="px-3 py-2 text-center">
@@ -358,10 +359,10 @@ export default function OpeningBalancesPage() {
                       Totals
                     </td>
                     <td className="px-3 py-2.5 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {formatCurrency(totalDebit, currency)}
+                      {displayMoney(totalDebit, currency, { symbol: true })}
                     </td>
                     <td className="px-3 py-2.5 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {formatCurrency(totalCredit, currency)}
+                      {displayMoney(totalCredit, currency, { symbol: true })}
                     </td>
                     <td className="px-3 py-2.5">&nbsp;</td>
                   </tr>
@@ -374,7 +375,7 @@ export default function OpeningBalancesPage() {
               <div className="flex items-center gap-2 px-3 py-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded text-sm text-yellow-800 dark:text-yellow-300">
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>
-                  Difference of {formatCurrency(Math.abs(totalDebit - totalCredit), currency)} &mdash; debits and credits must be equal to post.
+                  Difference of {displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true })} &mdash; debits and credits must be equal to post.
                 </span>
               </div>
             )}

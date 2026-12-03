@@ -7,7 +7,8 @@ import { commissionPayouts, commissions, users } from '@/lib/db/schema'
 import { and, eq, sql, gte, lte, desc, isNull, ilike, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
@@ -174,6 +175,8 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Verify user exists
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),
@@ -202,9 +205,9 @@ export async function POST(request: NextRequest) {
         }
 
         // Calculate total amount
-        const totalAmount = eligibleCommissions.reduce(
-          (sum, c) => sum + parseCurrency(c.commissionAmount),
-          0
+        const totalAmountStr = sumMoney(
+          eligibleCommissions.map((c) => c.commissionAmount),
+          currency,
         )
 
         // Generate payoutNo with lock inside the transaction
@@ -217,7 +220,7 @@ export async function POST(request: NextRequest) {
           userId,
           periodStart: periodStart,
           periodEnd: periodEnd,
-          totalAmount: String(roundCurrency(totalAmount)),
+          totalAmount: toDbAmount(totalAmountStr, currency, { integerDigits: 11 }),
           commissionsCount: eligibleCommissions.length,
           status: 'draft',
           notes: notes || null,
@@ -231,7 +234,7 @@ export async function POST(request: NextRequest) {
             .where(eq(commissions.id, commission.id))
         }
 
-        return { payout: newPayout, count: eligibleCommissions.length, total: totalAmount }
+        return { payout: newPayout, count: eligibleCommissions.length, total: Number(totalAmountStr) }
       })
 
       // Broadcast the change
@@ -241,7 +244,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         ...result.payout,
         commissionsIncluded: result.count,
-        totalAmount: roundCurrency(result.total),
+        totalAmount: result.total,
       })
     })
   } catch (error) {

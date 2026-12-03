@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Search, Eye, RefreshCw, Download, Upload, Check, X } from 'lucide-react'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -75,7 +77,7 @@ interface EmployeeProfile {
 
 export default function SalarySlipsPage() {
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
 
@@ -447,22 +449,13 @@ export default function SalarySlipsPage() {
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-right font-medium">
-                    {parseFloat(slip.grossPay).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(slip.grossPay), currency)}
                   </td>
                   <td className="px-4 py-3 text-right text-gray-600 hidden md:table-cell">
-                    {parseFloat(slip.totalDeductions).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(slip.totalDeductions), currency)}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-green-600">
-                    {parseFloat(slip.netPay).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(slip.netPay), currency)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button
@@ -608,7 +601,7 @@ export default function SalarySlipsPage() {
             <input
               type="number"
               min="0"
-              step="0.01"
+              step={moneyInputStep(currency)}
               value={createForm.commissionAmount}
               onChange={(e) => setCreateForm({ ...createForm, commissionAmount: parseFloat(e.target.value) || 0 })}
               className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -682,31 +675,31 @@ export default function SalarySlipsPage() {
               <div className="space-y-2">
                 <div className="flex justify-between">
                   <span>Base Salary</span>
-                  <span className="font-medium">{parseFloat(selectedSlip.baseSalary).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="font-medium">{displayMoney(parseFloat(selectedSlip.baseSalary), currency)}</span>
                 </div>
                 {parseFloat(selectedSlip.commissionAmount) > 0 && (
                   <div className="flex justify-between">
                     <span>Commission</span>
-                    <span className="text-green-600">+{parseFloat(selectedSlip.commissionAmount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span className="text-green-600">+{displayMoney(parseFloat(selectedSlip.commissionAmount), currency)}</span>
                   </div>
                 )}
                 {parseFloat(selectedSlip.advanceDeduction) > 0 && (
                   <div className="flex justify-between">
                     <span>Advance Deduction</span>
-                    <span className="text-red-600">-{parseFloat(selectedSlip.advanceDeduction).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <span className="text-red-600">-{displayMoney(parseFloat(selectedSlip.advanceDeduction), currency)}</span>
                   </div>
                 )}
                 <div className="flex justify-between border-t pt-2">
                   <span>Gross Pay</span>
-                  <span className="font-medium">{parseFloat(selectedSlip.grossPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="font-medium">{displayMoney(parseFloat(selectedSlip.grossPay), currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Total Deductions</span>
-                  <span className="text-red-600">-{parseFloat(selectedSlip.totalDeductions).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="text-red-600">-{displayMoney(parseFloat(selectedSlip.totalDeductions), currency)}</span>
                 </div>
                 <div className="flex justify-between border-t pt-2 font-bold text-lg">
                   <span>Net Pay</span>
-                  <span className="text-green-600">{parseFloat(selectedSlip.netPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="text-green-600">{displayMoney(parseFloat(selectedSlip.netPay), currency)}</span>
                 </div>
               </div>
             </div>
@@ -723,7 +716,7 @@ export default function SalarySlipsPage() {
                       </span>
                       <span className={comp.componentType === 'earning' ? 'text-green-600' : 'text-red-600'}>
                         {comp.componentType === 'earning' ? '+' : '-'}
-                        {parseFloat(comp.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {displayMoney(parseFloat(comp.amount), currency)}
                       </span>
                     </div>
                   ))}
@@ -739,7 +732,7 @@ export default function SalarySlipsPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-500">Employer Contributions</label>
-                  <p className="mt-1">{parseFloat(selectedSlip.totalEmployerContributions).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                  <p className="mt-1">{displayMoney(parseFloat(selectedSlip.totalEmployerContributions), currency)}</p>
                 </div>
               </div>
             </div>

@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter, useParams } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -23,7 +25,6 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { StatusBadge } from '@/components/ui'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-import { formatCurrency } from '@/lib/utils/currency'
 import { AsyncCreatableSelect, AsyncSelectOption } from '@/components/ui/async-creatable-select'
 
 interface TemplateItem {
@@ -671,13 +672,13 @@ export default function RecurringEntryDetailPage() {
                   <div>
                     <span className="text-gray-500 dark:text-gray-400">Total Debit</span>
                     <p className="font-medium text-gray-900 dark:text-white font-mono">
-                      {formatCurrency(totalDebit, currency)}
+                      {displayMoney(totalDebit, currency, { symbol: true })}
                     </p>
                   </div>
                   <div>
                     <span className="text-gray-500 dark:text-gray-400">Total Credit</span>
                     <p className="font-medium text-gray-900 dark:text-white font-mono">
-                      {formatCurrency(totalCredit, currency)}
+                      {displayMoney(totalCredit, currency, { symbol: true })}
                     </p>
                   </div>
                 </div>
@@ -775,9 +776,9 @@ export default function RecurringEntryDetailPage() {
                           value={line.debit}
                           onChange={(e) => updateEditLine(line.id, 'debit', e.target.value)}
                           className={`${inputClass} text-right`}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                           min="0"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                         />
                       </td>
                       <td className="px-4 py-2">
@@ -786,9 +787,9 @@ export default function RecurringEntryDetailPage() {
                           value={line.credit}
                           onChange={(e) => updateEditLine(line.id, 'credit', e.target.value)}
                           className={`${inputClass} text-right`}
-                          placeholder="0.00"
+                          placeholder={moneyText(0, currency)}
                           min="0"
-                          step="0.01"
+                          step={moneyInputStep(currency)}
                         />
                       </td>
                       <td className="px-4 py-2">
@@ -872,10 +873,10 @@ export default function RecurringEntryDetailPage() {
                     Totals
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0), currency)}
+                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0), currency, { symbol: true })}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0), currency)}
+                    {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0), currency, { symbol: true })}
                   </td>
                   <td colSpan={5} className="px-4 py-3">
                     {(() => {
@@ -885,7 +886,7 @@ export default function RecurringEntryDetailPage() {
                       if (Math.abs(diff) > 0.01) {
                         return (
                           <span className="text-sm font-semibold text-red-600 dark:text-red-400">
-                            Difference: {formatCurrency(Math.abs(diff), currency)}
+                            Difference: {displayMoney(Math.abs(diff), currency, { symbol: true })}
                           </span>
                         )
                       }
@@ -943,14 +944,14 @@ export default function RecurringEntryDetailPage() {
                       </td>
                       <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                         {debit > 0 ? (
-                          <span className="text-gray-900 dark:text-white">{formatCurrency(debit, currency)}</span>
+                          <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency, { symbol: true })}</span>
                         ) : (
                           <span className="text-gray-300 dark:text-gray-600">-</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                         {credit > 0 ? (
-                          <span className="text-gray-900 dark:text-white">{formatCurrency(credit, currency)}</span>
+                          <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency, { symbol: true })}</span>
                         ) : (
                           <span className="text-gray-300 dark:text-gray-600">-</span>
                         )}
@@ -974,10 +975,10 @@ export default function RecurringEntryDetailPage() {
                     Totals
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(totalDebit, currency)}
+                    {displayMoney(totalDebit, currency, { symbol: true })}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(totalCredit, currency)}
+                    {displayMoney(totalCredit, currency, { symbol: true })}
                   </td>
                   <td colSpan={3}></td>
                 </tr>

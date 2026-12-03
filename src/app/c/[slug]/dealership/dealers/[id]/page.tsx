@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -133,7 +134,7 @@ const paymentStatusColors: Record<string, string> = {
 export default function DealerDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
 
   const [dealer, setDealer] = useState<Dealer | null>(null)
   const [allocations, setAllocations] = useState<DealerAllocation[]>([])
@@ -314,10 +315,10 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'overview' && <OverviewTab dealer={dealer} balance={balance} creditLimit={creditLimit} />}
-      {activeTab === 'inventory' && <InventoryTab allocations={allocations} tenantSlug={tenantSlug} />}
-      {activeTab === 'payments' && <PaymentsTab payments={payments} />}
-      {activeTab === 'statement' && <StatementTab statement={statement} />}
+      {activeTab === 'overview' && <OverviewTab dealer={dealer} balance={balance} creditLimit={creditLimit} currency={currency} />}
+      {activeTab === 'inventory' && <InventoryTab allocations={allocations} tenantSlug={tenantSlug} currency={currency} />}
+      {activeTab === 'payments' && <PaymentsTab payments={payments} currency={currency} />}
+      {activeTab === 'statement' && <StatementTab statement={statement} currency={currency} />}
       {activeTab === 'documents' && <DocumentsTab documents={documents} dealerId={id} />}
 
       <DocumentCommentsAndActivity
@@ -330,7 +331,7 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
 }
 
 // --- Overview Tab ---
-function OverviewTab({ dealer, balance, creditLimit }: { dealer: Dealer; balance: number; creditLimit: number }) {
+function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Dealer; balance: number; creditLimit: number; currency: string }) {
   const commissionRate = parseFloat(dealer.commissionRate || '0')
 
   return (
@@ -416,7 +417,7 @@ function OverviewTab({ dealer, balance, creditLimit }: { dealer: Dealer; balance
               <div className="bg-purple-50 dark:bg-purple-900/20 rounded p-3">
                 <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Credit Limit</div>
                 <div className="text-lg font-bold text-purple-600 dark:text-purple-400 mt-1">
-                  {creditLimit > 0 ? creditLimit.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                  {creditLimit > 0 ? displayMoney(creditLimit, currency) : '-'}
                 </div>
               </div>
             </div>
@@ -435,7 +436,7 @@ function OverviewTab({ dealer, balance, creditLimit }: { dealer: Dealer; balance
                     ? 'text-green-600 dark:text-green-400'
                     : 'text-gray-900 dark:text-white'
               }`}>
-                {balance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                {displayMoney(balance, currency)}
               </div>
               {balance > 0 && (
                 <p className="text-xs text-red-500 dark:text-red-400 mt-1">Outstanding amount owed</p>
@@ -494,7 +495,7 @@ function OverviewTab({ dealer, balance, creditLimit }: { dealer: Dealer; balance
 }
 
 // --- Inventory Tab ---
-function InventoryTab({ allocations, tenantSlug }: { allocations: DealerAllocation[]; tenantSlug: string }) {
+function InventoryTab({ allocations, tenantSlug, currency }: { allocations: DealerAllocation[]; tenantSlug: string; currency: string }) {
   const allocationStatusColors: Record<string, string> = {
     allocated: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
     sold: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
@@ -551,7 +552,7 @@ function InventoryTab({ allocations, tenantSlug }: { allocations: DealerAllocati
                   </span>
                 </td>
                 <td className="px-4 py-3 text-sm text-right text-gray-900 dark:text-white font-medium">
-                  {askingPrice > 0 ? askingPrice.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '-'}
+                  {askingPrice > 0 ? displayMoney(askingPrice, currency) : '-'}
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
                   {new Date(alloc.createdAt).toLocaleDateString()}
@@ -566,7 +567,7 @@ function InventoryTab({ allocations, tenantSlug }: { allocations: DealerAllocati
 }
 
 // --- Payments Tab ---
-function PaymentsTab({ payments }: { payments: DealerPayment[] }) {
+function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; currency: string }) {
   if (payments.length === 0) {
     return (
       <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
@@ -608,7 +609,7 @@ function PaymentsTab({ payments }: { payments: DealerPayment[] }) {
                   </span>
                 </td>
                 <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">
-                  {amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  {displayMoney(amount, currency)}
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 capitalize">
                   {payment.paymentMethod?.replace(/_/g, ' ') || '-'}
@@ -631,7 +632,7 @@ function PaymentsTab({ payments }: { payments: DealerPayment[] }) {
 }
 
 // --- Statement Tab ---
-function StatementTab({ statement }: { statement: Statement | null }) {
+function StatementTab({ statement, currency }: { statement: Statement | null; currency: string }) {
   if (!statement) {
     return (
       <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
@@ -651,7 +652,7 @@ function StatementTab({ statement }: { statement: Statement | null }) {
         <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
           <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Opening Balance</div>
           <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-            {openingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {displayMoney(openingBalance, currency)}
           </div>
         </div>
         <div className={`rounded border p-4 ${
@@ -663,7 +664,7 @@ function StatementTab({ statement }: { statement: Statement | null }) {
           <div className={`text-xl font-bold mt-1 ${
             closingBalance > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
           }`}>
-            {closingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {displayMoney(closingBalance, currency)}
           </div>
         </div>
       </div>
@@ -703,15 +704,15 @@ function StatementTab({ statement }: { statement: Statement | null }) {
                       {entry.notes && <span className="text-gray-400 dark:text-gray-500"> - {entry.notes}</span>}
                     </td>
                     <td className="px-4 py-3 text-sm text-right font-medium text-red-600 dark:text-red-400">
-                      {isDebit ? amount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : ''}
+                      {isDebit ? displayMoney(amount, currency) : ''}
                     </td>
                     <td className="px-4 py-3 text-sm text-right font-medium text-green-600 dark:text-green-400">
-                      {!isDebit ? amount.toLocaleString(undefined, { minimumFractionDigits: 2 }) : ''}
+                      {!isDebit ? displayMoney(amount, currency) : ''}
                     </td>
                     <td className={`px-4 py-3 text-sm text-right font-bold ${
                       runBal > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
                     }`}>
-                      {runBal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {displayMoney(runBal, currency)}
                     </td>
                   </tr>
                 )

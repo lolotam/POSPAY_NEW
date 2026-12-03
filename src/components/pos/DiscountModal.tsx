@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { X, Percent, DollarSign, Trash2 } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
 
@@ -155,7 +156,7 @@ export function DiscountModal({
                 value={value}
                 onChange={(e) => { setValue(e.target.value); setError('') }}
                 disabled={!allowDiscount}
-                placeholder={type === 'percentage' ? '0' : '0.00'}
+                placeholder={type === 'percentage' ? '0' : moneyText(0, currencyCode)}
                 className="w-full px-4 py-3 text-lg font-bold border-2 border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50"
               />
               <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 font-medium">
@@ -169,11 +170,11 @@ export function DiscountModal({
             <div className="bg-blue-50 border border-blue-200 rounded-md p-3 text-center">
               <p className="text-sm text-blue-600">Discount Amount</p>
               <p className="text-xl font-bold text-blue-700">
-                {currencyCode} {calculatedAmount.toFixed(2)}
+                {currencyCode} {displayMoney(calculatedAmount, currencyCode)}
               </p>
               {type === 'percentage' && (
                 <p className="text-xs text-blue-500 mt-1">
-                  {numericValue}% of {currencyCode} {subtotal.toFixed(2)}
+                  {numericValue}% of {currencyCode} {displayMoney(subtotal, currencyCode)}
                 </p>
               )}
             </div>

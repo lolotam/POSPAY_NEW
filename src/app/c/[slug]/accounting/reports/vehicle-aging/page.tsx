@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Car, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -38,8 +40,8 @@ interface VehicleAgingData {
   data: VehicleAgingRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -71,6 +73,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function VehicleAgingPage() {
+  const { currency } = useCurrency()
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split('T')[0])
   const [data, setData] = useState<VehicleAgingData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -122,7 +125,7 @@ export default function VehicleAgingPage() {
       summaryCards={data ? <>
         <SummaryCard label="Total Vehicles" value={data.summary.totalVehicles.toString()} color="blue" />
         <SummaryCard label="Avg Days in Inventory" value={data.summary.avgDaysInInventory.toString()} color="amber" />
-        <SummaryCard label="Total Inventory Value" value={formatCurrency(data.summary.totalInventoryValue)} color="green" />
+        <SummaryCard label="Total Inventory Value" value={formatCurrency(data.summary.totalInventoryValue, currency)} color="green" />
         <SummaryCard label="120+ Days" value={(data.agingBuckets.find(b => b.label === '120+ days')?.count || 0).toString()} color="red" />
       </> : undefined}
       chart={data && data.agingBuckets.length > 0 ? (
@@ -155,7 +158,7 @@ export default function VehicleAgingPage() {
                     <tr key={bucket.label} className="border-t border-gray-100 dark:border-gray-700">
                       <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white">{bucket.label}</td>
                       <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{bucket.count}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(bucket.totalValue)}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(bucket.totalValue, currency)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -196,7 +199,7 @@ export default function VehicleAgingPage() {
                       <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${AGING_COLORS[getAgingBucketLabel(row.daysInInventory)] || ''}`}>
                         {row.daysInInventory}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.listPrice)}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.listPrice, currency)}</td>
                     </tr>
                   ))}
                 </tbody>

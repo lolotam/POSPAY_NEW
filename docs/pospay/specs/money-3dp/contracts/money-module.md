@@ -124,7 +124,7 @@ Request schemas cannot know the currency. They accept a decimal string (or a saf
 ## 6. Compatibility layer (`src/lib/utils/currency.ts`)
 
 Existing exports keep their names and argument order so that the 105 importing files, including the
-owned file `src/components/ui/editable-items-grid.tsx` (the only owned UI file that formats money),
+owned file `src/components/ui/editable-items-grid.tsx` (unused: no importers; deleted by the design session in P2.4a),
 compile without edits.
 
 | Existing export | After PR 3 |

@@ -3,6 +3,7 @@
 import { useState, useCallback, use } from 'react'
 import { useRealtimeDataMultiple } from '@/hooks'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -606,7 +607,7 @@ export default function SubscriptionPage({
             const isCustomTier = tier.priceMonthly == null && tier.priceYearly == null
             const displayPrice = isCustomTier ? null : (billingCycle === 'yearly' ? tier.priceYearly : tier.priceMonthly)
             const monthlyEquiv = !isCustomTier && billingCycle === 'yearly' && tier.priceYearly
-              ? (parseFloat(tier.priceYearly) / 12).toFixed(0)
+              ? moneyText(parseFloat(tier.priceYearly) / 12, PLATFORM_BILLING_CURRENCY)
               : null
             const storageGainDb = tier.maxDatabaseBytes && currentTier?.maxDatabaseBytes
               ? tier.maxDatabaseBytes - currentTier.maxDatabaseBytes

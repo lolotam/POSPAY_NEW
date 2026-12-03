@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -1936,16 +1937,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-gray-400">Services</span>
-                  <span className="dark:text-gray-200">{totals.servicesTotal.toFixed(2)}</span>
+                  <span className="dark:text-gray-200">{displayMoney(totals.servicesTotal, currency)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-gray-400">Parts</span>
-                  <span className="dark:text-gray-200">{totals.partsTotal.toFixed(2)}</span>
+                  <span className="dark:text-gray-200">{displayMoney(totals.partsTotal, currency)}</span>
                 </div>
                 <div className="border-t dark:border-gray-700 pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
                     <span className="dark:text-gray-100">Total</span>
-                    <span className="dark:text-gray-100">{totals.total.toFixed(2)}</span>
+                    <span className="dark:text-gray-100">{displayMoney(totals.total, currency)}</span>
                   </div>
                 </div>
               </div>

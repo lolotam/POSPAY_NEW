@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useRef, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRealtimeDocument } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -40,14 +41,14 @@ interface SlipDetail {
 
 const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 export default function MySalarySlipDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { id } = use(params)
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const [slip, setSlip] = useState<SlipDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const printRef = useRef<HTMLDivElement>(null)
@@ -109,7 +110,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
               </div>
               <div className="text-right text-sm text-gray-500">
                 <p>Working Days: {slip.paymentDays}/{slip.totalWorkingDays}</p>
-                <p>Base Salary: {fmt(slip.baseSalary)}</p>
+                <p>Base Salary: {fmt(slip.baseSalary, currency)}</p>
               </div>
             </div>
           </div>
@@ -124,20 +125,20 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                   {earnings.map((c, i) => (
                     <tr key={i}>
                       <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
                     </tr>
                   ))}
                   {slip.commissionAmount && Number(slip.commissionAmount) > 0 && (
                     <tr>
                       <td className="px-4 py-2 text-sm">Commission</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(slip.commissionAmount)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(slip.commissionAmount, currency)}</td>
                     </tr>
                   )}
                 </tbody>
                 <tfoot>
                   <tr className="border-t bg-green-50">
                     <td className="px-4 py-2 text-sm font-semibold">Total Earnings</td>
-                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.grossPay)}</td>
+                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.grossPay, currency)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -152,20 +153,20 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                   {deductions.map((c, i) => (
                     <tr key={i}>
                       <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
                     </tr>
                   ))}
                   {slip.advanceDeduction && Number(slip.advanceDeduction) > 0 && (
                     <tr>
                       <td className="px-4 py-2 text-sm">Advance Recovery</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(slip.advanceDeduction)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(slip.advanceDeduction, currency)}</td>
                     </tr>
                   )}
                 </tbody>
                 <tfoot>
                   <tr className="border-t bg-red-50">
                     <td className="px-4 py-2 text-sm font-semibold">Total Deductions</td>
-                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.totalDeductions)}</td>
+                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.totalDeductions, currency)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -182,14 +183,14 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
                   {employerContributions.map((c, i) => (
                     <tr key={i}>
                       <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount)}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t bg-purple-50">
                     <td className="px-4 py-2 text-sm font-semibold">Total Employer Contributions</td>
-                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.totalEmployerContributions)}</td>
+                    <td className="px-4 py-2 text-sm text-right font-bold">{fmt(slip.totalEmployerContributions, currency)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -199,7 +200,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
           <div className="bg-white rounded border p-4">
             <div className="flex justify-between items-center">
               <span className="text-lg font-bold">Net Pay</span>
-              <span className="text-2xl font-bold text-green-700">{fmt(slip.netPay)}</span>
+              <span className="text-2xl font-bold text-green-700">{fmt(slip.netPay, currency)}</span>
             </div>
           </div>
         </div>

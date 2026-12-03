@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Printer, Minus, Plus } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { LabelPreview } from './LabelPreview'
@@ -22,6 +24,7 @@ interface ItemWithQty {
 }
 
 export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabelsModalProps) {
+  const { currency } = useCurrency()
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   const [items, setItems] = useState<ItemWithQty[]>([])
@@ -120,7 +123,8 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         config,
         currencySymbol,
         company?.tenantName,
-        codeWord
+        codeWord,
+        currency
       )
       if (!success) {
         toast.error('Failed to open print dialog')
@@ -216,7 +220,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                       {row.item.barcode || '-'}
                     </td>
                     <td className="px-3 py-2 text-right text-sm font-medium">
-                      {currencySymbol}{parseFloat(row.item.sellingPrice).toFixed(2)}
+                      {currencySymbol}{displayMoney(parseFloat(row.item.sellingPrice), currency)}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1">

@@ -7,9 +7,13 @@ import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { convertQuotationToPOSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulMoney, toDbAmount } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // POST - Convert awarded quotation to PO
 export async function POST(
@@ -30,6 +34,8 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
 
     const [quotation] = await tx.select()
       .from(supplierQuotations)
@@ -52,19 +58,24 @@ export async function POST(
     // Recalculate tax using templates for PO (dual mode)
     const lineItems = qItems.map(item => ({
       itemId: item.itemId,
-      lineTotal: parseFloat(item.quantity) * parseFloat(item.unitPrice),
+      lineTotal: mulMoney(item.unitPrice, item.quantity, currency),
     }))
     const taxResult = await recalculateDocumentTax(tx, session.user.tenantId, lineItems, { type: 'purchase' })
 
     // Use template values if available, otherwise carry SQ values
-    const poSubtotal = (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0)
-      ? taxResult.subtotal.toString() : quotation.subtotal
-    const poTaxAmount = (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0)
-      ? taxResult.totalTax.toString() : quotation.taxAmount
-    const poTotal = (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0)
-      ? taxResult.total.toString() : quotation.total
-    const poTaxBreakdown = (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0)
-      ? taxResult.taxBreakdown : (quotation.taxBreakdown || null)
+    const hasTemplateTax = Boolean(taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0)
+    const poSubtotal = hasTemplateTax
+      ? toDbAmount(moneyText(taxResult.subtotal, currency), currency, { integerDigits: 11 })
+      : toDbAmount(quotation.subtotal, currency, { integerDigits: 11 })
+    const poTaxAmount = hasTemplateTax
+      ? toDbAmount(moneyText(taxResult.totalTax, currency), currency, { integerDigits: 11 })
+      : toDbAmount(quotation.taxAmount, currency, { integerDigits: 11 })
+    const poTotal = hasTemplateTax
+      ? toDbAmount(moneyText(taxResult.total, currency), currency, { integerDigits: 11 })
+      : toDbAmount(quotation.total, currency, { integerDigits: 11 })
+    const poTaxBreakdown = hasTemplateTax
+      ? toTaxBreakdownJson(taxResult.taxBreakdown)
+      : (quotation.taxBreakdown ? toTaxBreakdownJson(quotation.taxBreakdown as Parameters<typeof toTaxBreakdownJson>[0]) : null)
 
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
@@ -86,19 +97,23 @@ export async function POST(
 
     await tx.insert(purchaseOrderItems).values(
       qItems.map((item, idx) => {
-        const perItem = (taxResult.taxBreakdown && taxResult.taxBreakdown.length > 0) ? taxResult.perItemTax[idx] : null
+        const perItem = hasTemplateTax ? taxResult.perItemTax[idx] : null
         return {
           tenantId: session.user.tenantId,
           purchaseOrderId: newOrder.id,
           itemId: item.itemId,
           itemName: item.itemName,
           quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          tax: item.tax, // Keep legacy flat amount
+          unitPrice: toDbAmount(item.unitPrice, currency, { integerDigits: 11 }),
+          tax: toDbAmount(item.tax, currency, { integerDigits: 11 }), // Keep legacy flat amount
           taxRate: perItem ? perItem.taxRate.toString() : (item.taxRate || '0'),
-          taxAmount: perItem ? perItem.taxAmount.toString() : (item.taxAmount || '0'),
-          taxBreakdown: perItem?.taxBreakdown || item.taxBreakdown || null,
-          total: item.total,
+          taxAmount: perItem
+            ? toDbAmount(moneyText(perItem.taxAmount, currency), currency, { integerDigits: 13 })
+            : toDbAmount(item.taxAmount || '0', currency, { integerDigits: 13 }),
+          taxBreakdown: perItem?.taxBreakdown
+            ? toTaxBreakdownJson(perItem.taxBreakdown)
+            : (item.taxBreakdown ? toTaxBreakdownJson(item.taxBreakdown as Parameters<typeof toTaxBreakdownJson>[0]) : null),
+          total: toDbAmount(item.total, currency, { integerDigits: 11 }),
         }
       })
     )

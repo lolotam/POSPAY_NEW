@@ -6,8 +6,36 @@ import {
   accountRootTypeSchema, accountTypeSchema, partyTypeSchema,
   budgetControlActionSchema, budgetStatusSchema,
   optimisticLockSchema, modeOfPaymentTypeSchema, dueDateBasedOnSchema,
-  bankTransactionStatusSchema, supportedCurrencySchema,
+  bankTransactionStatusSchema, supportedCurrencySchema, positiveCurrencySchema,
+  currencyAmountSchema,
 } from './common'
+import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
+
+/**
+ * A money amount that may be negative: a signed ledger amount, or the outstanding
+ * balance of a credit note.
+ *
+ * It is decimal text, like the other money schemas; the route checks how many
+ * decimals the currency has once it knows it.
+ */
+const signedMoneySchema = z
+  .union([
+    z.string().trim().regex(/^[+-]?\d+(\.\d+)?$/, 'Amount must be a decimal number'),
+    z.number().refine(
+      (value) => {
+        // A number is accepted only when the money module can read it exactly.
+        try {
+          roundMoney(value, DEFAULT_CURRENCY_CODE)
+          return true
+        } catch {
+          return false
+        }
+      },
+      'Amount must be a number that can be read exactly'
+    ),
+  ])
+  .transform((value) => (typeof value === 'number' ? String(value) : value))
+
 
 // ==================== JOURNAL ENTRIES ====================
 
@@ -20,14 +48,14 @@ export const journalEntriesListSchema = paginatedSearchSchema.extend({
 
 const journalEntryLineSchema = z.object({
   accountId: uuidSchema,
-  debit: z.coerce.number().min(0).default(0),
-  credit: z.coerce.number().min(0).default(0),
+  debit: currencyAmountSchema.default('0'),
+  credit: currencyAmountSchema.default('0'),
   partyType: partyTypeSchema.optional(),
   partyId: optionalUuid,
   costCenterId: optionalUuid,
   remarks: z.string().max(500).optional(),
 }).refine(
-  data => !(data.debit > 0 && data.credit > 0),
+  data => !(Number(data.debit) > 0 && Number(data.credit) > 0),
   { message: 'Each line must have either a debit or a credit, not both', path: ['debit'] }
 )
 
@@ -60,16 +88,16 @@ const paymentReferenceSchema = z.object({
   referenceType: z.string().max(100),
   referenceId: uuidSchema,
   referenceNumber: z.string().max(100).optional(),
-  totalAmount: z.coerce.number(),
-  outstandingAmount: z.coerce.number(),
-  allocatedAmount: z.coerce.number().positive(),
+  totalAmount: currencyAmountSchema,
+  outstandingAmount: currencyAmountSchema,
+  allocatedAmount: positiveCurrencySchema,
   paymentScheduleId: optionalUuid,
 })
 
 const paymentDeductionSchema = z.object({
   accountId: uuidSchema,
   costCenterId: optionalUuid,
-  amount: z.coerce.number().positive(),
+  amount: positiveCurrencySchema,
   description: z.string().max(500).optional(),
 })
 
@@ -83,8 +111,8 @@ export const createPaymentEntrySchema = z.object({
   paidFromAccountId: optionalUuid,
   paidToAccountId: optionalUuid,
   modeOfPaymentId: uuidSchema,
-  paidAmount: z.coerce.number().positive('Paid amount must be greater than zero'),
-  receivedAmount: z.coerce.number().min(0).optional(),
+  paidAmount: positiveCurrencySchema,
+  receivedAmount: currencyAmountSchema.optional(),
   referenceNo: z.string().max(100).optional(),
   referenceDate: z.string().optional(),
   bankAccountId: optionalUuid,
@@ -152,8 +180,8 @@ export const createFiscalYearSchema = z.object({
 
 const openingBalanceEntrySchema = z.object({
   accountId: uuidSchema,
-  debit: z.coerce.number().min(0).default(0),
-  credit: z.coerce.number().min(0).default(0),
+  debit: currencyAmountSchema.default('0'),
+  credit: currencyAmountSchema.default('0'),
   remarks: z.string().max(500).optional(),
 })
 
@@ -192,8 +220,8 @@ export const budgetsListSchema = paginatedSearchSchema.extend({
 
 const budgetItemSchema = z.object({
   accountId: uuidSchema,
-  monthlyAmount: z.coerce.number().min(0).optional(),
-  annualAmount: z.coerce.number().min(0).optional(),
+  monthlyAmount: currencyAmountSchema.optional(),
+  annualAmount: currencyAmountSchema.optional(),
   controlAction: budgetControlActionSchema.default('warn'),
 })
 
@@ -253,8 +281,8 @@ export const updateBudgetSchema = optimisticLockSchema.extend({
   status: budgetStatusSchema.optional(),
   items: z.array(z.object({
     accountId: uuidSchema,
-    monthlyAmount: z.coerce.number().min(0).optional(),
-    annualAmount: z.coerce.number().min(0).optional(),
+    monthlyAmount: currencyAmountSchema.optional(),
+    annualAmount: currencyAmountSchema.optional(),
     controlAction: budgetControlActionSchema.default('warn'),
   })).max(500).optional(),
 })
@@ -282,8 +310,8 @@ export const updateJournalEntrySchema = optimisticLockSchema.extend({
   remarks: z.string().max(2000).optional(),
   items: z.array(z.object({
     accountId: uuidSchema,
-    debit: z.coerce.number().min(0).default(0),
-    credit: z.coerce.number().min(0).default(0),
+    debit: currencyAmountSchema.default('0'),
+    credit: currencyAmountSchema.default('0'),
     partyType: partyTypeSchema.optional(),
     partyId: optionalUuid,
     costCenterId: optionalUuid,
@@ -301,8 +329,8 @@ export const updatePaymentEntrySchema = optimisticLockSchema.extend({
   paidFromAccountId: optionalUuid,
   paidToAccountId: optionalUuid,
   modeOfPaymentId: optionalUuid,
-  paidAmount: z.coerce.number().positive().optional(),
-  receivedAmount: z.coerce.number().min(0).optional(),
+  paidAmount: positiveCurrencySchema.optional(),
+  receivedAmount: currencyAmountSchema.optional(),
   referenceNo: z.string().max(100).optional(),
   referenceDate: z.string().optional(),
   bankAccountId: optionalUuid,
@@ -311,15 +339,15 @@ export const updatePaymentEntrySchema = optimisticLockSchema.extend({
     referenceType: z.string().max(100),
     referenceId: uuidSchema,
     referenceNumber: z.string().max(100).optional(),
-    totalAmount: z.coerce.number(),
-    outstandingAmount: z.coerce.number(),
-    allocatedAmount: z.coerce.number().positive(),
+    totalAmount: currencyAmountSchema,
+    outstandingAmount: currencyAmountSchema,
+    allocatedAmount: positiveCurrencySchema,
     paymentScheduleId: optionalUuid,
   })).max(100).optional(),
   deductions: z.array(z.object({
     accountId: uuidSchema,
     costCenterId: optionalUuid,
-    amount: z.coerce.number().positive(),
+    amount: positiveCurrencySchema,
     description: z.string().max(500).optional(),
   })).max(50).optional(),
 })
@@ -346,8 +374,8 @@ export const createRecurringEntrySchema = z.object({
   endDate: z.string().nullish(),
   items: z.array(z.object({
     accountId: uuidSchema,
-    debit: z.coerce.number().min(0).default(0),
-    credit: z.coerce.number().min(0).default(0),
+    debit: currencyAmountSchema.default('0'),
+    credit: currencyAmountSchema.default('0'),
     partyType: partyTypeSchema.nullish(),
     partyId: optionalUuid,
     costCenterId: optionalUuid,
@@ -373,8 +401,8 @@ export const updateRecurringEntrySchema = optimisticLockSchema.extend({
   isActive: z.boolean().optional(),
   items: z.array(z.object({
     accountId: uuidSchema,
-    debit: z.coerce.number().min(0).default(0),
-    credit: z.coerce.number().min(0).default(0),
+    debit: currencyAmountSchema.default('0'),
+    credit: currencyAmountSchema.default('0'),
     partyType: partyTypeSchema.nullish(),
     partyId: optionalUuid,
     costCenterId: optionalUuid,
@@ -398,8 +426,8 @@ const bankStatementRowSchema = z.object({
   transactionDate: z.string().min(1),
   description: z.string().max(500).optional(),
   referenceNumber: z.string().max(100).optional(),
-  debit: z.coerce.number().min(0).default(0),
-  credit: z.coerce.number().min(0).default(0),
+  debit: currencyAmountSchema.default('0'),
+  credit: currencyAmountSchema.default('0'),
 })
 
 export const importBankStatementSchema = z.object({
@@ -472,7 +500,7 @@ export const createDunningTypeSchema = z.object({
   name: shortTextSchema,
   startDay: z.coerce.number().int().min(0).default(0),
   endDay: z.coerce.number().int().min(0).default(30),
-  dunningFee: z.coerce.number().min(0).default(0),
+  dunningFee: currencyAmountSchema.default('0'),
   interestRate: z.coerce.number().min(0).max(100).default(0),
   bodyText: z.string().max(5000).nullish(),
   isActive: z.boolean().default(true),
@@ -483,7 +511,7 @@ export const updateDunningTypeSchema = z.object({
   name: shortTextSchema.optional(),
   startDay: z.coerce.number().int().min(0).optional(),
   endDay: z.coerce.number().int().min(0).optional(),
-  dunningFee: z.coerce.number().min(0).optional(),
+  dunningFee: currencyAmountSchema.optional(),
   interestRate: z.coerce.number().min(0).max(100).optional(),
   bodyText: z.string().max(5000).nullish(),
   isActive: z.boolean().optional(),
@@ -529,14 +557,14 @@ export const paymentReconciliationAllocateSchema = z.object({
   payments: z.array(z.object({
     id: uuidSchema,
     sourceType: z.enum(['payment_entry', 'journal_entry_item']).default('payment_entry'),
-    unallocatedAmount: z.coerce.number(),
+    unallocatedAmount: signedMoneySchema,
     postingDate: z.string(),
   })).min(1, 'At least one payment is required').max(500),
   invoices: z.array(z.object({
     referenceId: uuidSchema,
     referenceType: z.string().max(100),
     referenceNumber: z.string().max(100).optional(),
-    outstandingAmount: z.coerce.number(),
+    outstandingAmount: signedMoneySchema,
     postingDate: z.string(),
   })).min(1, 'At least one invoice is required').max(500),
 })
@@ -548,7 +576,7 @@ const reconciliationAllocationSchema = z.object({
   referenceType: z.string().max(100),
   referenceId: uuidSchema,
   referenceNumber: z.string().max(100).optional(),
-  allocatedAmount: z.coerce.number().positive(),
+  allocatedAmount: positiveCurrencySchema,
 }).refine(
   data => !!(data.paymentEntryId || data.sourceJeItemId),
   { message: 'Either paymentEntryId or sourceJeItemId is required' }
@@ -577,7 +605,7 @@ export const createPaymentRequestSchema = z.object({
   referenceId: uuidSchema,
   partyType: z.enum(['customer', 'supplier']),
   partyId: uuidSchema,
-  amount: z.coerce.number().positive('Amount must be greater than zero'),
+  amount: positiveCurrencySchema,
   currency: supportedCurrencySchema.optional(),
   emailTo: z.string().email().max(255).nullish(),
   subject: z.string().max(255).nullish(),
@@ -610,7 +638,8 @@ export const createPaymentTermSchema = z.object({
   dueDateBasedOn: dueDateBasedOnSchema.default('days_after_invoice'),
   creditDays: z.coerce.number().int().min(0).default(0),
   discountType: z.enum(['percentage', 'fixed']).nullish(),
-  discount: z.coerce.number().min(0).nullish(),
+  // The discount is a percentage or a money amount; `discountType` says which.
+  discount: currencyAmountSchema.nullish(),
   discountValidityDays: z.coerce.number().int().min(0).nullish(),
   description: z.string().max(500).nullish(),
 })
@@ -622,7 +651,8 @@ export const updatePaymentTermSchema = z.object({
   dueDateBasedOn: dueDateBasedOnSchema.optional(),
   creditDays: z.coerce.number().int().min(0).optional(),
   discountType: z.enum(['percentage', 'fixed']).nullish(),
-  discount: z.coerce.number().min(0).nullish(),
+  // The discount is a percentage or a money amount; `discountType` says which.
+  discount: currencyAmountSchema.nullish(),
   discountValidityDays: z.coerce.number().int().min(0).nullish(),
   description: z.string().max(500).nullish(),
   isActive: z.boolean().optional(),

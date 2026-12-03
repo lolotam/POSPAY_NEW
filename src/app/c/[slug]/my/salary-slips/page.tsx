@@ -1,6 +1,7 @@
 'use client'
 
 import { usePaginatedData } from '@/hooks'
+import { displayMoney } from '@/lib/utils/money-values'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Pagination } from '@/components/ui/pagination'
 import { Breadcrumb } from '@/components/ui/page-header'
@@ -22,13 +23,13 @@ interface MySalarySlip {
 
 const MONTHS = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 export default function MySalarySlipsPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
 
   const {
     data: slips,
@@ -82,9 +83,9 @@ export default function MySalarySlipsPage() {
                     <tr key={slip.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
                       <td className="px-4 py-3 text-sm">{MONTHS[slip.payrollMonth]} {slip.payrollYear}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay)}</td>
-                      <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-semibold">{fmt(slip.netPay)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right font-semibold">{fmt(slip.netPay, currency)}</td>
                       <td className="px-4 py-3">
                         <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-800">
                           {slip.status}

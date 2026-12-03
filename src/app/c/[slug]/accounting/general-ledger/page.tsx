@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useSearchParams } from 'next/navigation'
 import { X } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -47,6 +49,7 @@ const voucherTypes = [
 ]
 
 export default function GeneralLedgerPage() {
+  const { currency } = useCurrency()
   const searchParams = useSearchParams()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [costCenterId, setCostCenterId] = useState('')
@@ -254,14 +257,14 @@ export default function GeneralLedgerPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                       {debit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{debit.toFixed(2)}</span>
+                        <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency)}</span>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
                       {credit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{credit.toFixed(2)}</span>
+                        <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency)}</span>
                       ) : (
                         <span className="text-gray-300 dark:text-gray-600">-</span>
                       )}

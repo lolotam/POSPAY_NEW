@@ -9,6 +9,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateEmployeeAdvanceSchema } from '@/lib/validation/schemas/hr'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulDivMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function GET(
   request: NextRequest,
@@ -68,6 +71,7 @@ export async function PUT(
     const { requestedAmount, recoveryMethod, recoveryInstallments, purpose, reason, notes: advNotes } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       const existing = await db.query.employeeAdvances.findFirst({
         where: eq(employeeAdvances.id, id),
       })
@@ -81,12 +85,18 @@ export async function PUT(
       }
 
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
-      if (requestedAmount !== undefined) updateData.requestedAmount = String(requestedAmount)
+      if (requestedAmount !== undefined) {
+        updateData.requestedAmount = toDbAmount(toAmountText(requestedAmount), currency, { integerDigits: 11 })
+      }
       if (recoveryMethod !== undefined) updateData.recoveryMethod = recoveryMethod
       if (recoveryInstallments !== undefined) {
         updateData.recoveryInstallments = recoveryInstallments
-        const amt = Number(requestedAmount || existing.requestedAmount)
-        updateData.recoveryAmountPerInstallment = String(Math.round((amt / recoveryInstallments) * 100) / 100)
+        const amtText = requestedAmount !== undefined ? toAmountText(requestedAmount) : existing.requestedAmount
+        updateData.recoveryAmountPerInstallment = toDbAmount(
+          mulDivMoney(amtText, '1', String(recoveryInstallments), currency),
+          currency,
+          { integerDigits: 11 },
+        )
       }
       if (purpose !== undefined) updateData.purpose = purpose
       if (reason !== undefined) updateData.reason = reason

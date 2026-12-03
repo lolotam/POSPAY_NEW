@@ -69,7 +69,7 @@ them, so `tsc` cannot find a missed call site. Only greps and tests can.
 | `src/lib/billing/proration.ts`, `pricing.ts`, `volume-discount.ts`, `src/lib/payroll/compute-salary-slip.ts` | | billing and payroll maths on floats |
 
 Call-site counts (each with its query): `formatCurrency` is mentioned in 105 files, 661 hits (`rg "\bformatCurrency\b" src`); 54 files import it by name from `@/lib/utils/currency`, multi-line imports included (`rg -U "import\s*\{[^}]*\bformatCurrency\b[^}]*\}\s*from\s*['\"]@/lib/utils/currency"`); 109 files import anything from that module. `formatCurrencyWithSymbol` 103 hits / 22 files; `roundCurrency(` 212 lines / 35 files.
-Owned UI files and money (read in debate round 1): `src/components/ui/editable-items-grid.tsx` is the only one that formats money (`step="0.01"` at lines 297 and 312; `formatCurrency(...)` with no currency at lines 321, 359, 369, 379). `editable-grid.tsx` uses `step={column.step || 'any'}` and `document-viewer.tsx` formats file sizes only. Earlier text naming all three as money formatters was wrong. The grid cannot be made correct without an edit by its owner (plan.md, "Coordination").
+Owned UI files and money (read in debate round 1): `src/components/ui/editable-items-grid.tsx` is the only one that formats money (`step="0.01"` at lines 297 and 312; `formatCurrency(...)` with no currency at lines 321, 359, 369, 379). `editable-grid.tsx` uses `step={column.step || 'any'}` and `document-viewer.tsx` formats file sizes only. Earlier text naming all three as money formatters was wrong. The grid cannot be made correct without an edit by its owner (plan.md, "Coordination"). Update 2026-12-03: `editable-items-grid.tsx` has no importers (only the `src/components/ui/index.ts` barrel re-exports it) and the design session deletes it as unused in P2.4a, so PR 3 does not wait on it.
 
 ### Migrations and database objects
 
@@ -110,7 +110,7 @@ Owned UI files and money (read in debate round 1): `src/components/ui/editable-i
 | 3 | Half-up (away from zero) per line and per line tax; document totals are sums of rounded lines; several inclusive taxes on a line are split by largest remainder; a partial refund is stored line × returned / sold and the last return takes the remainder |
 | 4 | `numeric(14,3)` standard; `numeric(16,3)` for the 70 columns now at (14,2) or (15,2) |
 | 5 | The 8 unit-cost columns at scale 3; exchange rate (12,6), loyalty factors and SMS cost (10,4) unchanged |
-| 6 | Owned UI files (`editable-items-grid.tsx`, `c/[slug]/layout.tsx`): the UI session makes the changes; PR 3 is not complete until theirs lands |
+| 6 | Owned UI files: the UI session changes the `c/[slug]/layout.tsx` fallback; `editable-items-grid.tsx` turned out unused and is deleted by the design session, so PR 3 does not wait on it |
 | 7 | PR order stays 3 then 4, with the `MONEY_STORAGE_SCALE` guard refusing third-decimal writes until the migration lands |
 
 ### Decision 1 — Currency list and existing non-GCC currencies · DECIDED by owner 2026-12-03 (recommended option, with sub-questions 1 to 5 as recommended)

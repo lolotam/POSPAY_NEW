@@ -5,11 +5,13 @@ import { withTenant } from '@/lib/db'
 import { purchases, purchaseItems } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePurchaseItemSchema } from '@/lib/validation/schemas/purchases'
 import { z } from 'zod'
+import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // PUT update item in purchase
 export async function PUT(
@@ -34,6 +36,9 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Verify purchase exists and is editable (RLS scopes to tenant)
       const [purchase] = await db
         .select()
@@ -75,18 +80,19 @@ export async function PUT(
         if (unitPrice < 0) {
           return NextResponse.json({ error: 'Unit price cannot be negative' }, { status: 400 })
         }
-        updateData.unitPrice = unitPrice.toString()
+        updateData.unitPrice = toDbAmount(toAmountText(unitPrice), currency, { integerDigits: 11 })
       }
 
       if (tax !== undefined) {
-        updateData.tax = tax.toString()
+        updateData.tax = toDbAmount(toAmountText(tax), currency, { integerDigits: 11 })
       }
 
       // Calculate new total
       const newQuantity = quantity !== undefined ? quantity : parseFloat(existingItem.quantity)
-      const newUnitPrice = unitPrice !== undefined ? unitPrice : parseFloat(existingItem.unitPrice)
-      const newTax = tax !== undefined ? tax : parseFloat(existingItem.tax)
-      updateData.total = roundCurrency(newQuantity * newUnitPrice + newTax).toString()
+      const newUnitPrice = unitPrice !== undefined ? toAmountText(unitPrice) : existingItem.unitPrice
+      const newTax = tax !== undefined ? toAmountText(tax) : existingItem.tax
+      const lineTotal = addMoney(mulMoney(newUnitPrice, newQuantity, currency), newTax, currency)
+      updateData.total = toDbAmount(lineTotal, currency, { integerDigits: 11 })
 
       const [updated] = await db.update(purchaseItems)
         .set(updateData)
@@ -102,24 +108,22 @@ export async function PUT(
         .from(purchaseItems)
         .where(eq(purchaseItems.purchaseId, id))
 
-      let subtotal = 0
-      let taxAmount = 0
-
-      // Fix #10: Round purchase totals properly
-      items.forEach(item => {
-        const itemTotal = parseFloat(item.total) - parseFloat(item.tax)
-        subtotal += itemTotal
-        taxAmount += parseFloat(item.tax)
-      })
-      subtotal = Math.round(subtotal * 100) / 100
-      taxAmount = Math.round(taxAmount * 100) / 100
-      const purchaseTotal = Math.round((subtotal + taxAmount) * 100) / 100
+      // The purchase totals are the sum of the stored line amounts.
+      const subtotal = sumMoney(
+        items.map((item) => subMoney(item.total, item.tax, currency)),
+        currency,
+      )
+      const taxAmount = sumMoney(
+        items.map((item) => moneyText(item.tax, currency)),
+        currency,
+      )
+      const purchaseTotal = addMoney(subtotal, taxAmount, currency)
 
       await db.update(purchases)
         .set({
-          subtotal: subtotal.toString(),
-          taxAmount: taxAmount.toString(),
-          total: purchaseTotal.toString(),
+          subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+          total: toDbAmount(purchaseTotal, currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
         .where(eq(purchases.id, id))
@@ -161,6 +165,9 @@ export async function DELETE(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Verify purchase exists and is editable (RLS scopes to tenant)
       const [purchase] = await db
         .select()
@@ -196,24 +203,22 @@ export async function DELETE(
         .from(purchaseItems)
         .where(eq(purchaseItems.purchaseId, id))
 
-      let subtotal = 0
-      let taxAmount = 0
-
-      // Fix #10: Round purchase totals properly
-      items.forEach(item => {
-        const itemTotal = parseFloat(item.total) - parseFloat(item.tax)
-        subtotal += itemTotal
-        taxAmount += parseFloat(item.tax)
-      })
-      subtotal = Math.round(subtotal * 100) / 100
-      taxAmount = Math.round(taxAmount * 100) / 100
-      const purchaseTotal = Math.round((subtotal + taxAmount) * 100) / 100
+      // The purchase totals are the sum of the stored line amounts.
+      const subtotal = sumMoney(
+        items.map((item) => subMoney(item.total, item.tax, currency)),
+        currency,
+      )
+      const taxAmount = sumMoney(
+        items.map((item) => moneyText(item.tax, currency)),
+        currency,
+      )
+      const purchaseTotal = addMoney(subtotal, taxAmount, currency)
 
       await db.update(purchases)
         .set({
-          subtotal: subtotal.toString(),
-          taxAmount: taxAmount.toString(),
-          total: purchaseTotal.toString(),
+          subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+          total: toDbAmount(purchaseTotal, currency, { integerDigits: 11 }),
           updatedAt: new Date(),
         })
         .where(eq(purchases.id, id))

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { X, ArrowRight, Plus, Minus, Edit } from 'lucide-react'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { displayMoney } from '@/lib/utils/money-values'
 
 // Item snapshot structure
 interface ItemSnapshot {
@@ -90,9 +91,9 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
 
   if (!isOpen) return null
 
-  const formatCurrency = (value: unknown) => {
+  const formatAmount = (value: unknown) => {
     const num = parseFloat(String(value || 0))
-    return `${currency} ${num.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+    return displayMoney(num, currency, { symbol: 'code' })
   }
 
   const formatDate = (dateStr: string) => {
@@ -220,11 +221,11 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                       <div className="space-y-2 text-sm">
                         <div className="flex justify-between">
                           <span className="text-gray-600">Original Total:</span>
-                          <span>{formatCurrency(leftData.estimateSnapshot.originalTotal)}</span>
+                          <span>{formatAmount(leftData.estimateSnapshot.originalTotal)}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-gray-600">Approved Total:</span>
-                          <span>{formatCurrency(leftData.estimateSnapshot.approvedTotal)}</span>
+                          <span>{formatAmount(leftData.estimateSnapshot.approvedTotal)}</span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-gray-600">Status:</span>
@@ -243,11 +244,11 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                       <div className="space-y-2 text-sm">
                         <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.originalTotal, rightData.estimateSnapshot.originalTotal)}`}>
                           <span className="text-gray-600">Original Total:</span>
-                          <span>{formatCurrency(rightData.estimateSnapshot.originalTotal)}</span>
+                          <span>{formatAmount(rightData.estimateSnapshot.originalTotal)}</span>
                         </div>
                         <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.approvedTotal, rightData.estimateSnapshot.approvedTotal)}`}>
                           <span className="text-gray-600">Approved Total:</span>
-                          <span>{formatCurrency(rightData.estimateSnapshot.approvedTotal)}</span>
+                          <span>{formatAmount(rightData.estimateSnapshot.approvedTotal)}</span>
                         </div>
                         <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.status, rightData.estimateSnapshot.status)}`}>
                           <span className="text-gray-600">Status:</span>
@@ -319,7 +320,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                       : (change.rightItem.partName || 'Part')}
                                   </span>
                                   <span className="text-gray-500 ml-2">
-                                    {formatCurrency(change.rightItem.originalAmount)}
+                                    {formatAmount(change.rightItem.originalAmount)}
                                   </span>
                                 </div>
                               )}
@@ -331,7 +332,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                       : (change.leftItem.partName || 'Part')}
                                   </span>
                                   <span className="ml-2">
-                                    {formatCurrency(change.leftItem.originalAmount)}
+                                    {formatAmount(change.leftItem.originalAmount)}
                                   </span>
                                 </div>
                               )}
@@ -345,8 +346,8 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                   )}
                                   {change.leftItem.approvedAmount !== change.rightItem.approvedAmount && (
                                     <div>
-                                      Approved: <span className="line-through">{formatCurrency(change.leftItem.approvedAmount)}</span>
-                                      {' → '}<span className="font-medium">{formatCurrency(change.rightItem.approvedAmount)}</span>
+                                      Approved: <span className="line-through">{formatAmount(change.leftItem.approvedAmount)}</span>
+                                      {' → '}<span className="font-medium">{formatAmount(change.rightItem.approvedAmount)}</span>
                                     </div>
                                   )}
                                 </div>

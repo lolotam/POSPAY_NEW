@@ -6,6 +6,9 @@ import { getTrialBalance } from '@/lib/accounting/reports'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { trialBalanceQuerySchema } from '@/lib/validation/schemas/accounting'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { addMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,33 +26,35 @@ export async function GET(request: NextRequest) {
     const costCenterId = parsed.data.costCenterId || undefined
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const rows = await getTrialBalance(db, session.user.tenantId, fromDate, toDate, costCenterId)
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const rows = await getTrialBalance(db, session.user.tenantId, fromDate, toDate, costCenterId, currency)
 
-      // Calculate totals for all columns
-      let totalOpeningDebit = 0
-      let totalOpeningCredit = 0
-      let totalPeriodDebit = 0
-      let totalPeriodCredit = 0
-      let totalClosingDebit = 0
-      let totalClosingCredit = 0
+      // Calculate totals for all columns. Money: the totals are exact sums, at the
+      // tenant's currency decimals.
+      let totalOpeningDebit = '0'
+      let totalOpeningCredit = '0'
+      let totalPeriodDebit = '0'
+      let totalPeriodCredit = '0'
+      let totalClosingDebit = '0'
+      let totalClosingCredit = '0'
       for (const row of rows) {
-        totalOpeningDebit += row.openingDebit
-        totalOpeningCredit += row.openingCredit
-        totalPeriodDebit += row.periodDebit
-        totalPeriodCredit += row.periodCredit
-        totalClosingDebit += row.closingDebit
-        totalClosingCredit += row.closingCredit
+        totalOpeningDebit = addMoney(totalOpeningDebit, toAmountText(row.openingDebit), currency)
+        totalOpeningCredit = addMoney(totalOpeningCredit, toAmountText(row.openingCredit), currency)
+        totalPeriodDebit = addMoney(totalPeriodDebit, toAmountText(row.periodDebit), currency)
+        totalPeriodCredit = addMoney(totalPeriodCredit, toAmountText(row.periodCredit), currency)
+        totalClosingDebit = addMoney(totalClosingDebit, toAmountText(row.closingDebit), currency)
+        totalClosingCredit = addMoney(totalClosingCredit, toAmountText(row.closingCredit), currency)
       }
 
       return NextResponse.json({
         rows,
         totals: {
-          openingDebit: Math.round(totalOpeningDebit * 100) / 100,
-          openingCredit: Math.round(totalOpeningCredit * 100) / 100,
-          periodDebit: Math.round(totalPeriodDebit * 100) / 100,
-          periodCredit: Math.round(totalPeriodCredit * 100) / 100,
-          closingDebit: Math.round(totalClosingDebit * 100) / 100,
-          closingCredit: Math.round(totalClosingCredit * 100) / 100,
+          openingDebit: moneyNumber(totalOpeningDebit, currency),
+          openingCredit: moneyNumber(totalOpeningCredit, currency),
+          periodDebit: moneyNumber(totalPeriodDebit, currency),
+          periodCredit: moneyNumber(totalPeriodCredit, currency),
+          closingDebit: moneyNumber(totalClosingDebit, currency),
+          closingCredit: moneyNumber(totalClosingCredit, currency),
         },
         filters: { fromDate, toDate },
       })

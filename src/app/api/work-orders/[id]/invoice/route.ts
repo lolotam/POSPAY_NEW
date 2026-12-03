@@ -6,7 +6,9 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { auditWorkOrderInvoiceIntegrity } from '@/lib/audit/realtime-hooks'
-import { roundCurrency } from '@/lib/utils/currency'
+import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logError } from '@/lib/ai/error-logger'
@@ -51,6 +53,25 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the paid amounts are checked against it.
+      const paidAmountText = parseMoneyInput(toAmountText(paidAmount ?? 0), currency)
+      if (!paidAmountText.ok) {
+        return NextResponse.json(
+          { error: `Paid amount is not valid for ${currency}: ${paidAmountText.reason}` },
+          { status: 400 },
+        )
+      }
+      const creditAmountText = parseMoneyInput(toAmountText(creditAmount ?? 0), currency)
+      if (!creditAmountText.ok) {
+        return NextResponse.json(
+          { error: `Credit amount is not valid for ${currency}: ${creditAmountText.reason}` },
+          { status: 400 },
+        )
+      }
+
       // Get work order with services and parts (RLS scopes to tenant)
       const workOrder = await db.query.workOrders.findFirst({
         where: eq(workOrders.id, workOrderId),
@@ -228,6 +249,7 @@ export async function POST(
           const currentStock = stockMap.get(item.id) || 0
           const availableStock = currentStock - reserved
           if (availableStock < requiredQty) {
+            // The available stock is a quantity, not money: it keeps two decimals.
             insufficientStockParts.push(`${item.name} (need: ${requiredQty}, available: ${availableStock.toFixed(2)})`)
           }
         }
@@ -269,11 +291,12 @@ export async function POST(
         const invoiceNo = `INV-${String(nextNumber).padStart(6, '0')}`
 
         // Calculate payment amounts
-        const totalAmount = parseFloat(workOrder.total)
-        const cashCardAmount = roundCurrency(paidAmount || 0)
-        const creditUsed = roundCurrency(creditAmount || 0)
-        const totalPaid = roundCurrency(cashCardAmount + creditUsed)
-        const saleStatus = totalPaid >= totalAmount ? 'completed' : totalPaid > 0 ? 'partial' : 'pending'
+        // The amounts are money: the total of the work order and the amounts paid.
+        const totalAmount = moneyText(workOrder.total, currency)
+        const cashCardAmount = paidAmountText.value
+        const creditUsed = creditAmountText.value
+        const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
+        const saleStatus = Number(totalPaid) >= Number(totalAmount) ? 'completed' : Number(totalPaid) > 0 ? 'partial' : 'pending'
 
         const saleResult = await tx.insert(sales).values({
           tenantId: session.user.tenantId,
@@ -282,11 +305,11 @@ export async function POST(
           customerId: workOrder.customerId,
           warehouseId: workOrder.warehouseId,
           costCenterId: workOrder.costCenterId || null,
-          subtotal: workOrder.subtotal,
-          discountAmount: '0',
-          taxAmount: workOrder.taxAmount,
-          total: workOrder.total,
-          paidAmount: String(totalPaid),
+          subtotal: toDbAmount(workOrder.subtotal, currency, { integerDigits: 11 }),
+          discountAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount(workOrder.taxAmount, currency, { integerDigits: 11 }),
+          total: toDbAmount(totalAmount, currency, { integerDigits: 11 }),
+          paidAmount: toDbAmount(totalPaid, currency, { integerDigits: 11 }),
           paymentMethod: (paymentMethod || 'cash') as typeof sales.$inferInsert['paymentMethod'],
           status: saleStatus,
           createdBy: userId,
@@ -302,10 +325,10 @@ export async function POST(
             itemId: null, // Services don't have item IDs
             itemName: `Labor: ${serviceName}`,
             quantity: service.hours,
-            unitPrice: service.rate,
-            discount: '0',
-            tax: '0',
-            total: service.amount,
+            unitPrice: toDbAmount(service.rate, currency, { integerDigits: 11 }),
+            discount: toDbAmount('0', currency, { integerDigits: 11 }),
+            tax: toDbAmount('0', currency, { integerDigits: 11 }),
+            total: toDbAmount(service.amount, currency, { integerDigits: 11 }),
           })
         }
 
@@ -348,10 +371,10 @@ export async function POST(
             itemId: part.itemId,
             itemName: item.name,
             quantity: part.quantity,
-            unitPrice: part.unitPrice,
-            discount: '0',
-            tax: '0',
-            total: part.total,
+            unitPrice: toDbAmount(part.unitPrice, currency, { integerDigits: 11 }),
+            discount: toDbAmount('0', currency, { integerDigits: 11 }),
+            tax: toDbAmount('0', currency, { integerDigits: 11 }),
+            total: toDbAmount(part.total, currency, { integerDigits: 11 }),
             serialNumberIds: pickedSerialIds,
           })
 
@@ -401,11 +424,11 @@ export async function POST(
         }
 
         // Record payment if amount > 0
-        if (cashCardAmount > 0) {
+        if (Number(cashCardAmount) > 0) {
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
-            amount: String(cashCardAmount),
+            amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
             method: (paymentMethod || 'cash') as typeof payments.$inferInsert['method'],
             reference: reference || null,
             receivedBy: userId,
@@ -413,7 +436,7 @@ export async function POST(
         }
 
         // Handle customer credit payment
-        if (creditUsed > 0 && workOrder.customerId) {
+        if (Number(creditUsed) > 0 && workOrder.customerId) {
           const [customer] = await tx
             .select()
             .from(customers)
@@ -424,21 +447,21 @@ export async function POST(
             throw new Error('CUSTOMER_NOT_FOUND')
           }
 
-          const currentBalance = parseFloat(customer.balance || '0')
-          if (currentBalance < creditUsed) {
+          const currentBalance = moneyText(customer.balance || '0', currency)
+          if (Number(currentBalance) < Number(creditUsed)) {
             throw new Error('INSUFFICIENT_CREDIT')
           }
 
-          const newBalance = roundCurrency(currentBalance - creditUsed)
+          const newBalance = subMoney(currentBalance, creditUsed, currency)
           await tx.update(customers)
-            .set({ balance: String(newBalance), updatedAt: new Date() })
+            .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
             .where(eq(customers.id, workOrder.customerId))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
             customerId: workOrder.customerId,
-            amount: String(-creditUsed),
-            balanceAfter: String(newBalance),
+            amount: toDbAmount(subMoney('0', creditUsed, currency), currency, { integerDigits: 11 }),
+            balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
             type: 'use',
             notes: `Payment for invoice ${invoiceNo}`,
             referenceType: 'sale',
@@ -449,7 +472,7 @@ export async function POST(
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
-            amount: String(creditUsed),
+            amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
             method: 'credit',
             reference: `Credit payment`,
             receivedBy: userId,
@@ -457,9 +480,9 @@ export async function POST(
         }
 
         // Handle overpayment to credit
-        if (addOverpaymentToCredit && cashCardAmount > 0 && workOrder.customerId) {
-          const overpayment = roundCurrency(totalPaid - totalAmount)
-          if (overpayment > 0) {
+        if (addOverpaymentToCredit && Number(cashCardAmount) > 0 && workOrder.customerId) {
+          const overpayment = subMoney(totalPaid, totalAmount, currency)
+          if (Number(overpayment) > 0) {
             const [customer] = await tx
               .select()
               .from(customers)
@@ -467,17 +490,17 @@ export async function POST(
               .for('update')
 
             if (customer) {
-              const currentBalance = parseFloat(customer.balance || '0')
-              const newBalance = roundCurrency(currentBalance + overpayment)
+              const currentBalance = moneyText(customer.balance || '0', currency)
+              const newBalance = addMoney(currentBalance, overpayment, currency)
               await tx.update(customers)
-                .set({ balance: String(newBalance), updatedAt: new Date() })
+                .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
                 .where(eq(customers.id, workOrder.customerId))
 
               await tx.insert(customerCreditTransactions).values({
                 tenantId: session.user.tenantId,
                 customerId: workOrder.customerId,
-                amount: String(overpayment),
-                balanceAfter: String(newBalance),
+                amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
+                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
                 type: 'overpayment',
                 notes: `Overpayment from invoice ${invoiceNo}`,
                 referenceType: 'sale',
@@ -509,24 +532,27 @@ export async function POST(
         // If GL fails, the entire transaction (sale, stock, payments) rolls back.
         {
           // Calculate COGS from parts with cost prices
-          let totalCOGS = 0
+          // The cost of goods sold is money: the quantity times the unit cost of every
+          // part, summed exactly at the currency's decimals.
+          const cogsLines: string[] = []
           for (const part of workOrder.parts) {
             if (part.item?.costPrice) {
-              totalCOGS += roundCurrency(parseFloat(part.quantity) * parseFloat(part.item.costPrice))
+              cogsLines.push(mulMoney(part.quantity, moneyText(part.item.costPrice, currency), currency))
             }
           }
+          const totalCOGS = sumMoney(cogsLines, currency)
 
           await postSaleToGL(tx, session.user.tenantId, {
             saleId: newSale.id,
             invoiceNumber: newSale.invoiceNo,
             saleDate: new Date().toISOString().split('T')[0],
-            subtotal: parseFloat(workOrder.subtotal || '0'),
-            tax: parseFloat(workOrder.taxAmount || '0'),
+            subtotal: moneyNumber(workOrder.subtotal || '0', currency),
+            tax: moneyNumber(workOrder.taxAmount || '0', currency),
             discount: 0,
-            total: totalAmount,
-            amountPaid: cashCardAmount,
-            creditAmount: creditUsed,
-            costOfGoodsSold: roundCurrency(totalCOGS),
+            total: moneyNumber(totalAmount, currency),
+            amountPaid: moneyNumber(cashCardAmount, currency),
+            creditAmount: moneyNumber(creditUsed, currency),
+            costOfGoodsSold: moneyNumber(totalCOGS, currency),
             paymentMethod: paymentMethod || 'cash',
             customerId: workOrder.customerId || null,
             costCenterId: workOrder.costCenterId || null,
@@ -537,7 +563,7 @@ export async function POST(
           await postWorkOrderInvoiceWipToGL(tx, session.user.tenantId, {
             workOrderId,
             workOrderNo: workOrder.orderNo,
-            totalPartsCost: roundCurrency(totalCOGS),
+            totalPartsCost: moneyNumber(totalCOGS, currency),
             totalLaborCost: 0, // Labor doesn't have WIP tracking currently
             costCenterId: workOrder.costCenterId || null,
           })
@@ -562,6 +588,11 @@ export async function POST(
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
     logError('api/work-orders/[id]/invoice', error)
+
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     // Handle insufficient stock error from inside transaction
     if (message.startsWith('INSUFFICIENT_STOCK:')) {

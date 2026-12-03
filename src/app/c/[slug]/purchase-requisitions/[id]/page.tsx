@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, use } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,7 +13,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, usePermission } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
-import { formatCurrency } from '@/lib/utils/currency'
 import { CancellationReasonModal } from '@/components/modals'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
 import { AsyncCreatableSelect } from '@/components/ui/async-creatable-select'
@@ -546,7 +547,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                   value={newItemPrice}
                   onChange={e => setNewItemPrice(e.target.value)}
                   min="0"
-                  step="0.01"
+                  step={moneyInputStep(currency)}
                   className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
                 />
               </div>
@@ -598,8 +599,8 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                         </span>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(parseFloat(item.estimatedUnitPrice), currency)}</td>
-                    <td className="px-4 py-3 text-right font-medium">{formatCurrency(parseFloat(item.estimatedTotal), currency)}</td>
+                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
                     <td className="px-4 py-3 text-muted-foreground">{item.preferredSupplierName || '-'}</td>
                   </tr>
                 ))
@@ -609,7 +610,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               <tfoot>
                 <tr className="bg-muted/30">
                   <td colSpan={4} className="px-4 py-3 text-right font-medium text-foreground">Estimated Total</td>
-                  <td className="px-4 py-3 text-right font-bold text-foreground">{formatCurrency(parseFloat(requisition.estimatedTotal), currency)}</td>
+                  <td className="px-4 py-3 text-right font-bold text-foreground">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
                   <td></td>
                 </tr>
               </tfoot>

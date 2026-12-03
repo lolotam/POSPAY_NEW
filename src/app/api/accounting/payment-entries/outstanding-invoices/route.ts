@@ -3,6 +3,9 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { sales, purchases, journalEntries, journalEntryItems, paymentEntryReferences } from '@/lib/db/schema'
 import { eq, and, sql, ne } from 'drizzle-orm'
+import { subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { outstandingInvoicesQuerySchema } from '@/lib/validation/schemas/accounting'
 
@@ -14,6 +17,9 @@ export async function GET(request: NextRequest) {
     const parsed = validateSearchParams(request, outstandingInvoicesQuerySchema)
     if (!parsed.success) return parsed.response
     const { partyType, partyId } = parsed.data
+
+    // The currency of the tenant decides the decimals of every outstanding amount.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
 
     const invoices: Array<{
       referenceType: string
@@ -48,9 +54,9 @@ export async function GET(request: NextRequest) {
           referenceId: sale.id,
           referenceNumber: sale.invoiceNo,
           postingDate: new Date(sale.createdAt).toISOString().split('T')[0],
-          totalAmount: Number(sale.total),
-          paidAmount: Number(sale.paidAmount),
-          outstandingAmount: Math.round((Number(sale.total) - Number(sale.paidAmount)) * 100) / 100,
+          totalAmount: moneyNumber(sale.total, currency),
+          paidAmount: moneyNumber(sale.paidAmount, currency),
+          outstandingAmount: moneyNumber(subMoney(sale.total, sale.paidAmount, currency), currency),
         })
       }
 
@@ -71,16 +77,16 @@ export async function GET(request: NextRequest) {
         ))
 
       for (const ret of salesReturns) {
-        const unrefunded = Math.round((Number(ret.total) - Number(ret.paidAmount)) * 100) / 100
-        if (unrefunded > 0) {
+        const unrefunded = subMoney(ret.total, ret.paidAmount, currency)
+        if (Number(unrefunded) > 0) {
           invoices.push({
             referenceType: 'sale',
             referenceId: ret.id,
             referenceNumber: `${ret.invoiceNo} (Return)`,
             postingDate: new Date(ret.createdAt).toISOString().split('T')[0],
-            totalAmount: -Number(ret.total),
-            paidAmount: -Number(ret.paidAmount),
-            outstandingAmount: -unrefunded,
+            totalAmount: moneyNumber(subMoney('0', ret.total, currency), currency),
+            paidAmount: moneyNumber(subMoney('0', ret.paidAmount, currency), currency),
+            outstandingAmount: moneyNumber(subMoney('0', unrefunded, currency), currency),
           })
         }
       }
@@ -108,9 +114,9 @@ export async function GET(request: NextRequest) {
           referenceId: purchase.id,
           referenceNumber: purchase.purchaseNo,
           postingDate: new Date(purchase.createdAt).toISOString().split('T')[0],
-          totalAmount: Number(purchase.total),
-          paidAmount: Number(purchase.paidAmount),
-          outstandingAmount: Math.round((Number(purchase.total) - Number(purchase.paidAmount)) * 100) / 100,
+          totalAmount: moneyNumber(purchase.total, currency),
+          paidAmount: moneyNumber(purchase.paidAmount, currency),
+          outstandingAmount: moneyNumber(subMoney(purchase.total, purchase.paidAmount, currency), currency),
         })
       }
 
@@ -131,16 +137,16 @@ export async function GET(request: NextRequest) {
         ))
 
       for (const ret of purchaseReturns) {
-        const unrefunded = Math.round((Number(ret.total) - Number(ret.paidAmount)) * 100) / 100
-        if (unrefunded > 0) {
+        const unrefunded = subMoney(ret.total, ret.paidAmount, currency)
+        if (Number(unrefunded) > 0) {
           invoices.push({
             referenceType: 'purchase',
             referenceId: ret.id,
             referenceNumber: `${ret.purchaseNo} (Return)`,
             postingDate: new Date(ret.createdAt).toISOString().split('T')[0],
-            totalAmount: -Number(ret.total),
-            paidAmount: -Number(ret.paidAmount),
-            outstandingAmount: -unrefunded,
+            totalAmount: moneyNumber(subMoney('0', ret.total, currency), currency),
+            paidAmount: moneyNumber(subMoney('0', ret.paidAmount, currency), currency),
+            outstandingAmount: moneyNumber(subMoney('0', unrefunded, currency), currency),
           })
         }
       }
@@ -166,8 +172,8 @@ export async function GET(request: NextRequest) {
       ))
 
     for (const jeItem of jeItems) {
-      const amount = partyType === 'customer' ? Number(jeItem.debit) : Number(jeItem.credit)
-      if (amount <= 0) continue
+      const amount = partyType === 'customer' ? jeItem.debit : jeItem.credit
+      if (Number(amount) <= 0) continue
 
       const [allocated] = await db.select({
         total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
@@ -178,18 +184,18 @@ export async function GET(request: NextRequest) {
           eq(paymentEntryReferences.referenceId, jeItem.id),
         ))
 
-      const allocatedAmount = Number(allocated?.total || 0)
-      const outstanding = Math.round((amount - allocatedAmount) * 100) / 100
+      const allocatedAmount = allocated?.total || '0'
+      const outstanding = subMoney(amount, allocatedAmount, currency)
 
-      if (outstanding > 0) {
+      if (Number(outstanding) > 0) {
         invoices.push({
           referenceType: 'journal_entry',
           referenceId: jeItem.id,
           referenceNumber: jeItem.entryNumber,
           postingDate: jeItem.postingDate,
-          totalAmount: amount,
-          paidAmount: allocatedAmount,
-          outstandingAmount: outstanding,
+          totalAmount: moneyNumber(amount, currency),
+          paidAmount: moneyNumber(allocatedAmount, currency),
+          outstandingAmount: moneyNumber(outstanding, currency),
         })
       }
     }

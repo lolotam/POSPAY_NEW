@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, use } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -17,7 +18,6 @@ import { useRealtimeDocument, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 import { format } from 'date-fns'
 import { CancellationReasonModal } from '@/components/modals'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
@@ -224,20 +224,20 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center p-3 bg-gray-50 dark:bg-gray-900 rounded">
                 <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">Paid Amount</div>
-                <div className="text-lg font-semibold text-gray-900 dark:text-white">{formatCurrency(Number(entry.paidAmount), currency)}</div>
+                <div className="text-lg font-semibold text-gray-900 dark:text-white">{displayMoney(Number(entry.paidAmount), currency, { symbol: true })}</div>
               </div>
               <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded">
                 <div className="text-xs text-green-600 dark:text-green-400 mb-1">Allocated</div>
-                <div className="text-lg font-semibold text-green-700 dark:text-green-300">{formatCurrency(Number(entry.totalAllocatedAmount), currency)}</div>
+                <div className="text-lg font-semibold text-green-700 dark:text-green-300">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true })}</div>
               </div>
               <div className="text-center p-3 bg-amber-50 dark:bg-amber-900/20 rounded">
                 <div className="text-xs text-amber-600 dark:text-amber-400 mb-1">Unallocated</div>
-                <div className="text-lg font-semibold text-amber-700 dark:text-amber-300">{formatCurrency(Number(entry.unallocatedAmount), currency)}</div>
+                <div className="text-lg font-semibold text-amber-700 dark:text-amber-300">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true })}</div>
               </div>
               {Number(entry.writeOffAmount) > 0 && (
                 <div className="text-center p-3 bg-red-50 dark:bg-red-900/20 rounded">
                   <div className="text-xs text-red-600 dark:text-red-400 mb-1">Write-off</div>
-                  <div className="text-lg font-semibold text-red-700 dark:text-red-300">{formatCurrency(Number(entry.writeOffAmount), currency)}</div>
+                  <div className="text-lg font-semibold text-red-700 dark:text-red-300">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true })}</div>
                 </div>
               )}
             </div>
@@ -264,9 +264,9 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
                     <tr key={ref.id}>
                       <td className="px-4 py-2 text-sm capitalize text-gray-600 dark:text-gray-400">{ref.referenceType}</td>
                       <td className="px-4 py-2 text-sm font-medium text-gray-900 dark:text-white">{ref.referenceNumber}</td>
-                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(Number(ref.totalAmount), currency)}</td>
-                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(Number(ref.outstandingAmount), currency)}</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{formatCurrency(Number(ref.allocatedAmount), currency)}</td>
+                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
+                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
+                      <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant, withTenantTransaction } from '@/lib/db'
 import { budgets, budgetItems, fiscalYears, costCenters } from '@/lib/db/schema'
 import { eq, and, ilike, sql, desc } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -95,6 +98,9 @@ export async function POST(request: NextRequest) {
     const tenantId = session!.user.tenantId
 
     return await withTenantTransaction(tenantId, async (tx) => {
+      // The currency of the tenant decides how many decimals an amount may carry.
+      const currency = await getTenantCurrency(tx, tenantId)
+
       // Validate fiscal year if provided
       if (fiscalYearId) {
         const fy = await tx
@@ -139,12 +145,22 @@ export async function POST(request: NextRequest) {
       // Create budget items if provided
       if (items && items.length > 0) {
         for (const item of items) {
+          // The amounts arrive as decimal text; an amount with more decimals than
+          // the currency has is refused instead of being rounded.
+          const monthlyAmount = readMoneyAmount(item.monthlyAmount ?? '0', currency)
+          const annualAmount = readMoneyAmount(item.annualAmount ?? '0', currency)
+          if (monthlyAmount === null || annualAmount === null) {
+            return NextResponse.json({
+              error: 'Each budget item needs amounts with at most the decimals of the currency',
+            }, { status: 400 })
+          }
+
           await tx.insert(budgetItems).values({
             tenantId,
             budgetId: newBudget.id,
             accountId: item.accountId,
-            monthlyAmount: String(item.monthlyAmount ?? 0),
-            annualAmount: String(item.annualAmount ?? 0),
+            monthlyAmount: toDbAmount(monthlyAmount, currency, { integerDigits: 13 }),
+            annualAmount: toDbAmount(annualAmount, currency, { integerDigits: 13 }),
             controlAction: item.controlAction,
           })
         }

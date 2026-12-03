@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react'
 import type { LabelTemplate, LabelItemData, LabelShape } from '@/lib/labels/types'
 import { renderLabelHtml } from '@/lib/labels/label-renderer'
+import { useCurrency } from '@/hooks/useCurrency'
 
 interface LabelPreviewProps {
   template: Pick<LabelTemplate, 'widthMm' | 'heightMm' | 'elements'> & { labelShape?: LabelShape | string; cornerRadius?: number | null }
@@ -14,6 +15,7 @@ interface LabelPreviewProps {
 }
 
 export function LabelPreview({ template, item, currencySymbol, tenantName, codeWord, maxWidth = 300 }: LabelPreviewProps) {
+  const { currency } = useCurrency()
   const [html, setHtml] = useState('')
 
   // Stabilize template reference to prevent infinite re-renders
@@ -30,10 +32,10 @@ export function LabelPreview({ template, item, currencySymbol, tenantName, codeW
 
   useEffect(() => {
     const renderId = ++renderIdRef.current
-    renderLabelHtml(stableTemplate, item || null, currencySymbol, tenantName, codeWord).then(result => {
+    renderLabelHtml(stableTemplate, item || null, currencySymbol, tenantName, codeWord, currency).then(result => {
       if (renderId === renderIdRef.current) setHtml(result)
     })
-  }, [stableTemplate, item, currencySymbol, tenantName, codeWord])
+  }, [stableTemplate, item, currencySymbol, tenantName, codeWord, currency])
 
   const widthMm = Number(template.widthMm)
   const heightMm = Number(template.heightMm)

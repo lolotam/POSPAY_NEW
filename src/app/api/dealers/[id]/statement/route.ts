@@ -8,6 +8,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { dealerStatementSchema } from '@/lib/validation/schemas/dealership'
+import { addMoney, formatMoneyPlain, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // GET dealer statement (all payments with running balance)
 export async function GET(
@@ -31,6 +34,9 @@ export async function GET(
     const { startDate, endDate } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every balance below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Validate dealer exists
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, id),
@@ -65,7 +71,7 @@ export async function GET(
 
       // Calculate running balance
       // If we have a startDate filter, we need the opening balance (sum of all payments before startDate)
-      let openingBalance = 0
+      let openingBalance = '0'
       if (startDate) {
         const [result] = await db
           .select({
@@ -83,24 +89,24 @@ export async function GET(
             eq(dealerPayments.dealerId, id),
             lte(dealerPayments.paymentDate, startDate)
           ))
-        openingBalance = parseFloat(result?.total || '0')
+        openingBalance = moneyText(result?.total || '0', currency)
       }
 
       // Build statement entries with running balance
       let runningBalance = openingBalance
       const entries = paymentsResult.map((payment) => {
-        const amount = parseFloat(payment.amount || '0')
+        const amount = moneyText(payment.amount || '0', currency)
         // inbound: dealer pays company -> balance decreases
         // outbound: company pays dealer -> balance increases
         if (payment.direction === 'inbound') {
-          runningBalance -= amount
+          runningBalance = subMoney(runningBalance, amount, currency)
         } else {
-          runningBalance += amount
+          runningBalance = addMoney(runningBalance, amount, currency)
         }
 
         return {
           ...payment,
-          runningBalance: runningBalance.toFixed(2),
+          runningBalance: formatMoneyPlain(runningBalance, currency),
         }
       })
 
@@ -112,8 +118,8 @@ export async function GET(
           currentBalance: dealer.currentBalance,
           creditLimit: dealer.creditLimit,
         },
-        openingBalance: openingBalance.toFixed(2),
-        closingBalance: runningBalance.toFixed(2),
+        openingBalance: formatMoneyPlain(openingBalance, currency),
+        closingBalance: formatMoneyPlain(runningBalance, currency),
         entries,
         meta: {
           totalEntries: entries.length,

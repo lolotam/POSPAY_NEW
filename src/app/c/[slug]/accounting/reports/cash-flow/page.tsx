@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
 import { DollarSign, Loader2 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -26,18 +28,19 @@ interface CashFlowData {
   closingBalance: number
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
-function formatAmount(amount: number): string {
+function formatAmount(amount: number, currency: string): string {
   if (amount < 0) {
-    return `(${formatCurrency(Math.abs(amount))})`
+    return `(${formatCurrency(Math.abs(amount), currency)})`
   }
-  return formatCurrency(amount)
+  return formatCurrency(amount, currency)
 }
 
 export default function CashFlowPage() {
+  const { currency } = useCurrency()
   const params = useParams()
   const _slug = params.slug as string
 
@@ -180,7 +183,7 @@ export default function CashFlowPage() {
                               ? 'text-gray-900 dark:text-white'
                               : 'text-red-600 dark:text-red-400'
                           }`}>
-                            {formatAmount(item.amount)}
+                            {formatAmount(item.amount, currency)}
                           </td>
                         </tr>
                       ))
@@ -196,7 +199,7 @@ export default function CashFlowPage() {
                           ? 'text-blue-800 dark:text-blue-300'
                           : 'text-red-600 dark:text-red-400'
                       }`}>
-                        {formatAmount(data.operating.total)}
+                        {formatAmount(data.operating.total, currency)}
                       </td>
                     </tr>
                   </tfoot>
@@ -242,7 +245,7 @@ export default function CashFlowPage() {
                               ? 'text-gray-900 dark:text-white'
                               : 'text-red-600 dark:text-red-400'
                           }`}>
-                            {formatAmount(item.amount)}
+                            {formatAmount(item.amount, currency)}
                           </td>
                         </tr>
                       ))
@@ -258,7 +261,7 @@ export default function CashFlowPage() {
                           ? 'text-purple-800 dark:text-purple-300'
                           : 'text-red-600 dark:text-red-400'
                       }`}>
-                        {formatAmount(data.investing.total)}
+                        {formatAmount(data.investing.total, currency)}
                       </td>
                     </tr>
                   </tfoot>
@@ -304,7 +307,7 @@ export default function CashFlowPage() {
                               ? 'text-gray-900 dark:text-white'
                               : 'text-red-600 dark:text-red-400'
                           }`}>
-                            {formatAmount(item.amount)}
+                            {formatAmount(item.amount, currency)}
                           </td>
                         </tr>
                       ))
@@ -320,7 +323,7 @@ export default function CashFlowPage() {
                           ? 'text-amber-800 dark:text-amber-300'
                           : 'text-red-600 dark:text-red-400'
                       }`}>
-                        {formatAmount(data.financing.total)}
+                        {formatAmount(data.financing.total, currency)}
                       </td>
                     </tr>
                   </tfoot>
@@ -347,7 +350,7 @@ export default function CashFlowPage() {
                     ? 'text-green-800 dark:text-green-300'
                     : 'text-red-800 dark:text-red-300'
                 }`}>
-                  {formatAmount(data.netCashFlow)}
+                  {formatAmount(data.netCashFlow, currency)}
                 </span>
               </div>
             </div>
@@ -363,7 +366,7 @@ export default function CashFlowPage() {
                         Opening Cash Balance
                       </td>
                       <td className="px-4 py-3 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white w-48">
-                        {formatCurrency(data.openingBalance)}
+                        {formatCurrency(data.openingBalance, currency)}
                       </td>
                     </tr>
                     <tr className="border-b border-gray-100 dark:border-gray-700">
@@ -375,7 +378,7 @@ export default function CashFlowPage() {
                           ? 'text-green-600 dark:text-green-400'
                           : 'text-red-600 dark:text-red-400'
                       }`}>
-                        {formatAmount(data.netCashFlow)}
+                        {formatAmount(data.netCashFlow, currency)}
                       </td>
                     </tr>
                     <tr className="bg-gray-50 dark:bg-gray-900">
@@ -383,7 +386,7 @@ export default function CashFlowPage() {
                         Closing Cash Balance
                       </td>
                       <td className="px-4 py-3 text-sm font-bold text-right font-mono tabular-nums text-gray-900 dark:text-white w-48">
-                        {formatCurrency(data.closingBalance)}
+                        {formatCurrency(data.closingBalance, currency)}
                       </td>
                     </tr>
                   </tbody>

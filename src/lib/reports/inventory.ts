@@ -3,6 +3,8 @@
 
 import { eq, and, sql, gte, lte, desc, ne } from 'drizzle-orm'
 import { items, warehouseStock, stockMovements, purchases, sales, saleItems, categories, suppliers, journalEntryItems, journalEntries, paymentEntryReferences } from '@/lib/db/schema'
+import { addMoney, compareMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -10,7 +12,8 @@ type DbInstance = any
 export async function getStockBalance(
   db: DbInstance,
   tenantId: string,
-  filters: { categoryId?: string; belowReorder?: boolean }
+  filters: { categoryId?: string; belowReorder?: boolean },
+  currency: string
 ) {
   const conditions = [eq(items.tenantId, tenantId), eq(items.trackStock, true)]
 
@@ -45,11 +48,14 @@ export async function getStockBalance(
       itemName: row.itemName,
       sku: row.sku || '-',
       categoryName: row.categoryName || 'Uncategorized',
+      // Quantities, not money: a stock level keeps its own scale and is never
+      // rounded at the currency's decimals.
       currentStock: Math.round(currentStock * 1000) / 1000,
       minStock: Math.round(minStock * 1000) / 1000,
-      costPrice: Math.round(costPrice * 100) / 100,
-      sellingPrice: Math.round(Number(row.sellingPrice) * 100) / 100,
-      stockValue: Math.round(currentStock * costPrice * 100) / 100,
+      // Money: rounded at the tenant's currency decimals.
+      costPrice: moneyNumber(costPrice, currency),
+      sellingPrice: moneyNumber(row.sellingPrice ?? 0, currency),
+      stockValue: moneyNumber(mulMoney(toAmountText(costPrice), toAmountText(currentStock), currency), currency),
       belowReorder: currentStock <= minStock && minStock > 0,
     }
   })
@@ -117,7 +123,8 @@ export async function getStockMovement(
 export async function getPurchaseSummary(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; groupBy?: 'supplier' | 'month' }
+  filters: { fromDate: string; toDate: string; groupBy?: 'supplier' | 'month' },
+  currency: string
 ) {
   const { fromDate, toDate, groupBy = 'month' } = filters
 
@@ -165,18 +172,18 @@ export async function getPurchaseSummary(
 
   return {
     summary: {
-      totalPurchases: Math.round(Number(totals.totalPurchases) * 100) / 100,
-      totalReturns: Math.round(Number(totals.totalReturns) * 100) / 100,
-      netPurchases: Math.round((Number(totals.totalPurchases) - Number(totals.totalReturns)) * 100) / 100,
+      totalPurchases: moneyNumber(totals.totalPurchases, currency),
+      totalReturns: moneyNumber(totals.totalReturns, currency),
+      netPurchases: moneyNumber(subMoney(totals.totalPurchases, totals.totalReturns, currency), currency),
       orderCount: totals.orderCount,
     },
     groupLabel,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: grouped.map((row: any) => ({
       group: row.group,
-      totalPurchases: Math.round(Number(row.totalPurchases) * 100) / 100,
-      totalReturns: Math.round(Number(row.totalReturns) * 100) / 100,
-      netPurchases: Math.round((Number(row.totalPurchases) - Number(row.totalReturns)) * 100) / 100,
+      totalPurchases: moneyNumber(row.totalPurchases, currency),
+      totalReturns: moneyNumber(row.totalReturns, currency),
+      netPurchases: moneyNumber(subMoney(row.totalPurchases, row.totalReturns, currency), currency),
       orderCount: row.orderCount,
     })),
   }
@@ -185,7 +192,8 @@ export async function getPurchaseSummary(
 export async function getPurchaseBySupplier(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     supplierId: purchases.supplierId,
@@ -210,8 +218,8 @@ export async function getPurchaseBySupplier(
     supplierId: row.supplierId,
     supplierName: row.supplierName,
     orderCount: row.orderCount,
-    totalAmount: Math.round(Number(row.totalAmount) * 100) / 100,
-    outstanding: Math.round(Number(row.outstanding) * 100) / 100,
+    totalAmount: moneyNumber(row.totalAmount, currency),
+    outstanding: moneyNumber(row.outstanding, currency),
     lastPurchaseDate: row.lastPurchaseDate,
   }))
 }
@@ -219,7 +227,8 @@ export async function getPurchaseBySupplier(
 export async function getItemProfitability(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string }
+  filters: { fromDate: string; toDate: string; categoryId?: string },
+  currency: string
 ) {
   const conditions = [
     eq(saleItems.tenantId, tenantId),
@@ -254,29 +263,51 @@ export async function getItemProfitability(
     const sellingPrice = Number(row.sellingPrice) || 0
     const qtySold = Number(row.qtySold)
     const totalRevenue = Number(row.totalRevenue)
-    const totalCost = costPrice * qtySold
-    const totalProfit = totalRevenue - totalCost
-    const marginPercent = totalRevenue > 0 ? (totalProfit / totalRevenue) * 100 : 0
+    // Money: the cost of the sold quantity and the profit on it are exact sums and
+    // differences, rounded once at the tenant's currency decimals.
+    const totalCost = mulMoney(toAmountText(costPrice), toAmountText(qtySold), currency)
+    const totalProfit = subMoney(totalRevenue, totalCost, currency)
+    const totalRevenueMoney = moneyNumber(totalRevenue, currency)
+    const totalCostMoney = moneyNumber(totalCost, currency)
+    const totalProfitMoney = moneyNumber(totalProfit, currency)
+    // A percentage, not money: it keeps two decimals and is never rounded at the
+    // currency's decimals.
+    const marginPercent = totalRevenueMoney > 0 ? (totalProfitMoney / totalRevenueMoney) * 100 : 0
 
     return {
       itemId: row.itemId,
       itemName: row.itemName,
       sku: row.sku || '-',
-      costPrice: Math.round(costPrice * 100) / 100,
-      sellingPrice: Math.round(sellingPrice * 100) / 100,
+      costPrice: moneyNumber(costPrice, currency),
+      sellingPrice: moneyNumber(sellingPrice, currency),
       marginPercent: Math.round(marginPercent * 100) / 100,
+      // A quantity, not money.
       qtySold: Math.round(qtySold * 1000) / 1000,
-      totalRevenue: Math.round(totalRevenue * 100) / 100,
-      totalCost: Math.round(totalCost * 100) / 100,
-      totalProfit: Math.round(totalProfit * 100) / 100,
+      totalRevenue: totalRevenueMoney,
+      totalCost: totalCostMoney,
+      totalProfit: totalProfitMoney,
     }
   })
+}
+
+/**
+ * The aging buckets of one supplier. The amounts are decimal text, so every bucket
+ * sum stays exact and is rounded once, at the tenant's currency decimals.
+ */
+interface AgedPayableBucket {
+  supplierName: string
+  current: string
+  days30: string
+  days60: string
+  days90Plus: string
+  total: string
 }
 
 export async function getAgedPayables(
   db: DbInstance,
   tenantId: string,
-  filters: { asOfDate?: string } = {}
+  filters: { asOfDate?: string },
+  currency: string
 ) {
   const asOf = filters.asOfDate ? new Date(filters.asOfDate) : new Date()
   const asOfStr = asOf.toISOString().slice(0, 10)
@@ -305,40 +336,40 @@ export async function getAgedPayables(
     .orderBy(purchases.createdAt)
 
   // Bucket by age
-  const supplierMap = new Map<string, { supplierName: string; current: number; days30: number; days60: number; days90Plus: number; total: number }>()
+  const supplierMap = new Map<string, AgedPayableBucket>()
+
+  const emptyBucket = (supplierName: string): AgedPayableBucket => ({
+    supplierName,
+    current: '0',
+    days30: '0',
+    days60: '0',
+    days90Plus: '0',
+    total: '0',
+  })
 
   for (const row of data) {
-    const total = Number(row.total) || 0
-    const paid = Number(row.paidAmount) || 0
-    const outstanding = total - paid
-    if (outstanding <= 0) continue
+    const outstanding = subMoney(row.total ?? 0, row.paidAmount ?? 0, currency)
+    if (compareMoney(outstanding, 0, currency) <= 0) continue
 
     const invoiceDate = new Date(row.createdAt)
     const daysDiff = Math.floor((asOf.getTime() - invoiceDate.getTime()) / (1000 * 60 * 60 * 24))
 
     const suppId = row.supplierId || 'unknown'
     if (!supplierMap.has(suppId)) {
-      supplierMap.set(suppId, {
-        supplierName: row.supplierName || 'Unknown',
-        current: 0,
-        days30: 0,
-        days60: 0,
-        days90Plus: 0,
-        total: 0,
-      })
+      supplierMap.set(suppId, emptyBucket(row.supplierName || 'Unknown'))
     }
 
     const entry = supplierMap.get(suppId)!
-    entry.total += outstanding
+    entry.total = addMoney(entry.total, outstanding, currency)
 
     if (daysDiff <= 30) {
-      entry.current += outstanding
+      entry.current = addMoney(entry.current, outstanding, currency)
     } else if (daysDiff <= 60) {
-      entry.days30 += outstanding
+      entry.days30 = addMoney(entry.days30, outstanding, currency)
     } else if (daysDiff <= 90) {
-      entry.days60 += outstanding
+      entry.days60 = addMoney(entry.days60, outstanding, currency)
     } else {
-      entry.days90Plus += outstanding
+      entry.days90Plus = addMoney(entry.days90Plus, outstanding, currency)
     }
   }
 
@@ -362,7 +393,7 @@ export async function getAgedPayables(
 
   for (const je of jePayables) {
     if (!je.partyId) continue
-    const creditAmount = Number(je.credit)
+    const creditAmount = je.credit ?? 0
 
     const [allocated] = await db.select({
       total: sql<string>`COALESCE(SUM(CAST(${paymentEntryReferences.allocatedAmount} AS numeric)), 0)`,
@@ -373,9 +404,9 @@ export async function getAgedPayables(
         eq(paymentEntryReferences.referenceId, je.jeItemId),
       ))
 
-    const allocatedAmount = Number(allocated?.total || 0)
-    const outstanding = creditAmount - allocatedAmount
-    if (outstanding <= 0) continue
+    const allocatedAmount = allocated?.total ?? 0
+    const outstanding = subMoney(creditAmount, allocatedAmount, currency)
+    if (compareMoney(outstanding, 0, currency) <= 0) continue
 
     const jeDate = new Date(je.postingDate)
     const daysDiff = Math.floor((asOf.getTime() - jeDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -384,38 +415,33 @@ export async function getAgedPayables(
     if (!supplierMap.has(suppId)) {
       // Fetch supplier name
       const [sup] = await db.select({ name: suppliers.name }).from(suppliers).where(eq(suppliers.id, suppId))
-      supplierMap.set(suppId, {
-        supplierName: sup?.name || 'Unknown',
-        current: 0,
-        days30: 0,
-        days60: 0,
-        days90Plus: 0,
-        total: 0,
-      })
+      supplierMap.set(suppId, emptyBucket(sup?.name || 'Unknown'))
     }
 
     const entry = supplierMap.get(suppId)!
-    entry.total += outstanding
+    entry.total = addMoney(entry.total, outstanding, currency)
 
     if (daysDiff <= 30) {
-      entry.current += outstanding
+      entry.current = addMoney(entry.current, outstanding, currency)
     } else if (daysDiff <= 60) {
-      entry.days30 += outstanding
+      entry.days30 = addMoney(entry.days30, outstanding, currency)
     } else if (daysDiff <= 90) {
-      entry.days60 += outstanding
+      entry.days60 = addMoney(entry.days60, outstanding, currency)
     } else {
-      entry.days90Plus += outstanding
+      entry.days90Plus = addMoney(entry.days90Plus, outstanding, currency)
     }
   }
 
-  const results = Array.from(supplierMap.entries()).map(([supplierId, data]) => ({
+  const buckets = Array.from(supplierMap.entries())
+
+  const results = buckets.map(([supplierId, data]) => ({
     supplierId,
     supplierName: data.supplierName,
-    current: Math.round(data.current * 100) / 100,
-    days30: Math.round(data.days30 * 100) / 100,
-    days60: Math.round(data.days60 * 100) / 100,
-    days90Plus: Math.round(data.days90Plus * 100) / 100,
-    total: Math.round(data.total * 100) / 100,
+    current: moneyNumber(data.current, currency),
+    days30: moneyNumber(data.days30, currency),
+    days60: moneyNumber(data.days60, currency),
+    days90Plus: moneyNumber(data.days90Plus, currency),
+    total: moneyNumber(data.total, currency),
   }))
 
   // Sort by total descending
@@ -423,11 +449,11 @@ export async function getAgedPayables(
 
   // Calculate summary
   const summary = {
-    current: results.reduce((s, r) => s + r.current, 0),
-    days30: results.reduce((s, r) => s + r.days30, 0),
-    days60: results.reduce((s, r) => s + r.days60, 0),
-    days90Plus: results.reduce((s, r) => s + r.days90Plus, 0),
-    total: results.reduce((s, r) => s + r.total, 0),
+    current: moneyNumber(sumMoney(buckets.map(([, b]) => b.current), currency), currency),
+    days30: moneyNumber(sumMoney(buckets.map(([, b]) => b.days30), currency), currency),
+    days60: moneyNumber(sumMoney(buckets.map(([, b]) => b.days60), currency), currency),
+    days90Plus: moneyNumber(sumMoney(buckets.map(([, b]) => b.days90Plus), currency), currency),
+    total: moneyNumber(sumMoney(buckets.map(([, b]) => b.total), currency), currency),
     supplierCount: results.length,
   }
 
@@ -437,7 +463,8 @@ export async function getAgedPayables(
 export async function getReorderSuggestions(
   db: DbInstance,
   tenantId: string,
-  filters: { warehouseId?: string; supplierId?: string } = {}
+  filters: { warehouseId?: string; supplierId?: string },
+  currency: string
 ) {
   const conditions = [
     eq(warehouseStock.tenantId, tenantId),
@@ -494,30 +521,32 @@ export async function getReorderSuggestions(
       supplierId: row.supplierId,
       supplierName: row.supplierName || 'No Supplier',
       warehouseId: row.warehouseId,
+      // Quantities, not money: a stock level keeps its own scale.
       currentStock: Math.round(currentStock * 1000) / 1000,
       minStock: Math.round(minStock * 1000) / 1000,
       suggestedQty: Math.round(suggestedQty * 1000) / 1000,
-      estimatedCost: Math.round(suggestedQty * costPrice * 100) / 100,
+      // Money: the estimated cost of the suggested quantity.
+      estimatedCost: moneyNumber(mulMoney(toAmountText(costPrice), toAmountText(suggestedQty), currency), currency),
       leadTimeDays: row.leadTimeDays,
     }
   })
 
   // Group by supplier
-  const supplierGroups = new Map<string, { supplierName: string; items: typeof results; totalCost: number }>()
+  const supplierGroups = new Map<string, { supplierName: string; items: typeof results; totalCost: string }>()
   for (const item of results) {
     const key = item.supplierId || 'no-supplier'
     if (!supplierGroups.has(key)) {
-      supplierGroups.set(key, { supplierName: item.supplierName, items: [], totalCost: 0 })
+      supplierGroups.set(key, { supplierName: item.supplierName, items: [], totalCost: '0' })
     }
     const group = supplierGroups.get(key)!
     group.items.push(item)
-    group.totalCost += item.estimatedCost
+    group.totalCost = addMoney(group.totalCost, toAmountText(item.estimatedCost), currency)
   }
 
   const summary = {
     totalItemsBelowReorder: results.length,
     suppliersAffected: supplierGroups.size,
-    estimatedReorderValue: Math.round(results.reduce((s, r) => s + r.estimatedCost, 0) * 100) / 100,
+    estimatedReorderValue: moneyNumber(sumMoney(results.map((r) => toAmountText(r.estimatedCost)), currency), currency),
   }
 
   return {
@@ -526,7 +555,7 @@ export async function getReorderSuggestions(
       supplierId: id,
       supplierName: g.supplierName,
       items: g.items,
-      totalCost: Math.round(g.totalCost * 100) / 100,
+      totalCost: moneyNumber(g.totalCost, currency),
     })),
     summary,
   }

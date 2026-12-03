@@ -7,6 +7,8 @@ import { and, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
+import { addMoney, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET daily summary - aggregate all shifts for a given date
 export async function GET(request: NextRequest) {
@@ -28,6 +30,7 @@ export async function GET(request: NextRequest) {
     const dayEnd = new Date(dateStr + 'T23:59:59.999')
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       // Get all closing entries for the date
       const closingEntries = await db.query.posClosingEntries.findMany({
         where: and(
@@ -76,8 +79,7 @@ export async function GET(request: NextRequest) {
           const opening = parseFloat(rec.openingAmount)
           const expected = parseFloat(rec.expectedAmount)
           const actual = parseFloat(rec.actualAmount)
-          // Fix #12: Round variance to avoid floating-point drift
-          const variance = Math.round((actual - expected) * 100) / 100
+          const variance = Number(subMoney(rec.actualAmount, rec.expectedAmount, currency))
 
           if (!paymentMethodTotals[rec.paymentMethod]) {
             paymentMethodTotals[rec.paymentMethod] = {
@@ -87,10 +89,18 @@ export async function GET(request: NextRequest) {
               variance: 0,
             }
           }
-          paymentMethodTotals[rec.paymentMethod].openingAmount += opening
-          paymentMethodTotals[rec.paymentMethod].expectedAmount += expected
-          paymentMethodTotals[rec.paymentMethod].actualAmount += actual
-          paymentMethodTotals[rec.paymentMethod].variance += variance
+          paymentMethodTotals[rec.paymentMethod].openingAmount = Number(
+            addMoney(paymentMethodTotals[rec.paymentMethod].openingAmount, rec.openingAmount, currency),
+          )
+          paymentMethodTotals[rec.paymentMethod].expectedAmount = Number(
+            addMoney(paymentMethodTotals[rec.paymentMethod].expectedAmount, rec.expectedAmount, currency),
+          )
+          paymentMethodTotals[rec.paymentMethod].actualAmount = Number(
+            addMoney(paymentMethodTotals[rec.paymentMethod].actualAmount, rec.actualAmount, currency),
+          )
+          paymentMethodTotals[rec.paymentMethod].variance = Number(
+            addMoney(paymentMethodTotals[rec.paymentMethod].variance, variance, currency),
+          )
 
           return {
             paymentMethod: rec.paymentMethod,

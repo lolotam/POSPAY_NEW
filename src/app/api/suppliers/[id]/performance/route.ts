@@ -6,6 +6,9 @@ import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { validateSearchParams, validateParams } from '@/lib/validation/helpers'
 import { supplierPerformanceSchema } from '@/lib/validation/schemas/suppliers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { formatMoneyPlain, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // GET - Supplier performance metrics
 export async function GET(
@@ -22,6 +25,9 @@ export async function GET(
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
+
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
 
     // Verify supplier exists
     const [supplier] = await db.select({ id: suppliers.id, name: suppliers.name })
@@ -80,14 +86,24 @@ export async function GET(
         supplier: { id: supplier.id, name: supplier.name },
         metrics: {
           totalOrders: Number(poStats.totalOrders),
-          totalOrderValue: poStats.totalValue,
+          totalOrderValue: formatMoneyPlain(poStats.totalValue, currency),
           confirmedOrders: Number(poStats.confirmedOrders),
           cancelledOrders: Number(poStats.cancelledOrders),
           totalInvoices: Number(purchaseStats.totalInvoices),
-          totalPurchased: purchaseStats.totalPurchased,
-          totalPaid: purchaseStats.totalPaid,
-          outstandingBalance: (parseFloat(purchaseStats.totalPurchased) - parseFloat(purchaseStats.totalPaid)).toFixed(2),
+          totalPurchased: formatMoneyPlain(purchaseStats.totalPurchased, currency),
+          totalPaid: formatMoneyPlain(purchaseStats.totalPaid, currency),
+          // The outstanding balance is money: the purchased total minus the paid total.
+          outstandingBalance: formatMoneyPlain(
+            subMoney(
+              moneyText(purchaseStats.totalPurchased, currency),
+              moneyText(purchaseStats.totalPaid, currency),
+              currency,
+            ),
+            currency,
+          ),
+          // The fulfilment rate is a percentage, not money: it keeps two decimals.
           fulfillmentRate: Math.round(fulfillmentRate * 100) / 100,
+          // The lead time is a number of days, not money: it keeps one decimal.
           avgLeadTimeDays: Math.round(parseFloat(purchaseStats.avgLeadTime) * 10) / 10,
         },
       },

@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight as ChevronRightIcon, ChevronDown, Truck, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -55,17 +56,17 @@ interface APData {
   totals: AgingTotals
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
-function formatNetAmount(amount: number): string {
-  if (amount < 0) return `(${formatCurrency(Math.abs(amount))})`
-  return formatCurrency(amount)
+function formatNetAmount(amount: number, currency: string): string {
+  if (amount < 0) return `(${formatCurrency(Math.abs(amount), currency)})`
+  return formatCurrency(amount, currency)
 }
 
 export default function AccountsPayablePage() {
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [asOfDate, setAsOfDate] = useState('')
   const [data, setData] = useState<APData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -241,19 +242,19 @@ export default function AccountsPayablePage() {
                           )}
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.current < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                          {row.current !== 0 ? formatNetAmount(row.current) : '-'}
+                          {row.current !== 0 ? formatNetAmount(row.current, currency) : '-'}
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.days31to60 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                          {row.days31to60 !== 0 ? formatNetAmount(row.days31to60) : '-'}
+                          {row.days31to60 !== 0 ? formatNetAmount(row.days31to60, currency) : '-'}
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.days61to90 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                          {row.days61to90 !== 0 ? formatNetAmount(row.days61to90) : '-'}
+                          {row.days61to90 !== 0 ? formatNetAmount(row.days61to90, currency) : '-'}
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.over90 < 0 ? 'text-green-600 dark:text-green-400' : row.over90 > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                          {row.over90 !== 0 ? formatNetAmount(row.over90) : '-'}
+                          {row.over90 !== 0 ? formatNetAmount(row.over90, currency) : '-'}
                         </td>
                         <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.total < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                          {formatNetAmount(row.total)}
+                          {formatNetAmount(row.total, currency)}
                         </td>
                       </tr>
                       {isExpanded && (
@@ -293,9 +294,9 @@ export default function AccountsPayablePage() {
                                           {inv.agingBucket === 'current' ? '0-30' : inv.agingBucket === 'over90' ? '90+' : inv.agingBucket}
                                         </span>
                                       </td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.total)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.paidAmount)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-gray-900 dark:text-white">{formatCurrency(inv.outstanding)}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.total, currency)}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.paidAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-gray-900 dark:text-white">{formatCurrency(inv.outstanding, currency)}</td>
                                       <td className="py-1.5 px-3 text-gray-700 dark:text-gray-300 capitalize">{inv.status || '-'}</td>
                                     </tr>
                                   ))}
@@ -324,9 +325,9 @@ export default function AccountsPayablePage() {
                                           {pmt.agingBucket === 'current' ? '0-30' : pmt.agingBucket === 'over90' ? '90+' : pmt.agingBucket}
                                         </span>
                                       </td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.totalAmount)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.allocatedAmount)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-green-700 dark:text-green-400">({formatCurrency(pmt.unallocated)})</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.totalAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.allocatedAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-green-700 dark:text-green-400">({formatCurrency(pmt.unallocated, currency)})</td>
                                       <td className="py-1.5 px-3 text-green-600 dark:text-green-400 text-[10px]">Unallocated</td>
                                     </tr>
                                   ))}
@@ -349,19 +350,19 @@ export default function AccountsPayablePage() {
                     Net Totals
                   </td>
                   <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.current < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatNetAmount(data.totals.current)}
+                    {formatNetAmount(data.totals.current, currency)}
                   </td>
                   <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.days31to60 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatNetAmount(data.totals.days31to60)}
+                    {formatNetAmount(data.totals.days31to60, currency)}
                   </td>
                   <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.days61to90 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatNetAmount(data.totals.days61to90)}
+                    {formatNetAmount(data.totals.days61to90, currency)}
                   </td>
                   <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.over90 < 0 ? 'text-green-600 dark:text-green-400' : data.totals.over90 > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatNetAmount(data.totals.over90)}
+                    {formatNetAmount(data.totals.over90, currency)}
                   </td>
                   <td className={`px-4 py-3 text-sm font-bold text-right font-mono tabular-nums ${data.totals.total < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
-                    {formatNetAmount(data.totals.total)}
+                    {formatNetAmount(data.totals.total, currency)}
                   </td>
                 </tr>
               </tfoot>

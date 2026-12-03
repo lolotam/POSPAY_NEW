@@ -3,6 +3,9 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { bankAccounts, bankTransactions, glEntries, paymentEntries, journalEntries } from '@/lib/db/schema'
 import { eq, and, sql, notInArray, gte, lte, or, ilike } from 'drizzle-orm'
+import { subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber } from '@/lib/utils/money-values'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams, validateSearchParams } from '@/lib/validation/helpers'
 import { matchCandidatesQuerySchema } from '@/lib/validation/schemas/accounting'
@@ -29,6 +32,9 @@ export async function GET(
     const tenantId = session.user.tenantId
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides the decimals of every amount.
+      const currency = await getTenantCurrency(db, tenantId)
+
       // Get bank account and its linked COA account
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
@@ -127,10 +133,13 @@ export async function GET(
       // Enrich with party names from payment entries or journal entries
       const enriched = await Promise.all(
         candidates.map(async (c) => {
-          const debit = Number(c.totalDebit)
-          const credit = Number(c.totalCredit)
-          const amount = Math.abs(debit - credit)
-          const direction = debit > credit ? 'debit' : 'credit'
+          const debit = c.totalDebit
+          const credit = c.totalCredit
+          // The voucher amount is money: the difference is exact, at the currency's
+          // decimals.
+          const net = subMoney(debit, credit, currency)
+          const amount = moneyNumber(net.startsWith('-') ? net.slice(1) : net, currency)
+          const direction = Number(net) > 0 ? 'debit' : 'credit'
 
           let partyName: string | null = null
           let referenceNo: string | null = null

@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney } from '@/lib/utils/money-values'
 import {
   Plus,
   Loader2,
@@ -39,6 +42,7 @@ const initialForm = {
 }
 
 export default function DunningTypesPage() {
+  const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(initialForm)
@@ -192,7 +196,7 @@ export default function DunningTypesPage() {
                     Day {dt.startDay} - {dt.endDay}
                   </td>
                   <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
-                    {Number(dt.dunningFee).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {displayMoney(dt.dunningFee, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
                     {Number(dt.interestRate).toFixed(2)}%
@@ -282,7 +286,7 @@ export default function DunningTypesPage() {
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dunning Fee</label>
                   <input
                     type="number"
-                    step="0.01"
+                    step={moneyInputStep(currency)}
                     min="0"
                     value={form.dunningFee}
                     onChange={(e) => setForm({ ...form, dunningFee: e.target.value })}

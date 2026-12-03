@@ -5,6 +5,9 @@ import { withTenant } from '@/lib/db'
 import { sales, saleItems, items, categories } from '@/lib/db/schema'
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, toAmountText } from '@/lib/utils/money-values'
+import { subMoney, sumMoney } from '@/lib/money'
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,6 +32,8 @@ export async function GET(request: NextRequest) {
     }
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Sale items joined with items to get cost price, grouped by item
       const data = await db.select({
         itemId: saleItems.itemId,
@@ -52,39 +57,47 @@ export async function GET(request: NextRequest) {
         .groupBy(saleItems.itemId, saleItems.itemName, categories.name)
         .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
 
-      let totalRevenue = 0
-      let totalCost = 0
+      // Money: the revenue and the cost of goods are rounded at the tenant's currency
+      // decimals, and the totals are exact sums.
+      const revenues: string[] = []
+      const costs: string[] = []
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const menuItems = data.map((row: any) => {
-        const revenue = Number(row.revenue)
-        const costOfGoods = Number(row.costOfGoods)
-        const grossProfit = revenue - costOfGoods
+        const revenue = moneyNumber(row.revenue, currency)
+        const costOfGoods = moneyNumber(row.costOfGoods, currency)
+        const grossProfit = moneyNumber(subMoney(revenue, costOfGoods, currency), currency)
+        // A percentage, not money: it keeps two decimals and is never rounded at the
+        // currency's decimals.
         const foodCostPct = revenue > 0 ? (costOfGoods / revenue) * 100 : 0
 
-        totalRevenue += revenue
-        totalCost += costOfGoods
+        revenues.push(toAmountText(revenue))
+        costs.push(toAmountText(costOfGoods))
 
         return {
           itemId: row.itemId,
           itemName: row.itemName,
           categoryName: row.categoryName,
+          // A quantity, not money.
           totalSold: Math.round(Number(row.totalSold) * 1000) / 1000,
-          revenue: Math.round(revenue * 100) / 100,
-          costOfGoods: Math.round(costOfGoods * 100) / 100,
+          revenue,
+          costOfGoods,
           foodCostPct: Math.round(foodCostPct * 100) / 100,
-          grossProfit: Math.round(grossProfit * 100) / 100,
+          grossProfit,
         }
       })
 
+      const totalRevenue = moneyNumber(sumMoney(revenues, currency), currency)
+      const totalCost = moneyNumber(sumMoney(costs, currency), currency)
+      // A percentage, not money.
       const overallFoodCostPct = totalRevenue > 0 ? (totalCost / totalRevenue) * 100 : 0
 
       return NextResponse.json({
         summary: {
           overallFoodCostPct: Math.round(overallFoodCostPct * 100) / 100,
-          totalRevenue: Math.round(totalRevenue * 100) / 100,
-          totalCost: Math.round(totalCost * 100) / 100,
-          totalProfit: Math.round((totalRevenue - totalCost) * 100) / 100,
+          totalRevenue,
+          totalCost,
+          totalProfit: moneyNumber(subMoney(totalRevenue, totalCost, currency), currency),
           itemCount: menuItems.length,
         },
         data: menuItems,

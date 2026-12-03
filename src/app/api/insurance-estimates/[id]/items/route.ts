@@ -4,7 +4,10 @@ import { insuranceEstimates, insuranceEstimateItems, workOrders, workOrderParts,
 import { eq, and, sql, max } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText, toAmountText } from '@/lib/utils/money-values'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -139,6 +142,9 @@ async function getAvailableStock(db: TenantDb, itemId: string, warehouseId: stri
 
 // Helper function to recalculate estimate totals using tax template system
 async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenantId: string) {
+  // The currency of the tenant decides the number of decimals of every amount below.
+  const currency = await getTenantCurrency(db, tenantId)
+
   // Fetch all items for this estimate
   const allItems = await db.query.insuranceEstimateItems.findMany({
     where: eq(insuranceEstimateItems.estimateId, estimateId),
@@ -147,7 +153,7 @@ async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenan
   // Build line items for original amounts (all items)
   const originalLineItems = allItems.map(item => ({
     itemId: item.itemId,
-    lineTotal: parseFloat(item.originalAmount),
+    lineTotal: moneyText(item.originalAmount, currency),
   }))
 
   // Build line items for approved amounts (only approved/price_adjusted items)
@@ -155,7 +161,7 @@ async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenan
     .filter(item => ['approved', 'price_adjusted'].includes(item.status))
     .map(item => ({
       itemId: item.itemId,
-      lineTotal: parseFloat(item.approvedAmount || item.originalAmount),
+      lineTotal: moneyText(item.approvedAmount || item.originalAmount, currency),
     }))
 
   // Calculate tax using templates for both original and approved amounts
@@ -164,13 +170,15 @@ async function recalculateEstimateTotals(db: TenantDb, estimateId: string, tenan
 
   await db.update(insuranceEstimates)
     .set({
-      originalSubtotal: String(originalTax.subtotal),
-      originalTaxAmount: String(originalTax.totalTax),
-      originalTotal: String(originalTax.total),
-      taxBreakdown: originalTax.taxBreakdown,
-      approvedSubtotal: String(approvedTax.subtotal),
-      approvedTaxAmount: String(approvedTax.totalTax),
-      approvedTotal: String(approvedTax.total),
+      originalSubtotal: toDbAmount(originalTax.subtotal, currency, { integerDigits: 11 }),
+      originalTaxAmount: toDbAmount(originalTax.totalTax, currency, { integerDigits: 11 }),
+      originalTotal: toDbAmount(originalTax.total, currency, { integerDigits: 11 }),
+      // The tax breakdown is stored as decimal text, so a reader gets the same amount
+      // back whatever wrote it.
+      taxBreakdown: toTaxBreakdownJson(originalTax.taxBreakdown),
+      approvedSubtotal: toDbAmount(approvedTax.subtotal, currency, { integerDigits: 11 }),
+      approvedTaxAmount: toDbAmount(approvedTax.totalTax, currency, { integerDigits: 11 }),
+      approvedTotal: toDbAmount(approvedTax.total, currency, { integerDigits: 11 }),
       updatedAt: new Date(),
     })
     .where(eq(insuranceEstimates.id, estimateId))
@@ -193,33 +201,35 @@ export async function POST(
   }
 
   // Pre-validate amounts
-  let amount: number
+  // The money amount itself is computed once the currency of the tenant is known.
+  let parsedHours: number | null = null
+  let parsedRate: number | null = null
+  let parsedQuantity: number | null = null
+  let parsedUnitPrice: number | null = null
   if (itemType === 'service') {
     if (!hours || !rate) {
       return NextResponse.json({ error: 'Hours and rate are required for services' }, { status: 400 })
     }
-    const parsedHours = parseFloat(hours)
-    const parsedRate = parseFloat(rate)
+    parsedHours = parseFloat(hours)
+    parsedRate = parseFloat(rate)
     if (isNaN(parsedHours) || parsedHours <= 0) {
       return NextResponse.json({ error: 'Hours must be a positive number' }, { status: 400 })
     }
     if (isNaN(parsedRate) || parsedRate < 0) {
       return NextResponse.json({ error: 'Rate must be a non-negative number' }, { status: 400 })
     }
-    amount = roundCurrency(parsedHours * parsedRate)
   } else {
     if (!quantity || !unitPrice) {
       return NextResponse.json({ error: 'Quantity and unit price are required for parts' }, { status: 400 })
     }
-    const parsedQuantity = parseFloat(quantity)
-    const parsedUnitPrice = parseFloat(unitPrice)
+    parsedQuantity = parseFloat(quantity)
+    parsedUnitPrice = parseFloat(unitPrice)
     if (isNaN(parsedQuantity) || parsedQuantity <= 0) {
       return NextResponse.json({ error: 'Quantity must be a positive number' }, { status: 400 })
     }
     if (isNaN(parsedUnitPrice) || parsedUnitPrice < 0) {
       return NextResponse.json({ error: 'Unit price must be a non-negative number' }, { status: 400 })
     }
-    amount = roundCurrency(parsedQuantity * parsedUnitPrice)
   }
 
   const result = await withAuthTenant(async (session, db) => {
@@ -228,6 +238,42 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
+    // The currency is known now, so the price of the line is checked against it.
+    const priceInput = itemType === 'service' ? parsedRate : parsedUnitPrice
+    if (priceInput !== null) {
+      const parsed = parseMoneyInput(toAmountText(priceInput), currency)
+      if (!parsed.ok) {
+        return { error: NextResponse.json(
+          { error: `Price is not valid for ${currency}: ${parsed.reason}` },
+          { status: 400 },
+        ) }
+      }
+    }
+
+    // The amount of the line is money: the hours or the quantity times the price,
+    // rounded once at the currency's decimals.
+    const amount = itemType === 'service'
+      ? mulMoney(parsedHours ?? 0, parsedRate ?? 0, currency)
+      : mulMoney(parsedQuantity ?? 0, parsedUnitPrice ?? 0, currency)
+
+    // The money the line is stored in, or the reason the amount does not fit the column.
+    let amountStored: string
+    let rateStored: string | null
+    let unitPriceStored: string | null
+    try {
+      amountStored = toDbAmount(amount, currency, { integerDigits: 11 })
+      rateStored = rate ? toDbAmount(parsedRate ?? 0, currency, { integerDigits: 11 }) : null
+      unitPriceStored = unitPrice ? toDbAmount(parsedUnitPrice ?? 0, currency, { integerDigits: 11 }) : null
+    } catch (error) {
+      if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+        return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+      }
+      throw error
+    }
 
     const estimate = await db.query.insuranceEstimates.findFirst({
       where: eq(insuranceEstimates.id, estimateId),
@@ -286,12 +332,12 @@ export async function POST(
       serviceTypeId: serviceTypeId || null,
       description: description || null,
       hours: hours ? String(hours) : null,
-      rate: rate ? String(rate) : null,
+      rate: rateStored,
       itemId: itemId || null,
       partName: partName || null,
       quantity: quantity ? String(quantity) : null,
-      unitPrice: unitPrice ? String(unitPrice) : null,
-      originalAmount: String(amount),
+      unitPrice: unitPriceStored,
+      originalAmount: amountStored,
       status: 'pending',
       sortOrder: nextSortOrder,
     }).returning()
@@ -369,6 +415,21 @@ export async function PUT(
     const permError = requirePermission(session, 'manageInsuranceEstimates')
     if (permError) return { error: permError }
 
+    // The currency of the tenant decides the number of decimals of every amount below.
+    const currency = await getTenantCurrency(db, session.user.tenantId)
+
+    // The currency is known now, so the prices of the line are checked against it.
+    for (const [label, value] of [['Rate', rate], ['Unit price', unitPrice], ['Approved amount', approvedAmount]] as const) {
+      if (value === undefined || value === null || value === '') continue
+      const parsed = parseMoneyInput(toAmountText(value), currency)
+      if (!parsed.ok) {
+        return { error: NextResponse.json(
+          { error: `${label} is not valid for ${currency}: ${parsed.reason}` },
+          { status: 400 },
+        ) }
+      }
+    }
+
     const estimate = await db.query.insuranceEstimates.findFirst({
       where: eq(insuranceEstimates.id, estimateId),
     })
@@ -412,10 +473,47 @@ export async function PUT(
 
     const updateData: Record<string, unknown> = {}
 
+    // The money of the line, or the reason the amount does not fit the column.
+    // The amount of the line is money: the hours or the quantity times the price,
+    // rounded once at the currency's decimals.
+    let rateStored: string | null = null
+    let unitPriceStored: string | null = null
+    let originalAmountStored: string | null = null
+    let approvedAmountStored: string | null = null
+    try {
+      if (rate !== undefined) rateStored = rate ? toDbAmount(rate, currency, { integerDigits: 11 }) : null
+      if (unitPrice !== undefined) unitPriceStored = unitPrice ? toDbAmount(unitPrice, currency, { integerDigits: 11 }) : null
+
+      if (currentItem.itemType === 'service' && (hours !== undefined || rate !== undefined)) {
+        const newHours = hours !== undefined ? parseFloat(hours) : parseFloat(currentItem.hours || '0')
+        const newRate = rate !== undefined ? parseFloat(rate) : parseFloat(currentItem.rate || '0')
+        originalAmountStored = toDbAmount(
+          mulMoney(newHours, newRate, currency),
+          currency,
+          { integerDigits: 11 },
+        )
+      }
+      if (currentItem.itemType === 'part' && (quantity !== undefined || unitPrice !== undefined)) {
+        const newQuantity = quantity !== undefined ? parseFloat(quantity) : parseFloat(currentItem.quantity || '0')
+        const newUnitPrice = unitPrice !== undefined ? parseFloat(unitPrice) : parseFloat(currentItem.unitPrice || '0')
+        originalAmountStored = toDbAmount(
+          mulMoney(newQuantity, newUnitPrice, currency),
+          currency,
+          { integerDigits: 11 },
+        )
+      }
+      if (approvedAmount !== undefined) approvedAmountStored = approvedAmount ? toDbAmount(approvedAmount, currency, { integerDigits: 11 }) : null
+    } catch (error) {
+      if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+        return { error: NextResponse.json({ error: error.message }, { status: 400 }) }
+      }
+      throw error
+    }
+
     if (['draft', 'rejected', 'partially_approved'].includes(estimate.status)) {
       if (description !== undefined) updateData.description = description || null
       if (hours !== undefined) updateData.hours = hours ? String(hours) : null
-      if (rate !== undefined) updateData.rate = rate ? String(rate) : null
+      if (rate !== undefined) updateData.rate = rateStored
       if (partName !== undefined) updateData.partName = partName || null
 
       // Stock validation for quantity changes
@@ -439,19 +537,10 @@ export async function PUT(
       }
 
       if (quantity !== undefined) updateData.quantity = quantity ? String(quantity) : null
-      if (unitPrice !== undefined) updateData.unitPrice = unitPrice ? String(unitPrice) : null
+      if (unitPrice !== undefined) updateData.unitPrice = unitPriceStored
 
-      // Recalculate amounts
-      if (currentItem.itemType === 'service' && (hours !== undefined || rate !== undefined)) {
-        const newHours = hours !== undefined ? parseFloat(hours) : parseFloat(currentItem.hours || '0')
-        const newRate = rate !== undefined ? parseFloat(rate) : parseFloat(currentItem.rate || '0')
-        updateData.originalAmount = String(newHours * newRate)
-      }
-      if (currentItem.itemType === 'part' && (quantity !== undefined || unitPrice !== undefined)) {
-        const newQuantity = quantity !== undefined ? parseFloat(quantity) : parseFloat(currentItem.quantity || '0')
-        const newUnitPrice = unitPrice !== undefined ? parseFloat(unitPrice) : parseFloat(currentItem.unitPrice || '0')
-        updateData.originalAmount = String(newQuantity * newUnitPrice)
-      }
+      // The recalculated amount of the line.
+      if (originalAmountStored !== null) updateData.originalAmount = originalAmountStored
     }
 
     // Approval fields
@@ -470,7 +559,7 @@ export async function PUT(
           updateData.approvedAmount = currentItem.originalAmount
         }
       }
-      if (approvedAmount !== undefined) updateData.approvedAmount = approvedAmount ? String(approvedAmount) : null
+      if (approvedAmount !== undefined) updateData.approvedAmount = approvedAmountStored
       if (rejectionReason !== undefined) updateData.rejectionReason = rejectionReason || null
       if (assessorNotes !== undefined) updateData.assessorNotes = assessorNotes || null
     } else if (status !== undefined || approvedAmount !== undefined) {

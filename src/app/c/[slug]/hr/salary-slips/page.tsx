@@ -6,6 +6,7 @@ import { Pagination } from '@/components/ui/pagination'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { displayMoney } from '@/lib/utils/money-values'
 import { FileText, Loader2, Search, Eye } from 'lucide-react'
 import Link from 'next/link'
 
@@ -31,12 +32,12 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800',
 }
 
-function formatCurrency(val: string | number) {
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+function formatAmount(val: string | number, currency: string) {
+  return displayMoney(val, currency)
 }
 
 export default function SalarySlipsPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const currentYear = new Date().getFullYear()
   const [yearFilter, setYearFilter] = useState(String(currentYear))
   const [monthFilter, setMonthFilter] = useState('')
@@ -142,9 +143,9 @@ export default function SalarySlipsPage() {
                       <td className="px-4 py-3 text-sm text-gray-600">
                         {MONTHS[slip.payrollMonth]} {slip.payrollYear}
                       </td>
-                      <td className="px-4 py-3 text-sm text-right">{formatCurrency(slip.grossPay)}</td>
-                      <td className="px-4 py-3 text-sm text-right text-red-600">{formatCurrency(slip.totalDeductions)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">{formatCurrency(slip.netPay)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{formatAmount(slip.grossPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right text-red-600">{formatAmount(slip.totalDeductions, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-right font-medium">{formatAmount(slip.netPay, currency)}</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
                           {slip.status}

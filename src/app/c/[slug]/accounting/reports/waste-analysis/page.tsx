@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Trash2, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -32,8 +34,8 @@ interface WasteData {
   data: WasteRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -48,6 +50,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function WasteAnalysisPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<WasteData | null>(null)
@@ -98,7 +101,7 @@ export default function WasteAnalysisPage() {
       exportColumns={exportColumns}
       exportName="Waste Analysis"
       summaryCards={data ? <>
-        <SummaryCard label="Total Waste Value" value={formatCurrency(data.summary.totalWasteValue)} color="red" />
+        <SummaryCard label="Total Waste Value" value={formatCurrency(data.summary.totalWasteValue, currency)} color="red" />
         <SummaryCard label="Items Wasted" value={(Number(data.summary.totalItemsWasted) || 0).toFixed(0)} color="amber" />
         <SummaryCard label="Records" value={(data.summary.recordCount ?? 0).toString()} color="blue" />
         <SummaryCard label="Top Wasted Item" value={(data.summary.topWastedItem || '-').slice(0, 20)} color="purple" />
@@ -132,8 +135,8 @@ export default function WasteAnalysisPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.category}</td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{row.quantity}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-red-600 dark:text-red-400">{formatCurrency(row.totalValue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-red-600 dark:text-red-400">{formatCurrency(row.totalValue, currency)}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400 capitalize">{row.reason.replace(/_/g, ' ')}</td>
                   </tr>
                 ))}

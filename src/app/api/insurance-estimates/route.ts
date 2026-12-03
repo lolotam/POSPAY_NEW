@@ -12,6 +12,10 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { recalculateDocumentTax, type LineItemInput } from '@/lib/utils/tax-recalculate'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { insuranceEstimatesListSchema, createInsuranceEstimateSchema } from '@/lib/validation/schemas/insurance'
+import { MoneyRangeError, MoneyScaleError, mulMoney, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
+import { toTaxBreakdownJson } from '@/lib/utils/tax-template'
 
 // GET all insurance estimates for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -106,11 +110,13 @@ export async function GET(request: NextRequest) {
 }
 
 // Helper function to build line items for tax template calculation
-function buildLineItems(items: Array<{ itemType: string; hours?: number; rate?: number; quantity?: number; unitPrice?: number; itemId?: string | null }>): LineItemInput[] {
+function buildLineItems(items: Array<{ itemType: string; hours?: number; rate?: number; quantity?: number; unitPrice?: number; itemId?: string | null }>, currency: string): LineItemInput[] {
   return items.map(item => {
+    // The line total is money: the hours or the quantity times the price, rounded once
+    // at the currency's decimals.
     const lineTotal = item.itemType === 'service'
-      ? (item.hours || 0) * (item.rate || 0)
-      : (item.quantity || 0) * (item.unitPrice || 0)
+      ? mulMoney(item.hours || 0, item.rate || 0, currency)
+      : mulMoney(item.quantity || 0, item.unitPrice || 0, currency)
     return { itemId: item.itemId || null, lineTotal }
   })
 }
@@ -156,8 +162,27 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the prices of the lines are checked against it:
+      // a third decimal is refused for a two-decimal currency.
+      for (const item of items) {
+        const money = item.itemType === 'service'
+          ? { label: 'Rate', value: item.rate }
+          : { label: 'Unit price', value: item.unitPrice }
+        if (money.value === undefined) continue
+        const parsed = parseMoneyInput(toAmountText(money.value), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `${money.label} is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+      }
+
       // Calculate totals using tax template system
-      const lineItems = buildLineItems(items)
+      const lineItems = buildLineItems(items, currency)
       const taxResult = await recalculateDocumentTax(db, session.user.tenantId, lineItems, { type: 'sales' })
       const { subtotal, totalTax: taxAmount, total, taxBreakdown } = taxResult
 
@@ -273,13 +298,15 @@ export async function POST(request: NextRequest) {
         odometerIn: odometerIn || null,
         status: 'draft',
         revisionNumber: 1,
-        originalSubtotal: String(subtotal),
-        originalTaxAmount: String(taxAmount),
-        originalTotal: String(total),
-        taxBreakdown: taxBreakdown,
-        approvedSubtotal: '0',
-        approvedTaxAmount: '0',
-        approvedTotal: '0',
+        originalSubtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        originalTaxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+        originalTotal: toDbAmount(total, currency, { integerDigits: 11 }),
+        // The tax breakdown is stored as decimal text, so a reader gets the same amount
+        // back whatever wrote it.
+        taxBreakdown: toTaxBreakdownJson(taxBreakdown),
+        approvedSubtotal: toDbAmount('0', currency, { integerDigits: 11 }),
+        approvedTaxAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+        approvedTotal: toDbAmount('0', currency, { integerDigits: 11 }),
         createdBy: userId,
       }).returning()
 
@@ -287,9 +314,11 @@ export async function POST(request: NextRequest) {
       if (items.length > 0) {
         await tx.insert(insuranceEstimateItems).values(
           items.map((item, index: number) => {
+            // The amount of the line is money: the hours or the quantity times the
+            // price, rounded once at the currency's decimals.
             const amount = item.itemType === 'service'
-              ? (item.hours || 0) * (item.rate || 0)
-              : (item.quantity || 0) * (item.unitPrice || 0)
+              ? mulMoney(item.hours || 0, item.rate || 0, currency)
+              : mulMoney(item.quantity || 0, item.unitPrice || 0, currency)
 
             return {
               tenantId: session.user.tenantId,
@@ -298,12 +327,12 @@ export async function POST(request: NextRequest) {
               serviceTypeId: item.serviceTypeId || null,
               description: item.description || null,
               hours: item.hours ? String(item.hours) : null,
-              rate: item.rate ? String(item.rate) : null,
+              rate: item.rate ? toDbAmount(item.rate, currency, { integerDigits: 11 }) : null,
               itemId: item.itemId || null,
               partName: item.partName || null,
               quantity: item.quantity ? String(item.quantity) : null,
-              unitPrice: item.unitPrice ? String(item.unitPrice) : null,
-              originalAmount: String(amount),
+              unitPrice: item.unitPrice ? toDbAmount(item.unitPrice, currency, { integerDigits: 11 }) : null,
+              originalAmount: toDbAmount(amount, currency, { integerDigits: 11 }),
               status: 'pending' as const,
               sortOrder: index,
             }
@@ -327,6 +356,10 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : String(error)
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
+    }
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
     }
     logError('api/insurance-estimates', error)
     console.error('POST /api/insurance-estimates error:', error)

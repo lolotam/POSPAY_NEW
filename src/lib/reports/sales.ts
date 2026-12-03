@@ -3,6 +3,8 @@
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { sales, saleItems, payments, items, glEntries, chartOfAccounts } from '@/lib/db/schema'
+import { mulDivMoney, subMoney, sumMoney } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -14,7 +16,8 @@ export async function getSalesSummary(
     fromDate: string
     toDate: string
     groupBy?: 'day' | 'week' | 'month' | 'customer' | 'salesperson' | 'payment_method'
-  }
+  },
+  currency: string
 ) {
   const { fromDate, toDate, groupBy = 'day' } = filters
 
@@ -33,10 +36,14 @@ export async function getSalesSummary(
       sql`${sales.status} != 'void'`,
     ))
 
-  const totalSales = Number(totals.totalSales)
-  const totalReturns = Number(totals.totalReturns)
-  const netSales = totalSales - totalReturns
-  const avgOrderValue = totals.orderCount > 0 ? netSales / totals.orderCount : 0
+  // Money: the net sales and the average order value are rounded at the tenant's
+  // currency decimals.
+  const totalSales = moneyNumber(totals.totalSales, currency)
+  const totalReturns = moneyNumber(totals.totalReturns, currency)
+  const netSales = moneyNumber(subMoney(totals.totalSales, totals.totalReturns, currency), currency)
+  const avgOrderValue = totals.orderCount > 0
+    ? moneyNumber(mulDivMoney(netSales, 1, totals.orderCount, currency), currency)
+    : 0
 
   // Grouped data
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -87,10 +94,10 @@ export async function getSalesSummary(
 
   return {
     summary: {
-      totalSales: Math.round(totalSales * 100) / 100,
-      totalReturns: Math.round(totalReturns * 100) / 100,
-      netSales: Math.round(netSales * 100) / 100,
-      avgOrderValue: Math.round(avgOrderValue * 100) / 100,
+      totalSales,
+      totalReturns,
+      netSales,
+      avgOrderValue,
       orderCount: totals.orderCount,
       returnCount: totals.returnCount,
     },
@@ -98,9 +105,9 @@ export async function getSalesSummary(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     data: grouped.map((row: any) => ({
       group: row.group,
-      totalSales: Math.round(Number(row.totalSales) * 100) / 100,
-      totalReturns: Math.round(Number(row.totalReturns) * 100) / 100,
-      netSales: Math.round((Number(row.totalSales) - Number(row.totalReturns)) * 100) / 100,
+      totalSales: moneyNumber(row.totalSales, currency),
+      totalReturns: moneyNumber(row.totalReturns, currency),
+      netSales: moneyNumber(subMoney(row.totalSales, row.totalReturns, currency), currency),
       orderCount: row.orderCount,
     })),
   }
@@ -109,7 +116,8 @@ export async function getSalesSummary(
 export async function getSalesByItem(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string; categoryId?: string }
+  filters: { fromDate: string; toDate: string; categoryId?: string },
+  currency: string
 ) {
   const conditions = [
     eq(saleItems.tenantId, tenantId),
@@ -142,17 +150,20 @@ export async function getSalesByItem(
     itemId: row.itemId,
     itemName: row.itemName,
     sku: row.sku || '-',
+    // Quantities, not money: they keep their own scale.
     qtySold: Math.round(Number(row.qtySold) * 1000) / 1000,
     qtyReturned: Math.round(Number(row.qtyReturned) * 1000) / 1000,
-    revenue: Math.round(Number(row.revenue) * 100) / 100,
-    avgPrice: Math.round(Number(row.avgPrice) * 100) / 100,
+    // Money.
+    revenue: moneyNumber(row.revenue, currency),
+    avgPrice: moneyNumber(row.avgPrice, currency),
   }))
 }
 
 export async function getSalesByCustomer(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     customerId: sales.customerId,
@@ -177,8 +188,8 @@ export async function getSalesByCustomer(
     customerId: row.customerId,
     customerName: row.customerName,
     orderCount: row.orderCount,
-    totalSpent: Math.round(Number(row.totalSpent) * 100) / 100,
-    avgOrderValue: Math.round(Number(row.avgOrderValue) * 100) / 100,
+    totalSpent: moneyNumber(row.totalSpent, currency),
+    avgOrderValue: moneyNumber(row.avgOrderValue, currency),
     lastOrderDate: row.lastOrderDate,
   }))
 }
@@ -186,7 +197,8 @@ export async function getSalesByCustomer(
 export async function getDailySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     date: sql<string>`TO_CHAR(${sales.createdAt}, 'YYYY-MM-DD')`,
@@ -229,15 +241,15 @@ export async function getDailySales(
   for (const row of paymentData as any[]) {
     if (!paymentMap.has(row.date)) paymentMap.set(row.date, {})
     const map = paymentMap.get(row.date)!
-    map[row.method] = Math.round(Number(row.amount) * 100) / 100
+    map[row.method] = moneyNumber(row.amount, currency)
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return data.map((row: any) => ({
     date: row.date,
-    totalSales: Math.round(Number(row.totalSales) * 100) / 100,
+    totalSales: moneyNumber(row.totalSales, currency),
     orderCount: row.orderCount,
-    avgOrder: Math.round(Number(row.avgOrder) * 100) / 100,
+    avgOrder: moneyNumber(row.avgOrder, currency),
     payments: paymentMap.get(row.date) || {},
   }))
 }
@@ -245,7 +257,8 @@ export async function getDailySales(
 export async function getPaymentCollection(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   // Use GL entries as the single source of truth for payment collections.
   // Debit entries on cash/bank accounts from sale or payment_entry vouchers
@@ -273,22 +286,22 @@ export async function getPaymentCollection(
     bank: 'bank_transfer',
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data: { method: string; totalAmount: number; transactionCount: number; percentage: number }[] = []
-  let grandTotal = 0
+
+  // Money: the grand total is the exact sum of the collected amounts.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const collectedAmounts = (glData as any[]).map((row: any) => toAmountText(row.totalAmount))
+  const grandTotal = moneyNumber(sumMoney(collectedAmounts, currency), currency)
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const row of glData as any[]) {
-    grandTotal += Number(row.totalAmount)
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  for (const row of glData as any[]) {
-    const amount = Math.round(Number(row.totalAmount) * 100) / 100
+    const amount = moneyNumber(row.totalAmount, currency)
     data.push({
       method: accountTypeToMethod[row.accountType] || row.accountType,
       totalAmount: amount,
       transactionCount: row.transactionCount,
+      // A percentage, not money: it keeps two decimals and is never rounded at the
+      // currency's decimals.
       percentage: grandTotal > 0 ? Math.round((amount / grandTotal) * 10000) / 100 : 0,
     })
   }
@@ -297,14 +310,15 @@ export async function getPaymentCollection(
 
   return {
     data,
-    grandTotal: Math.round(grandTotal * 100) / 100,
+    grandTotal,
   }
 }
 
 export async function getTaxReport(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   // Tax collected on sales
   const salesTax = await db.select({
@@ -341,55 +355,59 @@ export async function getTaxReport(
     ))
     .groupBy(sql`TO_CHAR(${purchasesTable.createdAt}, 'YYYY-MM')`)
 
-  // Merge by month — collect all months from BOTH sales and purchases
-  const salesMap = new Map<string, { taxCollected: number; salesTotal: number }>()
+  // Merge by month — collect all months from BOTH sales and purchases.
+  // The amounts are decimal text, so the monthly totals add up exactly.
+  const salesMap = new Map<string, { taxCollected: string; salesTotal: string }>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const row of salesTax as any[]) {
     salesMap.set(row.month, {
-      taxCollected: Math.round(Number(row.taxCollected) * 100) / 100,
-      salesTotal: Math.round(Number(row.salesTotal) * 100) / 100,
+      taxCollected: moneyText(row.taxCollected, currency),
+      salesTotal: moneyText(row.salesTotal, currency),
     })
   }
 
-  const purchaseMap = new Map<string, { taxPaid: number; purchaseTotal: number }>()
+  const purchaseMap = new Map<string, { taxPaid: string; purchaseTotal: string }>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   for (const row of purchaseTax as any[]) {
     purchaseMap.set(row.month, {
-      taxPaid: Math.round(Number(row.taxPaid) * 100) / 100,
-      purchaseTotal: Math.round(Number(row.purchaseTotal) * 100) / 100,
+      taxPaid: moneyText(row.taxPaid, currency),
+      purchaseTotal: moneyText(row.purchaseTotal, currency),
     })
   }
 
   // Union of all months from both sources
   const allMonths = Array.from(new Set([...salesMap.keys(), ...purchaseMap.keys()])).sort()
 
-  let totalTaxCollected = 0
-  let totalTaxPaid = 0
+  const collectedTaxes: string[] = []
+  const paidTaxes: string[] = []
 
   const data = allMonths.map((month) => {
     const sale = salesMap.get(month)
     const purchase = purchaseMap.get(month)
-    const taxCollected = sale?.taxCollected || 0
-    const taxPaid = purchase?.taxPaid || 0
-    totalTaxCollected += taxCollected
-    totalTaxPaid += taxPaid
+    const taxCollected = sale?.taxCollected ?? '0'
+    const taxPaid = purchase?.taxPaid ?? '0'
+    collectedTaxes.push(taxCollected)
+    paidTaxes.push(taxPaid)
 
     return {
       month,
-      salesTotal: sale?.salesTotal || 0,
-      taxCollected,
-      purchaseTotal: purchase?.purchaseTotal || 0,
-      taxPaid,
-      netTax: Math.round((taxCollected - taxPaid) * 100) / 100,
+      salesTotal: moneyNumber(sale?.salesTotal ?? '0', currency),
+      taxCollected: moneyNumber(taxCollected, currency),
+      purchaseTotal: moneyNumber(purchase?.purchaseTotal ?? '0', currency),
+      taxPaid: moneyNumber(taxPaid, currency),
+      netTax: moneyNumber(subMoney(taxCollected, taxPaid, currency), currency),
     }
   })
+
+  const totalTaxCollected = sumMoney(collectedTaxes, currency)
+  const totalTaxPaid = sumMoney(paidTaxes, currency)
 
   return {
     data,
     totals: {
-      totalTaxCollected: Math.round(totalTaxCollected * 100) / 100,
-      totalTaxPaid: Math.round(totalTaxPaid * 100) / 100,
-      netTaxLiability: Math.round((totalTaxCollected - totalTaxPaid) * 100) / 100,
+      totalTaxCollected: moneyNumber(totalTaxCollected, currency),
+      totalTaxPaid: moneyNumber(totalTaxPaid, currency),
+      netTaxLiability: moneyNumber(subMoney(totalTaxCollected, totalTaxPaid, currency), currency),
     },
   }
 }

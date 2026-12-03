@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { usePaginatedData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -32,9 +34,9 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-red-100 text-red-800',
 }
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 function statusLabel(status: string) {
@@ -42,7 +44,7 @@ function statusLabel(status: string) {
 }
 
 export default function MyAdvancesPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const [showRequestModal, setShowRequestModal] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [requestForm, setRequestForm] = useState({
@@ -143,9 +145,9 @@ export default function MyAdvancesPage() {
                     <tr key={adv.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-sm font-mono">{adv.advanceNo}</td>
                       <td className="px-4 py-3 text-sm">{new Date(adv.createdAt).toLocaleDateString()}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount)}</td>
+                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount, currency)}</td>
                       <td className="px-4 py-3 text-sm text-right font-medium">
-                        {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount) : '—'}
+                        {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount, currency) : '—'}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[adv.status] || ''}`}>
@@ -179,10 +181,10 @@ export default function MyAdvancesPage() {
               <FormLabel required>Amount</FormLabel>
               <FormInput
                 type="number"
-                step="0.01"
+                step={moneyInputStep(currency)}
                 value={requestForm.requestedAmount}
                 onChange={(e) => setRequestForm((p) => ({ ...p, requestedAmount: e.target.value }))}
-                placeholder="0.00"
+                placeholder={moneyText(0, currency)}
               />
             </FormField>
             <FormField>

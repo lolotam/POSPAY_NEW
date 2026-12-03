@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { X, Scale } from 'lucide-react'
 import { FormInput } from '@/components/ui/form-elements'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -58,7 +59,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
           <div className="bg-gray-50 rounded-md p-3">
             <p className="font-semibold text-gray-900">{item.name}</p>
             <p className="text-sm text-gray-500 mt-1">
-              {currencyCode} {unitPrice.toFixed(2)} / {unit}
+              {currencyCode} {displayMoney(unitPrice, currencyCode)} / {unit}
             </p>
           </div>
 
@@ -84,10 +85,10 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
           {weightNum > 0 && (
             <div className="flex justify-between items-center bg-blue-50 rounded-md p-3">
               <span className="text-sm text-gray-600">
-                {weightNum.toFixed(3)} {unit} x {currencyCode} {unitPrice.toFixed(2)}
+                {weightNum.toFixed(3)} {unit} x {currencyCode} {displayMoney(unitPrice, currencyCode)}
               </span>
               <span className="text-lg font-bold text-blue-600">
-                {currencyCode} {total.toFixed(2)}
+                {currencyCode} {displayMoney(total, currencyCode)}
               </span>
             </div>
           )}

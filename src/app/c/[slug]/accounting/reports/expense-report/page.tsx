@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Receipt, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -24,8 +26,8 @@ interface ExpenseData {
   data: ExpenseRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -37,6 +39,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function ExpenseReportPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<ExpenseData | null>(null)
@@ -91,7 +94,7 @@ export default function ExpenseReportPage() {
       exportColumns={exportColumns}
       exportName="Expense Report"
       summaryCards={data ? <>
-        <SummaryCard label="Total Expenses" value={formatCurrency(data.summary.totalExpenses)} color="red" />
+        <SummaryCard label="Total Expenses" value={formatCurrency(data.summary.totalExpenses, currency)} color="red" />
         <SummaryCard label="Top Category" value={data.summary.topExpenseCategory} color="amber" />
         <SummaryCard label="Expense Accounts" value={data.summary.accountCount.toString()} color="blue" />
       </> : undefined}
@@ -124,7 +127,7 @@ export default function ExpenseReportPage() {
                     <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
                       <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">{row.accountNumber}</td>
                       <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.accountName}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalAmount)}</td>
+                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalAmount, currency)}</td>
                       <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.entryCount}</td>
                       <td className="px-4 py-2.5 text-sm text-right text-gray-600 dark:text-gray-400">{Math.round(pct * 100) / 100}%</td>
                     </tr>
@@ -134,7 +137,7 @@ export default function ExpenseReportPage() {
               <tfoot className="bg-gray-50 dark:bg-gray-900">
                 <tr className="border-t-2 border-gray-300 dark:border-gray-600">
                   <td colSpan={2} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalExpenses)}</td>
+                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalExpenses, currency)}</td>
                   <td></td>
                   <td className="px-4 py-2.5 text-sm text-right font-bold text-gray-900 dark:text-white">100%</td>
                 </tr>

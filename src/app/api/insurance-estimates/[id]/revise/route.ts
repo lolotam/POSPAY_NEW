@@ -11,6 +11,9 @@ import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { reviseEstimateSchema } from '@/lib/validation/schemas/insurance'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { MoneyRangeError, MoneyScaleError, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // POST create a revision of the estimate (for resubmission after rejection/partial approval)
 export async function POST(
@@ -39,6 +42,9 @@ export async function POST(
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get estimate with items (RLS scopes to tenant)
       const estimate = await db.query.insuranceEstimates.findFirst({
         where: eq(insuranceEstimates.id, estimateId),
@@ -70,12 +76,13 @@ export async function POST(
         incidentDate: estimate.incidentDate,
         incidentDescription: estimate.incidentDescription,
         odometerIn: estimate.odometerIn,
-        originalSubtotal: estimate.originalSubtotal,
-        originalTaxAmount: estimate.originalTaxAmount,
-        originalTotal: estimate.originalTotal,
-        approvedSubtotal: estimate.approvedSubtotal,
-        approvedTaxAmount: estimate.approvedTaxAmount,
-        approvedTotal: estimate.approvedTotal,
+        // The snapshot carries money as decimal text at the currency's decimals.
+        originalSubtotal: moneyText(estimate.originalSubtotal, currency),
+        originalTaxAmount: moneyText(estimate.originalTaxAmount, currency),
+        originalTotal: moneyText(estimate.originalTotal, currency),
+        approvedSubtotal: moneyText(estimate.approvedSubtotal, currency),
+        approvedTaxAmount: moneyText(estimate.approvedTaxAmount, currency),
+        approvedTotal: moneyText(estimate.approvedTotal, currency),
         insuranceRemarks: estimate.insuranceRemarks,
         reviewedAt: estimate.reviewedAt,
       }
@@ -86,13 +93,14 @@ export async function POST(
         serviceTypeId: item.serviceTypeId,
         description: item.description,
         hours: item.hours,
-        rate: item.rate,
+        // The snapshot carries money as decimal text at the currency's decimals.
+        rate: item.rate != null ? moneyText(item.rate, currency) : item.rate,
         itemId: item.itemId,
         partName: item.partName,
         quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        originalAmount: item.originalAmount,
-        approvedAmount: item.approvedAmount,
+        unitPrice: item.unitPrice != null ? moneyText(item.unitPrice, currency) : item.unitPrice,
+        originalAmount: moneyText(item.originalAmount, currency),
+        approvedAmount: item.approvedAmount != null ? moneyText(item.approvedAmount, currency) : item.approvedAmount,
         status: item.status,
         rejectionReason: item.rejectionReason,
         assessorNotes: item.assessorNotes,
@@ -124,16 +132,16 @@ export async function POST(
         .where(eq(insuranceEstimateItems.estimateId, estimateId))
 
       // Issue #58: Recalculate original totals from current item values
-      let recalcSubtotal = 0
-      for (const item of estimate.items) {
-        recalcSubtotal += parseFloat(item.originalAmount)
-      }
-      recalcSubtotal = Math.round(recalcSubtotal * 100) / 100
+      // The subtotal is money: the lines are summed exactly at the currency's decimals.
+      const recalcSubtotal = sumMoney(
+        estimate.items.map(item => moneyText(item.originalAmount, currency)),
+        currency,
+      )
 
       // Use tax template system to recalculate
       const lineItems = estimate.items.map(item => ({
         itemId: item.itemId,
-        lineTotal: parseFloat(item.originalAmount),
+        lineTotal: moneyText(item.originalAmount, currency),
       }))
       const taxResult = await recalculateDocumentTax(db, session.user.tenantId, lineItems, { type: 'sales' })
       const recalcTaxAmount = taxResult.totalTax
@@ -144,12 +152,12 @@ export async function POST(
         .set({
           status: 'draft',
           revisionNumber: newRevisionNumber,
-          originalSubtotal: recalcSubtotal.toString(),
-          originalTaxAmount: recalcTaxAmount.toString(),
-          originalTotal: recalcTotal.toString(),
-          approvedSubtotal: '0',
-          approvedTaxAmount: '0',
-          approvedTotal: '0',
+          originalSubtotal: toDbAmount(recalcSubtotal, currency, { integerDigits: 11 }),
+          originalTaxAmount: toDbAmount(recalcTaxAmount, currency, { integerDigits: 11 }),
+          originalTotal: toDbAmount(recalcTotal, currency, { integerDigits: 11 }),
+          approvedSubtotal: toDbAmount('0', currency, { integerDigits: 11 }),
+          approvedTaxAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+          approvedTotal: toDbAmount('0', currency, { integerDigits: 11 }),
           insuranceRemarks: null,
           reviewedAt: null,
           submittedAt: null,
@@ -185,6 +193,10 @@ export async function POST(
     })
   } catch (error) {
     logError('api/insurance-estimates/[id]/revise', error)
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to revise estimate' }, { status: 500 })
   }
 }

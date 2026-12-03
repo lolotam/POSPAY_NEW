@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { Search, ScanBarcode, Package, RotateCcw, Loader2, Warehouse, ChevronLeft, ChevronRight, Scale } from 'lucide-react'
 import { FormInput } from '@/components/ui/form-elements'
 import { ShiftStatus } from './ShiftStatus'
@@ -261,13 +262,13 @@ export function ProductGrid({
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
                   <div className="text-xs text-purple-600 font-medium mb-1">
-                    +Core: {currencyCode} {parseFloat(item.coreCharge).toFixed(0)}
+                    +Core: {currencyCode} {displayMoney(parseFloat(item.coreCharge), currencyCode)}
                   </div>
                 )}
 
                 <div className="flex items-end justify-between">
                   <span className="text-lg font-bold text-blue-600">
-                    {currencyCode} {parseFloat(item.sellingPrice).toFixed(0)}
+                    {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                     {config.enableWeighableItems && item.isWeighable && (
                       <span className="text-xs font-normal text-gray-400">/kg</span>
                     )}

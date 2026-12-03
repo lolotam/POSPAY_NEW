@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { bankAccounts, bankTransactions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
@@ -33,6 +36,9 @@ export async function POST(
     const tenantId = session!.user.tenantId
 
     return await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides how many decimals an amount may carry.
+      const currency = await getTenantCurrency(db, tenantId)
+
       // Verify bank account exists
       const account = await db.query.bankAccounts.findFirst({
         where: eq(bankAccounts.id, id),
@@ -55,14 +61,22 @@ export async function POST(
             continue // Skip rows without a transaction date
           }
 
+          // The amounts arrive as decimal text; an amount with more decimals than
+          // the currency has is refused instead of being rounded.
+          const debitText = readMoneyAmount(debit || '0', currency)
+          const creditText = readMoneyAmount(credit || '0', currency)
+          if (debitText === null || creditText === null) {
+            throw new Error('MONEY_INPUT: Each statement row needs amounts with at most the decimals of the currency')
+          }
+
           await tx.insert(bankTransactions).values({
             tenantId,
             bankAccountId: id,
             transactionDate,
             description: description || null,
             referenceNumber: referenceNumber || null,
-            debit: String(Number(debit || 0)),
-            credit: String(Number(credit || 0)),
+            debit: toDbAmount(debitText, currency, { integerDigits: 13 }),
+            credit: toDbAmount(creditText, currency, { integerDigits: 13 }),
             status: 'unmatched',
             importBatch,
           })
@@ -79,6 +93,13 @@ export async function POST(
       })
     })
   } catch (error) {
+    const err = error as Error
+    if (err.message?.startsWith('MONEY_INPUT:')) {
+      return NextResponse.json(
+        { error: err.message.replace('MONEY_INPUT: ', '') },
+        { status: 400 }
+      )
+    }
     logError('api/accounting/bank-accounts/[id]/import-statement', error)
     return NextResponse.json({ error: 'Failed to import bank statement' }, { status: 500 })
   }

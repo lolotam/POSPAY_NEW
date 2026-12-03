@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { X, Loader2, Check } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { ModifierGroupForPOS, SelectedModifier } from './types'
@@ -191,7 +192,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                         </div>
                         {price > 0 && (
                           <span className="text-sm text-gray-500">
-                            +{currencyCode} {price.toFixed(2)}
+                            +{currencyCode} {displayMoney(price, currencyCode)}
                           </span>
                         )}
                       </button>
@@ -207,7 +208,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         <div className="px-5 py-4 border-t flex-shrink-0">
           {totalModPrice > 0 && (
             <p className="text-sm text-gray-500 mb-2 text-center">
-              Modifier total: +{currencyCode} {totalModPrice.toFixed(2)}
+              Modifier total: +{currencyCode} {displayMoney(totalModPrice, currencyCode)}
             </p>
           )}
           <button

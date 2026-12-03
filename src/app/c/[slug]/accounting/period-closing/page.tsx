@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import { useParams } from 'next/navigation'
 import { Plus, Loader2, Trash2, CheckCircle } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -8,7 +9,6 @@ import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge, ConfirmDialog } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface FiscalYear {
   id: string
@@ -268,7 +268,7 @@ export default function PeriodClosingPage() {
                   </td>
                   <td className="px-4 py-3 text-sm text-right font-mono tabular-nums">
                     <span className={v.netProfitLoss >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>
-                      {formatCurrency(Math.abs(v.netProfitLoss), currency)}
+                      {displayMoney(Math.abs(v.netProfitLoss), currency, { symbol: true })}
                       {v.netProfitLoss < 0 && ' (Loss)'}
                     </span>
                   </td>

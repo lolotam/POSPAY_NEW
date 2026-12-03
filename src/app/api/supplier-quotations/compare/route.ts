@@ -3,6 +3,8 @@ import { withAuthTenant } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems, suppliers } from '@/lib/db/schema'
 import { eq, inArray } from 'drizzle-orm'
+import { compareMoney, roundMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET - Compare quotations side by side
 export async function GET(request: NextRequest) {
@@ -28,6 +30,8 @@ export async function GET(request: NextRequest) {
   const result = await withAuthTenant(async (session, db) => {
     const permError = requirePermission(session, 'managePurchases')
     if (permError) return { error: permError }
+
+    const currency = await getTenantCurrency(db, session.user.tenantId)
 
     let qIds = quotationIds
 
@@ -102,11 +106,13 @@ export async function GET(request: NextRequest) {
 
     // Mark best prices
     const comparison = Array.from(itemMap.values()).map(row => {
-      const prices = Object.values(row.quotations).map(q => parseFloat(q.unitPrice))
-      const bestPrice = Math.min(...prices)
+      const prices = Object.values(row.quotations).map(q => q.unitPrice)
+      const bestPrice = prices.length > 0
+        ? prices.reduce((min, p) => (compareMoney(p, min, currency) < 0 ? p : min))
+        : '0'
       return {
         ...row,
-        bestPrice: bestPrice.toFixed(2),
+        bestPrice: roundMoney(bestPrice, currency),
       }
     })
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
 
 // ==================== ATOMIC FIELD SCHEMAS ====================
@@ -52,11 +53,46 @@ export const phoneSchema = z.string()
     return hasPlus ? `+${digits}` : digits
   })
 
+/**
+ * A number is accepted only when the money module can read it exactly: it is converted
+ * through its shortest round-trip text, which must have at most 15 significant digits.
+ * The currency is only a probe here; the decimal count is checked by the route, once it
+ * knows the currency of the tenant, the account or the stored transaction.
+ */
+function isExactNumber(value: number): boolean {
+  try {
+    roundMoney(value, DEFAULT_CURRENCY_CODE)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A money amount as decimal text.
+ *
+ * Money never travels as a float: a decimal string is kept as it was typed, and a
+ * number is passed on as its shortest round-trip text. The route resolves the currency
+ * and only then checks how many decimals the amount has.
+ */
+const moneyTextSchema = z
+  .union([
+    z.string().trim().regex(/^[+-]?\d+(\.\d+)?$/, 'Amount must be a decimal number'),
+    z.number().refine(isExactNumber, 'Amount must be a number that can be read exactly'),
+  ])
+  .transform((value) => (typeof value === 'number' ? String(value) : value))
+
 /** Currency amount (>= 0) */
-export const currencyAmountSchema = z.coerce.number().min(0, 'Amount cannot be negative')
+export const currencyAmountSchema = moneyTextSchema.refine(
+  (value) => Number(value) >= 0,
+  'Amount cannot be negative'
+)
 
 /** Positive currency amount (> 0) */
-export const positiveCurrencySchema = z.coerce.number().positive('Amount must be greater than zero')
+export const positiveCurrencySchema = moneyTextSchema.refine(
+  (value) => Number(value) > 0,
+  'Amount must be greater than zero'
+)
 
 /**
  * A currency the product accepts: one of the six GCC codes. Any other code is rejected
@@ -157,8 +193,8 @@ export const cartItemSchema = z.object({
   name: z.string().max(255).optional(),
   sku: z.string().max(100).optional(),
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
-  unitPrice: z.coerce.number().min(0, 'Unit price cannot be negative'),
-  discount: z.coerce.number().min(0).default(0),
+  unitPrice: currencyAmountSchema,
+  discount: currencyAmountSchema.default('0'),
   discountType: z.enum(['percentage', 'fixed']).optional(),
   taxRate: z.coerce.number().min(0).optional(),
   serialNumberIds: z.array(uuidSchema).optional(),

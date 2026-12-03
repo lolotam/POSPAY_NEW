@@ -9,6 +9,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateCustomerSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET single customer
 export async function GET(
@@ -69,6 +72,7 @@ export async function PUT(
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      const currency = creditLimit ? await getTenantCurrency(db, session!.user.tenantId) : null
       // Use transaction with FOR UPDATE to prevent race conditions
       const result = await db.transaction(async (tx) => {
         // Lock and get current customer (RLS scopes the query)
@@ -131,7 +135,7 @@ export async function PUT(
             taxId: taxId || null,
             taxExempt: taxExempt || false,
             businessType: businessType || 'individual',
-            creditLimit: creditLimit ? String(creditLimit) : null,
+            creditLimit: creditLimit && currency ? toDbAmount(toAmountText(creditLimit), currency, { integerDigits: 11 }) : null,
             paymentTerms: paymentTerms || null,
             defaultPaymentMethod: defaultPaymentMethod || null,
             customerType: customerType || 'retail',

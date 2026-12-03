@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, BarChart3, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -30,12 +31,12 @@ interface TrialBalanceData {
   }
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 export default function TrialBalancePage() {
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [costCenterId, setCostCenterId] = useState('')
@@ -245,22 +246,22 @@ export default function TrialBalancePage() {
                       {row.accountName}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.openingDebit > 0 ? formatCurrency(row.openingDebit) : '-'}
+                      {row.openingDebit > 0 ? formatCurrency(row.openingDebit, currency) : '-'}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.openingCredit > 0 ? formatCurrency(row.openingCredit) : '-'}
+                      {row.openingCredit > 0 ? formatCurrency(row.openingCredit, currency) : '-'}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.periodDebit > 0 ? formatCurrency(row.periodDebit) : '-'}
+                      {row.periodDebit > 0 ? formatCurrency(row.periodDebit, currency) : '-'}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.periodCredit > 0 ? formatCurrency(row.periodCredit) : '-'}
+                      {row.periodCredit > 0 ? formatCurrency(row.periodCredit, currency) : '-'}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.closingDebit > 0 ? formatCurrency(row.closingDebit) : '-'}
+                      {row.closingDebit > 0 ? formatCurrency(row.closingDebit, currency) : '-'}
                     </td>
                     <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                      {row.closingCredit > 0 ? formatCurrency(row.closingCredit) : '-'}
+                      {row.closingCredit > 0 ? formatCurrency(row.closingCredit, currency) : '-'}
                     </td>
                   </tr>
                 ))
@@ -273,22 +274,22 @@ export default function TrialBalancePage() {
                     Totals
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.openingDebit)}
+                    {formatCurrency(data.totals.openingDebit, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.openingCredit)}
+                    {formatCurrency(data.totals.openingCredit, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.periodDebit)}
+                    {formatCurrency(data.totals.periodDebit, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.periodCredit)}
+                    {formatCurrency(data.totals.periodCredit, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.closingDebit)}
+                    {formatCurrency(data.totals.closingDebit, currency)}
                   </td>
                   <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
-                    {formatCurrency(data.totals.closingCredit)}
+                    {formatCurrency(data.totals.closingCredit, currency)}
                   </td>
                 </tr>
               </tfoot>

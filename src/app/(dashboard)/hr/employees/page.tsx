@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney } from '@/lib/utils/money-values'
 import { Plus, Pencil, Trash2, Search, Eye, Download, Upload } from 'lucide-react'
 import { StaffFormModal } from '@/components/modals'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
@@ -54,6 +56,7 @@ interface EmployeeProfile {
 }
 
 export default function EmployeeProfilesPage() {
+  const { currency } = useCurrency()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
 
@@ -308,10 +311,7 @@ export default function EmployeeProfilesPage() {
                     </Badge>
                   </td>
                   <td className="px-4 py-3 text-right font-medium">
-                    {parseFloat(profile.baseSalary).toLocaleString(undefined, { 
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2 
-                    })}
+                    {displayMoney(parseFloat(profile.baseSalary), currency)}
                     <div className="text-xs text-gray-500">{profile.salaryFrequency}</div>
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -437,10 +437,7 @@ export default function EmployeeProfilesPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-500">Base Salary</label>
                 <p className="mt-1 font-medium">
-                  {parseFloat(selectedProfile.baseSalary).toLocaleString(undefined, { 
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2 
-                  })} ({selectedProfile.salaryFrequency})
+                  {displayMoney(parseFloat(selectedProfile.baseSalary), currency)} ({selectedProfile.salaryFrequency})
                 </p>
               </div>
             </div>

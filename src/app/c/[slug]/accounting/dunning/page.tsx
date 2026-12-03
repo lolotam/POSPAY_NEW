@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import {
   Plus,
   Loader2,
@@ -13,7 +14,6 @@ import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
-import { formatCurrency } from '@/lib/utils/currency'
 import { format } from 'date-fns'
 
 interface Dunning {
@@ -201,8 +201,8 @@ export default function DunningPage() {
                   <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400 text-sm">{d.dunningNumber}</td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{d.dunningTypeName || '-'}</td>
                   <td className="px-4 py-3 text-sm text-gray-900 dark:text-white">{d.customerName || '-'}</td>
-                  <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">{formatCurrency(Number(d.outstandingAmount), currency)}</td>
-                  <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">{formatCurrency(Number(d.grandTotal), currency)}</td>
+                  <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(d.outstandingAmount), currency, { symbol: true })}</td>
+                  <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(Number(d.grandTotal), currency, { symbol: true })}</td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={d.status} size="sm" />
                   </td>

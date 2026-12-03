@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Plus, Pencil, Trash2, Search, Eye, RefreshCw, Warehouse, Download, Upload } from 'lucide-react'
@@ -120,7 +121,7 @@ export default function ItemsPage() {
   const t = useTerminology()
   const searchParams = useSearchParams()
   const router = useRouter()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
   const { showImportWizard, openImport, closeImport } = useImport()
   const urlFilter = searchParams.get('filter')
@@ -444,8 +445,8 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-gray-600 hidden sm:table-cell">{item.sku || '-'}</td>
                   <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">{item.category?.name || '-'}</td>
-                  <td className="px-4 py-3 text-right hidden xl:table-cell">{parseFloat(item.costPrice).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{parseFloat(item.sellingPrice).toFixed(2)}</td>
+                  <td className="px-4 py-3 text-right hidden xl:table-cell">{displayMoney(parseFloat(item.costPrice), currency)}</td>
+                  <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
                   <td className="px-4 py-3 text-right hidden md:table-cell">
                     {item.trackStock ? (
                       <button

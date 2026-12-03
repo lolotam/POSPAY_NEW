@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { ShieldCheck, Loader2 } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -35,8 +37,8 @@ interface WarrantyData {
   data: WarrantyRow[]
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -59,6 +61,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function WarrantyTrackerPage() {
+  const { currency } = useCurrency()
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [data, setData] = useState<WarrantyData | null>(null)
@@ -110,8 +113,8 @@ export default function WarrantyTrackerPage() {
       exportName="Warranty Tracker"
       summaryCards={data ? <>
         <SummaryCard label="Total Claims" value={data.summary.totalClaims.toString()} color="blue" />
-        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost)} color="red" />
-        <SummaryCard label="Avg Cost / Claim" value={formatCurrency(data.summary.avgCostPerClaim)} color="amber" />
+        <SummaryCard label="Total Cost" value={formatCurrency(data.summary.totalCost, currency)} color="red" />
+        <SummaryCard label="Avg Cost / Claim" value={formatCurrency(data.summary.avgCostPerClaim, currency)} color="amber" />
         <SummaryCard label="Warranty Types" value={Object.keys(data.byType).length.toString()} color="purple" />
       </> : undefined}
       chart={chartLabels.length > 0 ? (
@@ -147,7 +150,7 @@ export default function WarrantyTrackerPage() {
                     </td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 capitalize">{row.warrantyType.replace(/_/g, ' ')}</td>
                     <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.provider}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.price)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.price, currency)}</td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${STATUS_COLORS[row.status] || ''}`}>
                         {row.status}

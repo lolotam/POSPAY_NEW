@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -2245,7 +2247,7 @@ export default function InsuranceEstimateDetailPage() {
                   <div>
                     <input
                       type="number"
-                      step="0.01"
+                      step={moneyInputStep(currency)}
                       min="0"
                       placeholder="Rate"
                       value={serviceFormData.rate}
@@ -2367,12 +2369,12 @@ export default function InsuranceEstimateDetailPage() {
                           <input
                             key={`rate-${item.id}-${item.rate}`}
                             type="number"
-                            step="0.01"
+                            step={moneyInputStep(currency)}
                             min="0"
-                            defaultValue={parseFloat(item.rate || '0').toFixed(2)}
+                            defaultValue={moneyText(parseFloat(item.rate || '0'), currency)}
                             onBlur={(e) => {
                               if (!isValidPositiveNumber(e.target.value)) {
-                                e.target.value = parseFloat(item.rate || '0').toFixed(2)
+                                e.target.value = moneyText(parseFloat(item.rate || '0'), currency)
                                 return
                               }
                               const newRate = parseFloat(e.target.value)
@@ -2383,7 +2385,7 @@ export default function InsuranceEstimateDetailPage() {
                             className="w-24 px-2 py-1 border rounded text-right text-sm"
                           />
                         ) : (
-                          parseFloat(item.rate || '0').toFixed(2)
+                          displayMoney(parseFloat(item.rate || '0'), currency)
                         )}
                       </td>
                       <td className="px-4 py-2 text-right font-medium">
@@ -2459,14 +2461,14 @@ export default function InsuranceEstimateDetailPage() {
                                 <input
                                   key={`amount-adj-${item.id}-${item.approvedAmount}`}
                                   type="number"
-                                  step="0.01"
+                                  step={moneyInputStep(currency)}
                                   min="0"
                                   placeholder="0"
                                   defaultValue={item.approvedAmount || ''}
                                   onBlur={(e) => {
                                     const newTotal = parseFloat(e.target.value) || 0
-                                    if (newTotal > 0 && newTotal.toFixed(2) !== item.originalAmount) {
-                                      handleSaveItemReview(item.id, { approvedAmount: newTotal.toFixed(2) })
+                                    if (newTotal > 0 && moneyText(newTotal, currency) !== moneyText(item.originalAmount, currency)) {
+                                      handleSaveItemReview(item.id, { approvedAmount: moneyText(newTotal, currency) })
                                     }
                                   }}
                                   className={`w-24 px-1 py-1 border rounded text-right text-xs ${!item.approvedAmount ? 'border-red-500 bg-red-50' : ''}`}
@@ -2590,7 +2592,7 @@ export default function InsuranceEstimateDetailPage() {
                   <div>
                     <input
                       type="number"
-                      step="0.01"
+                      step={moneyInputStep(currency)}
                       min="0"
                       placeholder="Unit Price"
                       value={partFormData.unitPrice}
@@ -2712,12 +2714,12 @@ export default function InsuranceEstimateDetailPage() {
                             <input
                               key={`price-${item.id}-${item.unitPrice}`}
                               type="number"
-                              step="0.01"
+                              step={moneyInputStep(currency)}
                               min="0"
-                              defaultValue={parseFloat(item.unitPrice || '0').toFixed(2)}
+                              defaultValue={moneyText(parseFloat(item.unitPrice || '0'), currency)}
                               onBlur={(e) => {
                                 if (!isValidPositiveNumber(e.target.value)) {
-                                  e.target.value = parseFloat(item.unitPrice || '0').toFixed(2)
+                                  e.target.value = moneyText(parseFloat(item.unitPrice || '0'), currency)
                                   return
                                 }
                                 const newPrice = parseFloat(e.target.value)
@@ -2728,7 +2730,7 @@ export default function InsuranceEstimateDetailPage() {
                               className="w-24 px-2 py-1 border rounded text-right text-sm"
                             />
                           ) : (
-                            parseFloat(item.unitPrice || '0').toFixed(2)
+                            displayMoney(parseFloat(item.unitPrice || '0'), currency)
                           )}
                         </td>
                         <td className="px-4 py-2 text-right font-medium">
@@ -2803,18 +2805,18 @@ export default function InsuranceEstimateDetailPage() {
                                   <input
                                     key={`price-adj-${item.id}-${item.approvedAmount}`}
                                     type="number"
-                                    step="0.01"
+                                    step={moneyInputStep(currency)}
                                     min="0"
                                     placeholder="0"
                                     defaultValue={item.approvedAmount
-                                      ? (parseFloat(item.approvedAmount) / parseFloat(item.quantity || '1')).toFixed(2)
+                                      ? moneyText(parseFloat(item.approvedAmount) / parseFloat(item.quantity || '1'), currency)
                                       : ''
                                     }
                                     onBlur={(e) => {
                                       const newPrice = parseFloat(e.target.value)
                                       const qty = parseFloat(item.quantity || '1')
-                                      const newTotal = (newPrice * qty).toFixed(2)
-                                      if (newTotal !== item.originalAmount) {
+                                      const newTotal = moneyText(newPrice * qty, currency)
+                                      if (newTotal !== moneyText(item.originalAmount, currency)) {
                                         handleSaveItemReview(item.id, { approvedAmount: newTotal })
                                       }
                                     }}

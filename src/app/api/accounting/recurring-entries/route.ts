@@ -4,6 +4,9 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { recurringJournalTemplates, chartOfAccounts, costCenters } from '@/lib/db/schema'
 import { and, ilike, sql, desc, eq } from 'drizzle-orm'
+import { subMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { readMoneyAmount } from '@/lib/accounting/gl'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -113,20 +116,6 @@ export async function POST(request: NextRequest) {
     } = parsed.data
 
     // Validate double entry (business logic - keep outside schema)
-    let totalDebit = 0
-    let totalCredit = 0
-    for (const item of items) {
-      totalDebit += Number(item.debit || 0)
-      totalCredit += Number(item.credit || 0)
-    }
-
-    const difference = Math.round((totalDebit - totalCredit) * 100) / 100
-    if (difference !== 0) {
-      return NextResponse.json({
-        error: `Debits and credits must be equal. Difference: ${difference}`,
-      }, { status: 400 })
-    }
-
     if (endDate && endDate < startDate) {
       return NextResponse.json({ error: 'End date must be after start date' }, { status: 400 })
     }
@@ -135,6 +124,29 @@ export async function POST(request: NextRequest) {
 
     // Validate party and cost center requirements
     const validationResult = await withTenant(tenantId, async (db) => {
+      // The currency of the tenant decides how many decimals an amount may carry.
+      const currency = await getTenantCurrency(db, tenantId)
+
+      // The amounts arrive as decimal text; an amount with more decimals than the
+      // currency has is refused instead of being rounded.
+      const lines: Array<{ debit: string; credit: string }> = []
+      for (const item of items) {
+        const debit = readMoneyAmount(item.debit, currency)
+        const credit = readMoneyAmount(item.credit, currency)
+        if (debit === null || credit === null) {
+          return { error: 'Each line needs an amount with at most the decimals of the currency' }
+        }
+        lines.push({ debit, credit })
+      }
+
+      // Validate double entry: the sums are exact, at the currency's decimals.
+      const totalDebit = sumMoney(lines.map((line) => line.debit), currency)
+      const totalCredit = sumMoney(lines.map((line) => line.credit), currency)
+      const difference = subMoney(totalDebit, totalCredit, currency)
+      if (Number(difference) !== 0) {
+        return { error: `Debits and credits must be equal. Difference: ${difference}` }
+      }
+
       const accountIds = [...new Set(items.map((item) => item.accountId))]
       const accountRecords = await db
         .select({ id: chartOfAccounts.id, accountType: chartOfAccounts.accountType, name: chartOfAccounts.name })
@@ -170,12 +182,12 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return null
+      return { lines }
     })
-
-    if (validationResult) {
+    if ('error' in validationResult) {
       return NextResponse.json({ error: validationResult.error }, { status: 400 })
     }
+    const lines = validationResult.lines
     const nextRunDate = calculateNextRunDate(startDate, recurrencePattern)
 
     // If end date is set and next run date is past it, template starts inactive
@@ -192,10 +204,11 @@ export async function POST(request: NextRequest) {
         startDate,
         endDate: endDate || null,
         nextRunDate,
-        items: items.map((item) => ({
+        // The amounts are stored as decimal text, at the currency's decimals.
+        items: items.map((item, index) => ({
           accountId: item.accountId,
-          debit: Number(item.debit || 0),
-          credit: Number(item.credit || 0),
+          debit: lines[index].debit,
+          credit: lines[index].credit,
           partyType: item.partyType || null,
           partyId: item.partyId || null,
           costCenterId: item.costCenterId || null,

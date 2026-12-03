@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
+import { useCurrency } from '@/hooks/useCurrency'
 import { Package, Loader2, AlertTriangle } from 'lucide-react'
 import { ReportPageLayout, SummaryCard } from '@/components/reports/ReportPageLayout'
 import { toast } from '@/components/ui/toast'
@@ -19,8 +21,8 @@ interface StockRow {
   belowReorder: boolean
 }
 
-function formatCurrency(amount: number): string {
-  return (Number(amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function formatCurrency(amount: number, currency: string): string {
+  return displayMoney(amount, currency)
 }
 
 const exportColumns: ExportColumn[] = [
@@ -34,6 +36,7 @@ const exportColumns: ExportColumn[] = [
 ]
 
 export default function StockBalancePage() {
+  const { currency } = useCurrency()
   const [data, setData] = useState<StockRow[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [belowReorder, setBelowReorder] = useState(false)
@@ -79,7 +82,7 @@ export default function StockBalancePage() {
       exportName="Stock Balance"
       summaryCards={data ? <>
         <SummaryCard label="Total Items" value={totalItems.toString()} color="blue" />
-        <SummaryCard label="Total Stock Value" value={formatCurrency(totalValue)} color="green" />
+        <SummaryCard label="Total Stock Value" value={formatCurrency(totalValue, currency)} color="green" />
         <SummaryCard label="Below Reorder" value={belowReorderCount.toString()} color="red" />
       </> : undefined}
     >
@@ -111,8 +114,8 @@ export default function StockBalancePage() {
                     <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">{row.categoryName}</td>
                     <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.belowReorder ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{row.currentStock}</td>
                     <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">{row.minStock}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.stockValue)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.stockValue, currency)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -9,6 +9,8 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { convertRequisitionToPOSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { mulMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // POST - Convert approved requisition to purchase order
 export async function POST(
@@ -29,6 +31,8 @@ export async function POST(
 
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
+
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
 
     const [requisition] = await tx.select()
       .from(purchaseRequisitions)
@@ -68,7 +72,6 @@ export async function POST(
     // Create PO
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const orderNo = await nextDocumentNumber(tx, session.user.tenantId, DOCUMENT_SERIES.purchaseOrder, `PO-${dateStr}-`)
-    let subtotal = 0
 
     const [newOrder] = await tx.insert(purchaseOrders).values({
       tenantId: session.user.tenantId,
@@ -82,11 +85,11 @@ export async function POST(
     }).returning()
 
     // Create PO items from requisition items
+    const lineTotals: string[] = []
     const poItems = itemsToConvert.map(item => {
       const remaining = parseFloat(item.quantity) - parseFloat(item.orderedQuantity)
-      const unitPrice = parseFloat(item.estimatedUnitPrice)
-      const itemTotal = remaining * unitPrice
-      subtotal += itemTotal
+      const itemTotal = mulMoney(item.estimatedUnitPrice, remaining, currency)
+      lineTotals.push(itemTotal)
 
       return {
         tenantId: session.user.tenantId,
@@ -94,19 +97,22 @@ export async function POST(
         itemId: item.itemId,
         itemName: item.itemName,
         quantity: remaining.toString(),
-        unitPrice: unitPrice.toString(),
-        tax: '0',
-        total: itemTotal.toFixed(2),
+        unitPrice: toDbAmount(item.estimatedUnitPrice, currency, { integerDigits: 11 }),
+        tax: toDbAmount('0', currency, { integerDigits: 11 }),
+        total: toDbAmount(itemTotal, currency, { integerDigits: 11 }),
       }
     })
+
+    const subtotal = sumMoney(lineTotals, currency)
+    const subtotalDb = toDbAmount(subtotal, currency, { integerDigits: 11 })
 
     await tx.insert(purchaseOrderItems).values(poItems)
 
     // Update PO totals
     await tx.update(purchaseOrders)
       .set({
-        subtotal: subtotal.toFixed(2),
-        total: subtotal.toFixed(2),
+        subtotal: subtotalDb,
+        total: subtotalDb,
         updatedAt: new Date(),
       })
       .where(eq(purchaseOrders.id, newOrder.id))

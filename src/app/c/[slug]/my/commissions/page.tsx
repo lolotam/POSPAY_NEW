@@ -1,6 +1,7 @@
 'use client'
 
 import { usePaginatedData } from '@/hooks'
+import { displayMoney } from '@/lib/utils/money-values'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Pagination } from '@/components/ui/pagination'
 import { Breadcrumb } from '@/components/ui/page-header'
@@ -17,9 +18,9 @@ interface MyCommission {
   description: string | null
 }
 
-function fmt(val: string | number | null) {
+function fmt(val: string | number | null, currency: string) {
   if (val == null) return '—'
-  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(Number(val))
+  return displayMoney(val, currency)
 }
 
 const statusColors: Record<string, string> = {
@@ -30,7 +31,7 @@ const statusColors: Record<string, string> = {
 }
 
 export default function MyCommissionsPage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
 
   const {
     data: commissions,
@@ -81,7 +82,7 @@ export default function MyCommissionsPage() {
                     <tr key={c.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-sm">{new Date(c.createdAt).toLocaleDateString()}</td>
                       <td className="px-4 py-3 text-sm">{c.description || (c.saleId ? 'Sale Commission' : c.workOrderId ? 'Service Commission' : 'Commission')}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">{fmt(c.amount)}</td>
+                      <td className="px-4 py-3 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[c.status] || 'bg-gray-100 text-gray-800'}`}>
                           {c.status}

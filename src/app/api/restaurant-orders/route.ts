@@ -10,6 +10,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { restaurantOrdersListSchema, createRestaurantOrderSchema } from '@/lib/validation/schemas/restaurant'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 // GET all restaurant orders for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -139,6 +142,22 @@ export async function POST(request: NextRequest) {
       deliveryAddress, deliveryPhone, deliveryNotes, deliveryFee } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of the delivery fee.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
+      // The currency is known now, so the delivery fee is checked against it.
+      let deliveryFeeText = '0'
+      if (deliveryFee !== undefined) {
+        const parsed = parseMoneyInput(toAmountText(deliveryFee), currency)
+        if (!parsed.ok) {
+          return NextResponse.json(
+            { error: `Delivery fee is not valid for ${currency}: ${parsed.reason}` },
+            { status: 400 },
+          )
+        }
+        deliveryFeeText = parsed.value
+      }
+
       // Validate table exists and is available (for dine_in)
       if (tableId) {
         const table = await db.query.restaurantTables.findFirst({
@@ -188,16 +207,16 @@ export async function POST(request: NextRequest) {
           orderType: orderType as 'dine_in' | 'takeaway' | 'delivery',
           status: 'open',
           customerCount: customerCount || 1,
-          subtotal: '0',
-          taxAmount: '0',
-          tipAmount: '0',
-          total: '0',
+          subtotal: toDbAmount('0', currency, { integerDigits: 11 }),
+          taxAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+          tipAmount: toDbAmount('0', currency, { integerDigits: 11 }),
+          total: toDbAmount('0', currency, { integerDigits: 11 }),
           // Delivery fields
           ...(orderType === 'delivery' && {
             deliveryAddress: deliveryAddress || null,
             deliveryPhone: deliveryPhone || null,
             deliveryNotes: deliveryNotes || null,
-            deliveryFee: deliveryFee ? String(deliveryFee) : '0',
+            deliveryFee: toDbAmount(deliveryFeeText, currency, { integerDigits: 11 }),
             deliveryStatus: 'pending' as const,
           }),
           createdBy: userId,
@@ -239,6 +258,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }
     logError('api/restaurant-orders', error)
+    // An amount that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     return NextResponse.json({ error: 'Failed to create restaurant order' }, { status: 500 })
   }
 }

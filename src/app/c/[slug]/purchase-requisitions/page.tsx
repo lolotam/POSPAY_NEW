@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, Plus, FileText, Loader2 } from 'lucide-react'
@@ -9,7 +10,6 @@ import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
-import { formatCurrency } from '@/lib/utils/currency'
 
 interface Requisition {
   id: string
@@ -185,7 +185,7 @@ export default function PurchaseRequisitionsPage() {
                       <td className="px-4 py-3 text-muted-foreground">{req.requestedByName || '-'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{req.department || '-'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{req.requiredByDate ? formatDate(req.requiredByDate) : '-'}</td>
-                      <td className="px-4 py-3 text-right font-medium">{formatCurrency(parseFloat(req.estimatedTotal), currency)}</td>
+                      <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(req.createdAt)}</td>
                     </tr>
                   )

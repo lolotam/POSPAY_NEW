@@ -16,6 +16,10 @@
  *   "base * 0.08 + 500"
  */
 
+import { roundMoney } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { roundDecimalValue } from '@/lib/utils/round'
+
 export interface FormulaContext {
   base: number       // baseSalary
   gross: number      // sum of earnings so far
@@ -281,9 +285,16 @@ class SyntaxChecker extends Parser {
 
 /**
  * Evaluate a salary formula expression with the given context.
- * Returns the computed amount, rounded to 2 decimal places.
+ * Returns the computed amount, rounded to the currency's decimals (or 2 decimals when
+ * no currency is provided), unless `options.unrounded` is set so a downstream proration
+ * step can round once at the component boundary.
  */
-export function evaluateFormula(expression: string, context: FormulaContext): number {
+export function evaluateFormula(
+  expression: string,
+  context: FormulaContext,
+  currency?: string,
+  options?: { unrounded?: boolean },
+): number {
   if (!expression || expression.trim() === '') {
     return context.amount || 0
   }
@@ -297,8 +308,14 @@ export function evaluateFormula(expression: string, context: FormulaContext): nu
     throw new FormulaError(`Formula result is not a finite number: ${result}`)
   }
 
-  // Round to 2 decimal places
-  return Math.round(result * 100) / 100
+  if (options?.unrounded) {
+    return result
+  }
+
+  if (currency) {
+    return Number(roundMoney(toAmountText(result), currency))
+  }
+  return roundDecimalValue(toAmountText(result), 2)
 }
 
 /**

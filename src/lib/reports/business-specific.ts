@@ -2,6 +2,8 @@
 
 import { eq, and, sql, gte, lte } from 'drizzle-orm'
 import { workOrders, workOrderServices, workOrderParts, restaurantOrders, restaurantOrderItems, restaurantTables, sales, saleItems, items, categories } from '@/lib/db/schema'
+import { addMoney, mulDivMoney, sumMoney } from '@/lib/money'
+import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbInstance = any
@@ -11,7 +13,8 @@ type DbInstance = any
 export async function getServiceRevenue(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   // Revenue by service (from work order services)
   const serviceData = await db.select({
@@ -44,27 +47,34 @@ export async function getServiceRevenue(
       sql`${workOrders.status} NOT IN ('draft', 'cancelled')`,
     ))
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const serviceRevenue = serviceData.reduce((s: number, r: any) => s + Number(r.totalRevenue), 0)
+  // Money: the service revenue is the exact sum of the service lines.
+  const serviceRevenue = sumMoney(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (serviceData as any[]).map((r: any) => toAmountText(r.totalRevenue)),
+    currency,
+  )
+  const partsRevenue = moneyText(partsTotal.totalRevenue, currency)
 
   return {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     services: serviceData.map((row: any) => ({
       description: row.description || 'General Service',
       jobCount: row.jobCount,
+      // Labour hours, not money: they keep their own scale.
       totalHours: Math.round(Number(row.totalHours) * 100) / 100,
-      totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
+      totalRevenue: moneyNumber(row.totalRevenue, currency),
     })),
-    totalServiceRevenue: Math.round(serviceRevenue * 100) / 100,
-    totalPartsRevenue: Math.round(Number(partsTotal.totalRevenue) * 100) / 100,
-    grandTotal: Math.round((serviceRevenue + Number(partsTotal.totalRevenue)) * 100) / 100,
+    totalServiceRevenue: moneyNumber(serviceRevenue, currency),
+    totalPartsRevenue: moneyNumber(partsRevenue, currency),
+    grandTotal: moneyNumber(addMoney(serviceRevenue, partsRevenue, currency), currency),
   }
 }
 
 export async function getTechnicianPerformance(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     technicianId: workOrders.assignedTo,
@@ -90,9 +100,10 @@ export async function getTechnicianPerformance(
     technicianName: row.technicianName,
     jobsCompleted: row.jobsCompleted,
     jobsTotal: row.jobsTotal,
+    // A percentage, not money: it keeps its own scale.
     completionRate: row.jobsTotal > 0 ? Math.round((row.jobsCompleted / row.jobsTotal) * 100) : 0,
-    totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
-    avgJobValue: Math.round(Number(row.avgJobValue) * 100) / 100,
+    totalRevenue: moneyNumber(row.totalRevenue, currency),
+    avgJobValue: moneyNumber(row.avgJobValue, currency),
   }))
 }
 
@@ -101,7 +112,8 @@ export async function getTechnicianPerformance(
 export async function getTableTurnover(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     tableId: restaurantOrders.tableId,
@@ -130,11 +142,12 @@ export async function getTableTurnover(
     tableName: row.tableName || 'Unknown',
     capacity: row.tableCapacity || 0,
     orderCount: row.orderCount,
-    totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
-    avgOrderValue: Math.round(Number(row.avgOrderValue) * 100) / 100,
+    totalRevenue: moneyNumber(row.totalRevenue, currency),
+    avgOrderValue: moneyNumber(row.avgOrderValue, currency),
     totalCustomers: row.totalCustomers,
+    // Money: the revenue per seat is the revenue shared over the seats.
     revenuePerSeat: row.tableCapacity > 0
-      ? Math.round((Number(row.totalRevenue) / row.tableCapacity) * 100) / 100
+      ? moneyNumber(mulDivMoney(row.totalRevenue, 1, row.tableCapacity, currency), currency)
       : 0,
   }))
 }
@@ -142,7 +155,8 @@ export async function getTableTurnover(
 export async function getMenuPerformance(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     itemId: restaurantOrderItems.itemId,
@@ -171,7 +185,7 @@ export async function getMenuPerformance(
     itemName: row.itemName,
     categoryName: row.categoryName || 'Uncategorized',
     timesOrdered: row.timesOrdered,
-    totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
+    totalRevenue: moneyNumber(row.totalRevenue, currency),
     orderCount: row.orderCount,
   }))
 }
@@ -181,7 +195,8 @@ export async function getMenuPerformance(
 export async function getCategorySales(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   const data = await db.select({
     categoryId: categories.id,
@@ -204,24 +219,39 @@ export async function getCategorySales(
     .groupBy(categories.id, categories.name)
     .orderBy(sql`SUM(CAST(${saleItems.total} AS numeric)) DESC`)
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const grandTotal = data.reduce((s: number, r: any) => s + Number(r.totalRevenue), 0)
+  // Money: the grand total is the exact sum of the category revenues.
+  const grandTotal = moneyNumber(
+    sumMoney(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (data as any[]).map((r: any) => toAmountText(r.totalRevenue)),
+      currency,
+    ),
+    currency,
+  )
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return data.map((row: any) => ({
-    categoryId: row.categoryId,
-    categoryName: row.categoryName,
-    itemCount: row.itemCount,
-    qtySold: Math.round(Number(row.qtySold) * 1000) / 1000,
-    totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
-    contribution: grandTotal > 0 ? Math.round((Number(row.totalRevenue) / grandTotal) * 10000) / 100 : 0,
-  }))
+  return data.map((row: any) => {
+    const totalRevenue = moneyNumber(row.totalRevenue, currency)
+
+    return {
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      itemCount: row.itemCount,
+      // A quantity, not money.
+      qtySold: Math.round(Number(row.qtySold) * 1000) / 1000,
+      totalRevenue,
+      // A percentage, not money: it keeps two decimals and is never rounded at the
+      // currency's decimals.
+      contribution: grandTotal > 0 ? Math.round((totalRevenue / grandTotal) * 10000) / 100 : 0,
+    }
+  })
 }
 
 export async function getItemVelocity(
   db: DbInstance,
   tenantId: string,
-  filters: { fromDate: string; toDate: string }
+  filters: { fromDate: string; toDate: string },
+  currency: string
 ) {
   // Get all items with their sales in the period
   const data = await db.select({
@@ -257,6 +287,7 @@ export async function getItemVelocity(
     const qtySold = Number(row.qtySold)
     const currentStock = Number(row.currentStock)
     const rawDays = Number(row.daysSinceLastSale)
+    // A day count, not money.
     const daysSinceLastSale = isNaN(rawDays) ? null : Math.floor(rawDays)
 
     let velocity: 'fast' | 'normal' | 'slow' | 'dead'
@@ -270,9 +301,10 @@ export async function getItemVelocity(
       itemName: row.itemName,
       sku: row.sku || '-',
       categoryName: row.categoryName || 'Uncategorized',
+      // Quantities, not money.
       currentStock: Math.round(currentStock * 1000) / 1000,
       qtySold: Math.round(qtySold * 1000) / 1000,
-      totalRevenue: Math.round(Number(row.totalRevenue) * 100) / 100,
+      totalRevenue: moneyNumber(row.totalRevenue, currency),
       daysSinceLastSale,
       velocity,
     }

@@ -10,6 +10,9 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSearchParams, validateBody } from '@/lib/validation'
 import { itemsListSchema, createItemSchema } from '@/lib/validation/schemas/items'
+import { MoneyRangeError, MoneyScaleError, parseMoneyInput, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 // GET all items for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -361,6 +364,29 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every price below.
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+
+      // The currency is known now, so the prices are checked against it: a third decimal
+      // is refused for a two-decimal currency and accepted for a three-decimal one.
+      const sellingPriceAmount = parseMoneyInput(toAmountText(sellingPrice), currency)
+      if (!sellingPriceAmount.ok) {
+        return NextResponse.json(
+          { error: `Selling price is not valid for ${currency}: ${sellingPriceAmount.reason}` },
+          { status: 400 },
+        )
+      }
+
+      const costPriceAmount = costPrice !== undefined
+        ? parseMoneyInput(toAmountText(costPrice), currency)
+        : null
+      if (costPriceAmount && !costPriceAmount.ok) {
+        return NextResponse.json(
+          { error: `Cost price is not valid for ${currency}: ${costPriceAmount.reason}` },
+          { status: 400 },
+        )
+      }
+
       // Pre-check SKU uniqueness for fast UX feedback (RLS scopes the query)
       if (sku) {
         const existingSku = await db.query.items.findFirst({
@@ -411,8 +437,8 @@ export async function POST(request: NextRequest) {
           sku: sku || null,
           barcode: barcode || null,
           categoryId: finalCategoryId,
-          costPrice: costPrice ? String(costPrice) : '0',
-          sellingPrice: String(sellingPrice),
+          costPrice: costPriceAmount ? toDbAmount(costPriceAmount.value, currency, { integerDigits: 11 }) : '0',
+          sellingPrice: toDbAmount(sellingPriceAmount.value, currency, { integerDigits: 11 }),
           unit: unit || 'pcs',
           trackStock: trackStock !== undefined ? trackStock : true,
           trackBatches: trackBatches || false,
@@ -491,6 +517,11 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     logError('api/items', error)
     const message = error instanceof Error ? error.message : ''
+
+    // A price that does not fit the money column is a bad request, not a server fault.
+    if (error instanceof MoneyScaleError || error instanceof MoneyRangeError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
 
     // Handle specific race condition errors
     if (message === 'DUPLICATE_SKU') {

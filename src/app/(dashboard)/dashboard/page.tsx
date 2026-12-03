@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { db } from '@/lib/db'
 import { sales, customers, items, workOrders, appointments, insuranceEstimates, warehouseStock, tenants } from '@/lib/db/schema'
 import { eq, and, gte, sql, or } from 'drizzle-orm'
-import { formatCurrencyShort } from '@/lib/config'
+import { displayMoney } from '@/lib/utils/money-values'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import {
   DollarSign,
@@ -283,7 +283,7 @@ export default async function DashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-gray-500 text-sm font-medium">Today&apos;s Sales</p>
-              <p className="text-2xl font-bold mt-1">{currencyCode} {formatCurrencyShort(stats.todaySales)}</p>
+              <p className="text-2xl font-bold mt-1">{currencyCode} {displayMoney(stats.todaySales, currencyCode)}</p>
               <p className="text-xs text-gray-400 mt-1">{stats.todayTransactions} transaction{stats.todayTransactions !== 1 ? 's' : ''}</p>
             </div>
             <div className="w-12 h-12 bg-green-100 rounded-md flex items-center justify-center">
@@ -296,7 +296,7 @@ export default async function DashboardPage() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-gray-500 text-sm font-medium">This Month</p>
-              <p className="text-2xl font-bold mt-1">{currencyCode} {formatCurrencyShort(stats.monthSales)}</p>
+              <p className="text-2xl font-bold mt-1">{currencyCode} {displayMoney(stats.monthSales, currencyCode)}</p>
               <p className="text-xs text-gray-400 mt-1">{stats.monthTransactions} transaction{stats.monthTransactions !== 1 ? 's' : ''}</p>
             </div>
             <div className="w-12 h-12 bg-blue-100 rounded-md flex items-center justify-center">
@@ -556,7 +556,7 @@ export default async function DashboardPage() {
                     </p>
                   </div>
                   <span className="font-semibold text-green-600">
-                    {currencyCode} {parseFloat(sale.total).toFixed(2)}
+                    {currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}
                   </span>
                 </Link>
               ))}
@@ -604,7 +604,7 @@ export default async function DashboardPage() {
                       </p>
                     </div>
                     <span className="font-semibold">
-                      {currencyCode} {parseFloat(wo.total).toFixed(2)}
+                      {currencyCode} {displayMoney(parseFloat(wo.total), currencyCode)}
                     </span>
                   </Link>
                 ))}

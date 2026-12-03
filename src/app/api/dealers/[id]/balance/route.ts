@@ -7,6 +7,9 @@ import { eq, and, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { formatMoneyPlain, subMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyText } from '@/lib/utils/money-values'
 
 // GET dealer balance summary
 export async function GET(
@@ -27,6 +30,9 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of the balances below.
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Get dealer
       const dealer = await db.query.dealers.findFirst({
         where: eq(dealers.id, id),
@@ -45,14 +51,18 @@ export async function GET(
           eq(dealerAllocations.status, 'allocated')
         ))
 
-      const currentBalance = parseFloat(dealer.currentBalance || '0')
-      const creditLimit = parseFloat(dealer.creditLimit || '0')
-      const availableCredit = creditLimit > 0 ? Math.max(0, creditLimit - currentBalance) : 0
+      const currentBalance = moneyText(dealer.currentBalance || '0', currency)
+      const creditLimit = moneyText(dealer.creditLimit || '0', currency)
+      // The available credit is the credit limit minus the balance, never below zero.
+      const availableCredit = Number(creditLimit) > 0
+        ? subMoney(creditLimit, currentBalance, currency)
+        : '0'
+      const availableCreditText = Number(availableCredit) > 0 ? availableCredit : '0'
 
       return NextResponse.json({
-        currentBalance: currentBalance.toFixed(2),
-        creditLimit: creditLimit.toFixed(2),
-        availableCredit: availableCredit.toFixed(2),
+        currentBalance: formatMoneyPlain(currentBalance, currency),
+        creditLimit: formatMoneyPlain(creditLimit, currency),
+        availableCredit: formatMoneyPlain(availableCreditText, currency),
         totalAllocated: allocationCount.count,
       })
     })

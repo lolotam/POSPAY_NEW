@@ -1,7 +1,9 @@
 import { withTenant } from '@/lib/db'
 import { aiAlerts } from '@/lib/db/schema'
 import { broadcastChange } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, formatMoneyPlain, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 interface SaleAuditData {
   id: string
@@ -41,16 +43,17 @@ export function auditSaleCalculation(sale: SaleAuditData): void {
 }
 
 async function _auditSaleAsync(sale: SaleAuditData): Promise<void> {
-  const result = verifySaleCalculation(sale)
+  await withTenant(sale.tenantId, async (db) => {
+    const currency = await getTenantCurrency(db, sale.tenantId)
+    const result = verifySaleCalculation(sale, currency)
 
-  if (!result.verified) {
-    // Create alert for calculation discrepancy
-    const discrepancyDetails = result.discrepancies.map(d =>
-      `${d.field}: expected ${d.expected.toFixed(2)}, got ${d.actual.toFixed(2)} (diff: ${d.difference.toFixed(2)})`
-    ).join('; ')
+    if (!result.verified) {
+      // Create alert for calculation discrepancy
+      const discrepancyDetails = result.discrepancies.map(d =>
+        `${d.field}: expected ${formatMoneyPlain(d.expected, currency)}, got ${formatMoneyPlain(d.actual, currency)} (diff: ${formatMoneyPlain(d.difference, currency)})`
+      ).join('; ')
 
-    const [alert] = await withTenant(sale.tenantId, async (db) =>
-      db.insert(aiAlerts).values({
+      const [alert] = await db.insert(aiAlerts).values({
         tenantId: sale.tenantId,
         type: 'anomaly',
         severity: 'high',
@@ -60,23 +63,28 @@ async function _auditSaleAsync(sale: SaleAuditData): Promise<void> {
         entityId: sale.id,
         metadata: { discrepancies: result.discrepancies },
       }).returning()
-    )
 
-    if (alert) {
-      broadcastChange(sale.tenantId, 'ai-alert', 'created', alert.id)
+      if (alert) {
+        broadcastChange(sale.tenantId, 'ai-alert', 'created', alert.id)
+      }
     }
-  }
+  })
 }
 
 /** Verify sale math independently */
-function verifySaleCalculation(sale: SaleAuditData): AuditResult {
+function verifySaleCalculation(sale: SaleAuditData, currency: string): AuditResult {
   const discrepancies: AuditResult['discrepancies'] = []
 
   // Recalculate item totals
-  let calculatedSubtotal = 0
+  let calculatedSubtotal = roundMoney('0', currency)
   for (const item of sale.items) {
-    const expectedItemTotal = roundCurrency((item.unitPrice * item.quantity) - item.discount)
-    calculatedSubtotal += expectedItemTotal
+    const expectedItemTotalStr = subMoney(
+      mulMoney(toAmountText(item.unitPrice), item.quantity, currency),
+      toAmountText(item.discount),
+      currency,
+    )
+    const expectedItemTotal = Number(expectedItemTotalStr)
+    calculatedSubtotal = addMoney(calculatedSubtotal, expectedItemTotalStr, currency)
 
     const diff = Math.abs(expectedItemTotal - item.total)
     if (diff > 0.01) {
@@ -90,18 +98,25 @@ function verifySaleCalculation(sale: SaleAuditData): AuditResult {
   }
 
   // Check subtotal
-  const subtotalDiff = Math.abs(calculatedSubtotal - sale.subtotal)
+  const calculatedSubtotalNum = Number(calculatedSubtotal)
+  const subtotalDiff = Math.abs(calculatedSubtotalNum - sale.subtotal)
   if (subtotalDiff > 0.01) {
     discrepancies.push({
       field: 'Subtotal',
-      expected: calculatedSubtotal,
+      expected: calculatedSubtotalNum,
       actual: sale.subtotal,
       difference: subtotalDiff,
     })
   }
 
   // Check grand total: subtotal - discount + tax
-  const expectedTotal = roundCurrency(sale.subtotal - sale.discountAmount + sale.taxAmount)
+  const expectedTotal = Number(
+    addMoney(
+      subMoney(toAmountText(sale.subtotal), toAmountText(sale.discountAmount), currency),
+      toAmountText(sale.taxAmount),
+      currency,
+    ),
+  )
   const totalDiff = Math.abs(expectedTotal - sale.totalAmount)
   if (totalDiff > 0.01) {
     discrepancies.push({
@@ -150,15 +165,16 @@ export function auditWorkOrderCalculation(workOrder: WorkOrderAuditData): void {
 }
 
 async function _auditWorkOrderAsync(workOrder: WorkOrderAuditData): Promise<void> {
-  const result = verifyWorkOrderCalculation(workOrder)
+  await withTenant(workOrder.tenantId, async (db) => {
+    const currency = await getTenantCurrency(db, workOrder.tenantId)
+    const result = verifyWorkOrderCalculation(workOrder, currency)
 
-  if (!result.verified) {
-    const discrepancyDetails = result.discrepancies.map(d =>
-      `${d.field}: expected ${d.expected.toFixed(2)}, got ${d.actual.toFixed(2)} (diff: ${d.difference.toFixed(2)})`
-    ).join('; ')
+    if (!result.verified) {
+      const discrepancyDetails = result.discrepancies.map(d =>
+        `${d.field}: expected ${formatMoneyPlain(d.expected, currency)}, got ${formatMoneyPlain(d.actual, currency)} (diff: ${formatMoneyPlain(d.difference, currency)})`
+      ).join('; ')
 
-    const [alert] = await withTenant(workOrder.tenantId, async (db) =>
-      db.insert(aiAlerts).values({
+      const [alert] = await db.insert(aiAlerts).values({
         tenantId: workOrder.tenantId,
         type: 'anomaly',
         severity: 'high',
@@ -168,23 +184,24 @@ async function _auditWorkOrderAsync(workOrder: WorkOrderAuditData): Promise<void
         entityId: workOrder.id,
         metadata: { discrepancies: result.discrepancies },
       }).returning()
-    )
 
-    if (alert) {
-      broadcastChange(workOrder.tenantId, 'ai-alert', 'created', alert.id)
+      if (alert) {
+        broadcastChange(workOrder.tenantId, 'ai-alert', 'created', alert.id)
+      }
     }
-  }
+  })
 }
 
 /** Verify work order math independently */
-function verifyWorkOrderCalculation(wo: WorkOrderAuditData): AuditResult {
+function verifyWorkOrderCalculation(wo: WorkOrderAuditData, currency: string): AuditResult {
   const discrepancies: AuditResult['discrepancies'] = []
 
   // Calculate labor totals
-  let calculatedLabor = 0
+  let calculatedLabor = roundMoney('0', currency)
   for (const svc of wo.services) {
-    const expectedTotal = roundCurrency(svc.quantity * svc.rate)
-    calculatedLabor += expectedTotal
+    const expectedTotalStr = mulMoney(toAmountText(svc.rate), svc.quantity, currency)
+    const expectedTotal = Number(expectedTotalStr)
+    calculatedLabor = addMoney(calculatedLabor, expectedTotalStr, currency)
 
     const diff = Math.abs(expectedTotal - svc.total)
     if (diff > 0.01) {
@@ -198,21 +215,23 @@ function verifyWorkOrderCalculation(wo: WorkOrderAuditData): AuditResult {
   }
 
   // Check labor total
-  const laborDiff = Math.abs(calculatedLabor - wo.laborTotal)
+  const calculatedLaborNum = Number(calculatedLabor)
+  const laborDiff = Math.abs(calculatedLaborNum - wo.laborTotal)
   if (laborDiff > 0.01) {
     discrepancies.push({
       field: 'Labor total',
-      expected: calculatedLabor,
+      expected: calculatedLaborNum,
       actual: wo.laborTotal,
       difference: laborDiff,
     })
   }
 
   // Calculate parts totals
-  let calculatedParts = 0
+  let calculatedParts = roundMoney('0', currency)
   for (const part of wo.parts) {
-    const expectedTotal = roundCurrency(part.quantity * part.unitPrice)
-    calculatedParts += expectedTotal
+    const expectedTotalStr = mulMoney(toAmountText(part.unitPrice), part.quantity, currency)
+    const expectedTotal = Number(expectedTotalStr)
+    calculatedParts = addMoney(calculatedParts, expectedTotalStr, currency)
 
     const diff = Math.abs(expectedTotal - part.total)
     if (diff > 0.01) {
@@ -226,18 +245,19 @@ function verifyWorkOrderCalculation(wo: WorkOrderAuditData): AuditResult {
   }
 
   // Check parts total
-  const partsDiff = Math.abs(calculatedParts - wo.partsTotal)
+  const calculatedPartsNum = Number(calculatedParts)
+  const partsDiff = Math.abs(calculatedPartsNum - wo.partsTotal)
   if (partsDiff > 0.01) {
     discrepancies.push({
       field: 'Parts total',
-      expected: calculatedParts,
+      expected: calculatedPartsNum,
       actual: wo.partsTotal,
       difference: partsDiff,
     })
   }
 
   // Check grand total
-  const expectedGrand = roundCurrency(calculatedLabor + calculatedParts)
+  const expectedGrand = Number(sumMoney([calculatedLabor, calculatedParts], currency))
   const grandDiff = Math.abs(expectedGrand - wo.grandTotal)
   if (grandDiff > 0.01) {
     discrepancies.push({

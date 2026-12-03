@@ -2,12 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenantTransaction } from '@/lib/db'
 import { requirePermission } from '@/lib/auth/roles'
 import { supplierQuotations, supplierQuotationItems } from '@/lib/db/schema'
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { addQuotationItemSchema } from '@/lib/validation/schemas/purchases'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { addMoney, mulMoney, roundMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { toAmountText } from '@/lib/utils/money-values'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 export async function POST(
   request: NextRequest,
@@ -28,6 +31,8 @@ export async function POST(
     const quotaError = await requireQuota(session.user.tenantId, 'standard')
     if (quotaError) return { error: quotaError }
 
+    const currency = await getTenantCurrency(tx, session.user.tenantId)
+
     const [quotation] = await tx.select()
       .from(supplierQuotations)
       .where(eq(supplierQuotations.id, id))
@@ -38,8 +43,9 @@ export async function POST(
       return { error: NextResponse.json({ error: 'Can only modify items on draft or received quotations' }, { status: 400 }) }
     }
 
-    const itemTotal = (body.quantity || 0) * (body.unitPrice || 0)
-    const itemTax = body.tax || 0
+    const unitPriceText = toAmountText(body.unitPrice || 0)
+    const itemTotal = mulMoney(unitPriceText, body.quantity || 0, currency)
+    const itemTax = roundMoney(toAmountText(body.tax || 0), currency)
 
     const [item] = await tx.insert(supplierQuotationItems).values({
       tenantId: session.user.tenantId,
@@ -47,28 +53,33 @@ export async function POST(
       itemId: body.itemId || null,
       itemName: body.itemName,
       quantity: body.quantity.toString(),
-      unitPrice: (body.unitPrice || 0).toFixed(2),
-      tax: itemTax.toFixed(2),
-      total: (itemTotal + itemTax).toFixed(2),
+      unitPrice: toDbAmount(unitPriceText, currency, { integerDigits: 11 }),
+      tax: toDbAmount(itemTax, currency, { integerDigits: 11 }),
+      total: toDbAmount(addMoney(itemTotal, itemTax, currency), currency, { integerDigits: 11 }),
       deliveryDays: body.deliveryDays || null,
       notes: body.notes || null,
     }).returning()
 
     // Recalculate totals
-    const [totals] = await tx
+    const allItems = await tx
       .select({
-        subtotal: sql<string>`COALESCE(SUM((quantity::numeric * unit_price::numeric)), 0)`,
-        taxAmount: sql<string>`COALESCE(SUM(tax::numeric), 0)`,
-        total: sql<string>`COALESCE(SUM(total::numeric), 0)`,
+        quantity: supplierQuotationItems.quantity,
+        unitPrice: supplierQuotationItems.unitPrice,
+        tax: supplierQuotationItems.tax,
+        total: supplierQuotationItems.total,
       })
       .from(supplierQuotationItems)
       .where(eq(supplierQuotationItems.quotationId, id))
 
+    const subtotal = sumMoney(allItems.map((i) => mulMoney(i.unitPrice, i.quantity, currency)), currency)
+    const taxAmount = sumMoney(allItems.map((i) => i.tax), currency)
+    const total = sumMoney(allItems.map((i) => i.total), currency)
+
     await tx.update(supplierQuotations)
       .set({
-        subtotal: totals.subtotal,
-        taxAmount: totals.taxAmount,
-        total: totals.total,
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+        total: toDbAmount(total, currency, { integerDigits: 11 }),
         updatedAt: new Date(),
       })
       .where(eq(supplierQuotations.id, id))

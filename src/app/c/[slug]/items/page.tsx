@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Plus, Trash2, Eye, RefreshCw, Warehouse, Download, Upload, X, Barcode } from 'lucide-react'
@@ -337,7 +338,7 @@ export default function ItemsPage() {
     })
   }, [items, localSearch, isLowStockFilter])
 
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const company = useCompanyOptional()
   const isSupermarket = company?.businessType === 'supermarket'
 
@@ -539,8 +540,8 @@ export default function ItemsPage() {
                   <td className="px-4 py-3 text-gray-600">{item.sku || '-'}</td>
                   <td className="px-4 py-3 text-gray-600">{item.oemPartNumber || '-'}</td>
                   <td className="px-4 py-3 text-gray-600">{item.category?.name || '-'}</td>
-                  <td className="px-4 py-3 text-right">{parseFloat(item.costPrice).toFixed(2)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{parseFloat(item.sellingPrice).toFixed(2)}</td>
+                  <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.costPrice), currency)}</td>
+                  <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
                   <td className="px-4 py-3 text-right">
                     {item.trackStock ? (
                       <button

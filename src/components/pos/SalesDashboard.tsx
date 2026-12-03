@@ -5,6 +5,7 @@ import { DollarSign, TrendingUp, RotateCcw, Clock } from 'lucide-react'
 import { InfoCard } from '@/components/ui/section-card'
 import { useRealtimeData } from '@/hooks'
 import { useCurrency } from '@/hooks/useCurrency'
+import { displayMoney } from '@/lib/utils/money-values'
 
 interface DashboardStats {
   today: {
@@ -36,7 +37,7 @@ export function SalesDashboard() {
   const { currency: currencyCode } = useCurrency()
 
   function formatAmount(amount: number): string {
-    return `${currencyCode} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    return `${currencyCode} ${displayMoney(amount, currencyCode)}`
   }
   const [stats, setStats] = useState<DashboardStats | null>(null)
 

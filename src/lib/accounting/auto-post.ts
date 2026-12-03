@@ -4,7 +4,9 @@
 import { createGLEntries, reverseGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 
 // Accept any drizzle DB instance (PgTransaction or NodePgDatabase)
@@ -148,28 +150,38 @@ export async function postSaleToGL(
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
   const entries: GLEntryInput[] = []
 
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
   // Build tax entries — per-account breakdown or single fallback
   const taxEntries: { accountId: string; amount: number; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
-    // Group breakdown items by accountId (fallback to defaultTaxAccountId)
-    const byAccount = new Map<string, number>()
+    // Group breakdown items by accountId (fallback to defaultTaxAccountId).
+    // The payload holds numbers (written before the money module) or decimal text.
+    // The group totals are exact: they are added at the currency's decimals.
+    const byAccount = new Map<string, string>()
     for (const item of data.taxBreakdown) {
       const acctId = item.accountId || config.defaultTaxAccountId
-      if (!acctId || item.amount <= 0) continue
-      byAccount.set(acctId, (byAccount.get(acctId) || 0) + item.amount)
+      if (!acctId) continue
+      const amount = moneyText(item.amount, currency)
+      if (Number(amount) <= 0) continue
+      byAccount.set(acctId, addMoney(byAccount.get(acctId) || '0', amount, currency))
     }
     for (const [acctId, amount] of byAccount) {
-      taxEntries.push({ accountId: acctId, amount: roundCurrency(amount), remark: 'Tax collected on sale' })
+      taxEntries.push({ accountId: acctId, amount: moneyNumber(amount, currency), remark: 'Tax collected on sale' })
     }
   } else if (data.tax > 0 && config.defaultTaxAccountId) {
     // Legacy single-account fallback
-    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: roundCurrency(data.tax), remark: 'Tax collected on sale' })
+    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyNumber(data.tax, currency), remark: 'Tax collected on sale' })
   }
 
-  const totalTaxPosted = taxEntries.reduce((sum, e) => sum + e.amount, 0)
+  const totalTaxPosted = sumMoney(taxEntries.map((e) => e.amount), currency)
   // Revenue = total - all tax entries (ensures debits = credits)
-  const adjustedNetRevenue = roundCurrency(data.total - totalTaxPosted)
+  const adjustedNetRevenue = moneyNumber(
+    subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
+    currency
+  )
 
   if (data.isReturn) {
     // Return/refund: reverse the original entries
@@ -354,6 +366,7 @@ export async function postSaleToGL(
     voucherId: data.saleId,
     voucherNumber: data.invoiceNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -412,28 +425,38 @@ export async function postPurchaseToGL(
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
   const entries: GLEntryInput[] = []
 
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
   // Build tax entries — per-account breakdown or single fallback (mirrors postSaleToGL pattern)
   const taxEntries: { accountId: string; amount: number; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
-    // Group breakdown items by accountId (fallback to defaultTaxAccountId)
-    const byAccount = new Map<string, number>()
+    // Group breakdown items by accountId (fallback to defaultTaxAccountId).
+    // The payload holds numbers (written before the money module) or decimal text.
+    // The group totals are exact: they are added at the currency's decimals.
+    const byAccount = new Map<string, string>()
     for (const item of data.taxBreakdown) {
       const acctId = item.accountId || config.defaultTaxAccountId
-      if (!acctId || item.amount <= 0) continue
-      byAccount.set(acctId, (byAccount.get(acctId) || 0) + item.amount)
+      if (!acctId) continue
+      const amount = moneyText(item.amount, currency)
+      if (Number(amount) <= 0) continue
+      byAccount.set(acctId, addMoney(byAccount.get(acctId) || '0', amount, currency))
     }
     for (const [acctId, amount] of byAccount) {
-      taxEntries.push({ accountId: acctId, amount: roundCurrency(amount), remark: 'Input tax on purchase' })
+      taxEntries.push({ accountId: acctId, amount: moneyNumber(amount, currency), remark: 'Input tax on purchase' })
     }
   } else if (data.tax > 0 && config.defaultTaxAccountId) {
     // Legacy single-account fallback
-    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: roundCurrency(data.tax), remark: 'Input tax on purchase' })
+    taxEntries.push({ accountId: config.defaultTaxAccountId, amount: moneyNumber(data.tax, currency), remark: 'Input tax on purchase' })
   }
 
-  const totalTaxPosted = taxEntries.reduce((sum, e) => sum + e.amount, 0)
+  const totalTaxPosted = sumMoney(taxEntries.map((e) => e.amount), currency)
   // Net cost = total - all tax entries (ensures debits = credits)
-  const adjustedNetCost = roundCurrency(data.total - totalTaxPosted)
+  const adjustedNetCost = moneyNumber(
+    subMoney(moneyText(data.total, currency), totalTaxPosted, currency),
+    currency
+  )
 
   if (data.isReturn) {
     // Purchase return: reverse the original entries
@@ -537,6 +560,7 @@ export async function postPurchaseToGL(
     voucherId: data.purchaseId,
     voucherNumber: data.invoiceNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -586,6 +610,9 @@ export async function postPaymentToGL(
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
 
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
   const modeAccount = await resolvePaymentAccountFromMode(tx, tenantId, data.paymentMethod)
   let paymentAccountId: string
@@ -604,17 +631,20 @@ export async function postPaymentToGL(
 
   const entries: GLEntryInput[] = []
 
+  // The posted amount is the one the currency's decimals carry.
+  const amount = moneyNumber(data.amount, currency)
+
   if (data.partyType === 'customer') {
     // Receiving money from customer
     entries.push({
       accountId: paymentAccountId,
-      debit: data.amount,
+      debit: amount,
       costCenterId,
       remarks: `Payment from customer`,
     })
     entries.push({
       accountId: config.defaultReceivableAccountId,
-      credit: data.amount,
+      credit: amount,
       ...(data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}),
       costCenterId,
       remarks: 'Customer payment received',
@@ -623,14 +653,14 @@ export async function postPaymentToGL(
     // Paying supplier
     entries.push({
       accountId: config.defaultPayableAccountId,
-      debit: data.amount,
+      debit: amount,
       ...(data.partyId ? { partyType: 'supplier' as const, partyId: data.partyId } : {}),
       costCenterId,
       remarks: 'Supplier payment made',
     })
     entries.push({
       accountId: paymentAccountId,
-      credit: data.amount,
+      credit: amount,
       costCenterId,
       remarks: `Payment to supplier`,
     })
@@ -643,6 +673,7 @@ export async function postPaymentToGL(
     voucherId: data.paymentId,
     voucherNumber: data.referenceNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -683,7 +714,16 @@ export async function postStockAdjustmentToGL(
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
-  const value = roundCurrency(Math.abs(data.quantityChange) * data.costPrice)
+
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  // Value = abs(quantityChange) × item.costPrice: the quantity is not money, the
+  // result is, so the multiplication is exact and rounded once.
+  const value = moneyNumber(
+    mulMoney(moneyText(data.costPrice, currency), String(Math.abs(data.quantityChange)), currency),
+    currency
+  )
 
   if (value === 0) return null // no GL entry for zero value
 
@@ -736,6 +776,7 @@ export async function postStockAdjustmentToGL(
     voucherType: 'stock_adjustment',
     voucherId: data.adjustmentId,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -791,6 +832,9 @@ export async function postWorkOrderPartsToGL(
   const wipAccountId = config.defaultWipAccountId
   const stockAccountId = config.defaultStockAccountId
 
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
   // Both accounts must be configured for WIP tracking
   if (!wipAccountId || !stockAccountId) {
     const missing = [
@@ -800,7 +844,10 @@ export async function postWorkOrderPartsToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post work order parts — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
-  const value = roundCurrency(Math.abs(data.quantity) * data.costPrice)
+  const value = moneyNumber(
+    mulMoney(moneyText(data.costPrice, currency), String(Math.abs(data.quantity)), currency),
+    currency
+  )
   if (value === 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -843,6 +890,7 @@ export async function postWorkOrderPartsToGL(
     voucherId: data.workOrderId,
     voucherNumber: data.workOrderNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -876,6 +924,9 @@ export async function postWorkOrderInvoiceWipToGL(
   const wipAccountId = config.defaultWipAccountId
   const cogsAccountId = config.defaultCOGSAccountId
 
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
   if (!wipAccountId || !cogsAccountId) {
     const missing = [
       !wipAccountId && 'Work In Progress (WIP)',
@@ -884,7 +935,11 @@ export async function postWorkOrderInvoiceWipToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post work order invoice — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
-  const totalWip = roundCurrency(data.totalPartsCost + data.totalLaborCost)
+  // Parts and labour are both money: they are added exactly, at the currency's decimals.
+  const totalWip = moneyNumber(
+    addMoney(moneyText(data.totalPartsCost, currency), moneyText(data.totalLaborCost, currency), currency),
+    currency
+  )
   if (totalWip === 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -910,6 +965,7 @@ export async function postWorkOrderInvoiceWipToGL(
     voucherId: data.workOrderId,
     voucherNumber: data.workOrderNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -953,12 +1009,15 @@ export async function postStockTransferToGL(
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
-  let totalValue = 0
 
-  for (const item of data.items) {
-    totalValue += Math.abs(item.quantity) * item.costPrice
-  }
-  totalValue = roundCurrency(totalValue)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  // Every line is a quantity times a unit cost; the lines are summed exactly.
+  const lineValues = data.items.map((item) =>
+    mulMoney(moneyText(item.costPrice, currency), String(Math.abs(item.quantity)), currency)
+  )
+  const totalValue = moneyNumber(sumMoney(lineValues, currency), currency)
 
   if (totalValue === 0) return null
 
@@ -984,6 +1043,7 @@ export async function postStockTransferToGL(
     voucherId: data.transferId,
     voucherNumber: data.transferNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1024,7 +1084,10 @@ export async function postGiftCardSaleToGL(
   }
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
-  const amount = roundCurrency(data.amount)
+
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   // Resolve payment account from Modes of Payment, then fall back to accounting settings
@@ -1071,6 +1134,7 @@ export async function postGiftCardSaleToGL(
     voucherId: data.saleId,
     voucherNumber: data.invoiceNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1108,7 +1172,10 @@ export async function postGiftCardReloadToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post gift card reload — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
-  const amount = roundCurrency(data.amount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   const paymentMethod = data.paymentMethod || 'cash'
@@ -1148,6 +1215,7 @@ export async function postGiftCardReloadToGL(
     voucherType: 'gift_card_reload',
     voucherId: data.transactionId,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1183,7 +1251,10 @@ export async function postCustomerCreditToGL(
     return null // Customer Advance account not configured, skip GL posting
   }
 
-  const amount = roundCurrency(Math.abs(data.amount))
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(Math.abs(data.amount), currency)
   if (amount <= 0) return null
 
   const entries: GLEntryInput[] = []
@@ -1287,6 +1358,7 @@ export async function postCustomerCreditToGL(
     voucherType: 'customer_credit',
     voucherId: data.transactionId,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1326,7 +1398,10 @@ export async function postGiftCardRedemptionToGL(
     throw new Error(`GL_ACCOUNTS_MISSING: Cannot post gift card redemption — missing ${missing} account(s). Configure in Settings → Accounting.`)
   }
 
-  const amount = roundCurrency(data.amount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   const entries: GLEntryInput[] = [
@@ -1348,6 +1423,7 @@ export async function postGiftCardRedemptionToGL(
     voucherType: 'gift_card_redemption',
     voucherId: data.transactionId,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1382,7 +1458,10 @@ export async function postCreditPaymentToGL(
     return null // Required accounts not configured, skip
   }
 
-  const amount = roundCurrency(data.amount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -1413,6 +1492,7 @@ export async function postCreditPaymentToGL(
     voucherId: data.saleId,
     voucherNumber: data.referenceNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1456,7 +1536,10 @@ export async function postPosShiftVarianceToGL(
   }
 
   const costCenterId = config.defaultCostCenterId || undefined
-  const absVariance = roundCurrency(Math.abs(data.totalVariance))
+
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+  const absVariance = moneyNumber(Math.abs(data.totalVariance), currency)
 
   const entries: GLEntryInput[] = []
 
@@ -1501,6 +1584,7 @@ export async function postPosShiftVarianceToGL(
     voucherId: data.closingEntryId,
     voucherNumber: `POS-CLOSE-${data.closingEntryId.slice(0, 8)}`,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1539,7 +1623,10 @@ export async function postLayawayPaymentToGL(
     return null // Required accounts not configured, skip
   }
 
-  const amount = roundCurrency(data.amount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -1582,6 +1669,7 @@ export async function postLayawayPaymentToGL(
     voucherId: data.layawayId,
     voucherNumber: data.layawayNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1615,7 +1703,10 @@ export async function postLayawayForfeitToGL(
     return null // Required accounts not configured, skip
   }
 
-  const amount = roundCurrency(data.forfeitedAmount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.forfeitedAmount, currency)
   if (amount <= 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -1644,6 +1735,7 @@ export async function postLayawayForfeitToGL(
     voucherId: data.layawayId,
     voucherNumber: data.layawayNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1679,7 +1771,10 @@ export async function postCommissionPayoutToGL(
     return null // Required accounts not configured, skip
   }
 
-  const amount = roundCurrency(data.amount)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.amount, currency)
   if (amount <= 0) return null
 
   const costCenterId = data.costCenterId || config.defaultCostCenterId || null
@@ -1720,6 +1815,7 @@ export async function postCommissionPayoutToGL(
     voucherId: data.payoutId,
     voucherNumber: data.payoutNo,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }
@@ -1751,7 +1847,10 @@ export async function postGiftCardBreakageToGL(
     return null // Required accounts not configured, skip
   }
 
-  const amount = roundCurrency(data.remainingBalance)
+  // The currency of the tenant decides the decimals of every amount posted here.
+  const currency = await getTenantCurrency(tx, tenantId)
+
+  const amount = moneyNumber(data.remainingBalance, currency)
   if (amount <= 0) return null
 
   const costCenterId = config.defaultCostCenterId || null
@@ -1778,6 +1877,7 @@ export async function postGiftCardBreakageToGL(
     voucherId: data.giftCardId,
     voucherNumber: data.cardNumber,
     fiscalYearId: config.currentFiscalYearId,
+    currency,
     entries,
   })
 }

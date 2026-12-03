@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { moneyInputStep } from '@/lib/money'
+import { moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -17,7 +19,7 @@ interface EmployeeOption {
 }
 
 export default function NewAdvancePage() {
-  const { tenantSlug: slug } = useCompany()
+  const { tenantSlug: slug, currency } = useCompany()
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [employees, setEmployees] = useState<EmployeeOption[]>([])
@@ -82,8 +84,8 @@ export default function NewAdvancePage() {
   }
 
   const installmentAmount = form.requestedAmount && form.recoveryInstallments
-    ? (Number(form.requestedAmount) / (Number(form.recoveryInstallments) || 1)).toFixed(2)
-    : '0.00'
+    ? moneyText((Number(form.requestedAmount) / (Number(form.recoveryInstallments) || 1)), currency)
+    : moneyText(0, currency)
 
   return (
     <PermissionGuard permission="approveAdvances">
@@ -121,10 +123,10 @@ export default function NewAdvancePage() {
             <FormLabel required>Requested Amount</FormLabel>
             <FormInput
               type="number"
-              step="0.01"
+              step={moneyInputStep(currency)}
               value={form.requestedAmount}
               onChange={(e) => setForm((p) => ({ ...p, requestedAmount: e.target.value }))}
-              placeholder="0.00"
+              placeholder={moneyText(0, currency)}
             />
           </FormField>
 
