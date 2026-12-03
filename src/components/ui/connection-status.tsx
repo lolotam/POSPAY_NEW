@@ -38,30 +38,30 @@ export function ConnectionStatus({
     switch (status) {
       case 'connected':
         return {
-          color: 'bg-green-500',
-          icon: <Wifi size={iconSize} className="text-green-600" />,
+          color: 'bg-pp-success',
+          icon: <Wifi size={iconSize} className="text-pp-success" />,
           label: 'Connected',
           title: 'Real-time updates active',
         }
       case 'connecting':
         return {
-          color: 'bg-yellow-500 animate-pulse',
-          icon: <RefreshCw size={iconSize} className="text-yellow-600 animate-spin" />,
+          color: 'bg-pp-warning animate-pulse',
+          icon: <RefreshCw size={iconSize} className="text-pp-warning animate-spin" />,
           label: 'Connecting...',
           title: 'Connecting to real-time server',
         }
       case 'reconnecting':
         return {
-          color: 'bg-yellow-500 animate-pulse',
-          icon: <RefreshCw size={iconSize} className="text-yellow-600 animate-spin" />,
+          color: 'bg-pp-warning animate-pulse',
+          icon: <RefreshCw size={iconSize} className="text-pp-warning animate-spin" />,
           label: 'Reconnecting...',
           title: 'Reconnecting to real-time server',
         }
       case 'disconnected':
       default:
         return {
-          color: 'bg-gray-400',
-          icon: <WifiOff size={iconSize} className="text-gray-500" />,
+          color: 'bg-pp-fg-muted',
+          icon: <WifiOff size={iconSize} className="text-pp-fg-muted" />,
           label: 'Offline',
           title: 'Real-time updates unavailable (using polling)',
         }
@@ -77,7 +77,7 @@ export function ConnectionStatus({
     >
       <span className={`${dotSize} rounded-full ${config.color}`} />
       {showLabel && (
-        <span className="text-xs text-gray-600 dark:text-gray-400">{config.label}</span>
+        <span className="text-pp-xs text-pp-fg-muted">{config.label}</span>
       )}
     </div>
   )
@@ -96,13 +96,13 @@ export function ConnectionDot({
   const getColor = () => {
     switch (status) {
       case 'connected':
-        return 'bg-green-500'
+        return 'bg-pp-success'
       case 'connecting':
       case 'reconnecting':
-        return 'bg-yellow-500 animate-pulse'
+        return 'bg-pp-warning animate-pulse'
       case 'disconnected':
       default:
-        return 'bg-gray-400'
+        return 'bg-pp-fg-muted'
     }
   }
 
