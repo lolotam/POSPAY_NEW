@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { db, withTenant } from '@/lib/db'
 import { tenants, users } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { generateText, generateJSON, isAIEnabled } from '@/lib/ai/gemini'
 import { SYSTEM_PROMPTS } from '@/lib/ai/prompts'
 import { getDefaultFiscalYear } from '@/lib/setup/seed-data'
@@ -74,7 +75,7 @@ export async function POST(
 
       const prompt = `Business type: ${context?.businessType || 'retail'}
 Country: ${context?.countryName || context?.country || 'Unknown'}
-Currency: ${context?.currency || 'LKR'}
+Currency: ${context?.currency || DEFAULT_CURRENCY_CODE}
 Company: ${context?.companyName || 'New Business'}
 
 User question: ${trimmedQuestion}`
@@ -194,7 +195,7 @@ Return JSON: { "suggestedCenters": ["Center 1", "Center 2", ...] }`,
     if (step === 'business_config') {
       const businessType = context?.businessType || 'retail'
       const countryName = context?.countryName || context?.country || 'any country'
-      const currency = context?.currency || 'LKR'
+      const currency = context?.currency || DEFAULT_CURRENCY_CODE
 
       if (!isTenantAIEnabled(tenant)) {
         return NextResponse.json({ suggestedCategories: [] })
@@ -235,7 +236,7 @@ Respond with JSON: { ${extraSchema}"suggestedCategories": ["Category 1", "Catego
     if (step === 'pos') {
       const businessType = context?.businessType || 'retail'
       const countryName = context?.countryName || context?.country || 'any country'
-      const currency = context?.currency || 'LKR'
+      const currency = context?.currency || DEFAULT_CURRENCY_CODE
 
       if (!isTenantAIEnabled(tenant)) {
         return NextResponse.json({

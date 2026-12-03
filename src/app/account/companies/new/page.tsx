@@ -12,6 +12,7 @@ import {
   Globe,
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
+import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { countries, dateFormats, timeFormats, getCountryDefaults } from '@/lib/utils/countries'
 import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
 import { FormInput, FormField, FormSelect, FormCheckbox } from '@/components/ui/form-elements'
@@ -161,8 +162,8 @@ function NewCompanyForm() {
   const [tiers, setTiers] = useState<PricingTier[]>([])
   const [selectedTier, setSelectedTier] = useState('')
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
-  const [accountCurrency, setAccountCurrency] = useState('USD')
-  const [tierCurrency, setTierCurrency] = useState('LKR')
+  const [accountCurrency, setAccountCurrency] = useState(DEFAULT_CURRENCY_CODE)
+  const [tierCurrency, setTierCurrency] = useState(PLATFORM_BILLING_CURRENCY)
   const [exchangeRate, setExchangeRate] = useState(1)
 
   const [step, setStep] = useState(0)
@@ -244,9 +245,9 @@ function NewCompanyForm() {
     if (hasExistingCompanies) {
       async function fetchTiers() {
         try {
-          const [tiersRes, walletRes] = await Promise.all([
+          const [tiersRes, preferencesRes] = await Promise.all([
             fetch('/api/account/pricing-tiers'),
-            fetch('/api/account/wallet'),
+            fetch('/api/account/preferences'),
           ])
 
           let paidTiers: PricingTier[] = []
@@ -258,17 +259,19 @@ function NewCompanyForm() {
             setTiers(paidTiers)
             // Store the currency tiers are priced in
             if (paidTiers.length > 0) {
-              setTierCurrency(paidTiers[0].currency || 'LKR')
+              setTierCurrency(paidTiers[0].currency || PLATFORM_BILLING_CURRENCY)
             }
           }
 
-          if (walletRes.ok) {
-            const walletData = await walletRes.json()
-            const userCurrency = walletData.currency || 'LKR'
+          if (preferencesRes.ok) {
+            const preferences = await preferencesRes.json()
+            // The account's display currency is a preference; the wallet is always in the
+            // platform billing currency, so it cannot be the source of the target currency.
+            const userCurrency = preferences.currency || DEFAULT_CURRENCY_CODE
             setAccountCurrency(userCurrency)
 
             // Convert from tier currency to account currency
-            const baseCurrency = paidTiers.length > 0 ? (paidTiers[0].currency || 'LKR') : 'LKR'
+            const baseCurrency = paidTiers.length > 0 ? (paidTiers[0].currency || PLATFORM_BILLING_CURRENCY) : PLATFORM_BILLING_CURRENCY
             if (userCurrency !== baseCurrency) {
               const rate = await getExchangeRate(baseCurrency, userCurrency)
               if (rate) {

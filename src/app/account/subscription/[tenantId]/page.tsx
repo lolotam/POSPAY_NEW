@@ -2,6 +2,7 @@
 
 import { useState, useCallback, use } from 'react'
 import { useRealtimeDataMultiple } from '@/hooks'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import Link from 'next/link'
 import {
   ArrowLeft,
@@ -111,7 +112,7 @@ export default function SubscriptionPage({
   const [success, setSuccess] = useState('')
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
   const [walletBalance, setWalletBalance] = useState<number>(0)
-  const [walletCurrency, setWalletCurrency] = useState<string>('USD')
+  const [walletCurrency, setWalletCurrency] = useState<string>(PLATFORM_BILLING_CURRENCY)
 
   // Proration modal state
   const [showProrationModal, setShowProrationModal] = useState(false)
@@ -141,7 +142,7 @@ export default function SubscriptionPage({
       if (res.ok) {
         const walletData = await res.json()
         setWalletBalance(Number(walletData.balance || 0))
-        setWalletCurrency(walletData.currency || 'LKR')
+        setWalletCurrency(walletData.currency || PLATFORM_BILLING_CURRENCY)
       }
     } catch {
       // Non-critical, don't block UI

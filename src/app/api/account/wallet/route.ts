@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { accounts, creditTransactions } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 // GET /api/account/wallet - Get wallet balance and transactions
 export async function GET() {
@@ -53,7 +54,7 @@ export async function GET() {
 
     return NextResponse.json({
       balance: Number(account.walletBalance) || 0,
-      currency: account.currency || 'LKR',
+      currency: PLATFORM_BILLING_CURRENCY,
       transactions,
     })
   } catch (error) {

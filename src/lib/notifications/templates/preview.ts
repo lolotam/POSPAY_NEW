@@ -3,11 +3,13 @@
  * This file has no server dependencies and can be used in client components
  */
 
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
+
 /**
  * Preview template with sample data (client-safe)
- * @param currencyCode - Optional currency code for formatting (defaults to 'LKR')
+ * @param currencyCode - Optional currency code for formatting (defaults to the product default)
  */
-export function previewTemplate(template: string, currencyCode: string = 'LKR'): string {
+export function previewTemplate(template: string, currencyCode: string = DEFAULT_CURRENCY_CODE): string {
   const sampleData: Record<string, string> = {
     business_name: 'Auto Care Center',
     business_phone: '0112345678',
@@ -48,42 +50,10 @@ export function previewTemplate(template: string, currencyCode: string = 'LKR'):
 
 /**
  * Helper function to format currency for preview
- * This avoids importing the full currency module which may have server dependencies
+ * The shared currency module is client-safe, so the symbol comes from there
  */
 function formatCurrencyForPreview(amount: number, currencyCode: string): string {
-  const currencySymbols: Record<string, string> = {
-    LKR: 'Rs',
-    USD: '$',
-    EUR: '€',
-    GBP: '£',
-    INR: '₹',
-    AUD: 'A$',
-    CAD: 'C$',
-    JPY: '¥',
-    CNY: '¥',
-    SGD: 'S$',
-    AED: 'د.إ',
-    MYR: 'RM',
-    THB: '฿',
-    PHP: '₱',
-    PKR: '₨',
-    BDT: '৳',
-    ZAR: 'R',
-    NGN: '₦',
-    BRL: 'R$',
-    KRW: '₩',
-    NZD: 'NZ$',
-    SEK: 'kr',
-    NOK: 'kr',
-    DKK: 'kr',
-    CHF: 'CHF',
-    MXN: '$',
-    SAR: '﷼',
-    NPR: 'रू',
-    KES: 'KSh',
-  }
-
-  const symbol = currencySymbols[currencyCode] || currencyCode
+  const symbol = getCurrencySymbol(currencyCode)
   const formatted = amount.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,

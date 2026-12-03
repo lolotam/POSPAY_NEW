@@ -10,6 +10,7 @@ import {
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination, StatusBadge } from '@/components/ui'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -38,7 +39,7 @@ const emptyForm = {
   partyType: 'customer',
   partyId: '',
   amount: '',
-  currency: 'LKR',
+  currency: DEFAULT_CURRENCY_CODE,
   emailTo: '',
   subject: '',
   message: '',
@@ -52,7 +53,8 @@ const selectClass =
 export default function PaymentRequestsPage() {
   const { currency } = useCurrency()
   const [showModal, setShowModal] = useState(false)
-  const [form, setForm] = useState(emptyForm)
+  // The request is created in the tenant's currency, not in the product default.
+  const [form, setForm] = useState({ ...emptyForm, currency })
   const [saving, setSaving] = useState(false)
   const [statusFilter, setStatusFilter] = useState('')
 
@@ -93,7 +95,7 @@ export default function PaymentRequestsPage() {
       if (res.ok) {
         toast.success('Payment request created')
         setShowModal(false)
-        setForm(emptyForm)
+        setForm({ ...emptyForm, currency })
         refresh()
       } else {
         const data = await res.json()
@@ -153,7 +155,7 @@ export default function PaymentRequestsPage() {
       searchPlaceholder="Search requests..."
       actionContent={
         <button
-          onClick={() => { setForm(emptyForm); setShowModal(true) }}
+          onClick={() => { setForm({ ...emptyForm, currency }); setShowModal(true) }}
           className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
         >
           <Plus size={16} />
@@ -213,7 +215,7 @@ export default function PaymentRequestsPage() {
                   </td>
                   <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{req.emailTo || '-'}</td>
                   <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">
-                    {req.currency} {formatCurrency(Number(req.amount), currency)}
+                    {req.currency} {formatCurrency(Number(req.amount), req.currency)}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={req.status} size="sm" />

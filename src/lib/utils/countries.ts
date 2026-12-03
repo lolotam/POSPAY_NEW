@@ -1,4 +1,6 @@
 // Country to currency mapping
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol, isSupportedCurrency } from '@/lib/money/currencies'
+
 export interface Country {
   code: string
   name: string
@@ -89,16 +91,23 @@ export function getCountryName(code: string): string {
   return getCountryByCode(code)?.name || code || ''
 }
 
+/**
+ * The currency a company in this country bills in: the country's own currency when the
+ * product supports it, and the default currency for every other country (owner
+ * decision 1.5).
+ */
 export function getCurrencyByCountry(countryCode: string): string {
   const country = getCountryByCode(countryCode)
-  return country?.currency || 'LKR'
+  const currency = country?.currency
+  return currency && isSupportedCurrency(currency) ? currency : DEFAULT_CURRENCY_CODE
 }
 
 export function getCountryDefaults(countryCode: string) {
   const country = getCountryByCode(countryCode)
+  const currency = getCurrencyByCountry(countryCode)
   return {
-    currency: country?.currency || 'LKR',
-    currencySymbol: country?.currencySymbol || 'Rs',
+    currency,
+    currencySymbol: getCurrencySymbol(currency),
     dateFormat: country?.dateFormat || 'DD/MM/YYYY',
     timeFormat: country?.timeFormat || '12h',
   }

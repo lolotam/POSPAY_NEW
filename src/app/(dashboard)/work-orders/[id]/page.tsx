@@ -1852,7 +1852,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                           <div className="text-sm text-gray-600">
                             {new Date(entry.createdAt).toLocaleDateString()}
                             {entry.odometerIn && ` - ${entry.odometerIn.toLocaleString()} km`}
-                            {` - LKR ${parseFloat(entry.total).toLocaleString()}`}
+                            {` - ${currency} ${parseFloat(entry.total).toLocaleString()}`}
                           </div>
                         </Link>
                       ))}
@@ -2135,7 +2135,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 )}
                 <div className="flex justify-between text-lg font-bold mt-2">
                   <span>Total:</span>
-                  <span>LKR {total.toFixed(2)}</span>
+                  <span>{currency} {total.toFixed(2)}</span>
                 </div>
               </div>
 
@@ -2144,7 +2144,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   <div className="flex justify-between items-center">
                     <div>
                       <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                      <div className="text-lg font-bold text-green-700">LKR {customerCredit.toFixed(2)}</div>
+                      <div className="text-lg font-bold text-green-700">{currency} {customerCredit.toFixed(2)}</div>
                     </div>
                     <button
                       type="button"
@@ -2205,30 +2205,30 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                 {creditUsed > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>Credit Used:</span>
-                    <span className="text-green-600">LKR {creditUsed.toFixed(2)}</span>
+                    <span className="text-green-600">{currency} {creditUsed.toFixed(2)}</span>
                   </div>
                 )}
                 {effectiveCashCardPaid > 0 && (
                   <div className="flex justify-between text-sm">
                     <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
-                    <span>LKR {effectiveCashCardPaid.toFixed(2)}</span>
+                    <span>{currency} {effectiveCashCardPaid.toFixed(2)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-medium border-t pt-1 mt-1">
                   <span>Total Paid:</span>
-                  <span>LKR {totalPaid.toFixed(2)}</span>
+                  <span>{currency} {totalPaid.toFixed(2)}</span>
                 </div>
               </div>
 
               {balanceDue > 0 && (
                 <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
-                  <span className="text-yellow-800">Balance due: <strong>LKR {balanceDue.toFixed(2)}</strong></span>
+                  <span className="text-yellow-800">Balance due: <strong>{currency} {balanceDue.toFixed(2)}</strong></span>
                 </div>
               )}
 
               {overpayment > 0 && paymentData.method === 'cash' && (
                 <div className="bg-blue-50 border border-blue-200 rounded p-3">
-                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>LKR {overpayment.toFixed(2)}</strong></div>
+                  <div className="text-sm text-blue-800 mb-2">Overpayment: <strong>{currency} {overpayment.toFixed(2)}</strong></div>
                   <div className="flex gap-2">
                     <button
                       type="button"
@@ -2270,7 +2270,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
                   balanceDue > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
                 }`}
               >
-                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: LKR ${balanceDue.toFixed(2)})` : 'Create Invoice'}
+                {saving ? 'Creating...' : balanceDue > 0 ? `Create Invoice (Balance: ${currency} ${balanceDue.toFixed(2)})` : 'Create Invoice'}
               </button>
             </div>
           </Modal>

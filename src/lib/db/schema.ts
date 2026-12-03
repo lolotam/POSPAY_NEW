@@ -201,11 +201,11 @@ export const accounts = pgTable('accounts', {
   passwordHash: text('password_hash').notNull(),
   fullName: varchar('full_name', { length: 255 }).notNull(),
   phone: varchar('phone', { length: 50 }).notNull().unique(),
-  country: varchar('country', { length: 2 }).notNull().default('LK'), // ISO 3166-1 alpha-2
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'), // ISO 4217
+  country: varchar('country', { length: 2 }).notNull().default('KW'), // ISO 3166-1 alpha-2
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217
   // Preferences
   language: varchar('language', { length: 10 }).notNull().default('en'),
-  timezone: varchar('timezone', { length: 50 }).notNull().default('Asia/Colombo'),
+  timezone: varchar('timezone', { length: 50 }).notNull().default('Asia/Kuwait'),
   dateFormat: varchar('date_format', { length: 20 }).notNull().default('DD/MM/YYYY'),
   theme: varchar('theme', { length: 20 }).notNull().default('system'), // 'light', 'dark', 'system'
   // Notification preferences
@@ -280,11 +280,11 @@ export const tenants = pgTable('tenants', {
   logoUrl: text('logo_url'),
   logoSize: integer('logo_size'), // Logo file size in bytes (for storage tracking)
   businessType: businessTypeEnum('business_type').notNull().default('retail'),
-  country: varchar('country', { length: 2 }).notNull().default('LK'), // ISO 3166-1 alpha-2
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'), // ISO 4217
+  country: varchar('country', { length: 2 }).notNull().default('KW'), // ISO 3166-1 alpha-2
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217
   dateFormat: varchar('date_format', { length: 20 }).notNull().default('DD/MM/YYYY'),
   timeFormat: varchar('time_format', { length: 10 }).notNull().default('12h'),
-  timezone: varchar('timezone', { length: 50 }).notNull().default('Asia/Colombo'),
+  timezone: varchar('timezone', { length: 50 }).notNull().default('Asia/Kuwait'),
   plan: planEnum('plan').notNull().default('trial'),
   planExpiresAt: timestamp('plan_expires_at'),
   status: tenantStatusEnum('status').notNull().default('active'),
@@ -4657,7 +4657,7 @@ export const chartOfAccounts = pgTable('chart_of_accounts', {
   rootType: accountRootTypeEnum('root_type').notNull(),
   accountType: accountTypeEnum('account_type').notNull(),
   isGroup: boolean('is_group').notNull().default(false),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   balance: decimal('balance', { precision: 15, scale: 2 }).notNull().default('0'),
   isSystemAccount: boolean('is_system_account').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
@@ -5240,7 +5240,7 @@ export const paymentRequests = pgTable('payment_requests', {
   partyType: paymentEntryPartyTypeEnum('party_type').notNull(),
   partyId: uuid('party_id').notNull(),
   amount: decimal('amount', { precision: 15, scale: 2 }).notNull(),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   emailTo: varchar('email_to', { length: 255 }),
   subject: varchar('subject', { length: 255 }),
   message: text('message'),

@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface EstimateItem {
@@ -72,7 +73,7 @@ export function EstimateTemplate({
   businessAddress,
   businessPhone,
   businessEmail,
-  currencyCode = 'LKR'
+  currencyCode = DEFAULT_CURRENCY_CODE
 }: EstimateTemplateProps) {
   const isInsurance = estimate.estimateType === 'insurance'
   const showApproved = ['approved', 'partially_approved', 'work_order_created'].includes(estimate.status)

@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { Building2, Mail, Phone, MapPin, FileText, AlertTriangle } from 'lucide-react'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 type TabType = 'basic' | 'contact' | 'billing'
 
@@ -34,6 +36,8 @@ export function SupplierFormModal({
   editSupplier = null,
   initialName = '',
 }: SupplierFormModalProps) {
+  const company = useCompanyOptional()
+  const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -248,7 +252,7 @@ export function SupplierFormModal({
                           ? 'text-green-600 dark:text-green-400'
                           : 'text-gray-600 dark:text-gray-400'
                     }`}>
-                      LKR {parseFloat(editSupplier.balance).toLocaleString()}
+                      {currency} {parseFloat(editSupplier.balance).toLocaleString()}
                     </span>
                   </div>
                   {parseFloat(editSupplier.balance) < 0 && (

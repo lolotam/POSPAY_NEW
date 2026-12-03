@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, emailSchema, phoneSchema, shortTextSchema, businessTypeSchema } from './common'
+import { uuidSchema, optionalUuid, emailSchema, phoneSchema, shortTextSchema, businessTypeSchema, supportedCurrencySchema } from './common'
 
 // ==================== Account Profile ====================
 
@@ -16,7 +16,7 @@ export const updatePreferencesSchema = z.object({
   language: z.string().max(10).optional(),
   timezone: z.string().max(100).optional(),
   dateFormat: z.string().max(50).optional(),
-  currency: z.string().length(3, 'Currency must be a 3-letter code').optional(),
+  currency: supportedCurrencySchema.optional(),
   theme: z.enum(['light', 'dark', 'system']).optional(),
   notifications: z.object({
     email: z.boolean().optional(),
@@ -44,6 +44,9 @@ export const createCompanySchema = z.object({
   phone: phoneSchema.optional(),
   address: z.string().max(500).optional(),
   country: z.string().min(2, 'Country is required').max(10),
+  // Accepted so an unsupported currency is rejected before the company is created, but the
+  // currency of the company is always derived from its country.
+  currency: supportedCurrencySchema.optional(),
   dateFormat: z.string().min(1, 'Date format is required').max(50),
   timeFormat: z.string().min(1, 'Time format is required').max(50),
   tierId: uuidSchema.optional(),
@@ -68,6 +71,9 @@ export const createPendingCompanySchema = z.object({
   phone: phoneSchema.optional(),
   address: z.string().max(500).optional(),
   country: z.string().min(2, 'Country is required').max(10),
+  // Accepted so an unsupported currency is rejected before the slug is reserved, but the
+  // currency of the company is derived from its country when it is activated.
+  currency: supportedCurrencySchema.optional(),
   dateFormat: z.string().min(1, 'Date format is required').max(50),
   timeFormat: z.string().min(1, 'Time format is required').max(50),
   tierId: uuidSchema,

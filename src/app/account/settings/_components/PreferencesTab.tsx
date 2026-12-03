@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Palette, Sun, Moon, Monitor, Globe, Calendar, Loader2, Check } from 'lucide-react'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
+import { CURRENCIES as SUPPORTED_CURRENCIES } from '@/lib/money/currencies'
 
 const TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
@@ -13,9 +14,14 @@ const TIMEZONES = [
   { value: 'America/Los_Angeles', label: 'Pacific Time (US)' },
   { value: 'Europe/London', label: 'London (UK)' },
   { value: 'Europe/Paris', label: 'Paris (France)' },
+  { value: 'Asia/Kuwait', label: 'Kuwait' },
+  { value: 'Asia/Riyadh', label: 'Riyadh (Saudi Arabia)' },
+  { value: 'Asia/Qatar', label: 'Doha (Qatar)' },
+  { value: 'Asia/Bahrain', label: 'Manama (Bahrain)' },
+  { value: 'Asia/Muscat', label: 'Muscat (Oman)' },
+  { value: 'Asia/Dubai', label: 'Dubai (UAE)' },
   { value: 'Asia/Colombo', label: 'Sri Lanka' },
   { value: 'Asia/Kolkata', label: 'India' },
-  { value: 'Asia/Dubai', label: 'Dubai (UAE)' },
   { value: 'Asia/Singapore', label: 'Singapore' },
   { value: 'Asia/Tokyo', label: 'Tokyo (Japan)' },
   { value: 'Australia/Sydney', label: 'Sydney (Australia)' },
@@ -42,37 +48,10 @@ const DATE_FORMATS = [
   { value: 'DD.MM.YYYY', label: 'DD.MM.YYYY (Europe)' },
 ]
 
-const CURRENCIES = [
-  { value: 'LKR', label: 'Sri Lankan Rupee (Rs)' },
-  { value: 'USD', label: 'US Dollar ($)' },
-  { value: 'EUR', label: 'Euro (€)' },
-  { value: 'GBP', label: 'British Pound (£)' },
-  { value: 'INR', label: 'Indian Rupee (₹)' },
-  { value: 'AUD', label: 'Australian Dollar (A$)' },
-  { value: 'CAD', label: 'Canadian Dollar (C$)' },
-  { value: 'SGD', label: 'Singapore Dollar (S$)' },
-  { value: 'AED', label: 'UAE Dirham (د.إ)' },
-  { value: 'SAR', label: 'Saudi Riyal (﷼)' },
-  { value: 'MYR', label: 'Malaysian Ringgit (RM)' },
-  { value: 'PKR', label: 'Pakistani Rupee (₨)' },
-  { value: 'BDT', label: 'Bangladeshi Taka (৳)' },
-  { value: 'NGN', label: 'Nigerian Naira (₦)' },
-  { value: 'KES', label: 'Kenyan Shilling (KSh)' },
-  { value: 'ZAR', label: 'South African Rand (R)' },
-  { value: 'BRL', label: 'Brazilian Real (R$)' },
-  { value: 'MXN', label: 'Mexican Peso (MX$)' },
-  { value: 'JPY', label: 'Japanese Yen (¥)' },
-  { value: 'KRW', label: 'South Korean Won (₩)' },
-  { value: 'THB', label: 'Thai Baht (฿)' },
-  { value: 'PHP', label: 'Philippine Peso (₱)' },
-  { value: 'IDR', label: 'Indonesian Rupiah (Rp)' },
-  { value: 'TRY', label: 'Turkish Lira (₺)' },
-  { value: 'CHF', label: 'Swiss Franc (CHF)' },
-  { value: 'SEK', label: 'Swedish Krona (kr)' },
-  { value: 'NOK', label: 'Norwegian Krone (kr)' },
-  { value: 'PLN', label: 'Polish Zloty (zł)' },
-  { value: 'NPR', label: 'Nepalese Rupee (रू)' },
-]
+const CURRENCY_OPTIONS = SUPPORTED_CURRENCIES.map((currency) => ({
+  value: currency.code,
+  label: `${currency.nameEn} (${currency.symbol})`,
+}))
 
 interface PreferencesTabProps {
   preferences: { language: string; timezone: string; dateFormat: string; currency: string }
@@ -118,7 +97,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
     { label: 'Language', icon: Globe, value: preferences.language, key: 'language', options: LANGUAGES },
     { label: 'Timezone', value: preferences.timezone, key: 'timezone', options: TIMEZONES },
     { label: 'Date Format', icon: Calendar, value: preferences.dateFormat, key: 'dateFormat', options: DATE_FORMATS },
-    { label: 'Currency', value: preferences.currency, key: 'currency', options: CURRENCIES, hint: 'This currency will be used for displaying subscription prices and wallet balance' },
+    { label: 'Currency', value: preferences.currency, key: 'currency', options: CURRENCY_OPTIONS, hint: 'This currency is used to display amounts in your account. Your wallet balance is always shown in the currency the platform charges in.' },
   ]
 
   return (

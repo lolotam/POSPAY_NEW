@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface SaleItem {
@@ -70,7 +71,7 @@ export function ReceiptTemplate({
   receiptHeader,
   receiptFooter,
 }: ReceiptTemplateProps) {
-  const currency = currencyCode || 'LKR'
+  const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const isThermal = settings.paperSize.startsWith('thermal')
 
   const formatCurrency = (value: string | null) => {

@@ -11,6 +11,7 @@ import {
   createSeedData,
   type SetupWizardData,
 } from '@/lib/setup/create-seed-data'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 const { PGlite } = (
   Module as unknown as {
@@ -105,7 +106,7 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
     })
 
     await testDb.transaction((tx) =>
-      createMinimalDefaults(tx, TENANT_MINIMAL_ID, 'retail', 'LKR')
+      createMinimalDefaults(tx, TENANT_MINIMAL_ID, 'retail', DEFAULT_CURRENCY_CODE)
     )
 
     const rows = await testDb
@@ -139,7 +140,7 @@ describe('create-seed-data default Basic salary component (PGlite)', () => {
     }
 
     await testDb.transaction((tx) =>
-      createSeedData(tx, TENANT_SEED_ID, 'retail', minimalWizardData, 'LKR')
+      createSeedData(tx, TENANT_SEED_ID, 'retail', minimalWizardData, DEFAULT_CURRENCY_CODE)
     )
 
     const rows = await testDb

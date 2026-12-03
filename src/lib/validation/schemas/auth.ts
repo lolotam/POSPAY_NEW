@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { emailSchema, phoneSchema, passwordSchema, shortTextSchema } from './common'
+import { emailSchema, phoneSchema, passwordSchema, shortTextSchema, supportedCurrencySchema } from './common'
 
 // POST /api/auth/forgot-password
 export const forgotPasswordSchema = z.object({
@@ -30,6 +30,9 @@ export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
   country: z.string().min(2).max(2, 'Country must be a 2-letter code'),
+  // Accepted so an unsupported currency is rejected before the account is created, but the
+  // currency of the account is always derived from its country.
+  currency: supportedCurrencySchema.optional(),
   phone: phoneSchema,
   verificationToken: z.string().optional(),
   tosAcceptedAt: z.string().min(1, 'Terms of Service acceptance is required'),

@@ -8,6 +8,7 @@ import { useStepSuggestions } from './useStepSuggestions'
 // AI suggestions are used for fiscal year pre-fill only (tax moved to settings)
 import { LogoUpload } from '@/components/ui/logo-upload'
 import { FormInput, FormField, FormSelect } from '@/components/ui/form-elements'
+import { DEFAULT_CURRENCY_CODE, DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 
 interface StepBusinessProfileProps {
   data: SetupWizardData
@@ -90,7 +91,12 @@ const COMMON_TIMEZONES = [
   { value: 'Europe/London', label: '(UTC+00:00) London, Dublin' },
   { value: 'Europe/Paris', label: '(UTC+01:00) Paris, Berlin, Rome' },
   { value: 'Europe/Istanbul', label: '(UTC+03:00) Istanbul' },
+  { value: 'Asia/Kuwait', label: '(UTC+03:00) Kuwait' },
+  { value: 'Asia/Riyadh', label: '(UTC+03:00) Riyadh' },
+  { value: 'Asia/Qatar', label: '(UTC+03:00) Doha' },
+  { value: 'Asia/Bahrain', label: '(UTC+03:00) Manama' },
   { value: 'Asia/Dubai', label: '(UTC+04:00) Dubai, Abu Dhabi' },
+  { value: 'Asia/Muscat', label: '(UTC+04:00) Muscat' },
   { value: 'Asia/Karachi', label: '(UTC+05:00) Karachi' },
   { value: 'Asia/Colombo', label: '(UTC+05:30) Sri Lanka' },
   { value: 'Asia/Kolkata', label: '(UTC+05:30) India' },
@@ -285,14 +291,14 @@ export function StepBusinessProfile({
           <FormField label="Currency" hint="Set during company creation">
             <FormInput
               type="text"
-              value={currency || 'LKR'}
+              value={currency || DEFAULT_CURRENCY_CODE}
               disabled
               leftIcon={<DollarSign size={16} />}
             />
           </FormField>
           <FormField label="Timezone">
             <FormSelect
-              value={data.timezone || 'Asia/Colombo'}
+              value={data.timezone || DEFAULT_TIMEZONE}
               onChange={(e) => onChange({ timezone: e.target.value })}
             >
               {COMMON_TIMEZONES.map((tz) => (

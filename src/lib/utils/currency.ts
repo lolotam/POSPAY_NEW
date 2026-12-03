@@ -2,6 +2,8 @@
 // Handles decimal precision to avoid floating point errors
 // Includes exchange rate conversion with multiple API fallbacks
 
+import { CURRENCIES, getCurrencySymbol as getSupportedCurrencySymbol } from '@/lib/money/currencies'
+
 // ==================== EXCHANGE RATE CONVERSION ====================
 
 interface ExchangeRates {
@@ -54,31 +56,18 @@ const FALLBACK_RATES: Record<string, number> = {
   KES: 155,
 }
 
-// Supported currencies for the selector
-export const commonCurrencies = [
-  { code: 'USD', name: 'US Dollar', symbol: '$' },
-  { code: 'LKR', name: 'Sri Lankan Rupee', symbol: 'Rs' },
-  { code: 'EUR', name: 'Euro', symbol: '€' },
-  { code: 'GBP', name: 'British Pound', symbol: '£' },
-  { code: 'INR', name: 'Indian Rupee', symbol: '₹' },
-  { code: 'AUD', name: 'Australian Dollar', symbol: 'A$' },
-  { code: 'CAD', name: 'Canadian Dollar', symbol: 'C$' },
-  { code: 'SGD', name: 'Singapore Dollar', symbol: 'S$' },
-  { code: 'AED', name: 'UAE Dirham', symbol: 'د.إ' },
-  { code: 'MYR', name: 'Malaysian Ringgit', symbol: 'RM' },
-  { code: 'PKR', name: 'Pakistan Rupee', symbol: '₨' },
-  { code: 'BDT', name: 'Bangladeshi Taka', symbol: '৳' },
-  { code: 'ZAR', name: 'South African Rand', symbol: 'R' },
-  { code: 'NGN', name: 'Nigerian Naira', symbol: '₦' },
-  { code: 'KES', name: 'Kenyan Shilling', symbol: 'KSh' },
-]
+// Supported currencies for the selector: the six GCC currencies the product accepts.
+export const commonCurrencies = CURRENCIES.map((currency) => ({
+  code: currency.code,
+  name: currency.nameEn,
+  symbol: currency.symbol,
+}))
 
 /**
  * Get currency symbol by code
  */
 export function getCurrencySymbol(code: string): string {
-  const currency = commonCurrencies.find(c => c.code === code)
-  return currency?.symbol || code
+  return getSupportedCurrencySymbol(code)
 }
 
 /**
@@ -391,8 +380,6 @@ export function getCurrencyConfig(currencyCode: string): {
     case 'EUR':
       // Euro often placed after amount in some European countries
       return { ...defaultConfig, symbolPlacement: 'after', spacing: true }
-    case 'LKR':
-      return { ...defaultConfig, symbol: 'Rs' }
     default:
       return defaultConfig
   }

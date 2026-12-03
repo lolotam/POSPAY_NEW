@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { Plus, Pencil, Trash2, Building2, Phone, Mail, CheckCircle } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import {
   Pagination,
   StatusBadge,
@@ -46,6 +48,8 @@ const SRI_LANKAN_INSURERS = [
 ]
 
 export default function InsuranceCompaniesPage() {
+  const company = useCompanyOptional()
+  const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [showModal, setShowModal] = useState(false)
   const [editingCompany, setEditingCompany] = useState<InsuranceCompany | null>(null)
   const [seeding, setSeeding] = useState(false)
@@ -242,7 +246,7 @@ export default function InsuranceCompaniesPage() {
                   </td>
                   <td className="px-4 py-3 text-right text-sm text-gray-600 dark:text-gray-400">
                     {company.estimateThreshold
-                      ? `LKR ${parseFloat(company.estimateThreshold).toLocaleString()}`
+                      ? `${currency} ${parseFloat(company.estimateThreshold).toLocaleString()}`
                       : '-'}
                   </td>
                   <td className="px-4 py-3 text-center">

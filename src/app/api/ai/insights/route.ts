@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
-import { sales, saleItems, items, workOrders, warehouseStock } from '@/lib/db/schema'
+import { sales, saleItems, items, workOrders, warehouseStock, tenants } from '@/lib/db/schema'
 import { sql, eq, gte, and, desc } from 'drizzle-orm'
 import { generateJSON, isAIEnabledForTenant } from '@/lib/ai/gemini'
 import { SYSTEM_PROMPTS, formatMetricsForPrompt } from '@/lib/ai/prompts'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 // Simple in-memory cache per tenant (1 hour TTL)
 const insightsCache = new Map<string, { data: unknown; expires: number }>()
@@ -122,6 +123,14 @@ export async function GET() {
       ),
     ])
 
+    // The metrics are tenant money, so the prompt labels them with the tenant's currency.
+    const [tenant] = await db
+      .select({ currency: tenants.currency })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1)
+    const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
+
     const metrics = {
       businessType: session.user.businessType,
       todaySales: todayResult[0]?.total || 0,
@@ -135,7 +144,7 @@ export async function GET() {
     }
 
     // Generate AI insights
-    const metricsText = formatMetricsForPrompt(metrics)
+    const metricsText = formatMetricsForPrompt(metrics, currency)
     const aiInsights = await generateJSON<{ insights: Insight[] }>(
       `Analyze these business metrics and generate 3-5 actionable insights:\n\n${metricsText}`,
       {

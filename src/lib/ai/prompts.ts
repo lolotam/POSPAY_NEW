@@ -1,5 +1,7 @@
 // System prompts and templates for AI features
 
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+
 export const SYSTEM_PROMPTS = {
   errorAnalysis: `You are an expert software debugger analyzing errors from a multi-tenant POS/ERP system built with Next.js, PostgreSQL, and Drizzle ORM.
 Given an error, provide:
@@ -61,7 +63,10 @@ Rules:
 Keep responses to 2-3 sentences. Be specific with numbers. Use simple language.`,
 }
 
-/** Format business metrics data for AI prompt */
+/**
+ * Format business metrics data for AI prompt.
+ * The amounts are tenant money, so the caller passes the tenant's currency.
+ */
 export function formatMetricsForPrompt(metrics: {
   todaySales?: number
   todayCount?: number
@@ -72,7 +77,7 @@ export function formatMetricsForPrompt(metrics: {
   lowStockItems?: Array<{ name: string; currentStock: number; reorderLevel: number }>
   pendingOrders?: number
   businessType?: string
-}): string {
+}, currency: string = DEFAULT_CURRENCY_CODE): string {
   const lines: string[] = []
 
   if (metrics.businessType) {
@@ -80,19 +85,19 @@ export function formatMetricsForPrompt(metrics: {
   }
 
   if (metrics.todaySales !== undefined) {
-    lines.push(`Today's Sales: LKR ${metrics.todaySales.toLocaleString()} (${metrics.todayCount || 0} transactions)`)
+    lines.push(`Today's Sales: ${currency} ${metrics.todaySales.toLocaleString()} (${metrics.todayCount || 0} transactions)`)
   }
 
   if (metrics.weekSales !== undefined) {
-    lines.push(`This Week's Sales: LKR ${metrics.weekSales.toLocaleString()}`)
+    lines.push(`This Week's Sales: ${currency} ${metrics.weekSales.toLocaleString()}`)
   }
 
   if (metrics.monthSales !== undefined) {
-    lines.push(`This Month's Sales: LKR ${metrics.monthSales.toLocaleString()}`)
+    lines.push(`This Month's Sales: ${currency} ${metrics.monthSales.toLocaleString()}`)
   }
 
   if (metrics.lastMonthSales !== undefined) {
-    lines.push(`Last Month's Sales: LKR ${metrics.lastMonthSales.toLocaleString()}`)
+    lines.push(`Last Month's Sales: ${currency} ${metrics.lastMonthSales.toLocaleString()}`)
     if (metrics.monthSales !== undefined && metrics.lastMonthSales > 0) {
       const change = ((metrics.monthSales - metrics.lastMonthSales) / metrics.lastMonthSales * 100).toFixed(1)
       lines.push(`Month-over-Month Change: ${Number(change) > 0 ? '+' : ''}${change}%`)
@@ -102,7 +107,7 @@ export function formatMetricsForPrompt(metrics: {
   if (metrics.topItems?.length) {
     lines.push('\nTop Selling Items:')
     metrics.topItems.forEach((item, i) => {
-      lines.push(`  ${i + 1}. ${item.name} - ${item.quantity} units, LKR ${item.revenue.toLocaleString()}`)
+      lines.push(`  ${i + 1}. ${item.name} - ${item.quantity} units, ${currency} ${item.revenue.toLocaleString()}`)
     })
   }
 

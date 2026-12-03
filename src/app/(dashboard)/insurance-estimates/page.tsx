@@ -73,7 +73,7 @@ const statusConfig: Record<string, StatusConfig> = {
 export default function InsuranceEstimatesPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, currency } = useCompany()
   const urlStatus = searchParams.get('status')
 
   const [statusFilter, setStatusFilter] = useState(urlStatus || '')
@@ -300,12 +300,12 @@ export default function InsuranceEstimatesPage() {
                       {est.insuranceCompany?.shortName || est.insuranceCompany?.name || '-'}
                     </td>
                     <td className="px-4 py-3 text-right font-medium dark:text-white">
-                      LKR {parseFloat(est.originalTotal).toLocaleString()}
+                      {currency} {parseFloat(est.originalTotal).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right font-medium">
                       {parseFloat(est.approvedTotal) > 0 ? (
                         <span className="text-green-600 dark:text-green-400">
-                          LKR {parseFloat(est.approvedTotal).toLocaleString()}
+                          {currency} {parseFloat(est.approvedTotal).toLocaleString()}
                         </span>
                       ) : (
                         <span className="text-gray-400 dark:text-gray-500">-</span>

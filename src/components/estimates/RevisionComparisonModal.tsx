@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { X, ArrowRight, Plus, Minus, Edit } from 'lucide-react'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 // Item snapshot structure
 interface ItemSnapshot {
@@ -43,6 +45,8 @@ interface Props {
 }
 
 export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId }: Props) {
+  const company = useCompanyOptional()
+  const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [leftRevision, setLeftRevision] = useState<string>('')
   const [rightRevision, setRightRevision] = useState<string>('')
   const [leftData, setLeftData] = useState<FullRevision | null>(null)
@@ -88,7 +92,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
 
   const formatCurrency = (value: unknown) => {
     const num = parseFloat(String(value || 0))
-    return `LKR ${num.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+    return `${currency} ${num.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
   }
 
   const formatDate = (dateStr: string) => {

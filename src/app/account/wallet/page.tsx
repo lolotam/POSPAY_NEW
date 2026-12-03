@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import {
   Wallet,
   ArrowUpRight,
@@ -29,7 +30,7 @@ interface Transaction {
 
 export default function WalletPage() {
   const [balance, setBalance] = useState(0)
-  const [currency, setCurrency] = useState('LKR')
+  const [currency, setCurrency] = useState(PLATFORM_BILLING_CURRENCY)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -39,7 +40,7 @@ export default function WalletPage() {
       if (res.ok) {
         const data = await res.json()
         setBalance(data.balance || 0)
-        setCurrency(data.currency || 'LKR')
+        setCurrency(data.currency || PLATFORM_BILLING_CURRENCY)
         setTransactions(data.transactions || [])
       }
     } catch (error) {
