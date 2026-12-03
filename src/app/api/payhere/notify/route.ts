@@ -144,7 +144,7 @@ function findPaymentMismatch(
   if (payhereCurrency !== transaction.currency) {
     return `Currency mismatch: expected ${transaction.currency}, got ${payhereCurrency}`
   }
-  if (!payhereAmount || !isExactPaidAmount(payhereAmount, transaction.amount, transaction.currency)) {
+  if (!payhereAmount || !isExactPaidAmount(payhereAmount, transaction.amount)) {
     return `Amount mismatch: expected ${transaction.amount}, got ${payhereAmount || 'none'}`
   }
   return null

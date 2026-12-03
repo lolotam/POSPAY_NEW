@@ -530,26 +530,45 @@ describe('the money columns at scale 3 (PGlite catalog)', () => {
       expect(found?.numeric_precision).toBe(16)
     })
 
-    it('computes actual_amount - expected_amount, so the sign follows the actual amount', async () => {
+    it('computes actual_amount - expected_amount, and not the opening amount', async () => {
+      // The opening amount differs from the expected amount in both rows and every amount
+      // carries a third decimal, so a generated expression that reads the wrong operand
+      // or that rounds to two decimals gives a different difference.
       await pglite.exec(`
         INSERT INTO pos_closing_reconciliation
           (tenant_id, closing_entry_id, payment_method, opening_amount, expected_amount, actual_amount)
         VALUES
-          ('${TENANT_ID}', '${CLOSING_ENTRY_ID}', 'cash', '10.000', '10.000', '12.500'),
-          ('${TENANT_ID}', '${CLOSING_ENTRY_ID}', 'cash', '10.000', '10.000', '7.500')
+          ('${TENANT_ID}', '${CLOSING_ENTRY_ID}', 'cash', '9.750', '10.125', '12.750'),
+          ('${TENANT_ID}', '${CLOSING_ENTRY_ID}', 'cash', '8.250', '9.000', '5.375')
       `)
 
-      const res = await pglite.query<{ expected_amount: string; actual_amount: string; difference: string }>(
-        `SELECT expected_amount, actual_amount, difference
+      const res = await pglite.query<{
+        opening_amount: string
+        expected_amount: string
+        actual_amount: string
+        difference: string
+      }>(
+        `SELECT opening_amount, expected_amount, actual_amount, difference
            FROM pos_closing_reconciliation
           WHERE tenant_id = $1
           ORDER BY actual_amount DESC`,
         [TENANT_ID],
       )
 
-      expect(res.rows).toHaveLength(2)
-      expect(res.rows[0]?.difference).toBe('2.500')
-      expect(res.rows[1]?.difference).toBe('-2.500')
+      expect(res.rows).toEqual([
+        {
+          opening_amount: '9.750',
+          expected_amount: '10.125',
+          actual_amount: '12.750',
+          difference: '2.625',
+        },
+        {
+          opening_amount: '8.250',
+          expected_amount: '9.000',
+          actual_amount: '5.375',
+          difference: '-3.625',
+        },
+      ])
     })
   })
 

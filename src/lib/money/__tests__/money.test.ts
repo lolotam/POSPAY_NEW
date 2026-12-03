@@ -5,6 +5,7 @@ import {
   allocate,
   allocateInclusiveTaxes,
   compareMoney,
+  compareMoneyExact,
   extractInclusiveTax,
   fromMinor,
   isZeroMoney,
@@ -252,6 +253,24 @@ describe('the comparison of money', () => {
     expect(isZeroMoney('0.000', 'KWD')).toBe(true)
     expect(isZeroMoney('-0.000', 'KWD')).toBe(true)
     expect(isZeroMoney('0.001', 'KWD')).toBe(false)
+  })
+})
+
+describe('the exact comparison of money', () => {
+  it('compares without rounding either side', () => {
+    expect(compareMoneyExact('20.00', '20.000')).toBe(0)
+    expect(compareMoneyExact('19.999', '20.000')).toBe(-1)
+    expect(compareMoneyExact('20.004', '20.00')).toBe(1)
+    expect(compareMoneyExact('-1.235', '1.235')).toBe(-1)
+  })
+
+  it('sees a third decimal that the rounded comparison rounds away', () => {
+    expect(compareMoney('19.999', '20.000', 'LKR')).toBe(0)
+    expect(compareMoneyExact('19.999', '20.000')).not.toBe(0)
+  })
+
+  it('refuses a value that is not a decimal', () => {
+    expect(() => compareMoneyExact('abc', '20.00')).toThrow(TypeError)
   })
 })
 

@@ -16,13 +16,17 @@ describe('currencyDecimals', () => {
 
 describe('isExactPaidAmount', () => {
   test.each([
-    { scenario: 'LKR differs by one minor unit', paid: '20.01', expected: '20.00', currency: 'LKR', result: false },
-    { scenario: 'LKR matches with trailing decimals omitted', paid: '20', expected: '20.00', currency: 'LKR', result: true },
-    { scenario: 'KWD differs by one minor unit', paid: '1.235', expected: '1.234', currency: 'KWD', result: false },
-    { scenario: 'KWD matches to 3 decimal places', paid: '1.234', expected: '1.234', currency: 'KWD', result: true },
-    { scenario: 'unparseable paid amount', paid: 'abc', expected: '20.00', currency: 'LKR', result: false },
-    { scenario: 'empty paid amount', paid: '', expected: '20.00', currency: 'LKR', result: false },
-  ])('$scenario ($currency: paid=$paid vs expected=$expected -> $result)', ({ paid, expected, currency, result }) => {
-    expect(isExactPaidAmount(paid, expected, currency)).toBe(result)
+    { scenario: 'LKR differs by one minor unit', paid: '20.01', expected: '20.00', result: false },
+    { scenario: 'LKR matches with trailing decimals omitted', paid: '20', expected: '20.00', result: true },
+    { scenario: 'KWD differs by one minor unit', paid: '1.235', expected: '1.234', result: false },
+    { scenario: 'KWD matches to 3 decimal places', paid: '1.234', expected: '1.234', result: true },
+    { scenario: 'a trailing zero is the same amount', paid: '20.00', expected: '20.000', result: true },
+    { scenario: 'a third decimal below the amount is a different amount', paid: '19.999', expected: '20.000', result: false },
+    { scenario: 'a third decimal above the amount is a different amount', paid: '20.004', expected: '20.00', result: false },
+    { scenario: 'a third decimal is not rounded away', paid: '20.001', expected: '20.00', result: false },
+    { scenario: 'unparseable paid amount', paid: 'abc', expected: '20.00', result: false },
+    { scenario: 'empty paid amount', paid: '', expected: '20.00', result: false },
+  ])('$scenario (paid=$paid vs expected=$expected -> $result)', ({ paid, expected, result }) => {
+    expect(isExactPaidAmount(paid, expected)).toBe(result)
   })
 })

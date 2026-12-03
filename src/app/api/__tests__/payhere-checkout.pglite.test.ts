@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import Module from 'node:module'
 import path from 'node:path'
@@ -76,6 +76,7 @@ jest.mock('@/lib/payhere', () => ({
 
 import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
 import { auth } from '@/lib/auth'
+import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
@@ -91,6 +92,24 @@ function buildCheckoutRequest(body: Record<string, unknown>): NextRequest {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+/** The merchant credentials the checkout hash is computed with in this test. */
+const MERCHANT_ID = 'TEST_MERCHANT'
+const MERCHANT_SECRET = 'test-secret-not-real'
+
+/**
+ * The PayHere checkout hash, computed here from the provider's specification
+ * (md5 of merchantId + orderId + amount + currency + md5 of the merchant secret) and not
+ * from the module under test, so a change in the wire format or in the hash breaks it.
+ */
+function computePayhereCheckoutHash(orderId: string, amount: string, currency: string): string {
+  const secretHash = createHash('md5').update(MERCHANT_SECRET).digest('hex').toUpperCase()
+
+  return createHash('md5')
+    .update(MERCHANT_ID + orderId + amount + currency + secretHash)
+    .digest('hex')
+    .toUpperCase()
 }
 
 describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => {
@@ -282,7 +301,13 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       .set({ walletBalance: '50.00' })
       .where(eq(schema.accounts.id, ACCOUNT_ID))
 
+    const originalMerchantId = PAYHERE_CONFIG.merchantId
+    const originalMerchantSecret = PAYHERE_CONFIG.merchantSecret
+
     try {
+      PAYHERE_CONFIG.merchantId = MERCHANT_ID
+      PAYHERE_CONFIG.merchantSecret = MERCHANT_SECRET
+
       const res = await payhereCheckoutPost(
         buildCheckoutRequest({
           subscriptionId: TRIAL_SUBSCRIPTION_ID,
@@ -291,6 +316,22 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
         })
       )
       expect(res.status).toBe(200)
+
+      const body = (await res.json()) as {
+        orderId: string
+        params: { amount: string; currency: string; hash: string }
+      }
+
+      // The wire string keeps the provider's two decimals, while the stored row keeps three.
+      expect(body.params.amount).toBe('40.00')
+      expect(body.params.currency).toBe('LKR')
+      // The hash signs the two-decimal wire amount, not the three-decimal stored one.
+      expect(body.params.hash).toBe(
+        computePayhereCheckoutHash(body.orderId, '40.00', 'LKR'),
+      )
+      expect(body.params.hash).not.toBe(
+        computePayhereCheckoutHash(body.orderId, '40.000', 'LKR'),
+      )
 
       const rows = await testDb
         .select()
@@ -302,6 +343,8 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       expect(rows[0].walletCreditApplied).toBe('0.000')
       expect(rows[0].newTierId).toBe(TIER_PRO_ID)
     } finally {
+      PAYHERE_CONFIG.merchantId = originalMerchantId
+      PAYHERE_CONFIG.merchantSecret = originalMerchantSecret
       await testDb
         .update(schema.accounts)
         .set({ walletBalance: '0.00' })

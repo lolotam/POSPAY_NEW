@@ -15,10 +15,13 @@
 -- cost (numeric(10,4)) stay as they are, and so does every quantity, percentage and
 -- physical measure.
 --
--- No row is rewritten, no value is converted and no constraint, index, policy or
--- trigger changes: a wider scale holds every value the old one held, so the stored
--- amounts keep their meaning. PostgreSQL rounds a value only when it does not fit,
--- and no amount can be larger than it was.
+-- No value is converted and no constraint, index, policy or trigger changes: a wider
+-- scale holds every value the old one held, so the stored amounts keep their meaning
+-- exactly. PostgreSQL rounds a value only when it does not fit, and no amount can be
+-- larger than it was. A populated table is physically rewritten while the type changes,
+-- under an ACCESS EXCLUSIVE lock, so a developer database that holds rows pays the
+-- rewrite time and the lock; it is acceptable here because no production database is
+-- carried over (owner decision D7).
 --
 -- The first and the last statement handle pos_closing_reconciliation.difference, which is
 -- a generated column that lives in the database but not in schema.ts (it is created by
