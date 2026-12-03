@@ -147,7 +147,7 @@ export function ProductGrid({
     <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
       {/* Search Header */}
       <div className="bg-white border-b px-4 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 md:flex-nowrap">
           {/* Shift Status */}
           {activeShift && (
             <ShiftStatus
@@ -168,7 +168,7 @@ export function ProductGrid({
           )}
 
           {/* Search */}
-          <div className="flex-1 min-w-0">
+          <div className="order-last basis-full flex-1 min-w-0 md:order-none md:basis-0">
             <FormInput
               type="text"
               placeholder={terms.searchPlaceholder}

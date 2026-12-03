@@ -21,6 +21,7 @@ import {
 import { WeightInputModal } from '@/components/pos/WeightInputModal'
 import { SerialPickerModal } from '@/components/pos/SerialPickerModal'
 import { ModifierPickerModal } from '@/components/pos/ModifierPickerModal'
+import { RegisterLayout } from '@/components/pos/RegisterLayout'
 import type {
   Item,
   Category,
@@ -1532,76 +1533,82 @@ export default function POSPage() {
       className={
         POSPAY_PHASE2_ENABLED
           ? 'flex min-h-0 flex-1 overflow-hidden bg-gray-100'
-          : 'flex h-[calc(100vh-48px)] bg-gray-100 -m-5 overflow-hidden'
+          : 'flex h-[calc(100dvh-48px)] md:h-[calc(100vh-48px)] bg-gray-100 -m-5 overflow-hidden'
       }
     >
-      <ProductGrid
-        items={items}
-        categories={categories}
-        search={search}
-        onSearchChange={setSearch}
-        selectedCategory={selectedCategory}
-        onCategoryChange={setSelectedCategory}
-        onAddToCart={addToCart}
-        isReturnMode={isReturnMode}
-        searchingItems={searchingItems}
-        hasMoreItems={hasMoreItems}
-        activeShift={activeShift}
-        posWarehouseName={posWarehouse?.name || null}
-        onOpenShift={() => setShowShiftOpenModal(true)}
-        onCloseShift={() => setShowShiftCloseModal(true)}
-        onOpenReturnLookup={() => setShowReturnLookupModal(true)}
-        cartHasItems={cart.length > 0}
-        onReturnModeConfirm={() => setReturnModeConfirm(true)}
-        config={config}
-        businessType={company.businessType}
-      />
-
-      <CartPanel
-        cart={cart}
-        isReturnMode={isReturnMode}
-        returnAgainstSale={returnAgainstSale}
-        config={config}
-        selectedCustomer={selectedCustomer}
-        selectedVehicle={selectedVehicle}
-        customers={customers}
-        filteredVehicles={filteredVehicles}
-        onCustomerChange={setSelectedCustomer}
-        onVehicleSelect={handleVehicleSelect}
-        onCreateCustomer={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-        onCreateVehicle={() => setShowVehicleModal(true)}
-        onUpdateQuantity={updateQuantity}
-        onRemoveFromCart={removeFromCart}
-        onUpdatePrice={updatePrice}
-        onSetQuantityDirectly={setQuantityDirectly}
-        onClearCart={clearCart}
-        onCancelReturnMode={cancelReturnMode}
-        subtotal={subtotal}
+      <RegisterLayout
         itemCount={itemCount}
-        discountAmount={discountAmount}
-        saleDiscount={saleDiscount}
-        tax={tax}
-        isTaxExempt={isTaxExempt}
-        total={total}
-        loyaltyRedeemValue={loyaltyRedeemValue}
-        loyaltyRedeemPoints={loyaltyRedeemPoints}
-        heldSales={heldSales}
-        onShowHeldSales={() => setShowHeldSalesModal(true)}
-        holdingInProgress={holdingInProgress}
-        onHoldSale={holdSale}
-        onOpenPayment={openPaymentModal}
-        allowDiscount={allowDiscount}
-        onShowDiscount={() => setShowDiscountModal(true)}
-        loyaltyProgram={loyaltyProgram}
-        orderType={orderType}
-        onOrderTypeChange={config.showOrderTypeSelector ? setOrderType : undefined}
-        tables={tables}
-        selectedTableId={selectedTableId}
-        onTableSelect={config.showTableSelector ? handleTableSelect : undefined}
-        tipAmount={tipAmount}
-        onTipChange={config.enableTips ? setTipAmount : undefined}
-        onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
-        restaurantOrderId={restaurantOrderId}
+        products={
+          <ProductGrid
+            items={items}
+            categories={categories}
+            search={search}
+            onSearchChange={setSearch}
+            selectedCategory={selectedCategory}
+            onCategoryChange={setSelectedCategory}
+            onAddToCart={addToCart}
+            isReturnMode={isReturnMode}
+            searchingItems={searchingItems}
+            hasMoreItems={hasMoreItems}
+            activeShift={activeShift}
+            posWarehouseName={posWarehouse?.name || null}
+            onOpenShift={() => setShowShiftOpenModal(true)}
+            onCloseShift={() => setShowShiftCloseModal(true)}
+            onOpenReturnLookup={() => setShowReturnLookupModal(true)}
+            cartHasItems={cart.length > 0}
+            onReturnModeConfirm={() => setReturnModeConfirm(true)}
+            config={config}
+            businessType={company.businessType}
+          />
+        }
+        cart={
+          <CartPanel
+            cart={cart}
+            isReturnMode={isReturnMode}
+            returnAgainstSale={returnAgainstSale}
+            config={config}
+            selectedCustomer={selectedCustomer}
+            selectedVehicle={selectedVehicle}
+            customers={customers}
+            filteredVehicles={filteredVehicles}
+            onCustomerChange={setSelectedCustomer}
+            onVehicleSelect={handleVehicleSelect}
+            onCreateCustomer={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
+            onCreateVehicle={() => setShowVehicleModal(true)}
+            onUpdateQuantity={updateQuantity}
+            onRemoveFromCart={removeFromCart}
+            onUpdatePrice={updatePrice}
+            onSetQuantityDirectly={setQuantityDirectly}
+            onClearCart={clearCart}
+            onCancelReturnMode={cancelReturnMode}
+            subtotal={subtotal}
+            itemCount={itemCount}
+            discountAmount={discountAmount}
+            saleDiscount={saleDiscount}
+            tax={tax}
+            isTaxExempt={isTaxExempt}
+            total={total}
+            loyaltyRedeemValue={loyaltyRedeemValue}
+            loyaltyRedeemPoints={loyaltyRedeemPoints}
+            heldSales={heldSales}
+            onShowHeldSales={() => setShowHeldSalesModal(true)}
+            holdingInProgress={holdingInProgress}
+            onHoldSale={holdSale}
+            onOpenPayment={openPaymentModal}
+            allowDiscount={allowDiscount}
+            onShowDiscount={() => setShowDiscountModal(true)}
+            loyaltyProgram={loyaltyProgram}
+            orderType={orderType}
+            onOrderTypeChange={config.showOrderTypeSelector ? setOrderType : undefined}
+            tables={tables}
+            selectedTableId={selectedTableId}
+            onTableSelect={config.showTableSelector ? handleTableSelect : undefined}
+            tipAmount={tipAmount}
+            onTipChange={config.enableTips ? setTipAmount : undefined}
+            onSendToKitchen={config.enableKitchenSend ? handleSendToKitchen : undefined}
+            restaurantOrderId={restaurantOrderId}
+          />
+        }
       />
 
       <POSPaymentModal

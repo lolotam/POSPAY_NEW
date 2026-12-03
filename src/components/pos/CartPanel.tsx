@@ -116,7 +116,7 @@ export function CartPanel({
   const { currency: currencyCode } = useCurrency()
 
   return (
-    <div className="w-[420px] flex-shrink-0 flex flex-col bg-white border-l shadow-xl">
+    <div className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-white md:border-s shadow-xl overflow-y-auto md:overflow-visible">
       {/* Cart Header */}
       <div className={`px-5 py-4 border-b ${isReturnMode ? 'bg-red-50' : 'bg-white'}`}>
         <div className="flex items-center justify-between mb-3">
@@ -214,7 +214,7 @@ export function CartPanel({
       </div>
 
       {/* Cart Items */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-none overflow-visible md:flex-1 md:overflow-y-auto">
         {cart.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
             <div className="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
