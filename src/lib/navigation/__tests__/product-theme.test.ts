@@ -2,6 +2,7 @@
 
 import vm from 'node:vm'
 import {
+  isPhase2Enabled,
   DEFAULT_BASE_DOMAIN,
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
@@ -307,6 +308,19 @@ function runBootScript(script: string, options: SandboxOptions) {
 
   return { classes, dataset }
 }
+
+describe('isPhase2Enabled', () => {
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['1', true],
+    ['true', true],
+    ['0', false],
+    [' 0 ', false],
+  ])('treats NEXT_PUBLIC_POSPAY_PHASE2=%p as enabled=%p', (value, expected) => {
+    expect(isPhase2Enabled(value)).toBe(expected)
+  })
+})
 
 describe('isPospayThemeRoute', () => {
   it.each(ROUTE_CASES)(

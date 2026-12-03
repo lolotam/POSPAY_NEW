@@ -5,8 +5,8 @@ The visual language of the PosPay web app and landing page. The tokens live in
 or with `DESIGN_SYSTEM_PREVIEW=1`). It is served on the landing host and on `localhost`; the
 middleware sends the same path on the app host or a tenant subdomain elsewhere.
 
-Status: phase 1. The tokens and the preview exist. Product screens carry the scope when
-`NEXT_PUBLIC_POSPAY_PHASE2=1`; see [Rollout](#rollout).
+Status: phase 2. Product screens carry the scope by default; `NEXT_PUBLIC_POSPAY_PHASE2=0` turns it
+off and restores the legacy look. See [Rollout](#rollout).
 
 ## Principles
 
@@ -42,8 +42,8 @@ Status: phase 1. The tokens and the preview exist. Product screens carry the sco
   Hard-coded Tailwind palette classes (`bg-white`, `text-gray-*`, `bg-blue-*`) do not; the module
   sweeps replace them.
 - Activation: `src/lib/navigation/product-theme.ts` decides which routes carry the scope
-  (`/design-system` always; `/c/*`, `/sys-control/*` and tenant subdomains when
-  `NEXT_PUBLIC_POSPAY_PHASE2=1`). A boot script in the root layout applies it before the first paint,
+  (`/design-system` always; `/c/*`, `/sys-control/*` and tenant subdomains unless
+  `NEXT_PUBLIC_POSPAY_PHASE2=0`). A boot script in the root layout applies it before the first paint,
   and `ProductThemeScope` keeps it in step on client navigation. "Always" means the preview route
   always carries the scope when it is reachable; the route itself answers 404 in production unless
   `DESIGN_SYSTEM_PREVIEW=1`.
@@ -266,7 +266,8 @@ The app has no translation layer yet. The preview switches language with its own
 
 ## Rollout
 
-Phase 1 changes no product screen. Phase 2, after the owner approves the preview, moves the scope to
-the tenant app, rebuilds the shell under `src/app/c/[slug]`, and restyles `src/components/ui` through
-these tokens. Screens with raw HTML controls follow in stations per module; the plan will be a
-separate document in this folder.
+Phase 1 changed no product screen. Phase 2 moves the scope to the tenant app and the super admin,
+rebuilds the shell under `src/app/c/[slug]`, converts `src/components/ui` to ui-sdk, and sweeps the
+screens module by module; the plan is `docs/pospay/specs/design-system-phase2.md`. The scope is on by
+default since 2026-12-03 (owner decision). `NEXT_PUBLIC_POSPAY_PHASE2=0` is the off switch: it is
+read at build time, so turning it off means a rebuild and redeploy.
