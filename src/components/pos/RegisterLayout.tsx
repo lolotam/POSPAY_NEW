@@ -1,9 +1,9 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { FocusEvent, ReactNode, Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { useBreakpoint } from '@/hooks/useResponsive'
+import { breakpoints, useBreakpoint } from '@/hooks/useResponsive'
 
 export interface RegisterLayoutProps {
   itemCount: number
@@ -40,32 +40,49 @@ export function RegisterLayout({
   const [view, setView] = useState<RegisterView>('products')
   const productsRef = useRef<HTMLDivElement>(null)
   const cartRef = useRef<HTMLDivElement>(null)
-  // The tab that had focus; the tablist leaves the page at md+, so focus moves
-  // to the matching pane instead of falling back to the document body.
-  const focusedTabRef = useRef<RegisterView | null>(null)
+  const tablistRef = useRef<HTMLDivElement>(null)
+  // Where focus was at the moment the viewport crossed 768px, read in the
+  // media listener before React re-renders and removes or hides anything.
+  const crossingFocusRef = useRef<RegisterView | null>(null)
 
-  // Keep focus visible when the viewport crosses 768px. Runs before paint, so
-  // a focused element in the pane that is about to be hidden is still active.
-  useLayoutEffect(() => {
-    const active = document.activeElement
-    if (!isDesktop) {
-      // The tab has to follow focus in the same frame the other pane hides,
-      // before the browser drops focus from the hidden field.
-      const focusedView: RegisterView | null =
-        active && cartRef.current?.contains(active)
+  useEffect(() => {
+    const media = window.matchMedia(`(min-width: ${breakpoints.md}px)`)
+    const snapshot = () => {
+      const active = document.activeElement
+      const tab = active && tablistRef.current?.contains(active)
+        ? active.closest<HTMLElement>('[role="tab"]')
+        : null
+      crossingFocusRef.current = tab
+        ? (tab.dataset.view as RegisterView)
+        : active && cartRef.current?.contains(active)
           ? 'cart'
           : active && productsRef.current?.contains(active)
             ? 'products'
             : null
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (focusedView) setView(focusedView)
+    }
+    media.addEventListener('change', snapshot)
+    return () => media.removeEventListener('change', snapshot)
+  }, [])
+
+  // Keep focus visible when the viewport crosses 768px. Runs before paint.
+  useLayoutEffect(() => {
+    const focused = crossingFocusRef.current
+    crossingFocusRef.current = null
+    if (!focused) return
+    if (!isDesktop) {
+      // Show the pane that held focus, in the same frame the other one hides.
+      setView(focused)
       return
     }
-    const fromTab = focusedTabRef.current
-    focusedTabRef.current = null
-    if (!fromTab || (active && active !== document.body)) return
-    const pane = fromTab === 'cart' ? cartRef.current : productsRef.current
-    pane?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+    // A focused tab left the page with the tablist: move focus into its pane.
+    const active = document.activeElement
+    if (active && active !== document.body) return
+    const pane = focused === 'cart' ? cartRef.current : productsRef.current
+    const root = pane?.firstElementChild as HTMLElement | null | undefined
+    const target = pane?.querySelector<HTMLElement>(FOCUSABLE) ?? root
+    if (!target) return
+    if (target === root && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1')
+    target.focus()
   }, [isDesktop])
 
   const renderRoot = (props: Record<string, unknown>) =>
@@ -81,17 +98,6 @@ export function RegisterLayout({
           ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-0'
           : undefined
 
-  const tabFocusProps = (tab: RegisterView) => ({
-    onFocus: () => {
-      focusedTabRef.current = tab
-    },
-    onBlur: (event: FocusEvent) => {
-      // A tab removed with the tablist blurs with no next target; keep the
-      // record for the breakpoint effect in that case.
-      if (event.relatedTarget) focusedTabRef.current = null
-    },
-  })
-
   return (
     <Tabs
       value={view}
@@ -106,13 +112,14 @@ export function RegisterLayout({
       {!isDesktop && (
         <>
           <TabsList
+            ref={tablistRef}
             aria-label="Register views"
             className="grid shrink-0 grid-cols-2 border-b border-gray-200 bg-white"
           >
-            <TabsTab value="products" className={PHONE_TAB_CLASS} {...tabFocusProps('products')}>
+            <TabsTab value="products" className={PHONE_TAB_CLASS} data-view="products">
               Products
             </TabsTab>
-            <TabsTab value="cart" className={PHONE_TAB_CLASS} {...tabFocusProps('cart')}>
+            <TabsTab value="cart" className={PHONE_TAB_CLASS} data-view="cart">
               {`Cart (${itemCount})`}
             </TabsTab>
           </TabsList>

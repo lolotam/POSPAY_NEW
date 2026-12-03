@@ -279,4 +279,48 @@ describe('RegisterLayout', () => {
     expect(screen.queryByRole('tablist')).toBeNull()
     expect(document.activeElement).toBe(screen.getByLabelText('Cart note'))
   })
+
+  it('does not pull focus into a pane when a tab was left before the viewport grows', async () => {
+    const media = createMatchMediaController(false)
+    const user = userEvent.setup()
+    const slots = renderSlots()
+    render(<RegisterLayout itemCount={1} products={slots.products} cart={slots.cart} />)
+
+    const cartTab = screen.getByRole('tab', { name: 'Cart (1)' })
+    await user.click(cartTab)
+    act(() => {
+      cartTab.blur()
+    })
+    expect(document.activeElement).toBe(document.body)
+
+    act(() => {
+      media.setDesktop(true)
+    })
+
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('focuses the pane root when the pane has no focusable control', async () => {
+    const media = createMatchMediaController(false)
+    const user = userEvent.setup()
+    render(
+      <RegisterLayout
+        itemCount={0}
+        products={<div>Products</div>}
+        cart={<div data-testid="empty-cart">Cart is empty</div>}
+      />,
+    )
+
+    const cartTab = screen.getByRole('tab', { name: 'Cart (0)' })
+    await user.click(cartTab)
+    expect(document.activeElement).toBe(cartTab)
+
+    act(() => {
+      media.setDesktop(true)
+    })
+
+    const emptyCart = screen.getByTestId('empty-cart')
+    expect(document.activeElement).toBe(emptyCart)
+    expect(emptyCart).toHaveAttribute('tabindex', '-1')
+  })
 })
