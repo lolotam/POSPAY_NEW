@@ -24,14 +24,14 @@ export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelect
           key={type}
           onClick={() => onChange(type)}
           disabled={disabled}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-md text-sm font-medium transition-all ${
+          className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2 px-2 md:px-3 rounded-md text-sm font-medium transition-all ${
             value === type
               ? 'bg-white text-blue-700 shadow-sm'
               : 'text-gray-500 hover:text-gray-700'
           } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          <Icon size={14} />
-          {label}
+          <Icon size={14} className="shrink-0" />
+          <span className="truncate">{label}</span>
         </button>
       ))}
     </div>

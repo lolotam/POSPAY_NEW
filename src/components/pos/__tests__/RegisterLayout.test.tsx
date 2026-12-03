@@ -10,7 +10,7 @@ function createMatchMediaController(initialMatches: boolean) {
     get matches() {
       return matches
     },
-    media: '(min-width: 768px)',
+    media: '(min-width: 48rem)',
     onchange: null,
     addListener: (listener) => {
       listeners.add(listener as (event: MediaQueryListEvent) => void)
@@ -28,7 +28,7 @@ function createMatchMediaController(initialMatches: boolean) {
   }
 
   window.matchMedia = jest.fn((query: string) => {
-    if (query === '(min-width: 768px)') {
+    if (query === '(min-width: 48rem)') {
       return mql
     }
     return {
@@ -41,7 +41,7 @@ function createMatchMediaController(initialMatches: boolean) {
   return {
     setDesktop(next: boolean) {
       matches = next
-      const event = { matches: next, media: '(min-width: 768px)' } as MediaQueryListEvent
+      const event = { matches: next, media: '(min-width: 48rem)' } as MediaQueryListEvent
       listeners.forEach((listener) => listener(event))
       mql.onchange?.(event)
     },

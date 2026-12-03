@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { breakpoints } from '@/hooks/useResponsive'
 
 export interface RegisterLayoutProps {
   itemCount: number
@@ -12,6 +11,8 @@ export interface RegisterLayoutProps {
 }
 
 type RegisterView = 'products' | 'cart'
+
+const MD_QUERY = '(min-width: 48rem)'
 
 const PHONE_TAB_CLASS =
   'min-h-[44px] h-auto w-full justify-center border-b-2 border-transparent bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 data-selected:border-blue-600 data-selected:font-semibold data-selected:text-gray-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600'
@@ -48,7 +49,9 @@ export function RegisterLayout({
   const crossingFocusRef = useRef<RegisterView | null>(null)
 
   useEffect(() => {
-    const media = window.matchMedia(`(min-width: ${breakpoints.md}px)`)
+    // Same unit as Tailwind 4 `md:` (48rem), so tabs and pane widths switch
+    // together even when the browser default font size is not 16px.
+    const media = window.matchMedia(MD_QUERY)
     // Same initial sync as useBreakpoint: the server cannot know the width.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsDesktop(media.matches)
