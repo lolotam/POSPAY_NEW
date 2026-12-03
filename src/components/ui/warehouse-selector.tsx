@@ -1,7 +1,16 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { Warehouse, ChevronDown, Check, Loader2 } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface WarehouseOption {
   id: string
@@ -22,6 +31,8 @@ interface WarehouseSelectorProps {
   showCode?: boolean
   size?: 'sm' | 'md' | 'lg'
 }
+
+const NONE_VALUE = '__pp_warehouse_none__'
 
 export function WarehouseSelector({
   value,
@@ -68,12 +79,12 @@ export function WarehouseSelector({
     fetchWarehouses()
   }, [fetchWarehouses])
 
-  const selectedWarehouse = warehouses.find(w => w.id === value)
+  const selectedWarehouse = warehouses.find((w) => w.id === value)
 
   const sizeClasses = {
-    sm: 'px-2 py-1 text-sm',
-    md: 'px-3 py-2',
-    lg: 'px-4 py-3 text-lg',
+    sm: 'px-2 py-1 text-pp-sm min-h-[44px] xl:min-h-0',
+    md: 'px-3 py-2 text-pp-sm min-h-[44px] xl:min-h-0',
+    lg: 'px-4 py-3 text-pp-lg min-h-[44px] xl:min-h-0',
   }
 
   // If only one warehouse and not required, show simplified view
@@ -81,113 +92,154 @@ export function WarehouseSelector({
   if (warehouses.length === 1 && !loading && !required) {
     const warehouse = warehouses[0]
     return (
-      <div className={`flex items-center gap-2 text-gray-600 ${className}`}>
-        <Warehouse size={size === 'sm' ? 14 : size === 'lg' ? 20 : 16} />
-        <span className={size === 'sm' ? 'text-sm' : ''}>
+      <div className={cn('flex items-center gap-2 text-pp-fg-soft', className)}>
+        <Warehouse size={size === 'sm' ? 14 : size === 'lg' ? 20 : 16} aria-hidden="true" />
+        <span className={size === 'sm' ? 'text-pp-sm' : undefined}>
           {warehouse.name}
-          {showCode && <span className="text-gray-400 ml-1">({warehouse.code})</span>}
+          {showCode && (
+            <span className="text-pp-fg-muted ms-1">
+              <bdi dir="ltr">({warehouse.code})</bdi>
+            </span>
+          )}
         </span>
       </div>
     )
   }
 
-  return (
-    <div className={`relative ${className}`}>
-      <button
-        type="button"
-        onClick={() => !disabled && setOpen(!open)}
-        disabled={disabled || loading}
-        className={`
-          w-full flex items-center justify-between gap-2 border rounded
-          ${sizeClasses[size]}
-          ${disabled ? 'bg-gray-100 dark:bg-gray-800 cursor-not-allowed text-gray-500 dark:text-gray-400' : 'bg-white dark:bg-gray-700 hover:border-gray-400 dark:hover:border-gray-500 dark:text-white'}
-          ${open ? 'ring-2 ring-blue-500 border-blue-500' : 'border-gray-300 dark:border-gray-600'}
-        `}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          {loading ? (
-            <Loader2 size={16} className="animate-spin text-gray-400" />
-          ) : (
-            <Warehouse size={16} className="text-gray-400 flex-shrink-0" />
-          )}
-          {selectedWarehouse ? (
-            <span className="truncate">
-              {selectedWarehouse.name}
-              {showCode && (
-                <span className="text-gray-400 ml-1">({selectedWarehouse.code})</span>
-              )}
-            </span>
-          ) : (
-            <span className="text-gray-400">{placeholder}</span>
-          )}
-        </div>
-        <ChevronDown
-          size={16}
-          className={`text-gray-400 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
+  const itemToLabel = (id: string) =>
+    warehouses.find((w) => w.id === id)?.name ?? id
 
-      {open && !loading && (
-        <>
-          <div
-            className="fixed inset-0 z-10"
-            onClick={() => setOpen(false)}
-          />
-          <div className="absolute top-full left-0 right-0 mt-1 bg-white border rounded shadow-lg z-20 max-h-60 overflow-auto">
-            {!required && (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(null)
-                  setOpen(false)
-                }}
-                className={`
-                  w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-gray-50
-                  ${!value ? 'bg-blue-50' : ''}
-                `}
-              >
-                <span className="w-4" />
-                <span className="text-gray-400">None</span>
-              </button>
+  return (
+    <div className={cn('relative', className)}>
+      <Select<string>
+        value={value}
+        open={open}
+        onOpenChange={(nextOpen) => setOpen(nextOpen)}
+        disabled={disabled || loading}
+        placeholder={placeholder}
+        itemToLabel={itemToLabel}
+        onValueChange={(nextValue, details) => {
+          if (nextValue === NONE_VALUE) {
+            details.cancel()
+            onChange(null)
+            return
+          }
+          onChange(nextValue)
+        }}
+      >
+        <SelectTrigger
+          disabled={disabled || loading}
+          className={cn(
+            'w-full flex items-center justify-between gap-2 border rounded-pp-md transition-all text-start',
+            sizeClasses[size],
+            disabled || loading
+              ? 'bg-pp-surface-2 cursor-not-allowed text-pp-fg-muted border-pp-border opacity-60'
+              : 'bg-pp-surface hover:border-pp-fg-muted text-pp-fg border-pp-border-strong',
+            open && !disabled && !loading && 'ring-2 ring-pp-ring border-pp-ring',
+          )}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {loading ? (
+              <Loader2 size={16} className="animate-spin text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+            ) : (
+              <Warehouse size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
             )}
-            {warehouses.map((warehouse) => (
-              <button
-                key={warehouse.id}
-                type="button"
-                onClick={() => {
+            <SelectValue className="truncate">
+              {() =>
+                selectedWarehouse ? (
+                  <span className="truncate">
+                    {selectedWarehouse.name}
+                    {showCode && (
+                      <span className="text-pp-fg-muted ms-1">
+                        <bdi dir="ltr">({selectedWarehouse.code})</bdi>
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-pp-fg-muted">{placeholder}</span>
+                )
+              }
+            </SelectValue>
+          </div>
+          <ChevronDown
+            size={16}
+            className={cn(
+              'text-pp-fg-muted flex-shrink-0 transition-transform',
+              open && 'rotate-180',
+            )}
+            aria-hidden="true"
+          />
+        </SelectTrigger>
+
+        <SelectContent
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          className="z-50 min-w-[var(--anchor-width)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md max-h-60 overflow-auto text-pp-fg"
+        >
+          {!required && (
+            <SelectItem
+              value={NONE_VALUE}
+              label="None"
+              className={cn(
+                'w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors',
+                'data-highlighted:bg-pp-surface-2',
+                !value && 'bg-pp-accent-soft text-pp-accent-soft-fg',
+              )}
+            >
+              <span className="w-4 flex-shrink-0" />
+              <span className="text-pp-fg-muted">None</span>
+            </SelectItem>
+          )}
+          {warehouses.map((warehouse) => (
+            <SelectItem
+              key={warehouse.id}
+              value={warehouse.id}
+              label={warehouse.name}
+              onClick={() => {
+                if (warehouse.id === value) {
                   onChange(warehouse.id)
-                  setOpen(false)
-                }}
-                className={`
-                  w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-gray-50
-                  ${value === warehouse.id ? 'bg-blue-50' : ''}
-                `}
-              >
-                <span className="w-4">
-                  {value === warehouse.id && <Check size={16} className="text-blue-600" />}
-                </span>
-                <Warehouse size={16} className="text-gray-400" />
-                <span className="flex-1 truncate">
-                  {warehouse.name}
-                  {showCode && (
-                    <span className="text-gray-400 ml-1">({warehouse.code})</span>
-                  )}
-                </span>
-                {warehouse.isDefault && (
-                  <span className="text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">
-                    Default
+                }
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && warehouse.id === value) {
+                  onChange(warehouse.id)
+                }
+              }}
+              className={cn(
+                'w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors',
+                'data-highlighted:bg-pp-surface-2',
+                value === warehouse.id && 'bg-pp-accent-soft text-pp-accent-soft-fg',
+              )}
+            >
+              <span className="w-4 flex-shrink-0">
+                <SelectItemIndicator className="text-pp-accent">
+                  <Check size={16} aria-hidden="true" />
+                </SelectItemIndicator>
+              </span>
+              <Warehouse size={16} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+              <span className="flex-1 truncate">
+                {warehouse.name}
+                {showCode && (
+                  <span className="text-pp-fg-muted ms-1">
+                    <bdi dir="ltr">({warehouse.code})</bdi>
                   </span>
                 )}
-              </button>
-            ))}
-            {warehouses.length === 0 && (
-              <div className="px-3 py-4 text-center text-gray-500 text-sm">
-                No warehouses available
-              </div>
-            )}
-          </div>
-        </>
-      )}
+              </span>
+              {warehouse.isDefault && (
+                <span className="text-pp-xs bg-pp-info-soft text-pp-info px-1.5 py-0.5 rounded-pp-sm flex-shrink-0">
+                  Default
+                </span>
+              )}
+            </SelectItem>
+          ))}
+          {warehouses.length === 0 && (
+            <div className="px-3 py-4 text-center text-pp-fg-muted text-pp-sm">
+              No warehouses available
+            </div>
+          )}
+        </SelectContent>
+      </Select>
     </div>
   )
 }
