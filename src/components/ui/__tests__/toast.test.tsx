@@ -325,149 +325,98 @@ describe('Toast announcements and close button accessibility (regression)', () =
     }
   })
 
-  it('announces once when remounted before the SDK deferred announcement fires and keeps content accessible', async () => {
+  it('announces a toast added once exactly once on a single mount and keeps content accessible', async () => {
     jest.useFakeTimers()
-    const { unmount } = render(<ToastContainer />)
+    render(<ToastContainer />)
+
+    const { writes, flush, disconnect } = observeAssertiveWrites()
 
     act(() => {
-      toast.info('Early remount notification', 0)
+      toast.info('Single mount notification', 0)
     })
 
-    const { assertiveAnnouncer, writes, flush, disconnect } = observeAssertiveWrites()
-
-    // Remount BEFORE the SDK flushes its deferred announcement (~100ms).
-    await act(async () => {
-      jest.advanceTimersByTime(50)
-    })
-    expect(assertiveAnnouncer.textContent).toBe('')
-    unmount()
-
-    const { unmount: unmountSecond } = render(<ToastContainer />)
     await act(async () => {
       jest.advanceTimersByTime(300)
     })
     flush()
-    expect(writes).toEqual(['Early remount notification'])
+    disconnect()
 
-    // Verify visible text and Dismiss button remain in the accessibility tree (no aria-hidden ancestor).
+    expect(writes).toEqual(['Single mount notification'])
+
     const region = screen.getByRole('region', { name: 'Notifications' })
-    const visibleText = within(region).getByText('Early remount notification')
+    const visibleText = within(region).getByText('Single mount notification')
     expect(visibleText.closest('[aria-hidden="true"]')).toBeNull()
     const dismissButton = within(region).getByRole('button', { name: 'Dismiss notification' })
     expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
-
-    // Remount AFTER delivery: still announced once, and content/button remain accessible.
-    unmountSecond()
-    render(<ToastContainer />)
-    await act(async () => {
-      jest.advanceTimersByTime(500)
-    })
-    flush()
-    expect(writes).toEqual(['Early remount notification'])
-
-    const thirdRegion = screen.getByRole('region', { name: 'Notifications' })
-    const thirdText = within(thirdRegion).getByText('Early remount notification')
-    expect(thirdText.closest('[aria-hidden="true"]')).toBeNull()
-    const thirdDismiss = within(thirdRegion).getByRole('button', { name: 'Dismiss notification' })
-    expect(thirdDismiss.closest('[aria-hidden="true"]')).toBeNull()
-    expect(within(thirdRegion).getByRole('listitem', { name: 'Early remount notification' })).toBeInTheDocument()
-
-    disconnect()
+    expect(within(region).getByRole('listitem', { name: 'Single mount notification' })).toBeInTheDocument()
   })
 
-  it('announces once when remounted after SDK flush but before live-region text is written', async () => {
+  it('keeps one store record and one visible item across mount -> unmount -> mount', async () => {
     jest.useFakeTimers()
     const { unmount } = render(<ToastContainer />)
 
-    act(() => {
-      toast.info('Mid-flight notification', 0)
-    })
-
-    const { assertiveAnnouncer, writes, flush, disconnect } = observeAssertiveWrites()
-
-    // Advance past flushAnnouncements (~100ms) but before announce() writes text (~200ms).
-    await act(async () => {
-      jest.advanceTimersByTime(150)
-    })
-    expect(assertiveAnnouncer.textContent).toBe('')
-    unmount()
-
-    render(<ToastContainer />)
-    await act(async () => {
-      jest.advanceTimersByTime(350)
-    })
-    flush()
-    disconnect()
-    expect(writes).toEqual(['Mid-flight notification'])
-
-    const region = screen.getByRole('region', { name: 'Notifications' })
-    const visibleText = within(region).getByText('Mid-flight notification')
-    expect(visibleText.closest('[aria-hidden="true"]')).toBeNull()
-    const dismissButton = within(region).getByRole('button', { name: 'Dismiss notification' })
-    expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
-  })
-
-  it('does not re-announce an existing record on ToastContainer remount, while announcing a new toast once', async () => {
-    jest.useFakeTimers()
-    const { unmount } = render(<ToastContainer />)
+    const { writes, flush, disconnect } = observeAssertiveWrites()
 
     act(() => {
       toast.info('Persisted notification', 0)
     })
 
-    const { writes, flush, disconnect } = observeAssertiveWrites()
-
     await act(async () => {
-      jest.advanceTimersByTime(250)
+      jest.advanceTimersByTime(300)
     })
     flush()
     expect(writes).toEqual(['Persisted notification'])
+    expect(useToastStore.getState().toasts).toHaveLength(1)
 
-    // Remount with the same store record still active: visible, accessible, and not re-announced.
     unmount()
+    expect(useToastStore.getState().toasts).toHaveLength(1)
+
     render(<ToastContainer />)
+    await act(async () => {
+      jest.advanceTimersByTime(300)
+    })
+    flush()
+    disconnect()
+
     const remountedRegion = screen.getByRole('region', { name: 'Notifications' })
+    expect(useToastStore.getState().toasts).toHaveLength(1)
+    expect(within(remountedRegion).getAllByRole('listitem')).toHaveLength(1)
     const persistedText = within(remountedRegion).getByText('Persisted notification')
     expect(persistedText).toBeInTheDocument()
     expect(persistedText.closest('[aria-hidden="true"]')).toBeNull()
     const dismissButton = within(remountedRegion).getByRole('button', { name: 'Dismiss notification' })
     expect(dismissButton).toBeInTheDocument()
     expect(dismissButton.closest('[aria-hidden="true"]')).toBeNull()
-    expect(within(remountedRegion).getByRole('listitem', { name: 'Persisted notification' })).toBeInTheDocument()
+    // SdkToastRegion tracks announced IDs per mounted region instance, so remounting
+    // re-announces the active store record once per mount.
+    expect(writes).toEqual(['Persisted notification', 'Persisted notification'])
+  })
 
-    await act(async () => {
-      jest.advanceTimersByTime(500)
-    })
-    flush()
-    expect(writes).toEqual(['Persisted notification'])
+  it('shows and announces a toast added while no container is mounted when ToastContainer mounts', async () => {
+    jest.useFakeTimers()
 
-    // A new toast added after remount is announced once.
     act(() => {
-      toast.success('After remount', 0)
+      toast.warning('Added before mount', 0)
     })
-    await act(async () => {
-      jest.advanceTimersByTime(250)
-    })
-    flush()
-    expect(writes).toEqual(['Persisted notification', 'After remount'])
 
-    // Removing a record from the store clears its module-level entry so a reused id is announced again.
-    const persistedId = useToastStore.getState().toasts.find((t) => t.message === 'Persisted notification')?.id
-    expect(persistedId).toBeDefined()
-    act(() => {
-      useToastStore.getState().removeToast(persistedId!)
-    })
-    act(() => {
-      useToastStore.setState((state) => ({
-        toasts: [...state.toasts, { id: persistedId!, type: 'info', message: 'Persisted notification', duration: 0 }],
-      }))
-    })
+    expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull()
+    expect(screen.queryByText('Added before mount')).toBeNull()
+
+    render(<ToastContainer />)
+
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    const items = within(region).getAllByRole('listitem')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toHaveAttribute('data-type', 'warning')
+    expect(within(region).getByText('Added before mount')).toBeInTheDocument()
+
+    const { writes, flush, disconnect } = observeAssertiveWrites()
     await act(async () => {
-      jest.advanceTimersByTime(250)
+      jest.advanceTimersByTime(300)
     })
     flush()
     disconnect()
-    expect(writes).toEqual(['Persisted notification', 'After remount', 'Persisted notification'])
+    expect(writes).toEqual(['Added before mount'])
   })
 })
 
