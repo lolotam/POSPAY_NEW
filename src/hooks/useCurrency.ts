@@ -2,7 +2,30 @@
 
 import { useCallback } from 'react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
-import { formatCurrencyWithSymbol, getCurrencySymbol } from '@/lib/utils/currency'
+import { currencyDecimals, formatMoney, getCurrencySymbol, roundDecimal } from '@/lib/money'
+
+/**
+ * Groups the whole part of a decimal string, without turning the value into a float.
+ * The grouping is the `en-US` one the money module uses, so the server and the client
+ * render the same text.
+ */
+function groupDecimal(text: string): string {
+  const negative = text.startsWith('-')
+  const unsigned = negative ? text.slice(1) : text
+  const [whole, fraction] = unsigned.split('.')
+
+  const groupedWhole = new Intl.NumberFormat('en-US', {
+    useGrouping: true,
+    maximumFractionDigits: 0,
+  }).format(BigInt(whole || '0'))
+
+  return `${negative ? '-' : ''}${groupedWhole}${fraction ? `.${fraction}` : ''}`
+}
+
+/** The amount a screen shows when the value cannot be read. */
+function zeroAt(decimals: number): string {
+  return decimals > 0 ? `0.${'0'.repeat(decimals)}` : '0'
+}
 
 /**
  * Hook for formatting currency using tenant settings.
@@ -10,27 +33,32 @@ import { formatCurrencyWithSymbol, getCurrencySymbol } from '@/lib/utils/currenc
  *
  * Usage:
  *   const { fCurrency, currency, currencySymbol } = useCurrency()
- *   fCurrency(1500)        // "Rs 1,500.00"
- *   fCurrency(1500, 0)     // "Rs 1,500"
+ *   fCurrency(1500)        // "د.ك 1,500.000"
+ *   fCurrency(1500, 0)     // "د.ك 1,500"
  */
 export function useCurrency() {
   const { currency } = useCompany()
 
   const fCurrency = useCallback(
     (amount: number | string | null | undefined, decimals?: number) => {
-      const num = typeof amount === 'string' ? parseFloat(amount) : (amount ?? 0)
-      if (isNaN(num)) return `${getCurrencySymbol(currency)} 0.00`
+      const symbol = getCurrencySymbol(currency)
 
       if (decimals !== undefined) {
-        const symbol = getCurrencySymbol(currency)
-        const formatted = num.toLocaleString(undefined, {
-          minimumFractionDigits: decimals,
-          maximumFractionDigits: decimals,
-        })
-        return `${symbol} ${formatted}`
+        // An explicit number of decimals wins over the currency's own.
+        const value =
+          amount === null || amount === undefined || amount === '' ? '0' : amount
+        try {
+          return `${symbol} ${groupDecimal(roundDecimal(value, decimals))}`
+        } catch {
+          return `${symbol} ${groupDecimal(zeroAt(decimals))}`
+        }
       }
 
-      return formatCurrencyWithSymbol(num, currency)
+      try {
+        return formatMoney(amount, currency, { symbol: true })
+      } catch {
+        return `${symbol} ${groupDecimal(zeroAt(currencyDecimals(currency)))}`
+      }
     },
     [currency]
   )

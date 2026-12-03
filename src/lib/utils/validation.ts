@@ -2,6 +2,8 @@
  * Validation utilities for form inputs
  */
 
+import { DEFAULT_CURRENCY_CODE, formatMoney } from '@/lib/money'
+
 /**
  * Validates non-negative numbers (>= 0)
  * Use for prices, rates, etc. where 0 is a valid value
@@ -50,7 +52,11 @@ export function sanitizeNumericInput(value: string): string {
  * Kept for backward compatibility — do not add new callers.
  */
 export function formatCurrencySimple(value: number): string {
-  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  try {
+    return formatMoney(value, DEFAULT_CURRENCY_CODE, { symbol: false })
+  } catch {
+    return formatMoney(0, DEFAULT_CURRENCY_CODE, { symbol: false })
+  }
 }
 
 export function parseNumericInput(value: string): number {

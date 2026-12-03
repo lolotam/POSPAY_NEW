@@ -3,7 +3,7 @@
  * Centralizes configurable values that were previously hardcoded
  */
 
-import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, formatMoney, getCurrencySymbol } from '@/lib/money'
 
 // Polling intervals (in milliseconds)
 export const POLLING_INTERVALS = {
@@ -21,29 +21,25 @@ export const DEFAULT_CURRENCY = {
 
 /**
  * @deprecated Use `formatCurrency` from `@/lib/utils/currency` instead.
- * Format a number as currency
+ * Format a money value with the currency code in front of it
  */
 export function formatCurrencyConfig(amount: number | string, currency = DEFAULT_CURRENCY): string {
-  const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
-  if (isNaN(numAmount)) return `${currency.code} 0.00`
-
-  return `${currency.code} ${numAmount.toLocaleString(currency.locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`
+  try {
+    return formatMoney(amount, currency.code, { locale: currency.locale })
+  } catch {
+    return formatMoney(0, currency.code, { locale: currency.locale })
+  }
 }
 
 /**
- * Format a number as currency (short format without code)
+ * Format a money value (short format without code)
  */
 export function formatCurrencyShort(amount: number | string, currency = DEFAULT_CURRENCY): string {
-  const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
-  if (isNaN(numAmount)) return '0.00'
-
-  return numAmount.toLocaleString(currency.locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  try {
+    return formatMoney(amount, currency.code, { symbol: false, locale: currency.locale })
+  } catch {
+    return formatMoney(0, currency.code, { symbol: false, locale: currency.locale })
+  }
 }
 
 /**

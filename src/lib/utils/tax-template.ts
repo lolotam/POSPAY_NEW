@@ -5,6 +5,7 @@
  */
 
 import { roundCurrency } from './currency'
+import { roundDecimalValue } from './round'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -126,8 +127,9 @@ export function calculateItemTax(
   const totalAmount = roundCurrency(amount + exclusiveTaxSum)
   baseAmount = roundCurrency(baseAmount)
 
-  // Effective rate = totalTax / baseAmount * 100
-  const effectiveRate = baseAmount > 0 ? roundCurrency(totalTax / baseAmount * 100) : 0
+  // Effective rate = totalTax / baseAmount * 100. A percentage is not money, so it is
+  // rounded as a plain decimal and not with a currency's decimals.
+  const effectiveRate = baseAmount > 0 ? roundDecimalValue(totalTax / baseAmount * 100, 2) : 0
 
   return {
     baseAmount,

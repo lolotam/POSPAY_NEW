@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentRequests, tenants } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_CURRENCY_CODE, toDbAmount } from '@/lib/money'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -59,6 +59,7 @@ export async function POST(request: NextRequest) {
       .where(eq(tenants.id, tenantId))
       .limit(1)
     const tenantCurrency = tenant[0]?.currency || DEFAULT_CURRENCY_CODE
+    const currency = body.currency || tenantCurrency
 
     // Generate request number
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payment_request_' || ${tenantId}))`)
@@ -75,8 +76,10 @@ export async function POST(request: NextRequest) {
       referenceId: body.referenceId,
       partyType: body.partyType,
       partyId: body.partyId,
-      amount: String(body.amount),
-      currency: body.currency || tenantCurrency,
+      // The amount goes through the money module, so a third decimal is refused before
+      // the statement runs while the money columns still hold two decimals.
+      amount: toDbAmount(body.amount, currency, { integerDigits: 13 }),
+      currency,
       emailTo: body.emailTo || null,
       subject: body.subject || null,
       message: body.message || null,

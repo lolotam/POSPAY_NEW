@@ -1,8 +1,27 @@
 // E-H4/E-H5: Currency utilities for precise money calculations
 // Handles decimal precision to avoid floating point errors
 // Includes exchange rate conversion with multiple API fallbacks
+//
+// The money helpers below are a compatibility layer over the shared money module
+// (`src/lib/money`), which owns every rounding, addition, multiplication, comparison and
+// formatting of money. The export names and their argument order are kept so the files
+// that import them keep compiling while their call sites move to the module itself
+// (PR 3b for the server, PR 3c for the screens). A currency-less call falls back to the
+// default currency, whose decimals are three: that is wrong for a two-decimal company,
+// so every money call site has to pass its currency.
 
-import { CURRENCIES, getCurrencySymbol as getSupportedCurrencySymbol } from '@/lib/money/currencies'
+import {
+  CURRENCIES,
+  DEFAULT_CURRENCY_CODE,
+  addMoney,
+  compareMoney,
+  currencyDecimals,
+  formatMoney,
+  getCurrencySymbol as getSupportedCurrencySymbol,
+  mulMoney,
+  roundDecimal,
+  subMoney,
+} from '@/lib/money'
 
 // ==================== EXCHANGE RATE CONVERSION ====================
 
@@ -313,39 +332,106 @@ export async function getExchangeRateWithSource(
   }
 }
 
-/**
- * Format currency amount with symbol
- */
-export function formatCurrencyWithSymbol(amount: number, currencyCode: string): string {
-  const symbol = getCurrencySymbol(currencyCode)
-  const formatted = amount.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+// ==================== MONEY HELPERS (compatibility layer) ====================
 
-  // For LKR, put "Rs" before the number (e.g., "Rs 1,234.56")
-  // For USD, put "$" before the number (e.g., "$1,234.56")
-  return `${symbol} ${formatted}`
+/**
+ * The legacy float rounding, used only for a value the money module cannot read
+ * exactly: a number that went through float arithmetic, or a text that is not a number.
+ * It keeps the call sites that are not migrated yet showing the amount they meant.
+ */
+function legacyRound(value: number | string, decimals: number): number {
+  const amount = typeof value === 'string' ? parseFloat(value) : value
+  if (!Number.isFinite(amount)) return Number.NaN
+
+  const factor = Math.pow(10, decimals)
+  return Math.round(amount * factor) / factor
 }
 
 /**
- * Format currency amount with automatic symbol placement based on locale
- * Uses proper locale formatting rules (symbol before/after amount, spacing)
+ * Formats a money value with the currency's decimals.
+ *
+ * The module refuses an unusable value; the compatibility layer keeps the old behaviour
+ * of reading an unusable amount as zero, so a screen does not crash on a stray row.
  */
-export function formatCurrencyLocale(amount: number, currencyCode: string, locale?: string): string {
-  const options: Intl.NumberFormatOptions = {
-    style: 'currency',
-    currency: currencyCode,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }
-  
+function formatMoneySafely(
+  value: number | string | null | undefined,
+  currency: string,
+  options?: { symbol?: boolean; locale?: string },
+): string {
   try {
-    return new Intl.NumberFormat(locale || 'en-US', options).format(amount)
+    return formatMoney(value, currency, options)
   } catch {
-    // Fallback to simple formatting if locale fails
-    return formatCurrencyWithSymbol(amount, currencyCode)
+    const rounded = legacyRound(value ?? 0, currencyDecimals(currency))
+    return formatMoney(Number.isNaN(rounded) ? 0 : rounded, currency, options)
   }
+}
+
+/**
+ * Rounds a money value to a number of decimals, half away from zero, through the money
+ * module. The default precision is the default currency's decimals.
+ *
+ * @deprecated Use `roundMoney(value, currency)` from `@/lib/money` instead.
+ */
+export function roundCurrency(
+  value: number | string,
+  precision: number = currencyDecimals(DEFAULT_CURRENCY_CODE),
+): number {
+  try {
+    return Number(roundDecimal(value, precision))
+  } catch {
+    return legacyRound(value, precision)
+  }
+}
+
+/**
+ * Read a money value as a number, rounded to the default currency's decimals.
+ *
+ * @deprecated Use `roundMoney(value, currency)` from `@/lib/money` instead.
+ */
+export function parseCurrency(value: string | number | null | undefined): number {
+  if (value === null || value === undefined || value === '') return 0
+
+  const rounded = roundCurrency(value, currencyDecimals(DEFAULT_CURRENCY_CODE))
+  return Number.isNaN(rounded) ? 0 : rounded
+}
+
+/**
+ * Format a money value with the currency's decimals. With a currency the symbol is
+ * shown in front of the amount; without one the default currency's decimals are used
+ * and no symbol is shown.
+ *
+ * @deprecated Use `formatMoney(value, currency)` from `@/lib/money` instead.
+ */
+export function formatCurrency(
+  value: number | string | null | undefined,
+  currencyCode?: string,
+): string {
+  if (currencyCode) {
+    return formatMoneySafely(value, currencyCode, { symbol: true })
+  }
+  return formatMoneySafely(value, DEFAULT_CURRENCY_CODE, { symbol: false })
+}
+
+/**
+ * Format a money value with the currency's symbol and the currency's decimals.
+ *
+ * @deprecated Use `formatMoney(value, currency, { symbol: true })` from `@/lib/money` instead.
+ */
+export function formatCurrencyWithSymbol(amount: number | string, currencyCode: string): string {
+  return formatMoneySafely(amount, currencyCode, { symbol: true })
+}
+
+/**
+ * Format a money value for a locale, with the currency code in front of the amount.
+ *
+ * @deprecated Use `formatMoney(value, currency, { locale })` from `@/lib/money` instead.
+ */
+export function formatCurrencyLocale(
+  amount: number | string,
+  currencyCode: string,
+  locale?: string,
+): string {
+  return formatMoneySafely(amount, currencyCode, { locale })
 }
 
 /**
@@ -361,33 +447,22 @@ export function getCurrencyConfig(currencyCode: string): {
   decimalSeparator: string
 } {
   const symbol = getCurrencySymbol(currencyCode)
-  
-  // Default configuration (Western style: symbol before, space, 2 decimals)
-  const defaultConfig = {
+
+  // The decimals come from the currency: three for the Gulf dinars, two for the rest.
+  return {
     symbol,
-    symbolPlacement: 'before' as const,
+    symbolPlacement: currencyCode === 'EUR' ? 'after' : 'before',
     spacing: true,
-    decimalDigits: 2,
+    decimalDigits: currencyDecimals(currencyCode),
     thousandsSeparator: ',',
     decimalSeparator: '.',
-  }
-  
-  // Special handling for specific currencies
-  switch (currencyCode) {
-    case 'JPY':
-    case 'KRW':
-      return { ...defaultConfig, decimalDigits: 0 }
-    case 'EUR':
-      // Euro often placed after amount in some European countries
-      return { ...defaultConfig, symbolPlacement: 'after', spacing: true }
-    default:
-      return defaultConfig
   }
 }
 
 /**
  * Format amount with currency code, automatically determining formatting rules
- * This is the recommended function for general use
+ *
+ * @deprecated Use `formatMoney(value, currency)` from `@/lib/money` instead.
  */
 export function formatCurrencyAuto(
   amount: number | string,
@@ -398,23 +473,18 @@ export function formatCurrencyAuto(
     showSymbol?: boolean
   }
 ): string {
-  const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
-  if (isNaN(numAmount)) return '0'
-  
-  const {
-    locale,
-    precision = 2,
-    showSymbol = true
-  } = options || {}
-  
-  if (showSymbol) {
-    return formatCurrencyLocale(numAmount, currencyCode, locale)
-  } else {
-    return numAmount.toLocaleString(locale || 'en-US', {
-      minimumFractionDigits: precision,
-      maximumFractionDigits: precision,
-    })
-  }
+  const { locale, precision, showSymbol = true } = options || {}
+
+  // `precision` is the precision of the amount that comes in; the amount shown always
+  // has the currency's decimals.
+  const value =
+    precision === undefined ? amount : roundCurrency(amount, precision)
+
+  // `showSymbol` keeps its old meaning: the currency is shown in front of the amount,
+  // as the currency code.
+  return showSymbol
+    ? formatMoneySafely(value, currencyCode, { locale })
+    : formatMoneySafely(value, currencyCode, { symbol: false, locale })
 }
 
 // ==================== CONTEXT-AWARE CURRENCY HELPERS ====================
@@ -433,83 +503,53 @@ export interface CurrencyContext {
  */
 export function createCurrencyFormatter(context: CurrencyContext) {
   const { currencyCode, locale } = context
-  
+
   return {
-    format: (amount: number | string, options?: { precision?: number; showSymbol?: boolean }) => 
+    format: (amount: number | string, options?: { precision?: number; showSymbol?: boolean }) =>
       formatCurrencyAuto(amount, currencyCode, { locale, ...options }),
-    
-    formatWithSymbol: (amount: number | string) => 
-      formatCurrencyWithSymbol(typeof amount === 'string' ? parseFloat(amount) : amount, currencyCode),
-    
+
+    formatWithSymbol: (amount: number | string) =>
+      formatCurrencyWithSymbol(amount, currencyCode),
+
     getSymbol: () => getCurrencySymbol(currencyCode),
-    
+
     getConfig: () => getCurrencyConfig(currencyCode),
-    
+
     context,
   }
 }
 
-// ==================== PRECISION UTILITIES ====================
-
-/**
- * Round a number to specified decimal places for currency
- * Uses Math.round with multiplication to avoid floating point errors
- * @param value - The value to round
- * @param precision - Number of decimal places (default: 2)
- */
-export function roundCurrency(value: number, precision: number = 2): number {
-  const factor = Math.pow(10, precision)
-  return Math.round(value * factor) / factor
-}
-
-/**
- * Parse a string or number to a currency value with proper rounding
- */
-export function parseCurrency(value: string | number | null | undefined): number {
-  if (value === null || value === undefined || value === '') return 0
-  const num = typeof value === 'string' ? parseFloat(value) : value
-  return isNaN(num) ? 0 : roundCurrency(num)
-}
-
-/**
- * Format a number as currency string with 2 decimal places and thousand separators.
- * When currencyCode is provided, includes the currency symbol prefix.
- */
-export function formatCurrency(value: number | string | null | undefined, currencyCode?: string): string {
-  const num = parseCurrency(value)
-  const formatted = num.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-  if (currencyCode) {
-    return `${getCurrencySymbol(currencyCode)} ${formatted}`
-  }
-  return formatted
-}
-
 /**
  * Add two currency values with proper precision
+ *
+ * @deprecated Use `addMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function addCurrency(a: number | string, b: number | string): number {
-  return roundCurrency(parseCurrency(a) + parseCurrency(b))
+  return Number(addMoney(parseCurrency(a), parseCurrency(b), DEFAULT_CURRENCY_CODE))
 }
 
 /**
  * Subtract two currency values with proper precision
+ *
+ * @deprecated Use `subMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function subtractCurrency(a: number | string, b: number | string): number {
-  return roundCurrency(parseCurrency(a) - parseCurrency(b))
+  return Number(subMoney(parseCurrency(a), parseCurrency(b), DEFAULT_CURRENCY_CODE))
 }
 
 /**
  * Multiply currency by quantity with proper precision
+ *
+ * @deprecated Use `mulMoney(amount, factor, currency)` from `@/lib/money` instead.
  */
 export function multiplyCurrency(price: number | string, quantity: number | string): number {
-  return roundCurrency(parseCurrency(price) * parseCurrency(quantity))
+  return Number(mulMoney(parseCurrency(price), parseCurrency(quantity), DEFAULT_CURRENCY_CODE))
 }
 
 /**
  * Calculate total from items with hours/rate or quantity/price
+ *
+ * @deprecated Use `mulMoney` and `addMoney` from `@/lib/money` instead.
  */
 export function calculateItemTotal(
   items: Array<{
@@ -519,15 +559,17 @@ export function calculateItemTotal(
     unitPrice?: string | number | null
   }>
 ): number {
-  let total = 0
+  let total = '0'
   for (const item of items) {
     if (item.hours !== undefined && item.rate !== undefined) {
-      total = addCurrency(total, multiplyCurrency(item.hours || 0, item.rate || 0))
+      const line = mulMoney(item.hours || 0, item.rate || 0, DEFAULT_CURRENCY_CODE)
+      total = addMoney(total, line, DEFAULT_CURRENCY_CODE)
     } else if (item.quantity !== undefined && item.unitPrice !== undefined) {
-      total = addCurrency(total, multiplyCurrency(item.quantity || 0, item.unitPrice || 0))
+      const line = mulMoney(item.quantity || 0, item.unitPrice || 0, DEFAULT_CURRENCY_CODE)
+      total = addMoney(total, line, DEFAULT_CURRENCY_CODE)
     }
   }
-  return total
+  return Number(total)
 }
 
 // ==================== COMPARISON UTILITIES (CALC-2, RC-1) ====================
@@ -535,18 +577,17 @@ export function calculateItemTotal(
 /**
  * Compare two currency values with proper precision handling
  * Returns -1 if a < b, 0 if equal, 1 if a > b
- * Handles string/number inputs and floating point precision
+ *
+ * @deprecated Use `compareMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function compareCurrency(a: number | string, b: number | string): number {
-  const aRounded = parseCurrency(a)
-  const bRounded = parseCurrency(b)
-  if (aRounded < bRounded) return -1
-  if (aRounded > bRounded) return 1
-  return 0
+  return compareMoney(parseCurrency(a), parseCurrency(b), DEFAULT_CURRENCY_CODE)
 }
 
 /**
- * Check if two currency values are equal (within 2 decimal places)
+ * Check if two currency values are equal (within the currency's decimals)
+ *
+ * @deprecated Use `compareMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function currencyEquals(a: number | string, b: number | string): boolean {
   return compareCurrency(a, b) === 0
@@ -554,6 +595,8 @@ export function currencyEquals(a: number | string, b: number | string): boolean 
 
 /**
  * Check if currency a is greater than or equal to b
+ *
+ * @deprecated Use `compareMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function currencyGte(a: number | string, b: number | string): boolean {
   return compareCurrency(a, b) >= 0
@@ -561,15 +604,22 @@ export function currencyGte(a: number | string, b: number | string): boolean {
 
 /**
  * Check if currency a is less than or equal to b
+ *
+ * @deprecated Use `compareMoney(a, b, currency)` from `@/lib/money` instead.
  */
 export function currencyLte(a: number | string, b: number | string): boolean {
   return compareCurrency(a, b) <= 0
 }
 
 /**
- * Convert a number to a decimal string with specified scale
- * Used for database storage to avoid precision loss
+ * Convert a money value to a decimal string with a fixed scale.
+ *
+ * @deprecated Use `toDbAmount(value, currency, column)` from `@/lib/money` instead.
  */
-export function toDecimalString(value: number, scale: number = 2): string {
-  return roundCurrency(value).toFixed(scale)
+export function toDecimalString(value: number | string, scale: number = 3): string {
+  try {
+    return roundDecimal(value, scale)
+  } catch {
+    return (0).toFixed(scale)
+  }
 }
