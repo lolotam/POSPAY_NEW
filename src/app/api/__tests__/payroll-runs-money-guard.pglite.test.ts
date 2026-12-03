@@ -5,6 +5,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
+import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -240,9 +241,40 @@ describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
     await testDb.delete(schema.salarySlipComponents)
     await testDb.delete(schema.salarySlips)
     await testDb.delete(schema.payrollRuns)
+    // Each test sets the formula it needs; the default is a third decimal in KWD.
+    await testDb
+      .update(schema.salaryComponents)
+      .set({ formulaExpression: '0.005' })
+      .where(eq(schema.salaryComponents.id, COMP_EXCLUDED_ID))
   })
 
-  it('fails the payroll run with 400 and writes zero rows when an excluded component has a third decimal in KWD', async () => {
+  it('writes a KWD component with a third decimal now that the columns hold three decimals', async () => {
+    const req = new NextRequest('http://localhost/api/payroll-runs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        payrollMonth: 7,
+        payrollYear: 2026,
+        totalWorkingDays: 30,
+      }),
+    })
+
+    const res = await createPayrollRun(req)
+    expect(res.status).toBe(200)
+
+    const components = await testDb.select().from(schema.salarySlipComponents)
+    const excluded = components.find((row) => row.componentId === COMP_EXCLUDED_ID)
+    expect(excluded?.amount).toBe('0.005')
+  })
+
+  it('fails the payroll run with 400 and writes zero rows when a component amount does not fit the money column', async () => {
+    // The money columns hold eleven whole digits. A component that computes more than
+    // that cannot be stored, so the whole run is refused before any row is written.
+    await testDb
+      .update(schema.salaryComponents)
+      .set({ formulaExpression: '99999999999999' })
+      .where(eq(schema.salaryComponents.id, COMP_EXCLUDED_ID))
+
     const req = new NextRequest('http://localhost/api/payroll-runs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

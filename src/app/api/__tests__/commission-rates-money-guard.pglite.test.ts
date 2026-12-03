@@ -177,7 +177,7 @@ describe('commission rate fixed-amount storage guard (PGlite)', () => {
     await testDb.delete(schema.commissionRates)
   })
 
-  it('rejects KWD 0.005 fixed rate in matrix update before writing any row in the batch', async () => {
+  it('rejects a KWD fixed rate with more decimals than the currency has, before writing any row in the batch', async () => {
     const req = new NextRequest('http://localhost/api/commission-rates/matrix', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
@@ -185,7 +185,7 @@ describe('commission rate fixed-amount storage guard (PGlite)', () => {
         userId: USER_ID,
         rates: [
           { rate: 5, rateType: 'percentage' },
-          { categoryId: CATEGORY_ID, rate: 0.005, rateType: 'fixed' },
+          { categoryId: CATEGORY_ID, rate: 0.0005, rateType: 'fixed' },
         ],
       }),
     })
@@ -197,13 +197,13 @@ describe('commission rate fixed-amount storage guard (PGlite)', () => {
     expect(rows).toHaveLength(0)
   })
 
-  it('rejects KWD 0.005 fixed rate on POST /api/commission-rates and PUT /api/commission-rates/[id]', async () => {
+  it('rejects a KWD fixed rate with more decimals than the currency has on POST /api/commission-rates and PUT /api/commission-rates/[id]', async () => {
     const createBadReq = new NextRequest('http://localhost/api/commission-rates', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         userId: USER_ID,
-        rate: 0.005,
+        rate: 0.0005,
         rateType: 'fixed',
       }),
     })
@@ -223,13 +223,13 @@ describe('commission rate fixed-amount storage guard (PGlite)', () => {
     const createOkRes = await createCommissionRate(createOkReq)
     expect(createOkRes.status).toBe(200)
     const created = (await createOkRes.json()) as { id: string; rate: string }
-    expect(created.rate).toBe('1.50')
+    expect(created.rate).toBe('1.500')
 
     const updateBadReq = new NextRequest(`http://localhost/api/commission-rates/${created.id}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        rate: 0.005,
+        rate: 0.0005,
         rateType: 'fixed',
       }),
     })
@@ -242,6 +242,30 @@ describe('commission rate fixed-amount storage guard (PGlite)', () => {
       .select()
       .from(schema.commissionRates)
       .where(eq(schema.commissionRates.id, created.id))
-    expect(persisted.rate).toBe('1.50')
+    expect(persisted.rate).toBe('1.500')
+  })
+
+  it('writes a KWD fixed rate with a third decimal now that the columns hold three decimals', async () => {
+    const req = new NextRequest('http://localhost/api/commission-rates', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        userId: USER_ID,
+        rate: 0.005,
+        rateType: 'fixed',
+      }),
+    })
+
+    const res = await createCommissionRate(req)
+    expect(res.status).toBe(200)
+
+    const created = (await res.json()) as { id: string; rate: string }
+    expect(created.rate).toBe('0.005')
+
+    const [persisted] = await testDb
+      .select()
+      .from(schema.commissionRates)
+      .where(eq(schema.commissionRates.id, created.id))
+    expect(persisted.rate).toBe('0.005')
   })
 })

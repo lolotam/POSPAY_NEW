@@ -918,6 +918,13 @@
       "when": 1796083200009,
       "tag": "0130_gcc_currency_timezone_defaults",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1796083200010,
+      "tag": "0131_money_scale_3",
+      "breakpoints": true
     }
   ]
 }

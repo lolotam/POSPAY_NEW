@@ -1,7 +1,6 @@
 import {
   MONEY_STORAGE_SCALE,
   MoneyRangeError,
-  MoneyScaleError,
   addMoney,
   allocate,
   allocateInclusiveTaxes,
@@ -273,11 +272,11 @@ describe('toDbAmount', () => {
     expect(toDbAmount('0', 'KWD')).toBe('0.000')
   })
 
-  it('refuses a third decimal while the columns hold two decimals', () => {
-    expect(MONEY_STORAGE_SCALE).toBe(2)
-    expect(() => toDbAmount('0.005', 'KWD', { integerDigits: 11 })).toThrow(MoneyScaleError)
-    expect(() => toDbAmount('1.235', 'KWD')).toThrow(MoneyScaleError)
-    expect(() => toDbAmount('-0.005', 'KWD')).toThrow(MoneyScaleError)
+  it('keeps a third decimal now that the columns hold three decimals', () => {
+    expect(MONEY_STORAGE_SCALE).toBe(3)
+    expect(toDbAmount('0.005', 'KWD', { integerDigits: 11 })).toBe('0.005')
+    expect(toDbAmount('1.235', 'KWD')).toBe('1.235')
+    expect(toDbAmount('-0.005', 'KWD')).toBe('-0.005')
   })
 
   it('refuses a whole part that does not fit the column', () => {

@@ -302,7 +302,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(1)
     expect(credits[0].type).toBe('credit')
-    expect(credits[0].amount).toBe('30.00')
+    expect(credits[0].amount).toBe('30.000')
     expect(credits[0].description).toContain(orderId)
 
     const sub = await testDb.query.subscriptions.findFirst({
@@ -376,7 +376,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(1)
     expect(credits[0].type).toBe('credit')
-    expect(credits[0].amount).toBe('30.00')
+    expect(credits[0].amount).toBe('30.000')
 
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
@@ -477,7 +477,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(1)
     expect(credits[0].type).toBe('debit')
-    expect(credits[0].amount).toBe('10.00')
+    expect(credits[0].amount).toBe('10.000')
   })
 
   it('second delivery of duplicate upgrade notification is idempotent', async () => {
@@ -625,7 +625,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(1)
     expect(credits[0].type).toBe('credit')
-    expect(credits[0].amount).toBe('30.00')
+    expect(credits[0].amount).toBe('30.000')
     expect(credits[0].description).toContain(orderId)
 
     const sub = await testDb.query.subscriptions.findFirst({

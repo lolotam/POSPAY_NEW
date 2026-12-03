@@ -298,8 +298,8 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
         .where(eq(schema.payhereTransactions.subscriptionId, TRIAL_SUBSCRIPTION_ID))
       expect(rows).toHaveLength(1)
       expect(rows[0].status).toBe('pending')
-      expect(rows[0].amount).toBe('40.00')
-      expect(rows[0].walletCreditApplied).toBe('0.00')
+      expect(rows[0].amount).toBe('40.000')
+      expect(rows[0].walletCreditApplied).toBe('0.000')
       expect(rows[0].newTierId).toBe(TIER_PRO_ID)
     } finally {
       await testDb
@@ -373,8 +373,8 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
           .from(schema.payhereTransactions)
           .where(eq(schema.payhereTransactions.subscriptionId, subscriptionId))
         expect(rows).toHaveLength(1)
-        expect(rows[0].amount).toBe('40.00')
-        expect(rows[0].walletCreditApplied).toBe('0.00')
+        expect(rows[0].amount).toBe('40.000')
+        expect(rows[0].walletCreditApplied).toBe('0.000')
         expect(rows[0].newTierId).toBe(TIER_PRO_ID)
       } finally {
         await testDb
@@ -406,7 +406,7 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
           .from(schema.payhereTransactions)
           .where(eq(schema.payhereTransactions.subscriptionId, subscriptionId))
         expect(rows).toHaveLength(1)
-        expect(rows[0].walletCreditApplied).toBe('5.00')
+        expect(rows[0].walletCreditApplied).toBe('5.000')
         // Basic -> Pro difference is 20.00 per cycle, prorated over a 30-day period: well under the full 40.00
         const cardAmount = Number(rows[0].amount)
         expect(cardAmount).toBeGreaterThan(0)
@@ -440,7 +440,7 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
           .where(eq(schema.payhereTransactions.subscriptionId, SUBSCRIPTION_ID))
         expect(rows).toHaveLength(1)
         expect(rows[0].billingCycle).toBe('monthly')
-        expect(rows[0].amount).toBe('20.00')
+        expect(rows[0].amount).toBe('20.000')
         expect(rows[0].newTierId).toBeNull()
       } finally {
         await testDb

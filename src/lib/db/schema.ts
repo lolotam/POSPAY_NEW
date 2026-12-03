@@ -214,7 +214,7 @@ export const accounts = pgTable('accounts', {
   notifySecurity: boolean('notify_security').notNull().default(true),
   notifyMarketing: boolean('notify_marketing').notNull().default(false),
   // Wallet balance
-  walletBalance: decimal('wallet_balance', { precision: 10, scale: 2 }).notNull().default('0'),
+  walletBalance: decimal('wallet_balance', { precision: 14, scale: 3 }).notNull().default('0'),
   googleId: varchar('google_id', { length: 255 }),
   tosAcceptedAt: timestamp('tos_accepted_at'),
   emailVerified: boolean('email_verified').notNull().default(false),
@@ -254,8 +254,8 @@ export const pricingTiers = pgTable('pricing_tiers', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 50 }).notNull(), // 'trial', 'starter', 'professional', 'business', 'enterprise'
   displayName: varchar('display_name', { length: 100 }).notNull(),
-  priceMonthly: decimal('price_monthly', { precision: 10, scale: 2 }),
-  priceYearly: decimal('price_yearly', { precision: 10, scale: 2 }),
+  priceMonthly: decimal('price_monthly', { precision: 14, scale: 3 }),
+  priceYearly: decimal('price_yearly', { precision: 14, scale: 3 }),
   currency: varchar('currency', { length: 3 }).notNull().default('LKR'), // ISO 4217 currency code
   maxUsers: integer('max_users'),
   maxSalesMonthly: integer('max_sales_monthly'),
@@ -312,7 +312,7 @@ export const tenants = pgTable('tenants', {
 export const subscriptionPlans = pgTable('subscription_plans', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 100 }).notNull(),
-  priceMonthly: decimal('price_monthly', { precision: 10, scale: 2 }).notNull(),
+  priceMonthly: decimal('price_monthly', { precision: 14, scale: 3 }).notNull(),
   maxUsers: integer('max_users'),
   maxWorkOrdersMonthly: integer('max_work_orders_monthly'),
   features: jsonb('features').default('[]'),
@@ -325,7 +325,7 @@ export const subscriptionPayments = pgTable('subscription_payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   planId: uuid('plan_id').references(() => subscriptionPlans.id),
-  amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   paymentMethod: varchar('payment_method', { length: 50 }),
   paymentReference: varchar('payment_reference', { length: 255 }),
   status: varchar('status', { length: 50 }).notNull().default('pending'),
@@ -379,8 +379,8 @@ export const subscriptions = pgTable('subscriptions', {
   pendingBillingCycle: varchar('pending_billing_cycle', { length: 20 }),
   payhereSubscriptionId: varchar('payhere_subscription_id', { length: 100 }),
   lastPaymentAt: timestamp('last_payment_at'),
-  subscribedPriceMonthly: decimal('subscribed_price_monthly', { precision: 10, scale: 2 }),
-  subscribedPriceYearly: decimal('subscribed_price_yearly', { precision: 10, scale: 2 }),
+  subscribedPriceMonthly: decimal('subscribed_price_monthly', { precision: 14, scale: 3 }),
+  subscribedPriceYearly: decimal('subscribed_price_yearly', { precision: 14, scale: 3 }),
   priceLockedAt: timestamp('price_locked_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -445,9 +445,9 @@ export const billingInvoices = pgTable('billing_invoices', {
   invoiceNumber: varchar('invoice_number', { length: 50 }).notNull(),
   periodStart: date('period_start').notNull(),
   periodEnd: date('period_end').notNull(),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull(),
-  volumeDiscount: decimal('volume_discount', { precision: 12, scale: 2 }).notNull().default('0'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull(),
+  volumeDiscount: decimal('volume_discount', { precision: 14, scale: 3 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   status: invoiceStatusEnum('status').notNull().default('draft'),
   paidAt: timestamp('paid_at'),
   lineItems: jsonb('line_items').notNull().default('[]'), // [{tenantId, tenantName, tierName, amount}]
@@ -459,7 +459,7 @@ export const paymentDeposits = pgTable('payment_deposits', {
   id: uuid('id').primaryKey().defaultRandom(),
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   subscriptionId: uuid('subscription_id').references(() => subscriptions.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
   bankReference: varchar('bank_reference', { length: 100 }), // Bank transaction reference
   depositDate: date('deposit_date').notNull(), // When user made the deposit
@@ -514,10 +514,10 @@ export const creditTransactions = pgTable('credit_transactions', {
   id: uuid('id').primaryKey().defaultRandom(),
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   type: varchar('type', { length: 10 }).notNull(), // 'credit' or 'debit'
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
   description: text('description').notNull(),
-  balanceAfter: decimal('balance_after', { precision: 12, scale: 2 }).notNull(),
+  balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   // Reference to payment deposit if this was from a bank deposit
   paymentDepositId: uuid('payment_deposit_id').references(() => paymentDeposits.id),
   // Reference to subscription if this was a debit for subscription
@@ -705,7 +705,7 @@ export const couponCodes = pgTable('coupon_codes', {
   code: varchar('code', { length: 50 }).notNull().unique(),
   description: text('description'),
   discountType: varchar('discount_type', { length: 20 }).notNull().default('percentage'), // 'percentage' | 'fixed_amount'
-  discountValue: decimal('discount_value', { precision: 10, scale: 2 }).notNull().default('0'),
+  discountValue: decimal('discount_value', { precision: 14, scale: 3 }).notNull().default('0'),
   applicableTiers: jsonb('applicable_tiers'), // array of tier IDs, null = all
   minBillingCycle: varchar('min_billing_cycle', { length: 20 }), // null | 'monthly' | 'annual'
   maxUses: integer('max_uses'), // null = unlimited
@@ -835,8 +835,8 @@ export const stockTransferItems = pgTable('stock_transfer_items', {
   itemId: uuid('item_id').notNull().references(() => items.id),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
   receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }), // May differ on receipt
-  unitCost: decimal('unit_cost', { precision: 10, scale: 2 }).default('0'),
-  totalCost: decimal('total_cost', { precision: 10, scale: 2 }).default('0'),
+  unitCost: decimal('unit_cost', { precision: 14, scale: 3 }).default('0'),
+  totalCost: decimal('total_cost', { precision: 14, scale: 3 }).default('0'),
   notes: text('notes'),
   serialNumberIds: jsonb('serial_number_ids').$type<string[]>(),
 })
@@ -952,7 +952,7 @@ export const posOpeningBalances = pgTable('pos_opening_balances', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   openingEntryId: uuid('opening_entry_id').notNull().references(() => posOpeningEntries.id, { onDelete: 'cascade' }),
   paymentMethod: varchar('payment_method', { length: 30 }).notNull(),
-  openingAmount: decimal('opening_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  openingAmount: decimal('opening_amount', { precision: 16, scale: 3 }).notNull().default('0'),
 })
 
 // POS Closing Entry (shift end)
@@ -969,9 +969,9 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   closingTime: timestamp('closing_time').defaultNow().notNull(),
 
   // Totals
-  totalSales: decimal('total_sales', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalReturns: decimal('total_returns', { precision: 15, scale: 2 }).notNull().default('0'),
-  netSales: decimal('net_sales', { precision: 15, scale: 2 }).notNull().default('0'),
+  totalSales: decimal('total_sales', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalReturns: decimal('total_returns', { precision: 16, scale: 3 }).notNull().default('0'),
+  netSales: decimal('net_sales', { precision: 16, scale: 3 }).notNull().default('0'),
   totalTransactions: integer('total_transactions').notNull().default(0),
 
   status: posClosingStatusEnum('status').notNull().default('draft'),
@@ -991,9 +991,9 @@ export const posClosingReconciliation = pgTable('pos_closing_reconciliation', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   closingEntryId: uuid('closing_entry_id').notNull().references(() => posClosingEntries.id, { onDelete: 'cascade' }),
   paymentMethod: varchar('payment_method', { length: 30 }).notNull(),
-  openingAmount: decimal('opening_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  expectedAmount: decimal('expected_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  actualAmount: decimal('actual_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  openingAmount: decimal('opening_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  expectedAmount: decimal('expected_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  actualAmount: decimal('actual_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   // Note: difference is calculated client-side as (actualAmount - expectedAmount)
 })
 
@@ -1060,8 +1060,8 @@ export const customers = pgTable('customers', {
   businessType: customerBusinessTypeEnum('business_type').default('individual'),
 
   // Financial
-  balance: decimal('balance', { precision: 12, scale: 2 }).notNull().default('0'),
-  creditLimit: decimal('credit_limit', { precision: 12, scale: 2 }),
+  balance: decimal('balance', { precision: 14, scale: 3 }).notNull().default('0'),
+  creditLimit: decimal('credit_limit', { precision: 14, scale: 3 }),
   paymentTerms: varchar('payment_terms', { length: 50 }), // e.g., 'Net 30', 'COD', 'Due on Receipt' (legacy)
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   defaultPaymentMethod: varchar('default_payment_method', { length: 50 }), // e.g., 'cash', 'card', 'credit'
@@ -1094,8 +1094,8 @@ export const customerCreditTransactions = pgTable('customer_credit_transactions'
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   customerId: uuid('customer_id').notNull().references(() => customers.id),
   type: varchar('type', { length: 20 }).notNull(), // 'add', 'use', 'refund', 'adjustment'
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-  balanceAfter: decimal('balance_after', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   referenceType: varchar('reference_type', { length: 50 }), // 'sale', 'work_order', 'manual', 'overpayment'
   referenceId: uuid('reference_id'),
   notes: text('notes'),
@@ -1200,9 +1200,9 @@ export const vehicleInventory = pgTable('vehicle_inventory', {
   transmission: varchar('transmission', { length: 50 }), // auto, manual, cvt
   fuelType: varchar('fuel_type', { length: 50 }),
   drivetrain: varchar('drivetrain', { length: 50 }), // FWD, RWD, AWD, 4WD
-  purchasePrice: decimal('purchase_price', { precision: 12, scale: 2 }),
-  askingPrice: decimal('asking_price', { precision: 12, scale: 2 }),
-  minimumPrice: decimal('minimum_price', { precision: 12, scale: 2 }),
+  purchasePrice: decimal('purchase_price', { precision: 14, scale: 3 }),
+  askingPrice: decimal('asking_price', { precision: 14, scale: 3 }),
+  minimumPrice: decimal('minimum_price', { precision: 14, scale: 3 }),
   status: varchar('status', { length: 20 }).default('available'), // available, reserved, sold, in_transit, in_preparation
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
   location: varchar('location', { length: 100 }),
@@ -1212,7 +1212,7 @@ export const vehicleInventory = pgTable('vehicle_inventory', {
   purchasedFrom: varchar('purchased_from', { length: 255 }),
   purchaseDate: date('purchase_date'),
   soldDate: date('sold_date'),
-  soldPrice: decimal('sold_price', { precision: 12, scale: 2 }),
+  soldPrice: decimal('sold_price', { precision: 14, scale: 3 }),
   saleId: uuid('sale_id').references(() => sales.id),
   isActive: boolean('is_active').notNull().default(true),
   createdBy: uuid('created_by').references(() => users.id),
@@ -1220,8 +1220,8 @@ export const vehicleInventory = pgTable('vehicle_inventory', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   // Import & dealer fields
   source: varchar('source', { length: 20 }).default('direct'), // import, local_purchase, trade_in, consignment, direct
-  landedCost: decimal('landed_cost', { precision: 14, scale: 2 }),
-  totalExpenses: decimal('total_expenses', { precision: 14, scale: 2 }).default('0'),
+  landedCost: decimal('landed_cost', { precision: 16, scale: 3 }),
+  totalExpenses: decimal('total_expenses', { precision: 16, scale: 3 }).default('0'),
   registrationNo: varchar('registration_no', { length: 50 }),
   engineCapacityCc: integer('engine_capacity_cc'),
   enginePowerKw: decimal('engine_power_kw', { precision: 8, scale: 2 }),
@@ -1261,8 +1261,8 @@ export const tradeInVehicles = pgTable('trade_in_vehicles', {
   mileage: integer('mileage'),
   condition: varchar('condition', { length: 20 }),
   color: varchar('color', { length: 50 }),
-  appraisalValue: decimal('appraisal_value', { precision: 12, scale: 2 }),
-  tradeInAllowance: decimal('trade_in_allowance', { precision: 12, scale: 2 }),
+  appraisalValue: decimal('appraisal_value', { precision: 14, scale: 3 }),
+  tradeInAllowance: decimal('trade_in_allowance', { precision: 14, scale: 3 }),
   conditionNotes: text('condition_notes'),
   status: varchar('status', { length: 20 }).default('pending'), // pending, accepted, rejected, added_to_inventory
   addedToInventoryId: uuid('added_to_inventory_id').references(() => vehicleInventory.id),
@@ -1277,8 +1277,8 @@ export const financingOptions = pgTable('financing_options', {
   lenderName: varchar('lender_name', { length: 100 }).notNull(),
   contactInfo: varchar('contact_info', { length: 255 }),
   loanType: varchar('loan_type', { length: 50 }), // new, used, refinance
-  minAmount: decimal('min_amount', { precision: 12, scale: 2 }),
-  maxAmount: decimal('max_amount', { precision: 12, scale: 2 }),
+  minAmount: decimal('min_amount', { precision: 14, scale: 3 }),
+  maxAmount: decimal('max_amount', { precision: 14, scale: 3 }),
   minTermMonths: integer('min_term_months'),
   maxTermMonths: integer('max_term_months'),
   interestRateMin: decimal('interest_rate_min', { precision: 5, scale: 2 }),
@@ -1295,19 +1295,19 @@ export const vehicleSaleDetails = pgTable('vehicle_sale_details', {
   saleId: uuid('sale_id').notNull().references(() => sales.id),
   vehicleInventoryId: uuid('vehicle_inventory_id').notNull().references(() => vehicleInventory.id),
   tradeInVehicleId: uuid('trade_in_vehicle_id').references(() => tradeInVehicles.id),
-  tradeInAllowance: decimal('trade_in_allowance', { precision: 12, scale: 2 }),
+  tradeInAllowance: decimal('trade_in_allowance', { precision: 14, scale: 3 }),
   financingOptionId: uuid('financing_option_id').references(() => financingOptions.id),
-  downPayment: decimal('down_payment', { precision: 12, scale: 2 }),
-  financeAmount: decimal('finance_amount', { precision: 12, scale: 2 }),
+  downPayment: decimal('down_payment', { precision: 14, scale: 3 }),
+  financeAmount: decimal('finance_amount', { precision: 14, scale: 3 }),
   loanTermMonths: integer('loan_term_months'),
   interestRate: decimal('interest_rate', { precision: 5, scale: 2 }),
-  monthlyPayment: decimal('monthly_payment', { precision: 12, scale: 2 }),
+  monthlyPayment: decimal('monthly_payment', { precision: 14, scale: 3 }),
   warrantyType: varchar('warranty_type', { length: 50 }),
   warrantyMonths: integer('warranty_months'),
   warrantyMileage: integer('warranty_mileage'),
-  warrantyPrice: decimal('warranty_price', { precision: 12, scale: 2 }),
+  warrantyPrice: decimal('warranty_price', { precision: 14, scale: 3 }),
   salespersonId: uuid('salesperson_id').references(() => users.id),
-  commissionAmount: decimal('commission_amount', { precision: 12, scale: 2 }),
+  commissionAmount: decimal('commission_amount', { precision: 14, scale: 3 }),
   deliveryDate: date('delivery_date'),
   deliveryNotes: text('delivery_notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -1328,7 +1328,7 @@ export const vehicleWarranties = pgTable('vehicle_warranties', {
   endDate: date('end_date'),
   mileageLimit: integer('mileage_limit'),
   coverageDetails: text('coverage_details'),
-  price: decimal('price', { precision: 12, scale: 2 }),
+  price: decimal('price', { precision: 14, scale: 3 }),
   status: varchar('status', { length: 20 }).default('active'), // active, expired, claimed, cancelled
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -1349,8 +1349,8 @@ export const dealers = pgTable('dealers', {
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
   territory: varchar('territory', { length: 255 }),
   commissionRate: decimal('commission_rate', { precision: 5, scale: 2 }),
-  creditLimit: decimal('credit_limit', { precision: 14, scale: 2 }),
-  currentBalance: decimal('current_balance', { precision: 14, scale: 2 }).default('0'),
+  creditLimit: decimal('credit_limit', { precision: 16, scale: 3 }),
+  currentBalance: decimal('current_balance', { precision: 16, scale: 3 }).default('0'),
   paymentTermDays: integer('payment_term_days').default(30),
   status: varchar('status', { length: 20 }).default('active'), // active, suspended, inactive
   contractStartDate: date('contract_start_date'),
@@ -1372,28 +1372,28 @@ export const vehicleImports = pgTable('vehicle_imports', {
   supplierId: uuid('supplier_id').references(() => suppliers.id),
   purchaseOrderId: uuid('purchase_order_id').references(() => purchaseOrders.id),
   // CIF Components
-  fobValue: decimal('fob_value', { precision: 14, scale: 2 }),
-  freightCost: decimal('freight_cost', { precision: 14, scale: 2 }),
-  insuranceCost: decimal('insurance_cost', { precision: 14, scale: 2 }),
-  cifValue: decimal('cif_value', { precision: 14, scale: 2 }),
+  fobValue: decimal('fob_value', { precision: 16, scale: 3 }),
+  freightCost: decimal('freight_cost', { precision: 16, scale: 3 }),
+  insuranceCost: decimal('insurance_cost', { precision: 16, scale: 3 }),
+  cifValue: decimal('cif_value', { precision: 16, scale: 3 }),
   cifCurrency: varchar('cif_currency', { length: 3 }).default('USD'),
   exchangeRate: decimal('exchange_rate', { precision: 12, scale: 6 }),
-  cifValueLkr: decimal('cif_value_lkr', { precision: 14, scale: 2 }),
+  cifValueLkr: decimal('cif_value_lkr', { precision: 16, scale: 3 }),
   // Sri Lanka Tax Breakdown
-  customsImportDuty: decimal('customs_import_duty', { precision: 14, scale: 2 }),
+  customsImportDuty: decimal('customs_import_duty', { precision: 16, scale: 3 }),
   customsImportDutyRate: decimal('customs_import_duty_rate', { precision: 5, scale: 2 }),
-  surcharge: decimal('surcharge', { precision: 14, scale: 2 }),
+  surcharge: decimal('surcharge', { precision: 16, scale: 3 }),
   surchargeRate: decimal('surcharge_rate', { precision: 5, scale: 2 }),
-  exciseDuty: decimal('excise_duty', { precision: 14, scale: 2 }),
+  exciseDuty: decimal('excise_duty', { precision: 16, scale: 3 }),
   exciseDutyRate: decimal('excise_duty_rate', { precision: 7, scale: 2 }),
-  luxuryTax: decimal('luxury_tax', { precision: 14, scale: 2 }),
+  luxuryTax: decimal('luxury_tax', { precision: 16, scale: 3 }),
   luxuryTaxRate: decimal('luxury_tax_rate', { precision: 5, scale: 2 }),
-  vatAmount: decimal('vat_amount', { precision: 14, scale: 2 }),
+  vatAmount: decimal('vat_amount', { precision: 16, scale: 3 }),
   vatRate: decimal('vat_rate', { precision: 5, scale: 2 }),
-  palCharge: decimal('pal_charge', { precision: 14, scale: 2 }),
-  cessFee: decimal('cess_fee', { precision: 14, scale: 2 }),
-  totalTaxes: decimal('total_taxes', { precision: 14, scale: 2 }),
-  totalLandedCost: decimal('total_landed_cost', { precision: 14, scale: 2 }),
+  palCharge: decimal('pal_charge', { precision: 16, scale: 3 }),
+  cessFee: decimal('cess_fee', { precision: 16, scale: 3 }),
+  totalTaxes: decimal('total_taxes', { precision: 16, scale: 3 }),
+  totalLandedCost: decimal('total_landed_cost', { precision: 16, scale: 3 }),
   // Vehicle Identification
   hsCode: varchar('hs_code', { length: 20 }),
   engineCapacityCc: integer('engine_capacity_cc'),
@@ -1410,7 +1410,7 @@ export const vehicleImports = pgTable('vehicle_imports', {
   registrationNo: varchar('registration_no', { length: 50 }),
   status: varchar('status', { length: 20 }).default('pending'), // pending, in_transit, at_port, customs_clearing, cleared, registered
   notes: text('notes'),
-  additionalCosts: decimal('additional_costs', { precision: 14, scale: 2 }),
+  additionalCosts: decimal('additional_costs', { precision: 16, scale: 3 }),
   additionalCostsBreakdown: jsonb('additional_costs_breakdown').default([]),
   documents: jsonb('documents').default([]),
   createdBy: uuid('created_by').references(() => users.id),
@@ -1433,8 +1433,8 @@ export const dealerAllocations = pgTable('dealer_allocations', {
   returnReason: text('return_reason'),
   status: varchar('status', { length: 20 }).default('allocated'), // allocated, returned, sold
   stockTransferId: uuid('stock_transfer_id').references(() => stockTransfers.id),
-  askingPrice: decimal('asking_price', { precision: 12, scale: 2 }),
-  minimumPrice: decimal('minimum_price', { precision: 12, scale: 2 }),
+  askingPrice: decimal('asking_price', { precision: 14, scale: 3 }),
+  minimumPrice: decimal('minimum_price', { precision: 14, scale: 3 }),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1447,7 +1447,7 @@ export const vehicleExpenses = pgTable('vehicle_expenses', {
   vehicleInventoryId: uuid('vehicle_inventory_id').notNull().references(() => vehicleInventory.id),
   category: varchar('category', { length: 50 }).notNull(), // preparation, transport, registration, repair, marketing, inspection, storage, other
   description: varchar('description', { length: 255 }),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   vendorName: varchar('vendor_name', { length: 255 }),
   supplierId: uuid('supplier_id').references(() => suppliers.id),
   receiptNo: varchar('receipt_no', { length: 100 }),
@@ -1487,7 +1487,7 @@ export const dealerPayments = pgTable('dealer_payments', {
   paymentNo: varchar('payment_no', { length: 50 }).notNull(),
   type: varchar('type', { length: 20 }).notNull(), // advance, settlement, commission, refund, adjustment
   direction: varchar('direction', { length: 10 }).notNull(), // inbound (dealer->company), outbound (company->dealer)
-  amount: decimal('amount', { precision: 14, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 16, scale: 3 }).notNull(),
   paymentMethod: varchar('payment_method', { length: 20 }), // cash, bank_transfer, cheque, offset
   referenceNo: varchar('reference_no', { length: 100 }),
   // Linked records
@@ -1495,8 +1495,8 @@ export const dealerPayments = pgTable('dealer_payments', {
   dealerAllocationId: uuid('dealer_allocation_id').references(() => dealerAllocations.id),
   saleId: uuid('sale_id').references(() => sales.id),
   // Balance tracking
-  balanceBefore: decimal('balance_before', { precision: 14, scale: 2 }),
-  balanceAfter: decimal('balance_after', { precision: 14, scale: 2 }),
+  balanceBefore: decimal('balance_before', { precision: 16, scale: 3 }),
+  balanceAfter: decimal('balance_after', { precision: 16, scale: 3 }),
   // GL integration
   glPosted: boolean('gl_posted').notNull().default(false),
   journalEntryId: uuid('journal_entry_id').references(() => journalEntries.id),
@@ -1578,10 +1578,10 @@ export const items = pgTable('items', {
   condition: partConditionEnum('condition').default('new'), // new, refurbished, used
 
   // Pricing
-  costPrice: decimal('cost_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  sellingPrice: decimal('selling_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  valuationRate: decimal('valuation_rate', { precision: 12, scale: 2 }).notNull().default('0'),
-  coreCharge: decimal('core_charge', { precision: 12, scale: 2 }), // Deposit for returnable parts
+  costPrice: decimal('cost_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  sellingPrice: decimal('selling_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  valuationRate: decimal('valuation_rate', { precision: 14, scale: 3 }).notNull().default('0'),
+  coreCharge: decimal('core_charge', { precision: 14, scale: 3 }), // Deposit for returnable parts
 
   // Inventory (stock levels are in warehouseStock table)
   trackStock: boolean('track_stock').notNull().default(true),
@@ -1677,7 +1677,7 @@ export const serviceTypes = pgTable('service_types', {
   name: varchar('name', { length: 255 }).notNull(),
   description: text('description'),
   defaultHours: decimal('default_hours', { precision: 6, scale: 2 }),
-  defaultRate: decimal('default_rate', { precision: 12, scale: 2 }),
+  defaultRate: decimal('default_rate', { precision: 14, scale: 3 }),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
@@ -1711,10 +1711,10 @@ export const workOrders = pgTable('work_orders', {
   odometerIn: integer('odometer_in'),
   customerComplaint: text('customer_complaint'),
   diagnosis: text('diagnosis'),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   saleId: uuid('sale_id'),
   assignedTo: uuid('assigned_to').references(() => users.id),
   assignedToName: varchar('assigned_to_name', { length: 255 }), // Snapshot of technician name
@@ -1733,8 +1733,8 @@ export const workOrderServices = pgTable('work_order_services', {
   serviceTypeId: uuid('service_type_id').references(() => serviceTypes.id),
   description: text('description'),
   hours: decimal('hours', { precision: 6, scale: 2 }).notNull(),
-  rate: decimal('rate', { precision: 12, scale: 2 }).notNull(),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  rate: decimal('rate', { precision: 14, scale: 3 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   technicianId: uuid('technician_id').references(() => users.id),
 })
 
@@ -1744,10 +1744,10 @@ export const workOrderParts = pgTable('work_order_parts', {
   workOrderId: uuid('work_order_id').notNull().references(() => workOrders.id),
   itemId: uuid('item_id').notNull().references(() => items.id),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
-  discount: decimal('discount', { precision: 12, scale: 2 }).notNull().default('0'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
-  coreCharge: decimal('core_charge', { precision: 12, scale: 2 }),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  discount: decimal('discount', { precision: 14, scale: 3 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
+  coreCharge: decimal('core_charge', { precision: 14, scale: 3 }),
 })
 
 // Work Order Assignment History - tracks technician assignments
@@ -1772,7 +1772,7 @@ export const coreReturns = pgTable('core_returns', {
   workOrderId: uuid('work_order_id').references(() => workOrders.id),
   itemId: uuid('item_id').notNull().references(() => items.id),
   customerId: uuid('customer_id').references(() => customers.id),
-  depositAmount: decimal('deposit_amount', { precision: 12, scale: 2 }).notNull(),
+  depositAmount: decimal('deposit_amount', { precision: 14, scale: 3 }).notNull(),
   status: coreReturnStatusEnum('status').notNull().default('pending'),
   returnedAt: timestamp('returned_at'),
   cancellationReason: text('cancellation_reason'),
@@ -1916,7 +1916,7 @@ export const insuranceCompanies = pgTable('insurance_companies', {
   email: varchar('email', { length: 255 }),
   claimHotline: varchar('claim_hotline', { length: 50 }),
   isPartnerGarage: boolean('is_partner_garage').notNull().default(false),
-  estimateThreshold: decimal('estimate_threshold', { precision: 12, scale: 2 }),
+  estimateThreshold: decimal('estimate_threshold', { precision: 14, scale: 3 }),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1954,12 +1954,12 @@ export const insuranceEstimates = pgTable('insurance_estimates', {
   odometerIn: integer('odometer_in'),
   status: insuranceEstimateStatusEnum('status').notNull().default('draft'),
   revisionNumber: integer('revision_number').notNull().default(1),
-  originalSubtotal: decimal('original_subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  originalTaxAmount: decimal('original_tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
-  originalTotal: decimal('original_total', { precision: 12, scale: 2 }).notNull().default('0'),
-  approvedSubtotal: decimal('approved_subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  approvedTaxAmount: decimal('approved_tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
-  approvedTotal: decimal('approved_total', { precision: 12, scale: 2 }).notNull().default('0'),
+  originalSubtotal: decimal('original_subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  originalTaxAmount: decimal('original_tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  originalTotal: decimal('original_total', { precision: 14, scale: 3 }).notNull().default('0'),
+  approvedSubtotal: decimal('approved_subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  approvedTaxAmount: decimal('approved_tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  approvedTotal: decimal('approved_total', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
   insuranceRemarks: text('insurance_remarks'),
@@ -1985,15 +1985,15 @@ export const insuranceEstimateItems = pgTable('insurance_estimate_items', {
   serviceTypeId: uuid('service_type_id').references(() => serviceTypes.id),
   description: text('description'),
   hours: decimal('hours', { precision: 6, scale: 2 }),
-  rate: decimal('rate', { precision: 12, scale: 2 }),
+  rate: decimal('rate', { precision: 14, scale: 3 }),
   // For parts
   itemId: uuid('item_id').references(() => items.id),
   partName: varchar('part_name', { length: 255 }),
   quantity: decimal('quantity', { precision: 12, scale: 3 }),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }),
   // Amounts
-  originalAmount: decimal('original_amount', { precision: 12, scale: 2 }).notNull(),
-  approvedAmount: decimal('approved_amount', { precision: 12, scale: 2 }),
+  originalAmount: decimal('original_amount', { precision: 14, scale: 3 }).notNull(),
+  approvedAmount: decimal('approved_amount', { precision: 14, scale: 3 }),
   // Status
   status: estimateItemStatusEnum('status').notNull().default('pending'),
   rejectionReason: text('rejection_reason'),
@@ -2090,14 +2090,14 @@ export const sales = pgTable('sales', {
   customerName: varchar('customer_name', { length: 255 }), // Snapshot at time of sale
   vehiclePlate: varchar('vehicle_plate', { length: 20 }), // Snapshot at time of sale
   vehicleDescription: varchar('vehicle_description', { length: 255 }), // e.g., "2020 Toyota Corolla"
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  discountAmount: decimal('discount_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   discountType: discountTypeEnum('discount_type'),
   discountReason: text('discount_reason'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
-  paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
+  paidAmount: decimal('paid_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   paymentMethod: paymentMethodEnum('payment_method'),
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   status: saleStatusEnum('status').notNull().default('pending'),
@@ -2120,15 +2120,15 @@ export const saleItems = pgTable('sale_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
-  discount: decimal('discount', { precision: 12, scale: 2 }).notNull().default('0'),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  discount: decimal('discount', { precision: 14, scale: 3 }).notNull().default('0'),
   discountType: discountTypeEnum('discount_type'),
-  tax: decimal('tax', { precision: 12, scale: 2 }).notNull().default('0'), // DEPRECATED: unused, use taxAmount instead
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // DEPRECATED: unused, use taxAmount instead
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
   serialNumberIds: jsonb('serial_number_ids').$type<string[]>(),
 })
 
@@ -2136,7 +2136,7 @@ export const payments = pgTable('payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: paymentMethodEnum('method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),
@@ -2153,7 +2153,7 @@ export const refunds = pgTable('refunds', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
   originalSaleId: uuid('original_sale_id').references(() => sales.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   method: varchar('method', { length: 50 }).notNull(),
   processedBy: uuid('processed_by').references(() => users.id),
   reason: text('reason'),
@@ -2173,7 +2173,7 @@ export const heldSales = pgTable('held_sales', {
   vehiclePlate: varchar('vehicle_plate', { length: 20 }),
   vehicleDescription: varchar('vehicle_description', { length: 255 }),
   cartItems: jsonb('cart_items').notNull(), // Array of {itemId, name, quantity, unitPrice, total}
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
   notes: text('notes'),
   heldBy: uuid('held_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -2245,7 +2245,7 @@ export const modifiers = pgTable('modifiers', {
   groupId: uuid('group_id').notNull().references(() => modifierGroups.id),
   name: varchar('name', { length: 100 }).notNull(),
   description: text('description'),
-  price: decimal('price', { precision: 12, scale: 2 }).notNull().default('0'),
+  price: decimal('price', { precision: 14, scale: 3 }).notNull().default('0'),
   sku: varchar('sku', { length: 50 }),
   isDefault: boolean('is_default').default(false),
   isActive: boolean('is_active').notNull().default(true),
@@ -2273,11 +2273,11 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   orderType: orderTypeEnum('order_type').notNull().default('dine_in'),
   status: varchar('status', { length: 50 }).notNull().default('open'),
   customerCount: integer('customer_count').default(1),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
-  tipAmount: decimal('tip_amount', { precision: 12, scale: 2 }).notNull().default('0'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   saleId: uuid('sale_id').references(() => sales.id),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
@@ -2290,7 +2290,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   estimatedDeliveryTime: timestamp('estimated_delivery_time'),
   actualDeliveryTime: timestamp('actual_delivery_time'),
   deliveryStatus: deliveryStatusEnum('delivery_status').default('pending'),
-  deliveryFee: decimal('delivery_fee', { precision: 12, scale: 2 }).default('0'),
+  deliveryFee: decimal('delivery_fee', { precision: 14, scale: 3 }).default('0'),
   serverId: uuid('server_id').references(() => users.id),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -2304,7 +2304,7 @@ export const restaurantOrderItems = pgTable('restaurant_order_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: integer('quantity').notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   modifiers: jsonb('modifiers').default('[]'),
   notes: text('notes'),
   status: varchar('status', { length: 50 }).default('pending'),
@@ -2367,7 +2367,7 @@ export const wasteLog = pgTable('waste_log', {
   unit: varchar('unit', { length: 50 }).notNull().default('pcs'),
   reason: varchar('reason', { length: 100 }).notNull(),
   notes: text('notes'),
-  costAmount: decimal('cost_amount', { precision: 12, scale: 2 }),
+  costAmount: decimal('cost_amount', { precision: 14, scale: 3 }),
   recordedBy: uuid('recorded_by').references(() => users.id),
   recordedAt: timestamp('recorded_at').defaultNow().notNull(),
 })
@@ -2408,14 +2408,14 @@ export const layaways = pgTable('layaways', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   layawayNo: varchar('layaway_no', { length: 50 }).notNull(),
   customerId: uuid('customer_id').notNull().references(() => customers.id),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull(),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull(),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
-  depositAmount: decimal('deposit_amount', { precision: 12, scale: 2 }).notNull(),
-  paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
-  balanceDue: decimal('balance_due', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
+  depositAmount: decimal('deposit_amount', { precision: 14, scale: 3 }).notNull(),
+  paidAmount: decimal('paid_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  balanceDue: decimal('balance_due', { precision: 14, scale: 3 }).notNull(),
   status: layawayStatusEnum('status').notNull().default('active'),
   dueDate: date('due_date'),
   notes: text('notes'),
@@ -2433,19 +2433,19 @@ export const layawayItems = pgTable('layaway_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
 })
 
 export const layawayPayments = pgTable('layaway_payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   layawayId: uuid('layaway_id').notNull().references(() => layaways.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   paymentMethod: paymentMethodEnum('payment_method').notNull(),
   reference: varchar('reference', { length: 255 }),
   receivedBy: uuid('received_by').references(() => users.id),
@@ -2459,8 +2459,8 @@ export const giftCards = pgTable('gift_cards', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   cardNumber: varchar('card_number', { length: 50 }).notNull(),
   pin: varchar('pin', { length: 10 }),
-  initialBalance: decimal('initial_balance', { precision: 12, scale: 2 }).notNull(),
-  currentBalance: decimal('current_balance', { precision: 12, scale: 2 }).notNull(),
+  initialBalance: decimal('initial_balance', { precision: 14, scale: 3 }).notNull(),
+  currentBalance: decimal('current_balance', { precision: 14, scale: 3 }).notNull(),
   status: giftCardStatusEnum('status').notNull().default('inactive'),
   expiryDate: date('expiry_date'),
   issuedTo: uuid('issued_to').references(() => customers.id),
@@ -2474,8 +2474,8 @@ export const giftCardTransactions = pgTable('gift_card_transactions', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   giftCardId: uuid('gift_card_id').notNull().references(() => giftCards.id),
   type: varchar('type', { length: 50 }).notNull(),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-  balanceAfter: decimal('balance_after', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   saleId: uuid('sale_id').references(() => sales.id),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -2514,7 +2514,7 @@ export const commissionRates = pgTable('commission_rates', {
   userId: uuid('user_id').references(() => users.id),
   serviceTypeId: uuid('service_type_id').references(() => serviceTypes.id),
   categoryId: uuid('category_id').references(() => categories.id),
-  rate: decimal('rate', { precision: 6, scale: 2 }).notNull(),
+  rate: decimal('rate', { precision: 14, scale: 3 }).notNull(),
   rateType: varchar('rate_type', { length: 20 }).notNull().default('percentage'),
   isActive: boolean('is_active').notNull().default(true),
 })
@@ -2526,10 +2526,10 @@ export const commissions = pgTable('commissions', {
   saleId: uuid('sale_id').references(() => sales.id),
   workOrderId: uuid('work_order_id').references(() => workOrders.id),
   itemName: varchar('item_name', { length: 255 }),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-  rate: decimal('rate', { precision: 6, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  rate: decimal('rate', { precision: 14, scale: 3 }).notNull(),
   rateType: varchar('rate_type', { length: 20 }).notNull(),
-  commissionAmount: decimal('commission_amount', { precision: 12, scale: 2 }).notNull(),
+  commissionAmount: decimal('commission_amount', { precision: 14, scale: 3 }).notNull(),
   status: commissionStatusEnum('status').notNull().default('pending'),
   payoutId: uuid('payout_id'),
   approvedBy: uuid('approved_by').references(() => users.id),
@@ -2544,7 +2544,7 @@ export const commissionPayouts = pgTable('commission_payouts', {
   userId: uuid('user_id').notNull().references(() => users.id),
   periodStart: date('period_start'),
   periodEnd: date('period_end'),
-  totalAmount: decimal('total_amount', { precision: 12, scale: 2 }).notNull(),
+  totalAmount: decimal('total_amount', { precision: 14, scale: 3 }).notNull(),
   commissionsCount: integer('commissions_count').notNull(),
   status: payoutStatusEnum('status').notNull().default('draft'),
   paymentMethod: varchar('payment_method', { length: 50 }),
@@ -2576,7 +2576,7 @@ export const employeeProfiles = pgTable('employee_profiles', {
   confirmationDate: date('confirmation_date'),
   terminationDate: date('termination_date'),
   // Compensation
-  baseSalary: decimal('base_salary', { precision: 12, scale: 2 }).notNull().default('0'),
+  baseSalary: decimal('base_salary', { precision: 14, scale: 3 }).notNull().default('0'),
   salaryFrequency: varchar('salary_frequency', { length: 20 }).notNull().default('monthly'), // monthly, biweekly, weekly
   // Bank details
   bankName: varchar('bank_name', { length: 100 }),
@@ -2614,7 +2614,7 @@ export const salaryComponents = pgTable('salary_components', {
   componentType: salaryComponentTypeEnum('component_type').notNull(),
   // Formula
   formulaExpression: text('formula_expression'), // e.g. "base * 0.08"
-  defaultAmount: decimal('default_amount', { precision: 12, scale: 2 }),
+  defaultAmount: decimal('default_amount', { precision: 14, scale: 3 }),
   // Flags
   isStatutory: boolean('is_statutory').notNull().default(false),
   isFlexibleBenefit: boolean('is_flexible_benefit').notNull().default(false),
@@ -2650,7 +2650,7 @@ export const salaryStructureComponents = pgTable('salary_structure_components', 
   structureId: uuid('structure_id').notNull().references(() => salaryStructures.id),
   componentId: uuid('component_id').notNull().references(() => salaryComponents.id),
   overrideFormula: text('override_formula'),
-  overrideAmount: decimal('override_amount', { precision: 12, scale: 2 }),
+  overrideAmount: decimal('override_amount', { precision: 14, scale: 3 }),
   sortOrder: integer('sort_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
 })
@@ -2672,17 +2672,17 @@ export const salarySlips = pgTable('salary_slips', {
   // Working days
   totalWorkingDays: decimal('total_working_days', { precision: 5, scale: 1 }).notNull().default('30'),
   paymentDays: decimal('payment_days', { precision: 5, scale: 1 }).notNull().default('30'),
-  baseSalary: decimal('base_salary', { precision: 12, scale: 2 }).notNull(), // snapshot
+  baseSalary: decimal('base_salary', { precision: 14, scale: 3 }).notNull(), // snapshot
   // Totals
-  grossPay: decimal('gross_pay', { precision: 12, scale: 2 }).notNull().default('0'),
-  totalDeductions: decimal('total_deductions', { precision: 12, scale: 2 }).notNull().default('0'),
-  totalEmployerContributions: decimal('total_employer_contributions', { precision: 12, scale: 2 }).notNull().default('0'),
-  netPay: decimal('net_pay', { precision: 12, scale: 2 }).notNull().default('0'),
+  grossPay: decimal('gross_pay', { precision: 14, scale: 3 }).notNull().default('0'),
+  totalDeductions: decimal('total_deductions', { precision: 14, scale: 3 }).notNull().default('0'),
+  totalEmployerContributions: decimal('total_employer_contributions', { precision: 14, scale: 3 }).notNull().default('0'),
+  netPay: decimal('net_pay', { precision: 14, scale: 3 }).notNull().default('0'),
   // Commission link
   commissionPayoutId: uuid('commission_payout_id'),
-  commissionAmount: decimal('commission_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  commissionAmount: decimal('commission_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   // Advance deduction (Phase 3)
-  advanceDeduction: decimal('advance_deduction', { precision: 12, scale: 2 }).notNull().default('0'),
+  advanceDeduction: decimal('advance_deduction', { precision: 14, scale: 3 }).notNull().default('0'),
   // Structure snapshot
   salaryStructureId: uuid('salary_structure_id'),
   salaryStructureName: varchar('salary_structure_name', { length: 100 }),
@@ -2717,7 +2717,7 @@ export const salarySlipComponents = pgTable('salary_slip_components', {
   componentType: salaryComponentTypeEnum('component_type').notNull(),
   abbreviation: varchar('abbreviation', { length: 20 }).notNull(),
   formulaUsed: text('formula_used'),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull().default('0'),
   // Flag snapshots
   isStatutory: boolean('is_statutory').notNull().default(false),
   doNotIncludeInTotal: boolean('do_not_include_in_total').notNull().default(false),
@@ -2737,11 +2737,11 @@ export const payrollRuns = pgTable('payroll_runs', {
   departments: jsonb('departments').$type<string[]>(),
   // Totals
   totalEmployees: integer('total_employees').notNull().default(0),
-  totalGrossPay: decimal('total_gross_pay', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalDeductions: decimal('total_deductions', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalEmployerContributions: decimal('total_employer_contributions', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalNetPay: decimal('total_net_pay', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalCommissions: decimal('total_commissions', { precision: 15, scale: 2 }).notNull().default('0'),
+  totalGrossPay: decimal('total_gross_pay', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalDeductions: decimal('total_deductions', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalEmployerContributions: decimal('total_employer_contributions', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalNetPay: decimal('total_net_pay', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalCommissions: decimal('total_commissions', { precision: 16, scale: 3 }).notNull().default('0'),
   // Status
   status: payrollRunStatusEnum('status').notNull().default('draft'),
   processedAt: timestamp('processed_at'),
@@ -2767,15 +2767,15 @@ export const employeeAdvances = pgTable('employee_advances', {
   userId: uuid('user_id').notNull().references(() => users.id),
   employeeName: varchar('employee_name', { length: 255 }).notNull(),
   // Amounts
-  requestedAmount: decimal('requested_amount', { precision: 12, scale: 2 }).notNull(),
-  approvedAmount: decimal('approved_amount', { precision: 12, scale: 2 }),
-  disbursedAmount: decimal('disbursed_amount', { precision: 12, scale: 2 }),
-  recoveredAmount: decimal('recovered_amount', { precision: 12, scale: 2 }).notNull().default('0'),
-  balanceAmount: decimal('balance_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  requestedAmount: decimal('requested_amount', { precision: 14, scale: 3 }).notNull(),
+  approvedAmount: decimal('approved_amount', { precision: 14, scale: 3 }),
+  disbursedAmount: decimal('disbursed_amount', { precision: 14, scale: 3 }),
+  recoveredAmount: decimal('recovered_amount', { precision: 14, scale: 3 }).notNull().default('0'),
+  balanceAmount: decimal('balance_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   // Recovery
   recoveryMethod: varchar('recovery_method', { length: 30 }).notNull().default('salary_deduction'), // salary_deduction, lump_sum
   recoveryInstallments: integer('recovery_installments'),
-  recoveryAmountPerInstallment: decimal('recovery_amount_per_installment', { precision: 12, scale: 2 }),
+  recoveryAmountPerInstallment: decimal('recovery_amount_per_installment', { precision: 14, scale: 3 }),
   // Details
   purpose: varchar('purpose', { length: 255 }),
   reason: text('reason'),
@@ -2809,8 +2809,8 @@ export const advanceRecoveryRecords = pgTable('advance_recovery_records', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   advanceId: uuid('advance_id').notNull().references(() => employeeAdvances.id),
   salarySlipId: uuid('salary_slip_id').notNull().references(() => salarySlips.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-  balanceAfter: decimal('balance_after', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
 
@@ -2862,12 +2862,12 @@ export const dayEndSessions = pgTable('day_end_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   sessionDate: date('session_date').notNull(),
-  openingCash: decimal('opening_cash', { precision: 12, scale: 2 }).notNull().default('0'),
-  closingCash: decimal('closing_cash', { precision: 12, scale: 2 }),
-  expectedCash: decimal('expected_cash', { precision: 12, scale: 2 }),
-  difference: decimal('difference', { precision: 12, scale: 2 }),
-  totalSales: decimal('total_sales', { precision: 12, scale: 2 }).notNull().default('0'),
-  totalReturns: decimal('total_returns', { precision: 12, scale: 2 }).notNull().default('0'),
+  openingCash: decimal('opening_cash', { precision: 14, scale: 3 }).notNull().default('0'),
+  closingCash: decimal('closing_cash', { precision: 14, scale: 3 }),
+  expectedCash: decimal('expected_cash', { precision: 14, scale: 3 }),
+  difference: decimal('difference', { precision: 14, scale: 3 }),
+  totalSales: decimal('total_sales', { precision: 14, scale: 3 }).notNull().default('0'),
+  totalReturns: decimal('total_returns', { precision: 14, scale: 3 }).notNull().default('0'),
   status: varchar('status', { length: 20 }).notNull().default('open'),
   openedBy: uuid('opened_by').references(() => users.id),
   closedBy: uuid('closed_by').references(() => users.id),
@@ -2886,7 +2886,7 @@ export const suppliers = pgTable('suppliers', {
   phone: varchar('phone', { length: 50 }),
   address: text('address'),
   taxId: varchar('tax_id', { length: 50 }),
-  balance: decimal('balance', { precision: 12, scale: 2 }).notNull().default('0'),
+  balance: decimal('balance', { precision: 14, scale: 3 }).notNull().default('0'),
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   taxInclusive: boolean('tax_inclusive').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
@@ -2906,12 +2906,12 @@ export const purchases = pgTable('purchases', {
   paymentTerm: varchar('payment_term', { length: 20 }).default('cash'), // 'cash' or 'credit'
   paymentTermsTemplateId: uuid('payment_terms_template_id'), // FK to paymentTermsTemplates
   // Amounts
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'), // Array of TaxBreakdownItem for per-account GL posting
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
-  paidAmount: decimal('paid_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
+  paidAmount: decimal('paid_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   // Status tracks payment: pending (unpaid), partial, paid, cancelled
   status: purchaseStatusEnum('status').notNull().default('pending'),
   isReturn: boolean('is_return').notNull().default(false),
@@ -2934,13 +2934,13 @@ export const purchaseItems = pgTable('purchase_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
-  tax: decimal('tax', { precision: 12, scale: 2 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
 })
 
 // ==================== PURCHASE ORDERS ====================
@@ -2953,11 +2953,11 @@ export const purchaseOrders = pgTable('purchase_orders', {
   warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
   expectedDeliveryDate: date('expected_delivery_date'),
   // Note: supplierInvoiceNo and supplierBillDate are now on purchases table
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   // Status: draft → submitted → confirmed → invoice_created → (cancelled)
   status: purchaseOrderStatusEnum('status').notNull().default('draft'),
   notes: text('notes'),
@@ -2979,13 +2979,13 @@ export const purchaseOrderItems = pgTable('purchase_order_items', {
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
   receivedQuantity: decimal('received_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
-  tax: decimal('tax', { precision: 12, scale: 2 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
 })
 
 // Purchase payments for tracking payment history
@@ -2993,7 +2993,7 @@ export const purchasePayments = pgTable('purchase_payments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   purchaseId: uuid('purchase_id').notNull().references(() => purchases.id),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   paymentMethod: paymentMethodEnum('payment_method').notNull().default('cash'),
   paymentReference: varchar('payment_reference', { length: 100 }),
   notes: text('notes'),
@@ -3008,9 +3008,9 @@ export const supplierBalanceAudit = pgTable('supplier_balance_audit', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
   type: varchar('type', { length: 50 }).notNull(), // 'purchase', 'payment', 'cancel', 'adjustment', 'delete'
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
-  previousBalance: decimal('previous_balance', { precision: 12, scale: 2 }).notNull(),
-  newBalance: decimal('new_balance', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
+  previousBalance: decimal('previous_balance', { precision: 14, scale: 3 }).notNull(),
+  newBalance: decimal('new_balance', { precision: 14, scale: 3 }).notNull(),
   referenceType: varchar('reference_type', { length: 50 }), // 'purchase', 'purchase_payment'
   referenceId: uuid('reference_id'),
   notes: text('notes'),
@@ -3025,7 +3025,7 @@ export const itemSupplierCosts = pgTable('item_supplier_costs', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   itemId: uuid('item_id').notNull().references(() => items.id),
   supplierId: uuid('supplier_id').notNull().references(() => suppliers.id),
-  lastCostPrice: decimal('last_cost_price', { precision: 12, scale: 2 }).notNull().default('0'),
+  lastCostPrice: decimal('last_cost_price', { precision: 14, scale: 3 }).notNull().default('0'),
   lastPurchaseDate: timestamp('last_purchase_date'),
   lastPurchaseId: uuid('last_purchase_id').references(() => purchases.id),
   totalPurchasedQty: decimal('total_purchased_qty', { precision: 12, scale: 3 }).notNull().default('0'),
@@ -3042,9 +3042,9 @@ export const itemCostHistory = pgTable('item_cost_history', {
   itemId: uuid('item_id').notNull().references(() => items.id),
   supplierId: uuid('supplier_id').references(() => suppliers.id),
   source: costChangeSourceEnum('source').notNull(),
-  previousCostPrice: decimal('previous_cost_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  newCostPrice: decimal('new_cost_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  purchasePrice: decimal('purchase_price', { precision: 12, scale: 2 }),
+  previousCostPrice: decimal('previous_cost_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  newCostPrice: decimal('new_cost_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  purchasePrice: decimal('purchase_price', { precision: 14, scale: 3 }),
   quantity: decimal('quantity', { precision: 12, scale: 3 }),
   stockBefore: decimal('stock_before', { precision: 12, scale: 3 }),
   stockAfter: decimal('stock_after', { precision: 12, scale: 3 }),
@@ -3109,7 +3109,7 @@ export const stockTakes = pgTable('stock_takes', {
   totalItems: integer('total_items').notNull().default(0),
   itemsCounted: integer('items_counted').notNull().default(0),
   varianceCount: integer('variance_count').notNull().default(0),
-  totalVarianceValue: decimal('total_variance_value', { precision: 12, scale: 2 }).notNull().default('0'),
+  totalVarianceValue: decimal('total_variance_value', { precision: 14, scale: 3 }).notNull().default('0'),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -3127,8 +3127,8 @@ export const stockTakeItems = pgTable('stock_take_items', {
   expectedQuantity: decimal('expected_quantity', { precision: 12, scale: 3 }).notNull(),
   countedQuantity: decimal('counted_quantity', { precision: 12, scale: 3 }),
   variance: decimal('variance', { precision: 12, scale: 3 }),
-  varianceValue: decimal('variance_value', { precision: 12, scale: 2 }),
-  costPrice: decimal('cost_price', { precision: 12, scale: 2 }).notNull().default('0'),
+  varianceValue: decimal('variance_value', { precision: 14, scale: 3 }),
+  costPrice: decimal('cost_price', { precision: 14, scale: 3 }).notNull().default('0'),
   countedBy: uuid('counted_by').references(() => users.id),
   countedAt: timestamp('counted_at'),
   notes: text('notes'),
@@ -3201,7 +3201,7 @@ export const purchaseRequisitions = pgTable('purchase_requisitions', {
   requiredByDate: date('required_by_date'),
   purpose: text('purpose'),
   notes: text('notes'),
-  estimatedTotal: decimal('estimated_total', { precision: 12, scale: 2 }).notNull().default('0'),
+  estimatedTotal: decimal('estimated_total', { precision: 14, scale: 3 }).notNull().default('0'),
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedAt: timestamp('approved_at'),
   approvalNotes: text('approval_notes'),
@@ -3222,8 +3222,8 @@ export const purchaseRequisitionItems = pgTable('purchase_requisition_items', {
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
   orderedQuantity: decimal('ordered_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
-  estimatedUnitPrice: decimal('estimated_unit_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  estimatedTotal: decimal('estimated_total', { precision: 12, scale: 2 }).notNull().default('0'),
+  estimatedUnitPrice: decimal('estimated_unit_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  estimatedTotal: decimal('estimated_total', { precision: 14, scale: 3 }).notNull().default('0'),
   preferredSupplierId: uuid('preferred_supplier_id').references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
   notes: text('notes'),
@@ -3241,11 +3241,11 @@ export const supplierQuotations = pgTable('supplier_quotations', {
   validUntil: date('valid_until'),
   deliveryDays: integer('delivery_days'),
   paymentTerms: varchar('payment_terms', { length: 255 }),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   supplierReference: varchar('supplier_reference', { length: 100 }),
   notes: text('notes'),
   convertedToPOId: uuid('converted_to_po_id').references(() => purchaseOrders.id),
@@ -3263,13 +3263,13 @@ export const supplierQuotationItems = pgTable('supplier_quotation_items', {
   itemId: uuid('item_id').references(() => items.id),
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull().default('0'),
-  tax: decimal('tax', { precision: 12, scale: 2 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull().default('0'),
+  tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'), // LEGACY: flat amount, kept for backward compat
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   deliveryDays: integer('delivery_days'),
   notes: text('notes'),
 })
@@ -3529,7 +3529,7 @@ export const notificationUsage = pgTable('notification_usage', {
   periodMonth: date('period_month').notNull(), // First day of month
   sentCount: integer('sent_count').notNull().default(0),
   failedCount: integer('failed_count').notNull().default(0),
-  totalCost: decimal('total_cost', { precision: 10, scale: 2 }).default('0'),
+  totalCost: decimal('total_cost', { precision: 14, scale: 3 }).default('0'),
 })
 
 // ==================== WORKSPACE CONFIGS ====================
@@ -4511,13 +4511,13 @@ export const salesOrders = pgTable('sales_orders', {
   vehicleDescription: varchar('vehicle_description', { length: 255 }),
   expectedDeliveryDate: date('expected_delivery_date'),
   deliveryAddress: text('delivery_address'),
-  subtotal: decimal('subtotal', { precision: 12, scale: 2 }).notNull().default('0'),
-  discountAmount: decimal('discount_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  subtotal: decimal('subtotal', { precision: 14, scale: 3 }).notNull().default('0'),
+  discountAmount: decimal('discount_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   discountType: discountTypeEnum('discount_type'),
-  taxAmount: decimal('tax_amount', { precision: 12, scale: 2 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   taxBreakdown: jsonb('tax_breakdown'),
   taxTemplateId: uuid('tax_template_id').references(() => taxTemplates.id, { onDelete: 'set null' }),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull().default('0'),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   status: salesOrderStatusEnum('status').notNull().default('draft'),
   notes: text('notes'),
   cancellationReason: text('cancellation_reason'),
@@ -4537,15 +4537,15 @@ export const salesOrderItems = pgTable('sales_order_items', {
   itemName: varchar('item_name', { length: 255 }).notNull(),
   quantity: decimal('quantity', { precision: 12, scale: 3 }).notNull(),
   fulfilledQuantity: decimal('fulfilled_quantity', { precision: 12, scale: 3 }).notNull().default('0'),
-  unitPrice: decimal('unit_price', { precision: 12, scale: 2 }).notNull(),
-  discount: decimal('discount', { precision: 12, scale: 2 }).notNull().default('0'),
+  unitPrice: decimal('unit_price', { precision: 14, scale: 3 }).notNull(),
+  discount: decimal('discount', { precision: 14, scale: 3 }).notNull().default('0'),
   discountType: discountTypeEnum('discount_type'),
-  tax: decimal('tax', { precision: 12, scale: 2 }).notNull().default('0'),
-  taxAmount: decimal('tax_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  tax: decimal('tax', { precision: 14, scale: 3 }).notNull().default('0'),
+  taxAmount: decimal('tax_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   taxRate: decimal('tax_rate', { precision: 5, scale: 2 }).notNull().default('0'),
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
-  total: decimal('total', { precision: 12, scale: 2 }).notNull(),
+  total: decimal('total', { precision: 14, scale: 3 }).notNull(),
 })
 
 // Sales Orders relations
@@ -4576,7 +4576,7 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   pendingCompanyId: uuid('pending_company_id').references(() => pendingCompanies.id),
   orderId: varchar('order_id', { length: 100 }).notNull().unique(),
   payherePaymentId: varchar('payhere_payment_id', { length: 100 }),
-  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
   status: payhereTransactionStatusEnum('status').notNull().default('pending'),
   paymentMethod: varchar('payment_method', { length: 50 }),
@@ -4589,7 +4589,7 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   cardHolderName: varchar('card_holder_name', { length: 255 }),
   cardNo: varchar('card_no', { length: 20 }),
   newTierId: uuid('new_tier_id').references(() => pricingTiers.id),
-  walletCreditApplied: decimal('wallet_credit_applied', { precision: 12, scale: 2 }).default('0'),
+  walletCreditApplied: decimal('wallet_credit_applied', { precision: 14, scale: 3 }).default('0'),
   paidAt: timestamp('paid_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -4658,7 +4658,7 @@ export const chartOfAccounts = pgTable('chart_of_accounts', {
   accountType: accountTypeEnum('account_type').notNull(),
   isGroup: boolean('is_group').notNull().default(false),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
-  balance: decimal('balance', { precision: 15, scale: 2 }).notNull().default('0'),
+  balance: decimal('balance', { precision: 16, scale: 3 }).notNull().default('0'),
   isSystemAccount: boolean('is_system_account').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   description: text('description'),
@@ -4679,8 +4679,8 @@ export const glEntries = pgTable('gl_entries', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   postingDate: date('posting_date').notNull(),
   accountId: uuid('account_id').notNull().references(() => chartOfAccounts.id),
-  debit: decimal('debit', { precision: 15, scale: 2 }).notNull().default('0'),
-  credit: decimal('credit', { precision: 15, scale: 2 }).notNull().default('0'),
+  debit: decimal('debit', { precision: 16, scale: 3 }).notNull().default('0'),
+  credit: decimal('credit', { precision: 16, scale: 3 }).notNull().default('0'),
   partyType: partyTypeEnum('party_type'),
   partyId: uuid('party_id'),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
@@ -4778,8 +4778,8 @@ export const journalEntries = pgTable('journal_entries', {
   entryNumber: varchar('entry_number', { length: 50 }).notNull(),
   entryType: journalEntryTypeEnum('entry_type').notNull().default('journal'),
   postingDate: date('posting_date').notNull(),
-  totalDebit: decimal('total_debit', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalCredit: decimal('total_credit', { precision: 15, scale: 2 }).notNull().default('0'),
+  totalDebit: decimal('total_debit', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalCredit: decimal('total_credit', { precision: 16, scale: 3 }).notNull().default('0'),
   status: journalEntryStatusEnum('status').notNull().default('draft'),
   remarks: text('remarks'),
   fiscalYearId: uuid('fiscal_year_id').references(() => fiscalYears.id),
@@ -4805,8 +4805,8 @@ export const journalEntryItems = pgTable('journal_entry_items', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   journalEntryId: uuid('journal_entry_id').notNull().references(() => journalEntries.id, { onDelete: 'cascade' }),
   accountId: uuid('account_id').notNull().references(() => chartOfAccounts.id),
-  debit: decimal('debit', { precision: 15, scale: 2 }).notNull().default('0'),
-  credit: decimal('credit', { precision: 15, scale: 2 }).notNull().default('0'),
+  debit: decimal('debit', { precision: 16, scale: 3 }).notNull().default('0'),
+  credit: decimal('credit', { precision: 16, scale: 3 }).notNull().default('0'),
   partyType: partyTypeEnum('party_type'),
   partyId: uuid('party_id'),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
@@ -4851,7 +4851,7 @@ export const paymentAllocations = pgTable('payment_allocations', {
   paymentType: varchar('payment_type', { length: 50 }).notNull(), // 'sale_payment','purchase_payment'
   invoiceId: uuid('invoice_id').notNull(),
   invoiceType: varchar('invoice_type', { length: 50 }).notNull(), // 'sale','purchase'
-  allocatedAmount: decimal('allocated_amount', { precision: 15, scale: 2 }).notNull(),
+  allocatedAmount: decimal('allocated_amount', { precision: 16, scale: 3 }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
 
@@ -4890,7 +4890,7 @@ export const bankAccounts = pgTable('bank_accounts', {
   swiftCode: varchar('swift_code', { length: 20 }),
   accountId: uuid('account_id').references(() => chartOfAccounts.id), // links to CoA bank ledger
   isDefault: boolean('is_default').notNull().default(false),
-  currentBalance: decimal('current_balance', { precision: 15, scale: 2 }).notNull().default('0'),
+  currentBalance: decimal('current_balance', { precision: 16, scale: 3 }).notNull().default('0'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -4909,8 +4909,8 @@ export const bankTransactions = pgTable('bank_transactions', {
   transactionDate: date('transaction_date').notNull(),
   description: text('description'),
   referenceNumber: varchar('reference_number', { length: 255 }),
-  debit: decimal('debit', { precision: 15, scale: 2 }).notNull().default('0'),
-  credit: decimal('credit', { precision: 15, scale: 2 }).notNull().default('0'),
+  debit: decimal('debit', { precision: 16, scale: 3 }).notNull().default('0'),
+  credit: decimal('credit', { precision: 16, scale: 3 }).notNull().default('0'),
   status: bankTransactionStatusEnum('status').notNull().default('unmatched'),
   matchedVoucherType: varchar('matched_voucher_type', { length: 50 }),
   matchedVoucherId: uuid('matched_voucher_id'),
@@ -4948,8 +4948,8 @@ export const budgetItems = pgTable('budget_items', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   budgetId: uuid('budget_id').notNull().references(() => budgets.id, { onDelete: 'cascade' }),
   accountId: uuid('account_id').notNull().references(() => chartOfAccounts.id),
-  monthlyAmount: decimal('monthly_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  annualAmount: decimal('annual_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  monthlyAmount: decimal('monthly_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  annualAmount: decimal('annual_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   controlAction: budgetControlActionEnum('control_action').notNull().default('warn'),
 })
 
@@ -4997,7 +4997,7 @@ export const periodClosingVouchers = pgTable('period_closing_vouchers', {
   fiscalYearId: uuid('fiscal_year_id').notNull().references(() => fiscalYears.id),
   closingDate: date('closing_date').notNull(),
   closingAccountId: uuid('closing_account_id').notNull().references(() => chartOfAccounts.id), // e.g. Retained Earnings
-  netProfitLoss: decimal('net_profit_loss', { precision: 15, scale: 2 }).notNull().default('0'),
+  netProfitLoss: decimal('net_profit_loss', { precision: 16, scale: 3 }).notNull().default('0'),
   status: periodClosingStatusEnum('status').notNull().default('draft'),
   submittedAt: timestamp('submitted_at'),
   submittedBy: uuid('submitted_by'),
@@ -5052,7 +5052,7 @@ export const paymentTerms = pgTable('payment_terms', {
   dueDateBasedOn: dueDateBasedOnEnum('due_date_based_on').notNull().default('days_after_invoice'),
   creditDays: integer('credit_days').notNull().default(0),
   discountType: varchar('discount_type', { length: 20 }), // 'percentage' | 'amount' | null
-  discount: decimal('discount', { precision: 5, scale: 2 }),
+  discount: decimal('discount', { precision: 14, scale: 3 }),
   discountValidityDays: integer('discount_validity_days'),
   description: text('description'),
   isActive: boolean('is_active').notNull().default(true),
@@ -5098,11 +5098,11 @@ export const paymentSchedules = pgTable('payment_schedules', {
   paymentTermId: uuid('payment_term_id').references(() => paymentTerms.id),
   dueDate: date('due_date').notNull(),
   invoicePortion: decimal('invoice_portion', { precision: 5, scale: 2 }).notNull(),
-  paymentAmount: decimal('payment_amount', { precision: 15, scale: 2 }).notNull(),
-  paidAmount: decimal('paid_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  outstanding: decimal('outstanding', { precision: 15, scale: 2 }).notNull(),
+  paymentAmount: decimal('payment_amount', { precision: 16, scale: 3 }).notNull(),
+  paidAmount: decimal('paid_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  outstanding: decimal('outstanding', { precision: 16, scale: 3 }).notNull(),
   discountType: varchar('discount_type', { length: 20 }),
-  discount: decimal('discount', { precision: 5, scale: 2 }),
+  discount: decimal('discount', { precision: 14, scale: 3 }),
   discountDate: date('discount_date'),
   status: paymentScheduleStatusEnum('status').notNull().default('unpaid'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -5130,11 +5130,11 @@ export const paymentEntries = pgTable('payment_entries', {
   modeOfPaymentId: uuid('mode_of_payment_id').references(() => modesOfPayment.id),
 
   // Amount fields
-  paidAmount: decimal('paid_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  receivedAmount: decimal('received_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  totalAllocatedAmount: decimal('total_allocated_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  unallocatedAmount: decimal('unallocated_amount', { precision: 15, scale: 2 }).notNull().default('0'),
-  writeOffAmount: decimal('write_off_amount', { precision: 15, scale: 2 }).notNull().default('0'),
+  paidAmount: decimal('paid_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  receivedAmount: decimal('received_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  totalAllocatedAmount: decimal('total_allocated_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  unallocatedAmount: decimal('unallocated_amount', { precision: 16, scale: 3 }).notNull().default('0'),
+  writeOffAmount: decimal('write_off_amount', { precision: 16, scale: 3 }).notNull().default('0'),
 
   // Reference fields
   referenceNo: varchar('reference_no', { length: 255 }),
@@ -5175,9 +5175,9 @@ export const paymentEntryReferences = pgTable('payment_entry_references', {
   referenceType: varchar('reference_type', { length: 50 }).notNull(), // 'sale' | 'purchase' | 'journal_entry'
   referenceId: uuid('reference_id').notNull(),
   referenceNumber: varchar('reference_number', { length: 100 }),
-  totalAmount: decimal('total_amount', { precision: 15, scale: 2 }).notNull(),
-  outstandingAmount: decimal('outstanding_amount', { precision: 15, scale: 2 }).notNull(),
-  allocatedAmount: decimal('allocated_amount', { precision: 15, scale: 2 }).notNull(),
+  totalAmount: decimal('total_amount', { precision: 16, scale: 3 }).notNull(),
+  outstandingAmount: decimal('outstanding_amount', { precision: 16, scale: 3 }).notNull(),
+  allocatedAmount: decimal('allocated_amount', { precision: 16, scale: 3 }).notNull(),
   paymentScheduleId: uuid('payment_schedule_id').references(() => paymentSchedules.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
@@ -5195,7 +5195,7 @@ export const paymentEntryDeductions = pgTable('payment_entry_deductions', {
   paymentEntryId: uuid('payment_entry_id').notNull().references(() => paymentEntries.id, { onDelete: 'cascade' }),
   accountId: uuid('account_id').notNull().references(() => chartOfAccounts.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
-  amount: decimal('amount', { precision: 15, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 16, scale: 3 }).notNull(),
   description: text('description'),
 })
 
@@ -5219,7 +5219,7 @@ export const paymentLedger = pgTable('payment_ledger', {
   voucherId: uuid('voucher_id').notNull(),
   againstVoucherType: varchar('against_voucher_type', { length: 50 }),
   againstVoucherId: uuid('against_voucher_id'),
-  amount: decimal('amount', { precision: 15, scale: 2 }).notNull(), // positive = increases outstanding, negative = reduces
+  amount: decimal('amount', { precision: 16, scale: 3 }).notNull(), // positive = increases outstanding, negative = reduces
   dueDate: date('due_date'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
@@ -5239,7 +5239,7 @@ export const paymentRequests = pgTable('payment_requests', {
   referenceId: uuid('reference_id').notNull(),
   partyType: paymentEntryPartyTypeEnum('party_type').notNull(),
   partyId: uuid('party_id').notNull(),
-  amount: decimal('amount', { precision: 15, scale: 2 }).notNull(),
+  amount: decimal('amount', { precision: 16, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   emailTo: varchar('email_to', { length: 255 }),
   subject: varchar('subject', { length: 255 }),
@@ -5267,7 +5267,7 @@ export const dunningTypes = pgTable('dunning_types', {
   name: varchar('name', { length: 100 }).notNull(),
   startDay: integer('start_day').notNull(),
   endDay: integer('end_day').notNull(),
-  dunningFee: decimal('dunning_fee', { precision: 12, scale: 2 }).notNull().default('0'),
+  dunningFee: decimal('dunning_fee', { precision: 14, scale: 3 }).notNull().default('0'),
   interestRate: decimal('interest_rate', { precision: 5, scale: 2 }).notNull().default('0'),
   bodyText: text('body_text'),
   isActive: boolean('is_active').notNull().default(true),
@@ -5285,10 +5285,10 @@ export const dunnings = pgTable('dunnings', {
   dunningTypeId: uuid('dunning_type_id').notNull().references(() => dunningTypes.id),
   customerId: uuid('customer_id').notNull().references(() => customers.id),
   saleId: uuid('sale_id').notNull().references(() => sales.id),
-  outstandingAmount: decimal('outstanding_amount', { precision: 15, scale: 2 }).notNull(),
-  dunningFee: decimal('dunning_fee', { precision: 12, scale: 2 }).notNull().default('0'),
-  dunningInterest: decimal('dunning_interest', { precision: 12, scale: 2 }).notNull().default('0'),
-  grandTotal: decimal('grand_total', { precision: 15, scale: 2 }).notNull(),
+  outstandingAmount: decimal('outstanding_amount', { precision: 16, scale: 3 }).notNull(),
+  dunningFee: decimal('dunning_fee', { precision: 14, scale: 3 }).notNull().default('0'),
+  dunningInterest: decimal('dunning_interest', { precision: 14, scale: 3 }).notNull().default('0'),
+  grandTotal: decimal('grand_total', { precision: 16, scale: 3 }).notNull(),
   status: dunningStatusEnum('status').notNull().default('draft'),
   sentAt: timestamp('sent_at'),
   resolvedAt: timestamp('resolved_at'),

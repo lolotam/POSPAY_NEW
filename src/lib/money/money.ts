@@ -26,14 +26,15 @@ export type MoneyInput = string | number
 const MAX_SIGNIFICANT_DIGITS = 15
 
 /**
- * The scale the money columns have today. It is 2 until the scale migration (PR 4)
- * widens them to 3.
+ * The scale the money columns have. It is 3 since the scale migration (PR 4) widened
+ * them from two decimals to three.
  *
- * While it is 2, a value with a non-zero third decimal cannot be written:
- * `toDbAmount` throws before any statement runs, so PostgreSQL never rounds a line and
- * its document total differently.
+ * While it was 2, a value with a non-zero third decimal could not be written:
+ * `toDbAmount` threw before any statement ran, so PostgreSQL never rounded a line and
+ * its document total differently. It is 3 now, so the check below only fires if a
+ * currency ever needs more decimals than the columns hold.
  */
-export const MONEY_STORAGE_SCALE: 2 | 3 = 2
+export const MONEY_STORAGE_SCALE: 2 | 3 = 3
 
 /** The scale every money string is written with, so the same string fits before and after the scale migration. */
 const STORAGE_DECIMALS = 3
@@ -494,9 +495,10 @@ export function mulDivMoney(
  *
  * The value is rounded to the currency's decimals first, then checked against the
  * column: a whole part that does not fit raises `MoneyRangeError`, and a non-zero digit
- * beyond `MONEY_STORAGE_SCALE` raises `MoneyScaleError`. While the columns are still at
- * scale 2 that second check refuses a KWD amount with a third decimal before any
- * statement runs, so PostgreSQL never rounds a line and its document total differently.
+ * beyond `MONEY_STORAGE_SCALE` raises `MoneyScaleError`. The money columns hold three
+ * decimals since the scale migration (PR 4), so a KWD amount keeps its third decimal;
+ * the scale check only fires if a currency ever needs more decimals than the columns
+ * hold, and it fires before any statement runs.
  *
  * `column` carries the whole-digit capacity of the column from the inventory
  * (`integerDigits`: 11 for `numeric(14,3)`, 13 for `numeric(16,3)`), so no width is

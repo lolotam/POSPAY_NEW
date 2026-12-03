@@ -78,7 +78,7 @@ const MINIMAL_SCHEMA_SQL = `
 
   CREATE TABLE accounts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    wallet_balance numeric(10,2) NOT NULL DEFAULT 0
+    wallet_balance numeric(14,3) NOT NULL DEFAULT 0
   );
 
   CREATE TABLE payhere_transactions (
@@ -86,9 +86,9 @@ const MINIMAL_SCHEMA_SQL = `
     account_id uuid NOT NULL,
     subscription_id uuid,
     order_id varchar(100) NOT NULL UNIQUE,
-    amount numeric(12,2) NOT NULL,
+    amount numeric(14,3) NOT NULL,
     status payhere_transaction_status NOT NULL DEFAULT 'pending',
-    wallet_credit_applied numeric(12,2) DEFAULT '0',
+    wallet_credit_applied numeric(14,3) DEFAULT '0',
     created_at timestamp NOT NULL DEFAULT now()
   );
 `
