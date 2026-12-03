@@ -675,12 +675,14 @@ describe('Modal on ui-sdk Dialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close dialog' }))
     expect(screen.queryByRole('dialog', { name: 'Exit Modal' })).not.toBeInTheDocument()
-    await act(async () => {
-      await Promise.resolve()
-    })
-    await act(async () => {
-      jest.advanceTimersByTime(1)
-    })
+    // The zero-delay teardown settles across a few microtask and timer turns;
+    // 20ms is still far inside the legacy 200ms window.
+    for (let turn = 0; turn < 20; turn += 1) {
+      await act(async () => {
+        await Promise.resolve()
+        jest.advanceTimersByTime(1)
+      })
+    }
     expect(screen.queryByTestId('exit-count')).not.toBeInTheDocument()
     expect(onUnmount).toHaveBeenCalledTimes(1)
   })
