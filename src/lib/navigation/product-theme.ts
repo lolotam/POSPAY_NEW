@@ -8,10 +8,15 @@
  */
 
 /**
- * Build-time flag. Unset or `0` keeps the legacy chrome and styling; `1`
- * turns on the product scope for the tenant app and the super admin.
+ * Build-time flag, on by default (owner, 2026-12-03). Only the value `0` turns
+ * the product scope off and keeps the legacy chrome and styling; unset or any
+ * other value keeps it on for the tenant app and the super admin.
  */
-export const POSPAY_PHASE2_ENABLED = process.env.NEXT_PUBLIC_POSPAY_PHASE2 === '1'
+export function isPhase2Enabled(value: string | undefined): boolean {
+  return value?.trim() !== '0'
+}
+
+export const POSPAY_PHASE2_ENABLED = isPhase2Enabled(process.env.NEXT_PUBLIC_POSPAY_PHASE2)
 
 /**
  * Subdomains that never belong to a tenant. The middleware routes on the same
