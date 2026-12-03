@@ -1,7 +1,19 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
-import { Plus, ChevronDown, X } from 'lucide-react'
+import { useState, useRef, useCallback } from 'react'
+import {
+  Combobox,
+  ComboboxClear,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxList,
+  ComboboxTrigger,
+  createComboboxController,
+} from '@ui-sdk/react/combobox'
+import { Check, Plus, ChevronDown, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface Option {
   value: string
@@ -19,6 +31,8 @@ interface CreatableSelectProps {
   createLabel?: string
 }
 
+const CREATE_OPTION_VALUE = '__pp_creatable_create__'
+
 export function CreatableSelect({
   options,
   value,
@@ -29,158 +43,214 @@ export function CreatableSelect({
   className = '',
   createLabel = 'Create new',
 }: CreatableSelectProps) {
+  const [controller] = useState(() => createComboboxController<string>())
+  const [fieldEl, setFieldEl] = useState<HTMLDivElement | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [search, setSearch] = useState('')
-  const containerRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const highlightedValueRef = useRef<string | null>(null)
+  const suppressCreateQueryRef = useRef(false)
 
-  const selectedOption = options.find(o => o.value === value)
+  const selectedOption = options.find((o) => o.value === value)
+  const displayLabel = selectedOption?.label || ''
 
-  const filteredOptions = options.filter(o =>
-    o.label.toLowerCase().includes(search.toLowerCase())
-  )
+  const [inputQuery, setInputQuery] = useState(() => displayLabel)
+  const [prevDisplayLabel, setPrevDisplayLabel] = useState(displayLabel)
 
-  // Show create option when:
-  // 1. onCreateNew is provided AND
-  // 2. There's search text with no exact match
-  const hasExactMatch = filteredOptions.some(
-    o => o.label.toLowerCase() === search.toLowerCase().trim()
-  )
-  const showCreateOption = !!onCreateNew && search.trim() && !hasExactMatch
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false)
-        setSearch('')
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  function handleSelect(optionValue: string) {
-    onChange(optionValue)
-    setIsOpen(false)
-    setSearch('')
-  }
-
-  function handleClear(e: React.MouseEvent) {
-    e.stopPropagation()
-    onChange('')
-    setSearch('')
-  }
-
-  function handleCreateClick() {
-    onCreateNew?.(search.trim())
-    setIsOpen(false)
-    setSearch('')
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      if (showCreateOption || (search.trim() && filteredOptions.length === 0)) {
-        // Create new when: no exact match OR no results found
-        handleCreateClick()
-      } else if (filteredOptions.length === 1) {
-        // Auto-select if only one option matches
-        handleSelect(filteredOptions[0].value)
-      }
-    } else if (e.key === 'Escape') {
-      setIsOpen(false)
-      setSearch('')
+  if (displayLabel !== prevDisplayLabel) {
+    setPrevDisplayLabel(displayLabel)
+    if (!isOpen) {
+      setInputQuery(displayLabel)
     }
   }
+
+  const filteredOptions = options.filter((o) =>
+    o.label.toLowerCase().includes(search.toLowerCase()),
+  )
+
+  const normalizedQuery = search.trim().toLowerCase()
+  const hasExactMatch = options.some(
+    (o) => o.label.trim().toLowerCase() === normalizedQuery,
+  )
+  const showCreateOption = Boolean(onCreateNew && normalizedQuery.length > 0 && !hasExactMatch)
+
+  const handleCreateNew = useCallback(() => {
+    const trimmed = search.trim()
+    highlightedValueRef.current = null
+    suppressCreateQueryRef.current = true
+    queueMicrotask(() => {
+      suppressCreateQueryRef.current = false
+    })
+    setSearch('')
+    setInputQuery(displayLabel)
+    controller.close({ reason: 'item-press' })
+    onCreateNew?.(trimmed)
+  }, [controller, displayLabel, onCreateNew, search])
+
+  const itemToLabel = useCallback(
+    (v: string) => options.find((o) => o.value === v)?.label ?? v,
+    [options],
+  )
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      <div
-        className={`
-          flex items-center gap-1 px-2 py-1.5 border rounded-md bg-white dark:bg-gray-800
-          ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-text'}
-          ${isOpen ? 'ring-2 ring-blue-500 border-blue-500' : 'border-gray-300 dark:border-gray-600'}
-          dark:text-white
-        `}
-        onClick={() => {
-          if (!disabled) {
-            setIsOpen(true)
-            setTimeout(() => inputRef.current?.focus(), 0)
+    <div className={cn('relative', className)}>
+      <Combobox<string>
+        controller={controller}
+        value={value ? value : null}
+        query={inputQuery}
+        filter={false}
+        disabled={disabled}
+        itemToLabel={itemToLabel}
+        onHighlight={(highlightedValue) => {
+          highlightedValueRef.current = highlightedValue
+        }}
+        onOpenChange={(nextOpen, details) => {
+          setIsOpen(nextOpen)
+          if (nextOpen) {
+            if (details.reason !== 'input-change') {
+              setSearch('')
+            }
+          } else {
+            highlightedValueRef.current = null
+            setSearch('')
+            setInputQuery(displayLabel)
+          }
+        }}
+        onQueryChange={(nextQuery, details) => {
+          if (suppressCreateQueryRef.current && details.reason === 'item-press') {
+            return
+          }
+          if (details.reason === 'input-change') {
+            setInputQuery(nextQuery)
+            setSearch(nextQuery)
+          } else if (details.reason === 'clear-press') {
+            setInputQuery('')
+            setSearch('')
+          } else {
+            setInputQuery(nextQuery)
+          }
+        }}
+        onValueChange={(nextValue, details) => {
+          if (nextValue === CREATE_OPTION_VALUE) {
+            details.cancel()
+            handleCreateNew()
+            return
+          }
+          if (nextValue === null) {
+            if (details.reason === 'clear-press') {
+              setInputQuery('')
+              setSearch('')
+            }
+            onChange('')
+            return
+          }
+          const matched = options.find((o) => o.value === nextValue)
+          if (matched) {
+            highlightedValueRef.current = null
+            setInputQuery(matched.label)
+            setSearch('')
+            onChange(matched.value)
           }
         }}
       >
-        {isOpen ? (
-          <input
-            ref={inputRef}
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={handleKeyDown}
-            className="flex-1 min-w-0 bg-transparent outline-none text-sm placeholder-gray-400 dark:placeholder-gray-500"
-            placeholder={selectedOption?.label || placeholder}
-          />
-        ) : (
-          <span className={`flex-1 text-sm truncate ${value ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`}>
-            {selectedOption?.label || placeholder}
-          </span>
-        )}
-
-        {value && !disabled && !isOpen && (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="p-0.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-          >
-            <X size={14} className="text-gray-400" />
-          </button>
-        )}
-
-        <ChevronDown
-          size={14}
-          className={`text-gray-400 flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </div>
-
-      {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg max-h-60 overflow-hidden">
-          <div className="overflow-y-auto max-h-48">
-            {filteredOptions.length === 0 && !showCreateOption ? (
-              <div className="py-3 px-3 text-sm text-gray-500 dark:text-gray-400 text-center">
-                {search ? 'No results found' : 'Type to search...'}
-              </div>
-            ) : (
-              filteredOptions.map((option) => (
-                <div
-                  key={option.value}
-                  className={`
-                    px-3 py-2 cursor-pointer text-sm
-                    ${option.value === value
-                      ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                      : 'hover:bg-gray-50 dark:hover:bg-gray-700'
-                    }
-                    dark:text-white
-                  `}
-                  onClick={() => handleSelect(option.value)}
-                >
-                  {option.label}
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Create New Option */}
-          {showCreateOption && (
-            <div
-              className="flex items-center gap-2 px-3 py-2 border-t border-gray-200 dark:border-gray-700 cursor-pointer text-sm text-blue-600 dark:text-blue-400 hover:bg-gray-50 dark:hover:bg-gray-700"
-              onClick={handleCreateClick}
-            >
-              <Plus size={14} />
-              {createLabel}: &quot;{search}&quot;
-            </div>
+        <div
+          ref={setFieldEl}
+          className={cn(
+            'flex items-center gap-1 border rounded-pp-md bg-pp-surface text-pp-fg transition-all',
+            'min-h-[44px] xl:min-h-0 xl:h-9 ps-2.5 pe-1.5 py-1 text-pp-sm w-full',
+            disabled ? 'opacity-50 cursor-not-allowed' : 'border-pp-border-strong hover:border-pp-fg-muted cursor-text',
+            isOpen && !disabled && 'ring-2 ring-pp-ring border-pp-ring',
           )}
+        >
+          <ComboboxInput
+            aria-label={placeholder}
+            placeholder={displayLabel || placeholder}
+            onKeyDown={(e) => {
+              if (
+                e.key === 'Enter' &&
+                !e.nativeEvent.isComposing &&
+                isOpen &&
+                highlightedValueRef.current === null &&
+                onCreateNew &&
+                search.trim() &&
+                !hasExactMatch
+              ) {
+                e.preventDefault()
+                handleCreateNew()
+              }
+            }}
+            className="flex-1 min-w-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
+          />
+
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <ComboboxClear
+              aria-label="Clear selection"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 rounded-pp-sm text-pp-fg-muted hover:text-pp-fg transition-colors"
+            >
+              <X size={14} aria-hidden="true" />
+            </ComboboxClear>
+            <ComboboxTrigger
+              aria-label="Toggle options"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg bg-transparent border-0 rounded-pp-sm"
+            >
+              <ChevronDown
+                size={14}
+                className={cn('flex-shrink-0 transition-transform', isOpen && 'rotate-180')}
+                aria-hidden="true"
+              />
+            </ComboboxTrigger>
+          </div>
         </div>
-      )}
+
+        <ComboboxContent
+          anchor={fieldEl}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          className="z-50 w-[var(--anchor-width)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
+        >
+          {filteredOptions.length === 0 && !showCreateOption ? (
+            <div className="py-3 px-3 text-pp-sm text-pp-fg-muted text-center">
+              {search ? 'No results found' : 'Type to search...'}
+            </div>
+          ) : null}
+
+          <ComboboxList className="overflow-y-auto max-h-48">
+            {filteredOptions.map((option) => (
+              <ComboboxItem
+                key={option.value}
+                value={option.value}
+                label={option.label}
+                className={cn(
+                  'px-3 py-2 min-h-[44px] xl:min-h-0 cursor-pointer text-pp-sm flex items-center gap-2 outline-none transition-colors text-start',
+                  'data-highlighted:bg-pp-surface-2',
+                  option.value === value && 'bg-pp-accent-soft text-pp-accent-soft-fg',
+                )}
+              >
+                <span className="flex-1 truncate">{option.label}</span>
+                <ComboboxItemIndicator className="text-pp-accent flex-shrink-0">
+                  <Check size={14} aria-hidden="true" />
+                </ComboboxItemIndicator>
+              </ComboboxItem>
+            ))}
+
+            {showCreateOption && (
+              <ComboboxItem
+                value={CREATE_OPTION_VALUE}
+                label={search.trim()}
+                className={cn(
+                  'flex items-center gap-2 px-3 py-2 min-h-[44px] xl:min-h-0 border-t border-pp-border cursor-pointer text-pp-sm text-pp-accent outline-none transition-colors text-start',
+                  'data-highlighted:bg-pp-accent-soft',
+                )}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>
+                  {createLabel}: &quot;{search}&quot;
+                </span>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
     </div>
   )
 }
