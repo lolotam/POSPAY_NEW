@@ -113,6 +113,20 @@ describe('LinkField on ui-sdk Combobox', () => {
     const input = screen.getByRole('combobox') as HTMLInputElement
     expect(input).toHaveFocus()
     expect(input.value).toBe('Initial Display')
+    expect(input).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+
+    const fieldWrapper = input.parentElement as HTMLElement
+    jest.spyOn(fieldWrapper, 'getBoundingClientRect').mockReturnValue({
+      width: 320,
+      height: 44,
+      top: 100,
+      left: 40,
+      right: 360,
+      bottom: 144,
+      x: 40,
+      y: 100,
+      toJSON: () => ({}),
+    })
 
     rerender(
       <div data-testid="wrapper">
@@ -133,7 +147,9 @@ describe('LinkField on ui-sdk Combobox', () => {
     expect(popupContent).toBeInTheDocument()
     expect(container.contains(popupContent)).toBe(false)
     expect(document.body.contains(popupContent)).toBe(true)
-    expect(popupContent).toHaveClass('w-[var(--anchor-width)]')
+    expect(popupContent.style.getPropertyValue('--anchor-width')).toBe('320px')
+    expect(popupContent).toHaveClass('[--list-h:var(--available-height)]')
+    expect(listbox).toHaveClass('overflow-y-auto')
   })
 
   it('fetches "" immediately on open, debounces 300ms, handles stale results, both empty messages, and rejected fetch log', async () => {
@@ -248,10 +264,18 @@ describe('LinkField on ui-sdk Combobox', () => {
       await Promise.resolve()
     })
 
-    // Empty query -> create hidden
-    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+    // Empty query -> create IS visible and passes raw '' on click
+    expect(screen.getByRole('option', { name: 'New part' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'New part' }))
+    expect(onCreateNew).toHaveBeenCalledTimes(1)
+    expect(onCreateNew).toHaveBeenCalledWith('')
+    expect(onChange).not.toHaveBeenCalled()
 
-    // Exact match with case/whitespace -> create hidden
+    // Reopen and test exact match with case/whitespace -> create hidden
+    await user.click(input)
+    await act(async () => {
+      await Promise.resolve()
+    })
     await user.type(input, '  spark plug  ')
     await act(async () => {
       jest.advanceTimersByTime(300)
@@ -278,11 +302,122 @@ describe('LinkField on ui-sdk Combobox', () => {
     })
     await user.click(screen.getByRole('option', { name: /New part: ".*Air Filter.*"/ }))
 
-    expect(onCreateNew).toHaveBeenCalledTimes(1)
-    expect(onCreateNew).toHaveBeenCalledWith('  Air Filter ')
+    expect(onCreateNew).toHaveBeenCalledTimes(2)
+    expect(onCreateNew).toHaveBeenNthCalledWith(2, '  Air Filter ')
     expect(onChange).not.toHaveBeenCalled()
     expect(input.value).toBe('')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('hides create while non-empty query is pending and ignores stale responses for create eligibility', async () => {
+    jest.useFakeTimers()
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+
+    const firstDeferred = createDeferred<LinkFieldOption[]>()
+    const secondDeferred = createDeferred<LinkFieldOption[]>()
+
+    const fetchOptions = jest
+      .fn<Promise<LinkFieldOption[]>, [string]>()
+      .mockResolvedValueOnce([{ value: '1', label: 'Initial Item' }])
+      .mockReturnValueOnce(firstDeferred.promise)
+      .mockReturnValueOnce(secondDeferred.promise)
+
+    render(
+      <LinkField
+        value=""
+        onChange={jest.fn()}
+        fetchOptions={fetchOptions}
+        onCreateNew={jest.fn()}
+        createLabel="New part"
+      />,
+    )
+
+    const input = screen.getByRole('combobox')
+    await user.click(input)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    // Non-empty query pending (debounce + in-flight) -> create hidden
+    await user.type(input, 'bolt')
+    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+
+    await act(async () => {
+      jest.advanceTimersByTime(300)
+    })
+    expect(fetchOptions).toHaveBeenNthCalledWith(2, 'bolt')
+    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+
+    // Type more before first resolves -> second request starts
+    await user.type(input, 's')
+    await act(async () => {
+      jest.advanceTimersByTime(300)
+    })
+    expect(fetchOptions).toHaveBeenNthCalledWith(3, 'bolts')
+    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+
+    // Stale first response resolves first -> ignored, create stays hidden until latest resolves
+    await act(async () => {
+      firstDeferred.resolve([])
+      await firstDeferred.promise
+    })
+    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+
+    // Latest response resolves with exact match 'Bolts' -> create stays hidden
+    await act(async () => {
+      secondDeferred.resolve([{ value: '2', label: 'Bolts' }])
+      await secondDeferred.promise
+    })
+    expect(screen.getByRole('option', { name: 'Bolts' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /New part/ })).not.toBeInTheDocument()
+  })
+
+  it('re-picks already-selected row on click and Enter with (value, option), and focuses/opens on wrapper click', async () => {
+    const user = userEvent.setup()
+    const opt1: LinkFieldOption = {
+      value: 'item-1',
+      label: 'Brake Pad',
+      sublabel: 'SKU-100',
+      data: { price: 25 },
+    }
+    const fetchOptions = jest.fn().mockResolvedValue([opt1])
+    const onChange = jest.fn()
+
+    render(
+      <LinkField
+        value="item-1"
+        displayValue="Brake Pad"
+        onChange={onChange}
+        fetchOptions={fetchOptions}
+      />,
+    )
+
+    const input = screen.getByRole('combobox')
+    const wrapper = input.parentElement as HTMLElement
+
+    // Click wrapper padding focuses input and opens list
+    await user.click(wrapper)
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Brake Pad/ })).toBeInTheDocument()
+    })
+    expect(input).toHaveFocus()
+
+    // Re-pick via click
+    await user.click(screen.getByRole('option', { name: /Brake Pad/ }))
+    expect(onChange.mock.calls).toHaveLength(1)
+    expect(onChange.mock.calls[0][0]).toBe('item-1')
+    expect(onChange.mock.calls[0][1]).toBe(opt1)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    // Re-pick via ArrowDown + Enter
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Brake Pad/ })).toBeInTheDocument()
+    })
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onChange.mock.calls).toHaveLength(2)
+    expect(onChange.mock.calls[1][0]).toBe('item-1')
+    expect(onChange.mock.calls[1][1]).toBe(opt1)
   })
 
   describe('keyboard (owner decision 2026-12-03, option A: ui-sdk standard behaviour)', () => {
@@ -306,11 +441,7 @@ describe('LinkField on ui-sdk Combobox', () => {
 
       const input = screen.getByRole('combobox')
       await user.click(input)
-      await act(async () => {
-        await Promise.resolve()
-        await Promise.resolve()
-      })
-      expect(screen.getByRole('option', { name: 'Part One' })).toBeInTheDocument()
+      expect(await screen.findByRole('option', { name: 'Part One' })).toBeInTheDocument()
 
       await user.keyboard('{ArrowDown}{Enter}')
       expect(onChange.mock.calls).toHaveLength(1)

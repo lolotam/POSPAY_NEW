@@ -49,7 +49,10 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
       }
     }
 
-    function handleScroll() {
+    function handleScroll(e: Event) {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return
+      }
       closeOnce()
     }
 
@@ -88,7 +91,7 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
         finalFocus="none"
         container={typeof document !== 'undefined' ? document.body : undefined}
         onClick={(e) => e.stopPropagation()}
-        className="z-[9999] min-w-[200px] max-w-[280px] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md py-1 text-pp-fg outline-none"
+        className="z-[9999] min-w-[200px] max-w-[280px] [--list-h:var(--available-height)] max-h-[min(var(--list-h,18rem),18rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md py-1 text-pp-fg outline-none"
       >
         {items.map((item, index) => (
           <Fragment key={index}>

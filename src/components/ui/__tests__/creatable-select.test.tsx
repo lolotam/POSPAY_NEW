@@ -93,6 +93,64 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
     expect(screen.getByText('No results found')).toBeInTheDocument()
   })
 
+  it('filters with trimmed query so surrounding spaces still match options', async () => {
+    const user = userEvent.setup()
+    const options = [
+      { value: 'a1', label: 'Acme' },
+      { value: 'a2', label: 'Beta' },
+    ]
+
+    render(
+      <CreatableSelect
+        options={options}
+        value=""
+        onChange={jest.fn()}
+        onCreateNew={jest.fn()}
+        placeholder="Select company"
+      />,
+    )
+
+    const input = screen.getByRole('combobox')
+    await user.click(input)
+    await user.type(input, ' Acme ')
+
+    expect(screen.getByRole('option', { name: 'Acme' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Beta' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Create new/ })).not.toBeInTheDocument()
+  })
+
+  it('re-picks already-selected row on click and Enter, and supports 44px touch target + wrapper click', async () => {
+    const user = userEvent.setup()
+    const options = [
+      { value: 'v1', label: 'Sedan' },
+      { value: 'v2', label: 'SUV' },
+    ]
+    const onChange = jest.fn()
+
+    render(
+      <CreatableSelect options={options} value="v1" onChange={onChange} placeholder="Select vehicle" />,
+    )
+
+    const input = screen.getByRole('combobox')
+    expect(input).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+
+    // Click on wrapper padding focuses input and opens list
+    const wrapper = input.parentElement as HTMLElement
+    await user.click(wrapper)
+    expect(input).toHaveFocus()
+    expect(screen.getByRole('option', { name: 'Sedan' })).toBeInTheDocument()
+
+    // Re-pick via click
+    await user.click(screen.getByRole('option', { name: 'Sedan' }))
+    expect(onChange.mock.calls).toEqual([['v1']])
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    // Re-pick via ArrowDown + Enter
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onChange.mock.calls).toEqual([['v1'], ['v1']])
+  })
+
   it('creates by click with trimmed text, hides create on exact match, and keeps create visible for Arabic tashkeel', async () => {
     const user = userEvent.setup()
     const onChange = jest.fn()

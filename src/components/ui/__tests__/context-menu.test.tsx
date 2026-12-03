@@ -82,13 +82,23 @@ describe('ContextMenu on ui-sdk Menu', () => {
     expect(calls).toEqual(['action', 'close'])
   })
 
-  it('dismisses on Escape, scroll, and resize once each', async () => {
+  it('dismisses on Escape, outside scroll, and resize once each, but ignores scroll inside menu', async () => {
     const onClose = jest.fn()
-    const items: ContextMenuItem[] = [{ label: 'Open', onClick: jest.fn() }]
+    const items: ContextMenuItem[] = [
+      { label: 'Open', onClick: jest.fn() },
+      { label: 'Duplicate', onClick: jest.fn() },
+    ]
 
     const { rerender } = render(
       <ContextMenu items={items} position={{ x: 20, y: 30 }} onClose={onClose} />,
     )
+
+    // Scroll inside menu itself or a child item must NOT dismiss
+    const menu = screen.getByRole('menu')
+    expect(menu).toHaveClass('[--list-h:var(--available-height)]', 'overflow-y-auto')
+    fireEvent.scroll(menu)
+    fireEvent.scroll(screen.getByRole('menuitem', { name: 'Open' }))
+    expect(onClose).not.toHaveBeenCalled()
 
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -130,8 +140,27 @@ describe('ContextMenu on ui-sdk Menu', () => {
 
     const origOffsetW = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
     const origOffsetH = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    const origGetRect = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'getBoundingClientRect')
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 220 })
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 120 })
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: HTMLElement) {
+        const left = parseFloat(this.style.left) || 0
+        const top = parseFloat(this.style.top) || 0
+        return {
+          x: left,
+          y: top,
+          left,
+          top,
+          width: 220,
+          height: 120,
+          right: left + 220,
+          bottom: top + 120,
+          toJSON: () => ({}),
+        }
+      },
+    })
 
     try {
       render(
@@ -142,13 +171,18 @@ describe('ContextMenu on ui-sdk Menu', () => {
         />,
       )
       const menu = screen.getByRole('menu')
-      expect(parseFloat(menu.style.left)).toBeLessThanOrEqual(800 - 220 - 8)
-      expect(parseFloat(menu.style.top)).toBeLessThanOrEqual(600 - 120 - 8)
+      const left = parseFloat(menu.style.left)
+      const top = parseFloat(menu.style.top)
+      expect(left).toBeGreaterThanOrEqual(8)
+      expect(left).toBeLessThanOrEqual(800 - 220 - 8)
+      expect(top).toBeGreaterThanOrEqual(8)
+      expect(top).toBeLessThanOrEqual(600 - 120 - 8)
     } finally {
       if (origWidth) Object.defineProperty(document.documentElement, 'clientWidth', origWidth)
       if (origHeight) Object.defineProperty(document.documentElement, 'clientHeight', origHeight)
       if (origOffsetW) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetW)
       if (origOffsetH) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetH)
+      if (origGetRect) Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', origGetRect)
     }
   })
 

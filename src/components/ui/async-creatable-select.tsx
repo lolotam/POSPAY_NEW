@@ -72,6 +72,8 @@ export function AsyncCreatableSelect({
   const [search, setSearch] = useState('')
   const [options, setOptions] = useState<AsyncSelectOption[]>([])
   const [loading, setLoading] = useState(false)
+  const [debouncing, setDebouncing] = useState(false)
+  const [fetchedQuery, setFetchedQuery] = useState<string | null>(null)
   const [selectedOption, setSelectedOption] = useState<AsyncSelectOption | null>(
     initialSelectedOption,
   )
@@ -108,12 +110,14 @@ export function AsyncCreatableSelect({
   const fetchIdRef = useRef(0)
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const suppressCreateQueryRef = useRef(false)
+  const itemPressHandledRef = useRef(false)
 
   const clearDebounce = useCallback(() => {
     if (debounceTimerRef.current) {
       clearTimeout(debounceTimerRef.current)
       debounceTimerRef.current = null
     }
+    setDebouncing(false)
   }, [])
 
   useEffect(() => {
@@ -124,15 +128,16 @@ export function AsyncCreatableSelect({
 
   const doFetch = useCallback(
     async (searchTerm: string) => {
+      const fetchId = ++fetchIdRef.current
       const cacheKey = `${searchTerm}`
       const cached = optionCache.get(cacheKey)
       if (cached && cached.expires > Date.now()) {
         setOptions(cached.options)
+        setFetchedQuery(searchTerm)
         setLoading(false)
         return
       }
 
-      const fetchId = ++fetchIdRef.current
       setLoading(true)
 
       try {
@@ -140,10 +145,12 @@ export function AsyncCreatableSelect({
         if (fetchId !== fetchIdRef.current) return // Stale request
 
         setOptions(results)
+        setFetchedQuery(searchTerm)
         optionCache.set(cacheKey, { options: results, expires: Date.now() + cacheTtl })
       } catch {
         if (fetchId === fetchIdRef.current) {
           setOptions([])
+          setFetchedQuery(searchTerm)
         }
       } finally {
         if (fetchId === fetchIdRef.current) {
@@ -157,23 +164,29 @@ export function AsyncCreatableSelect({
   const displayLabel = selectedOption?.label || ''
 
   const normalizedQuery = search.trim().toLowerCase()
-  const hasExactMatch = options.some(
+  const isPendingNonEmpty =
+    search.length > 0 && (debouncing || loading || fetchedQuery !== search)
+  const resultsForCurrentQuery = fetchedQuery === search ? options : []
+  const hasExactMatch = resultsForCurrentQuery.some(
     (opt) => opt.label.trim().toLowerCase() === normalizedQuery,
   )
-  const showCreateOption = Boolean(onCreateNew && normalizedQuery.length > 0 && !hasExactMatch)
+  const showCreateOption = Boolean(onCreateNew && !isPendingNonEmpty && !hasExactMatch)
 
   const handleCreateNew = useCallback(() => {
+    if (!onCreateNew || !showCreateOption) return
     const rawText = search
     clearDebounce()
+    itemPressHandledRef.current = true
     suppressCreateQueryRef.current = true
     queueMicrotask(() => {
+      itemPressHandledRef.current = false
       suppressCreateQueryRef.current = false
     })
     setSearch('')
     setInputQuery(value ? displayLabel : '')
     controller.close({ reason: 'item-press' })
-    onCreateNew?.(rawText)
-  }, [clearDebounce, controller, displayLabel, onCreateNew, search, value])
+    onCreateNew(rawText)
+  }, [clearDebounce, controller, displayLabel, onCreateNew, search, showCreateOption, value])
 
   const itemToLabel = useCallback(
     (v: string) => {
@@ -204,6 +217,21 @@ export function AsyncCreatableSelect({
               void doFetch('')
             }
           } else {
+            const wasHandled = itemPressHandledRef.current
+            itemPressHandledRef.current = false
+            if (details.reason === 'item-press' && !wasHandled && value) {
+              const matched =
+                options.find((opt) => opt.value === value) ??
+                (selectedOption && selectedOption.value === value ? selectedOption : null)
+              if (matched) {
+                clearDebounce()
+                setSelectedOption(matched)
+                setInputQuery(matched.label)
+                setSearch('')
+                onChange(matched.value, matched)
+                return
+              }
+            }
             clearDebounce()
             setSearch('')
             setInputQuery(value ? displayLabel : '')
@@ -217,7 +245,10 @@ export function AsyncCreatableSelect({
             setInputQuery(nextQuery)
             setSearch(nextQuery)
             clearDebounce()
+            setDebouncing(true)
             debounceTimerRef.current = setTimeout(() => {
+              debounceTimerRef.current = null
+              setDebouncing(false)
               void doFetch(nextQuery)
             }, 300)
           } else if (details.reason === 'clear-press') {
@@ -232,6 +263,12 @@ export function AsyncCreatableSelect({
           }
         }}
         onValueChange={(nextValue, details) => {
+          if (details.reason === 'item-press') {
+            itemPressHandledRef.current = true
+            queueMicrotask(() => {
+              itemPressHandledRef.current = false
+            })
+          }
           if (nextValue === CREATE_OPTION_VALUE) {
             details.cancel()
             handleCreateNew()
@@ -260,11 +297,27 @@ export function AsyncCreatableSelect({
       >
         <div
           ref={setFieldEl}
+          onMouseDown={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (!target.closest('button, input')) {
+              e.preventDefault()
+            }
+          }}
+          onClick={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (target.closest('button, input')) return
+            controller.focus()
+            if (!isOpen) {
+              controller.open({ reason: 'trigger-press', event: e.nativeEvent })
+            }
+          }}
           className={cn(
             'flex items-center gap-1.5 border rounded-pp-md bg-pp-surface text-pp-fg transition-all',
-            'min-h-[44px] xl:min-h-0 xl:h-9 ps-3 pe-1.5 py-1 text-pp-sm w-full',
+            'min-h-[44px] xl:min-h-0 xl:h-9 ps-3 pe-1.5 py-0 xl:py-1 text-pp-sm w-full',
             disabled && 'opacity-50 cursor-not-allowed',
-            !disabled && 'border-pp-border-strong hover:border-pp-fg-muted',
+            !disabled && 'border-pp-border-strong hover:border-pp-fg-muted cursor-text',
             isOpen && !disabled && 'ring-2 ring-pp-ring border-pp-ring',
           )}
         >
@@ -272,7 +325,7 @@ export function AsyncCreatableSelect({
           <ComboboxInput
             aria-label={placeholder}
             placeholder={displayLabel || placeholder}
-            className="flex-1 min-w-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
+            className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
           />
           <div className="flex items-center gap-0.5 flex-shrink-0">
             <ComboboxClear
@@ -306,7 +359,7 @@ export function AsyncCreatableSelect({
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-50 w-[var(--anchor-width)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
+          className="z-50 w-[var(--anchor-width)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,18rem),18rem)] flex flex-col bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
         >
           <ComboboxStatus
             className={
@@ -337,7 +390,7 @@ export function AsyncCreatableSelect({
             </div>
           ) : null}
 
-          <ComboboxList className="overflow-y-auto max-h-48">
+          <ComboboxList className="overflow-y-auto min-h-0 flex-1 max-h-[min(var(--list-h,12rem),12rem)]">
             {options.map((option) => (
               <ComboboxItem
                 key={option.value}

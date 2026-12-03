@@ -201,7 +201,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('respects cacheTtl hit/expiry and clearAsyncSelectCache()', async () => {
-    jest.useFakeTimers()
+    jest.useFakeTimers({ doNotFake: ['performance'] })
     jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
 
@@ -289,8 +289,8 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       if (q.trim().toLowerCase() === 'acme corp') {
         return [{ value: '1', label: 'Acme Corp' }]
       }
-      if (q === 'مُحَمَّد') {
-        return [{ value: '2', label: 'محمد' }]
+      if (q === 'Ã™â€¦Ã™ÂÃ˜Â­Ã™Å½Ã™â€¦Ã™Å½Ã™â€˜Ã˜Â¯') {
+        return [{ value: '2', label: 'Ã™â€¦Ã˜Â­Ã™â€¦Ã˜Â¯' }]
       }
       return []
     })
@@ -313,27 +313,38 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       await Promise.resolve()
     })
 
-    // Blank query -> create hidden
-    expect(screen.queryByRole('option', { name: /Add party/ })).not.toBeInTheDocument()
+    // Blank query -> create row IS visible and passes raw '' on click
+    expect(screen.getByRole('option', { name: 'Add party' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'Add party' }))
+    expect(onCreateNew).toHaveBeenCalledTimes(1)
+    expect(onCreateNew).toHaveBeenCalledWith('')
+    expect(onChange).not.toHaveBeenCalled()
 
-    // Exact match after trim + lowercase -> create hidden
+    // Reopen and test exact match after trim + lowercase -> create hidden
+    await user.click(input)
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
     await user.type(input, '  acme corp  ')
     await act(async () => {
       jest.advanceTimersByTime(300)
+      await Promise.resolve()
       await Promise.resolve()
     })
     expect(screen.getByRole('option', { name: 'Acme Corp' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: /Add party/ })).not.toBeInTheDocument()
 
-    // Arabic case: option 'محمد' vs query 'مُحَمَّد' is NOT an exact match -> create stays visible
+    // Arabic case: option 'Ã™â€¦Ã˜Â­Ã™â€¦Ã˜Â¯' vs query 'Ã™â€¦Ã™ÂÃ˜Â­Ã™Å½Ã™â€¦Ã™Å½Ã™â€˜Ã˜Â¯' is NOT an exact match -> create stays visible
     await user.clear(input)
-    await user.type(input, 'مُحَمَّد')
+    await user.type(input, 'Ã™â€¦Ã™ÂÃ˜Â­Ã™Å½Ã™â€¦Ã™Å½Ã™â€˜Ã˜Â¯')
     await act(async () => {
       jest.advanceTimersByTime(300)
       await Promise.resolve()
+      await Promise.resolve()
     })
-    expect(screen.getByRole('option', { name: 'محمد' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: /Add party: "مُحَمَّد"/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Ã™â€¦Ã˜Â­Ã™â€¦Ã˜Â¯' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Add party: "Ã™â€¦Ã™ÂÃ˜Â­Ã™Å½Ã™â€¦Ã™Å½Ã™â€˜Ã˜Â¯"/ })).toBeInTheDocument()
 
     // Raw text create by click without calling onChange
     await user.clear(input)
@@ -341,15 +352,117 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     await act(async () => {
       jest.advanceTimersByTime(300)
       await Promise.resolve()
+      await Promise.resolve()
     })
     const createOption = screen.getByRole('option', { name: /Add party: ".*New Org.*"/ })
     await user.click(createOption)
 
-    expect(onCreateNew).toHaveBeenCalledTimes(1)
-    expect(onCreateNew).toHaveBeenCalledWith('  New Org  ')
+    expect(onCreateNew).toHaveBeenCalledTimes(2)
+    expect(onCreateNew).toHaveBeenNthCalledWith(2, '  New Org  ')
     expect(onChange).not.toHaveBeenCalled()
     expect(input.value).toBe('')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('hides create while non-empty query is pending and lets cache hit invalidate older in-flight request', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+
+    const slowDeferred = createDeferred<AsyncSelectOption[]>()
+    const initialOpt: AsyncSelectOption = { value: '1', label: 'Cached Alpha' }
+
+    const fetchOptions = jest
+      .fn<Promise<AsyncSelectOption[]>, [string]>()
+      .mockResolvedValueOnce([initialOpt])
+      .mockReturnValueOnce(slowDeferred.promise)
+
+    render(
+      <AsyncCreatableSelect
+        fetchOptions={fetchOptions}
+        value=""
+        onChange={jest.fn()}
+        onCreateNew={jest.fn()}
+        createLabel="Create"
+      />,
+    )
+
+    const input = screen.getByRole('combobox')
+    await user.click(input)
+    expect(await screen.findByRole('option', { name: 'Cached Alpha' })).toBeInTheDocument()
+
+    // Type non-empty query -> create must hide during debounce and while in-flight
+    await user.type(input, 'beta')
+    expect(screen.queryByRole('option', { name: /Create/ })).not.toBeInTheDocument()
+
+    await act(async () => {
+      jest.advanceTimersByTime(300)
+    })
+    expect(fetchOptions).toHaveBeenNthCalledWith(2, 'beta')
+    expect(screen.queryByRole('option', { name: /Create/ })).not.toBeInTheDocument()
+
+    // Clear via clear button -> triggers doFetch('') which hits cache while 'beta' is still in flight
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+    expect(await screen.findByRole('option', { name: 'Cached Alpha' })).toBeInTheDocument()
+
+    // Now the older in-flight 'beta' request resolves late -> must NOT replace cached results
+    await act(async () => {
+      slowDeferred.resolve([{ value: '99', label: 'Stale Beta' }])
+      await slowDeferred.promise
+    })
+    expect(screen.queryByRole('option', { name: 'Stale Beta' })).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Cached Alpha' })).toBeInTheDocument()
+  })
+
+  it('re-picks already-selected row on click and Enter with (value, originalOption), and supports 44px touch target + wrapper click', async () => {
+    const user = userEvent.setup()
+    const opt1: AsyncSelectOption = { value: 'c1', label: 'Acme Corp', data: { tier: 'gold' } }
+    const opt2: AsyncSelectOption = { value: 'c2', label: 'Beta LLC' }
+    const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
+    const onChange = jest.fn()
+
+    render(
+      <AsyncCreatableSelect
+        fetchOptions={fetchOptions}
+        value="c1"
+        selectedOption={opt1}
+        onChange={onChange}
+        placeholder="Search customers"
+      />,
+    )
+
+    const input = screen.getByRole('combobox')
+    expect(input).toHaveClass('min-h-[44px]', 'xl:min-h-0')
+
+    // Click on wrapper padding/icon focuses input and opens list
+    const wrapper = input.parentElement as HTMLElement
+    await user.click(wrapper)
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Acme Corp' })).toBeInTheDocument()
+    })
+    expect(input).toHaveFocus()
+
+    const list = screen.getByRole('listbox')
+    const popupContent = list.closest('[data-slot="combobox-content"]') as HTMLElement
+    expect(popupContent).toHaveClass('[--list-h:var(--available-height)]')
+    expect(list).toHaveClass('overflow-y-auto')
+
+    // Re-pick already-selected row via click
+    await user.click(screen.getByRole('option', { name: 'Acme Corp' }))
+    expect(onChange.mock.calls).toHaveLength(1)
+    expect(onChange.mock.calls[0][0]).toBe('c1')
+    expect(onChange.mock.calls[0][1]).toBe(opt1)
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    // Re-open and re-pick already-selected row via ArrowDown + Enter
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Acme Corp' })).toBeInTheDocument()
+    })
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(onChange.mock.calls).toHaveLength(2)
+    expect(onChange.mock.calls[1][0]).toBe('c1')
+    expect(onChange.mock.calls[1][1]).toBe(opt1)
   })
 
   describe('keyboard (owner decision 2026-12-03, option A: ui-sdk standard behaviour)', () => {
@@ -359,7 +472,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
       const opt1: AsyncSelectOption = { value: 'o1', label: 'Option One' }
       const opt2: AsyncSelectOption = { value: 'o2', label: 'Option Two' }
-      const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
+      const fetchOptions = jest.fn().mockImplementation(async () => [opt1, opt2])
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
 
@@ -374,10 +487,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
       const input = screen.getByRole('combobox') as HTMLInputElement
       await user.click(input)
-      await act(async () => {
-        await Promise.resolve()
-      })
-      expect(screen.getByRole('option', { name: 'Option One' })).toBeInTheDocument()
+      expect(await screen.findByRole('option', { name: 'Option One' })).toBeInTheDocument()
 
       // ArrowDown highlights first option, Enter selects it with exact object identity
       await user.keyboard('{ArrowDown}{Enter}')

@@ -49,6 +49,7 @@ export function CreatableSelect({
   const [search, setSearch] = useState('')
   const highlightedValueRef = useRef<string | null>(null)
   const suppressCreateQueryRef = useRef(false)
+  const itemPressHandledRef = useRef(false)
 
   const selectedOption = options.find((o) => o.value === value)
   const displayLabel = selectedOption?.label || ''
@@ -63,11 +64,11 @@ export function CreatableSelect({
     }
   }
 
+  const normalizedQuery = search.trim().toLowerCase()
   const filteredOptions = options.filter((o) =>
-    o.label.toLowerCase().includes(search.toLowerCase()),
+    o.label.toLowerCase().includes(normalizedQuery),
   )
 
-  const normalizedQuery = search.trim().toLowerCase()
   const hasExactMatch = options.some(
     (o) => o.label.trim().toLowerCase() === normalizedQuery,
   )
@@ -76,8 +77,10 @@ export function CreatableSelect({
   const handleCreateNew = useCallback(() => {
     const trimmed = search.trim()
     highlightedValueRef.current = null
+    itemPressHandledRef.current = true
     suppressCreateQueryRef.current = true
     queueMicrotask(() => {
+      itemPressHandledRef.current = false
       suppressCreateQueryRef.current = false
     })
     setSearch('')
@@ -110,6 +113,18 @@ export function CreatableSelect({
               setSearch('')
             }
           } else {
+            const wasHandled = itemPressHandledRef.current
+            itemPressHandledRef.current = false
+            if (details.reason === 'item-press' && !wasHandled && value) {
+              const matched = options.find((o) => o.value === value)
+              if (matched) {
+                highlightedValueRef.current = null
+                setInputQuery(matched.label)
+                setSearch('')
+                onChange(matched.value)
+                return
+              }
+            }
             highlightedValueRef.current = null
             setSearch('')
             setInputQuery(displayLabel)
@@ -130,6 +145,12 @@ export function CreatableSelect({
           }
         }}
         onValueChange={(nextValue, details) => {
+          if (details.reason === 'item-press') {
+            itemPressHandledRef.current = true
+            queueMicrotask(() => {
+              itemPressHandledRef.current = false
+            })
+          }
           if (nextValue === CREATE_OPTION_VALUE) {
             details.cancel()
             handleCreateNew()
@@ -154,9 +175,25 @@ export function CreatableSelect({
       >
         <div
           ref={setFieldEl}
+          onMouseDown={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (!target.closest('button, input')) {
+              e.preventDefault()
+            }
+          }}
+          onClick={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (target.closest('button, input')) return
+            controller.focus()
+            if (!isOpen) {
+              controller.open({ reason: 'trigger-press', event: e.nativeEvent })
+            }
+          }}
           className={cn(
             'flex items-center gap-1 border rounded-pp-md bg-pp-surface text-pp-fg transition-all',
-            'min-h-[44px] xl:min-h-0 xl:h-9 ps-2.5 pe-1.5 py-1 text-pp-sm w-full',
+            'min-h-[44px] xl:min-h-0 xl:h-9 ps-2.5 pe-1.5 py-0 xl:py-1 text-pp-sm w-full',
             disabled ? 'opacity-50 cursor-not-allowed' : 'border-pp-border-strong hover:border-pp-fg-muted cursor-text',
             isOpen && !disabled && 'ring-2 ring-pp-ring border-pp-ring',
           )}
@@ -178,7 +215,7 @@ export function CreatableSelect({
                 handleCreateNew()
               }
             }}
-            className="flex-1 min-w-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
+            className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
           />
 
           <div className="flex items-center gap-0.5 flex-shrink-0">
@@ -206,7 +243,7 @@ export function CreatableSelect({
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-50 w-[var(--anchor-width)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
+          className="z-50 w-[var(--anchor-width)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,18rem),18rem)] flex flex-col bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
         >
           {filteredOptions.length === 0 && !showCreateOption ? (
             <div className="py-3 px-3 text-pp-sm text-pp-fg-muted text-center">
@@ -214,7 +251,7 @@ export function CreatableSelect({
             </div>
           ) : null}
 
-          <ComboboxList className="overflow-y-auto max-h-48">
+          <ComboboxList className="overflow-y-auto min-h-0 flex-1 max-h-[min(var(--list-h,12rem),12rem)]">
             {filteredOptions.map((option) => (
               <ComboboxItem
                 key={option.value}

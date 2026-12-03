@@ -127,14 +127,15 @@ describe('WarehouseSelector on ui-sdk Select', () => {
     expect(onChange.mock.calls[2]).toEqual([null])
   })
 
-  it('auto-selects single warehouse when required (even when disabled)', async () => {
-    global.fetch = jest.fn().mockResolvedValue({
+  it('auto-selects single warehouse when required (even when disabled) and fires once', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => [twoWarehouses[0]],
     })
+    global.fetch = fetchMock
     const onChange = jest.fn()
 
-    render(
+    const { rerender } = render(
       <WarehouseSelector
         value={null}
         onChange={onChange}
@@ -147,6 +148,63 @@ describe('WarehouseSelector on ui-sdk Select', () => {
       expect(onChange.mock.calls).toEqual([['wh-1']])
     })
     expect(screen.getByRole('combobox')).toBeDisabled()
+
+    // Controlled rerender with updated value and new onChange identity must NOT refetch or auto-select twice
+    rerender(
+      <WarehouseSelector
+        value="wh-1"
+        onChange={jest.fn()}
+        required
+        disabled
+      />,
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores stale GET responses and reads latest value ref before single-result auto-select', async () => {
+    const firstReq = createDeferred<Response>()
+    const secondReq = createDeferred<Response>()
+    const fetchMock = jest
+      .fn()
+      .mockReturnValueOnce(firstReq.promise)
+      .mockReturnValueOnce(secondReq.promise)
+    global.fetch = fetchMock
+    const onChange = jest.fn()
+
+    const { rerender } = render(
+      <WarehouseSelector value={null} onChange={onChange} required />,
+    )
+
+    // Switch userOnly -> starts request 2
+    rerender(<WarehouseSelector value={null} onChange={onChange} required userOnly />)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // User/parent sets value before request 2 resolves
+    rerender(<WarehouseSelector value="wh-2" onChange={onChange} required userOnly />)
+
+    // Request 2 resolves with single warehouse -> latest valueRef is 'wh-2', so auto-select must NOT fire
+    await act(async () => {
+      secondReq.resolve({
+        ok: true,
+        json: async () => [twoWarehouses[0]],
+      } as Response)
+      await secondReq.promise
+    })
+    expect(onChange).not.toHaveBeenCalled()
+
+    // Stale request 1 resolves late with two warehouses -> must be ignored
+    await act(async () => {
+      firstReq.resolve({
+        ok: true,
+        json: async () => twoWarehouses,
+      } as Response)
+      await firstReq.promise
+    })
+    expect(onChange).not.toHaveBeenCalled()
+    await userEvent.setup().click(screen.getByRole('combobox'))
+    expect(screen.getByRole('option', { name: /Main Warehouse/ })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Branch Store/ })).not.toBeInTheDocument()
   })
 
   it('renders static view for optional single warehouse without calling onChange', async () => {

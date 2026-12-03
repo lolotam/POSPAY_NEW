@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Select,
   SelectContent,
@@ -49,7 +49,26 @@ export function WarehouseSelector({
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
 
+  const fetchIdRef = useRef(0)
+  const valueRef = useRef(value)
+  const requiredRef = useRef(required)
+  const onChangeRef = useRef(onChange)
+
+  useEffect(() => {
+    valueRef.current = value
+  }, [value])
+
+  useEffect(() => {
+    requiredRef.current = required
+  }, [required])
+
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+
   const fetchWarehouses = useCallback(async () => {
+    const requestId = ++fetchIdRef.current
+    setLoading(true)
     try {
       const params = new URLSearchParams()
       params.set('all', 'true')
@@ -57,26 +76,37 @@ export function WarehouseSelector({
       if (userOnly) params.set('userOnly', 'true')
 
       const res = await fetch(`/api/warehouses?${params}`)
+      if (requestId !== fetchIdRef.current) return
+
       if (res.ok) {
         const data = await res.json()
+        if (requestId !== fetchIdRef.current) return
+
         setWarehouses(data)
 
         // Auto-select if only one warehouse and required
-        if (data.length === 1 && required && !value) {
-          onChange(data[0].id)
+        if (data.length === 1 && requiredRef.current && !valueRef.current) {
+          onChangeRef.current(data[0].id)
         }
       } else {
         console.error(`Error fetching warehouses (${res.status})`)
       }
     } catch (err) {
-      console.error('Error fetching warehouses:', err)
+      if (requestId === fetchIdRef.current) {
+        console.error('Error fetching warehouses:', err)
+      }
     } finally {
-      setLoading(false)
+      if (requestId === fetchIdRef.current) {
+        setLoading(false)
+      }
     }
-  }, [userOnly, required, value, onChange])
+  }, [userOnly])
 
   useEffect(() => {
     fetchWarehouses()
+    return () => {
+      fetchIdRef.current += 1
+    }
   }, [fetchWarehouses])
 
   const selectedWarehouse = warehouses.find((w) => w.id === value)
@@ -175,7 +205,7 @@ export function WarehouseSelector({
           side="bottom"
           align="start"
           sideOffset={4}
-          className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md max-h-60 overflow-auto text-pp-fg"
+          className="z-50 min-w-[var(--anchor-width)] max-w-[calc(100dvw-1rem)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,15rem),15rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md text-pp-fg"
         >
           {!required && (
             <SelectItem
