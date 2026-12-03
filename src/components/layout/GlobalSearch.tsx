@@ -1,8 +1,18 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Search, X, User, Car, Wrench, FileText, ShoppingCart, Package, Loader2, Truck, FolderOpen, ClipboardList, Navigation } from 'lucide-react'
+import {
+  Autocomplete,
+  AutocompleteClear,
+  AutocompleteContent,
+  AutocompleteEmpty,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteList,
+  type AutocompleteValueChangeDetails,
+} from '@ui-sdk/react/autocomplete'
 import { cn } from '@/lib/utils'
 
 interface SearchResult {
@@ -56,6 +66,11 @@ const typeLabels: Record<string, string> = {
   page: 'Page',
 }
 
+/** The key of a result, so two results of different kinds never collide. */
+function resultKey(result: SearchResult): string {
+  return `${result.type}-${result.id}`
+}
+
 interface GlobalSearchProps {
   /** A ref for the search field, so another owner can focus it. */
   inputRef?: React.RefObject<HTMLInputElement | null>
@@ -71,6 +86,12 @@ interface GlobalSearchProps {
    * stays readable in the light mode.
    */
   variant?: 'legacy' | 'shell'
+  /** Controlled popup state, so a shell can close open panels before a modal. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  onOpenChangeComplete?: (open: boolean) => void
+  /** Reports whether the suggestions popup is actually open in the top layer. */
+  onPopupOpenChange?: (open: boolean) => void
 }
 
 export function GlobalSearch({
@@ -79,46 +100,41 @@ export function GlobalSearch({
   disableShortcut = false,
   className = '',
   variant = 'legacy',
+  open: controlledOpen,
+  onOpenChange,
+  onOpenChangeComplete,
+  onPopupOpenChange,
 }: GlobalSearchProps = {}) {
   const router = useRouter()
   const [query, setQuery] = useState('')
-  const [isOpen, setIsOpen] = useState(false)
+  const [internalPanelOpen, setInternalPanelOpen] = useState(false)
+  const isControlled = controlledOpen !== undefined
+  const panelOpen = isControlled ? controlledOpen : internalPanelOpen
+  const setPanelOpen = useCallback((next: boolean) => {
+    if (!isControlled) setInternalPanelOpen(next)
+    onOpenChange?.(next)
+  }, [isControlled, onOpenChange])
+  const pendingUrlRef = useRef<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<SearchResponse | null>(null)
   const internalInputRef = useRef<HTMLInputElement>(null)
   const fieldRef = inputRef ?? internalInputRef
-  const containerRef = useRef<HTMLDivElement>(null)
 
-  // Close on click outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  // Keyboard shortcut (Cmd/Ctrl + K)
+  // Keyboard shortcut (Cmd/Ctrl + K). The escape key belongs to the
+  // autocomplete, which dismisses the suggestions on its own.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
         if (disableShortcut) return
         event.preventDefault()
         fieldRef.current?.focus()
-        setIsOpen(true)
-      }
-      if (event.key === 'Escape') {
-        setIsOpen(false)
-        fieldRef.current?.blur()
+        setPanelOpen(true)
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [disableShortcut, fieldRef])
+  }, [disableShortcut, fieldRef, setPanelOpen])
 
   // Focus the field when another owner asks for it.
   useEffect(() => {
@@ -153,15 +169,8 @@ export function GlobalSearch({
     return () => clearTimeout(timer)
   }, [query])
 
-  function handleSelect(result: SearchResult) {
-    if (!result.url.startsWith('/')) return
-    setIsOpen(false)
-    setQuery('')
-    router.push(result.url)
-  }
-
   // Flatten results for display - pages first for quick navigation
-  const allResults: SearchResult[] = results ? [
+  const allResults: SearchResult[] = useMemo(() => results ? [
     ...(results.results.pages || []),
     ...results.results.customers,
     ...results.results.vehicles,
@@ -172,10 +181,59 @@ export function GlobalSearch({
     ...(results.results.suppliers || []),
     ...(results.results.categories || []),
     ...(results.results.purchaseOrders || []),
-  ] : []
+  ] : [], [results])
+
+  const resultsByKey = useMemo(
+    () => new Map(allResults.map((result) => [resultKey(result), result])),
+    [allResults],
+  )
+
+  // The suggestions only show once there is something to search for.
+  const canShowResults = query.length >= 2 || loading
+  const popupOpen = panelOpen && canShowResults
+
+  useEffect(() => {
+    onPopupOpenChange?.(popupOpen)
+  }, [onPopupOpenChange, popupOpen])
+
+  // Choosing a suggestion navigates to it after the popup settles. The server
+  // already filtered the results, so the autocomplete keeps every one of them.
+  const handleValueChange = useCallback((next: string, details: AutocompleteValueChangeDetails) => {
+    if (details.reason === 'item-press' && details.item) {
+      const result = resultsByKey.get(details.item.value)
+      setQuery('')
+      setPanelOpen(false)
+      if (result && result.url.startsWith('/')) {
+        if (popupOpen) {
+          pendingUrlRef.current = result.url
+        } else {
+          router.push(result.url)
+        }
+      }
+      return
+    }
+    setQuery(next)
+  }, [popupOpen, resultsByKey, router, setPanelOpen])
+
+  const handleOpenChangeComplete = useCallback((next: boolean) => {
+    if (!next && pendingUrlRef.current) {
+      const url = pendingUrlRef.current
+      pendingUrlRef.current = null
+      router.push(url)
+    }
+    onOpenChangeComplete?.(next)
+  }, [onOpenChangeComplete, router])
 
   return (
-    <div ref={containerRef} className="relative">
+    <Autocomplete
+      value={query}
+      onValueChange={handleValueChange}
+      filter={false}
+      status={loading ? 'loading' : 'idle'}
+      open={popupOpen}
+      onOpenChange={(next) => setPanelOpen(next)}
+      onOpenChangeComplete={handleOpenChangeComplete}
+    >
       {/* Search Input */}
       <div className="relative">
         <Search
@@ -186,76 +244,84 @@ export function GlobalSearch({
               : 'absolute left-3 top-1/2 -translate-y-1/2 text-white/40'
           }
         />
-        <input
+        <AutocompleteInput
           ref={fieldRef}
           type="text"
           placeholder="Search... (⌘K)"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => setIsOpen(true)}
+          aria-label="Search"
+          onFocus={() => setPanelOpen(true)}
           className={cn(
             variant === 'shell'
               ? 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-pp-surface border border-pp-border focus:outline-none focus:ring-1 focus:ring-pp-ring/40 focus:border-pp-border-strong text-pp-fg placeholder-pp-fg-muted transition-colors'
               : 'w-full pl-9 pr-8 py-1.5 text-[13px] rounded bg-white/10 border border-white/10 focus:outline-none focus:ring-1 focus:ring-white/30 focus:bg-white/15 text-white placeholder-white/40 transition-colors',
+            // The autocomplete field brings its own height, padding and
+            // border. The legacy field had its own.
+            'h-auto',
             className,
           )}
         />
-        {query && (
-          <button
-            onClick={() => {
-              setQuery('')
-              setResults(null)
-            }}
-            className={
-              variant === 'shell'
-                ? "absolute right-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
-                : 'absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
-            }
-          >
-            <X size={16} />
-          </button>
-        )}
+        <AutocompleteClear
+          aria-label="Clear search"
+          className={
+            variant === 'shell'
+              ? "absolute right-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg after:absolute after:-inset-[14px] after:content-['']"
+              : 'absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70'
+          }
+        >
+          <X size={16} />
+        </AutocompleteClear>
       </div>
 
       {/* Results Dropdown */}
-      {isOpen && (query.length >= 2 || loading) && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-[#dee2e6] dark:border-gray-700 rounded shadow-lg max-h-96 overflow-y-auto z-50">
-          {loading ? (
-            <div className="p-4 text-center text-gray-500 dark:text-gray-400">
-              <Loader2 size={20} className="animate-spin mx-auto mb-2" />
-              <p className="text-sm">Searching...</p>
-            </div>
-          ) : allResults.length === 0 ? (
-            <div className="p-4 text-center text-gray-500 dark:text-gray-400">
-              <p className="text-sm">No results found for &quot;{query}&quot;</p>
-            </div>
-          ) : (
-            <div className="py-2">
-              <p className="px-3 py-1 text-xs text-gray-400 dark:text-gray-500 font-medium">
-                {results?.totalCount} result{results?.totalCount !== 1 ? 's' : ''} found
-              </p>
-              {allResults.map((result) => (
-                <button
-                  key={`${result.type}-${result.id}`}
-                  onClick={() => handleSelect(result)}
-                  className="w-full px-3 py-2 flex items-center gap-3 hover:bg-gray-50 dark:hover:bg-gray-700 text-left"
-                >
-                  <span className="flex-shrink-0">{typeIcons[result.type]}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{result.title}</p>
-                    {result.subtitle && (
-                      <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{result.subtitle}</p>
-                    )}
-                  </div>
-                  <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">
-                    {typeLabels[result.type]}
-                  </span>
-                </button>
-              ))}
-            </div>
+      <AutocompleteContent
+        side="bottom"
+        align="start"
+        sideOffset={4}
+        className="w-[var(--anchor-width)] bg-white dark:bg-gray-800 border border-[#dee2e6] dark:border-gray-700 rounded shadow-lg max-h-[min(24rem,var(--available-height))] overflow-y-auto p-0"
+      >
+        <AutocompleteEmpty>
+          {(state) => (
+            state.loading ? (
+              <div className="p-4 text-center text-gray-500 dark:text-gray-400">
+                <Loader2 size={20} className="animate-spin mx-auto mb-2" />
+                <p className="text-sm">Searching...</p>
+              </div>
+            ) : (
+              <div className="p-4 text-center text-gray-500 dark:text-gray-400">
+                <p className="text-sm">No results found for &quot;{state.query}&quot;</p>
+              </div>
+            )
           )}
-        </div>
-      )}
-    </div>
+        </AutocompleteEmpty>
+        <AutocompleteList>
+          {!loading && results ? (
+            <p className="px-3 py-1 text-xs text-gray-400 dark:text-gray-500 font-medium">
+              {results.totalCount} result{results.totalCount !== 1 ? 's' : ''} found
+            </p>
+          ) : null}
+          {!loading
+            ? allResults.map((result) => (
+              <AutocompleteItem
+                key={resultKey(result)}
+                value={resultKey(result)}
+                label={result.title}
+                className="w-full px-3 py-2 flex items-center gap-3 data-highlighted:bg-gray-50 dark:data-highlighted:bg-gray-700 text-left"
+              >
+                <span className="flex-shrink-0">{typeIcons[result.type]}</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-900 dark:text-white truncate">{result.title}</p>
+                  {result.subtitle && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{result.subtitle}</p>
+                  )}
+                </div>
+                <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">
+                  {typeLabels[result.type]}
+                </span>
+              </AutocompleteItem>
+            ))
+            : null}
+        </AutocompleteList>
+      </AutocompleteContent>
+    </Autocomplete>
   )
 }

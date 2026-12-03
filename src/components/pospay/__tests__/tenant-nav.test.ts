@@ -91,4 +91,13 @@ describe('pickActiveSidebarItem', () => {
     ]
     expect(pickActiveSidebarItem(queryFirst, '/items', '')?.label).toBe('Items')
   })
+
+  it('picks the longest matching path when multiple path prefixes match', () => {
+    const posItems = [
+      { href: '/pos', label: 'POS Terminal' },
+      { href: '/pos/daily-summary', label: 'Daily Summary' },
+    ]
+    expect(pickActiveSidebarItem(posItems, '/pos/daily-summary', '')?.label).toBe('Daily Summary')
+    expect(pickActiveSidebarItem([...posItems].reverse(), '/pos/daily-summary', '')?.label).toBe('Daily Summary')
+  })
 })

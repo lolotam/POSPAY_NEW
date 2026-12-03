@@ -90,6 +90,18 @@ const SIDEBAR_COLLAPSED_KEY = 'pospay.sidebar.collapsed'
 
 type ThemeChoice = 'light' | 'dark' | 'system'
 
+type ShellPanelId =
+  | 'drawer'
+  | 'overflow'
+  | 'help'
+  | 'account'
+  | 'rail-alert'
+  | 'drawer-alert'
+  | 'topbar-company'
+  | 'drawer-company'
+  | 'theme'
+  | 'search'
+
 export function TenantShell({
   tenantName,
   userEmail,
@@ -113,23 +125,39 @@ export function TenantShell({
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
 
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const [overflowOpen, setOverflowOpen] = useState(false)
+  const [openPanels, setOpenPanels] = useState<Record<ShellPanelId, boolean>>({
+    drawer: false,
+    overflow: false,
+    help: false,
+    account: false,
+    'rail-alert': false,
+    'drawer-alert': false,
+    'topbar-company': false,
+    'drawer-company': false,
+    theme: false,
+    search: false,
+  })
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [tabletOverlayOpen, setTabletOverlayOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [bugReportOpen, setBugReportOpen] = useState(false)
-  const [pendingAction, setPendingAction] = useState<'search' | 'bug' | null>(null)
+  const [searchFocusTick, setSearchFocusTick] = useState(0)
   /** The location the panels opened at, so a move closes them. */
   const [lastMove, setLastMove] = useState({ pathname, search, isMdUp, isTablet })
 
   const searchFieldRef = useRef<HTMLInputElement>(null)
+  const searchTriggerRef = useRef<HTMLButtonElement>(null)
   const tabletToggleRef = useRef<HTMLButtonElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   /** The control that opened the overlay, so the focus can go back to it. */
   const overlayOpenerRef = useRef<HTMLElement | null>(null)
-  /** The drawer state, for the shortcuts that run outside the render. */
-  const drawerOpenRef = useRef(false)
+  /** Why the tablet overlay closed: only a user dismissal restores opener focus. */
+  const overlayCloseReasonRef = useRef<'dismiss' | 'search' | 'bug'>('dismiss')
+  /** Panels currently mounted in the top layer, waiting to settle before a modal. */
+  const mountedPanelsRef = useRef<Set<ShellPanelId>>(new Set())
+  const pendingActionRef = useRef<'search' | 'bug' | null>(null)
+  const pendingSearchFocusRef = useRef(false)
+  const restoreSearchTriggerRef = useRef(false)
 
   const basePath = `/c/${companySlug}`
   const businessType = company?.businessType || session?.user?.businessType
@@ -225,67 +253,158 @@ export function TenantShell({
 
   // ── Search: one field, one shortcut owner ───────────────────────────────
   const openSearch = useCallback(() => {
+    pendingSearchFocusRef.current = true
     setSearchOpen(true)
-    searchFieldRef.current?.focus()
-  }, [])
+    setSearchFocusTick((tick) => tick + 1)
+  }, [setSearchOpen, setSearchFocusTick])
 
-  // A modal never opens over an open drawer: the drawer closes first, and the
-  // modal opens once the drawer has settled. The drawer state comes from a
-  // ref, so a shortcut never acts on a stale value.
-  const requestSearch = useCallback(() => {
-    if (drawerOpenRef.current) {
-      setPendingAction('search')
-      setDrawerOpen(false)
-      return
-    }
-    openSearch()
-  }, [openSearch, setDrawerOpen, setPendingAction])
+  const closeAllShellPanels = useCallback((except?: ShellPanelId) => {
+    setOpenPanels((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const key of Object.keys(next) as ShellPanelId[]) {
+        if (key !== except && next[key]) {
+          next[key] = false
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [setOpenPanels])
 
-  const requestBugReport = useCallback(() => {
-    if (drawerOpenRef.current) {
-      setPendingAction('bug')
-      setDrawerOpen(false)
-      return
-    }
-    setTabletOverlayOpen(false)
-    setBugReportOpen(true)
-  }, [setDrawerOpen, setPendingAction, setTabletOverlayOpen, setBugReportOpen])
-
-  function handleDrawerSettled(open: boolean) {
-    if (open || !pendingAction) return
-    const action = pendingAction
-    setPendingAction(null)
+  const flushPendingAction = useCallback(() => {
+    if (mountedPanelsRef.current.size > 0) return
+    const action = pendingActionRef.current
+    if (!action) return
+    pendingActionRef.current = null
     if (action === 'search') openSearch()
     else setBugReportOpen(true)
-  }
+  }, [openSearch, setBugReportOpen])
 
+  const setPanelOpen = useCallback(
+    (id: ShellPanelId, open: boolean) => {
+      if (open) mountedPanelsRef.current.add(id)
+      setOpenPanels((prev) => (prev[id] === open ? prev : { ...prev, [id]: open }))
+    },
+    [setOpenPanels],
+  )
+
+  const handlePanelOpenChange = useCallback(
+    (id: ShellPanelId) => (open: boolean) => {
+      setPanelOpen(id, open)
+    },
+    [setPanelOpen],
+  )
+
+  const handlePanelSettled = useCallback(
+    (id: ShellPanelId) => (open: boolean) => {
+      if (open) {
+        mountedPanelsRef.current.add(id)
+        return
+      }
+      mountedPanelsRef.current.delete(id)
+      if (id === 'drawer') {
+        mountedPanelsRef.current.delete('drawer-alert')
+        mountedPanelsRef.current.delete('drawer-company')
+      }
+      flushPendingAction()
+    },
+    [flushPendingAction],
+  )
+
+  const handleSearchPopupOpenChange = useCallback((open: boolean) => {
+    if (open) mountedPanelsRef.current.add('search')
+  }, [])
+
+  const pruneUnmountedPanels = useCallback(() => {
+    // The top-bar company menu is mounted on tablet (inline start) and on
+    // desktop (beside the breadcrumb); only the phone moves it into the drawer.
+    if (!isMdUp) mountedPanelsRef.current.delete('topbar-company')
+    if (isMdUp) mountedPanelsRef.current.delete('overflow')
+    if (!isMdUp) mountedPanelsRef.current.delete('theme')
+    if (isFocusMode) {
+      mountedPanelsRef.current.delete('rail-alert')
+      mountedPanelsRef.current.delete('help')
+      mountedPanelsRef.current.delete('account')
+    }
+  }, [isFocusMode, isMdUp])
+
+  // A panel that unmounts while it is closing (a breakpoint or focus-mode
+  // change) never reports that it settled, so a waiting action is re-checked
+  // here once the unmounted panels are dropped from the tracking set.
   useEffect(() => {
-    if (!searchOpen) return
+    if (!pendingActionRef.current) return
+    pruneUnmountedPanels()
+    // Deferred so the action runs after this commit, like the settle callback.
+    queueMicrotask(flushPendingAction)
+  }, [flushPendingAction, pruneUnmountedPanels])
+
+  // A legacy modal never opens over an open top-layer panel or drawer: every
+  // open shell panel closes first, and the modal opens only once they settle.
+  const requestSearch = useCallback(() => {
+    overlayCloseReasonRef.current = 'search'
+    setTabletOverlayOpen(false)
+    pruneUnmountedPanels()
+    const hasOtherOpenPanel = Array.from(mountedPanelsRef.current).some(
+      (id) => id !== 'search',
+    )
+    if (hasOtherOpenPanel) {
+      pendingActionRef.current = 'search'
+      closeAllShellPanels('search')
+      return
+    }
+    closeAllShellPanels('search')
+    openSearch()
+  }, [closeAllShellPanels, openSearch, pruneUnmountedPanels, setTabletOverlayOpen])
+
+  const requestBugReport = useCallback(() => {
+    overlayCloseReasonRef.current = 'bug'
+    setTabletOverlayOpen(false)
+    pruneUnmountedPanels()
+    if (mountedPanelsRef.current.size > 0) {
+      pendingActionRef.current = 'bug'
+      closeAllShellPanels()
+      return
+    }
+    closeAllShellPanels()
+    setBugReportOpen(true)
+  }, [closeAllShellPanels, pruneUnmountedPanels, setBugReportOpen, setTabletOverlayOpen])
+
+  // Focus the search field only after inert is lifted from the background and
+  // any settling drawer has closed.
+  useEffect(() => {
+    if (!pendingSearchFocusRef.current) return
+    if (tabletOverlayOpen || openPanels.drawer) return
+    pendingSearchFocusRef.current = false
     searchFieldRef.current?.focus()
-  }, [searchOpen])
+  }, [searchFocusTick, tabletOverlayOpen, openPanels.drawer])
 
-  // The shortcuts read the drawer state from a ref, so they never act on a
-  // value from an older render.
+  // On phone, Escape hides the expanded search field and returns focus to its
+  // Search trigger button.
   useEffect(() => {
-    drawerOpenRef.current = drawerOpen
-  }, [drawerOpen])
+    if (searchOpen || !restoreSearchTriggerRef.current) return
+    restoreSearchTriggerRef.current = false
+    if (searchTriggerRef.current?.isConnected) {
+      searchTriggerRef.current.focus()
+    }
+  }, [searchOpen])
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setOverflowOpen(false)
-        setTabletOverlayOpen(false)
         requestSearch()
+        return
       }
       if (event.key === 'Escape' && searchOpen) {
+        restoreSearchTriggerRef.current = !isMdUp
         setSearchOpen(false)
       }
     }
 
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [searchOpen, requestSearch])
+  }, [isMdUp, searchOpen, requestSearch])
 
   // ── Bug report ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -339,7 +458,15 @@ export function TenantShell({
   const tabletMoved = lastMove.isTablet !== isTablet
   if (locationMoved || mdMoved || tabletMoved) {
     setLastMove({ pathname, search, isMdUp, isTablet })
-    if (locationMoved || mdMoved) setDrawerOpen(false)
+    if (locationMoved || mdMoved) {
+      setOpenPanels((prev) => ({
+        ...prev,
+        drawer: false,
+        overflow: false,
+        theme: false,
+        'topbar-company': false,
+      }))
+    }
     if (locationMoved || tabletMoved) setTabletOverlayOpen(false)
   }
 
@@ -353,6 +480,7 @@ export function TenantShell({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       event.stopPropagation()
+      overlayCloseReasonRef.current = 'dismiss'
       setTabletOverlayOpen(false)
     }
 
@@ -362,12 +490,15 @@ export function TenantShell({
     }
   }, [tabletOverlayOpen])
 
-  // Closing the overlay gives the focus back to the control that opened it.
+  // Closing the overlay restores focus to its opener only when dismissed
+  // directly (Escape, backdrop, toggle, link), not when opening search or a modal.
   useEffect(() => {
     if (tabletOverlayOpen) return
     const opener = overlayOpenerRef.current
+    const reason = overlayCloseReasonRef.current
     overlayOpenerRef.current = null
-    if (opener?.isConnected) opener.focus()
+    overlayCloseReasonRef.current = 'dismiss'
+    if (reason === 'dismiss' && opener?.isConnected) opener.focus()
   }, [tabletOverlayOpen])
 
   function handleOverlayKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -408,8 +539,8 @@ export function TenantShell({
   }
 
   function openDrawer() {
-    setOverflowOpen(false)
-    setDrawerOpen(true)
+    setPanelOpen('overflow', false)
+    setPanelOpen('drawer', true)
   }
 
   const hasSidebar = navSections.length > 0 && !isFocusMode
@@ -431,9 +562,16 @@ export function TenantShell({
         variant="shell"
         panelSide="up"
         className="size-[44px] p-0 xl:size-[36px]"
+        open={openPanels['rail-alert']}
+        onOpenChange={handlePanelOpenChange('rail-alert')}
+        onOpenChangeComplete={handlePanelSettled('rail-alert')}
       />
 
-      <Menu>
+      <Menu
+        open={openPanels.help}
+        onOpenChange={handlePanelOpenChange('help')}
+        onOpenChangeComplete={handlePanelSettled('help')}
+      >
         <MenuTrigger aria-label="Help" title="Help" className={railIconClass}>
           <HelpCircle aria-hidden="true" className="size-[18px]" />
         </MenuTrigger>
@@ -453,7 +591,11 @@ export function TenantShell({
         </MenuContent>
       </Menu>
 
-      <Menu>
+      <Menu
+        open={openPanels.account}
+        onOpenChange={handlePanelOpenChange('account')}
+        onOpenChangeComplete={handlePanelSettled('account')}
+      >
         <MenuTrigger aria-label="Account" title={userName} className={railIconClass}>
           {session?.user?.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -504,6 +646,9 @@ export function TenantShell({
       currentSlug={companySlug}
       variant="shell"
       className="md:min-h-[44px] xl:min-h-0"
+      open={openPanels['topbar-company']}
+      onOpenChange={handlePanelOpenChange('topbar-company')}
+      onOpenChangeComplete={handlePanelSettled('topbar-company')}
     />
   )
 
@@ -578,6 +723,10 @@ export function TenantShell({
         disableShortcut
         variant="shell"
         className="md:min-h-[44px]"
+        open={openPanels.search}
+        onOpenChange={(open) => setOpenPanels((prev) => (prev.search === open ? prev : { ...prev, search: open }))}
+        onPopupOpenChange={handleSearchPopupOpenChange}
+        onOpenChangeComplete={handlePanelSettled('search')}
       />
     </div>
   )
@@ -587,6 +736,7 @@ export function TenantShell({
       {/* The phone keeps the secondary actions in one overflow menu. */}
       <div className="flex items-center gap-[4px] md:hidden">
         <Button
+          ref={searchTriggerRef}
           data-variant="ghost"
           aria-label="Search"
           title="Search"
@@ -596,7 +746,11 @@ export function TenantShell({
           <Search aria-hidden="true" className="size-[18px]" />
         </Button>
 
-        <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
+        <Menu
+          open={openPanels.overflow}
+          onOpenChange={handlePanelOpenChange('overflow')}
+          onOpenChangeComplete={handlePanelSettled('overflow')}
+        >
           <MenuTrigger aria-label="More actions" title="More actions" className={railIconClass}>
             <MoreVertical aria-hidden="true" className="size-[18px]" />
           </MenuTrigger>
@@ -661,6 +815,9 @@ export function TenantShell({
           onThemeChange={handleThemeChange}
           variant="shell"
           className="size-[44px] p-0 xl:size-[36px]"
+          open={openPanels.theme}
+          onOpenChange={handlePanelOpenChange('theme')}
+          onOpenChangeComplete={handlePanelSettled('theme')}
         />
       </div>
     </>
@@ -674,6 +831,9 @@ export function TenantShell({
           currentSlug={companySlug}
           variant="shell"
           className="min-h-[44px]"
+          open={openPanels['drawer-company']}
+          onOpenChange={handlePanelOpenChange('drawer-company')}
+          onOpenChangeComplete={handlePanelSettled('drawer-company')}
         />
         <DrawerClose
           aria-label="Close navigation"
@@ -695,7 +855,7 @@ export function TenantShell({
               <li key={tab.key}>
                 <Link
                   href={`${basePath}${tab.href}`}
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={() => setPanelOpen('drawer', false)}
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)]',
@@ -717,7 +877,7 @@ export function TenantShell({
             <SidebarSections
               sections={navSections}
               isActive={isSidebarHrefActive}
-              onLinkClick={() => setDrawerOpen(false)}
+              onLinkClick={() => setPanelOpen('drawer', false)}
             />
           </div>
         ) : null}
@@ -733,6 +893,9 @@ export function TenantShell({
             variant="shell"
             panelSide="up"
             panelClassName="w-[280px]"
+            open={openPanels['drawer-alert']}
+            onOpenChange={handlePanelOpenChange('drawer-alert')}
+            onOpenChangeComplete={handlePanelSettled('drawer-alert')}
           />
           <span className="text-pp-sm text-pp-fg-soft">AI Alerts</span>
         </div>
@@ -759,7 +922,7 @@ export function TenantShell({
         </p>
         <Link
           href={`${basePath}/settings`}
-          onClick={() => setDrawerOpen(false)}
+          onClick={() => setPanelOpen('drawer', false)}
           className="flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <Settings aria-hidden="true" className="size-[16px] shrink-0" />
@@ -767,7 +930,7 @@ export function TenantShell({
         </Link>
         <Link
           href={`${basePath}/activity-log`}
-          onClick={() => setDrawerOpen(false)}
+          onClick={() => setPanelOpen('drawer', false)}
           className="flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <User aria-hidden="true" className="size-[16px] shrink-0" />
@@ -809,9 +972,9 @@ export function TenantShell({
   return (
     <>
       <Drawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        onOpenChangeComplete={handleDrawerSettled}
+        open={openPanels.drawer}
+        onOpenChange={handlePanelOpenChange('drawer')}
+        onOpenChangeComplete={handlePanelSettled('drawer')}
         side="start"
       >
         <DrawerBackdrop className="bg-black/40" />
