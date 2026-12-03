@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useCallback, useEffect, useInsertionEffect, useRef } from 'react'
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from 'react'
 import {
   Dialog as SdkDialog,
   DialogBackdrop as SdkDialogBackdrop,
@@ -73,6 +73,16 @@ function useDialogLifecycle(
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpenRef = useRef(false)
 
+  const [prevOpen, setPrevOpen] = useState(isOpen)
+  const [preserveInitialFocus, setPreserveInitialFocus] = useState(false)
+
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen)
+    if (!isOpen) {
+      setPreserveInitialFocus(false)
+    }
+  }
+
   // Capture the active opener before React's commit phase runs child autoFocus.
   useInsertionEffect(() => {
     if (isOpen && !wasOpenRef.current) {
@@ -89,6 +99,19 @@ function useDialogLifecycle(
     }
     wasOpenRef.current = isOpen
   }, [isOpen])
+
+  // Preserve React commit-phase autoFocus without letting ui-sdk select() typed text.
+  const setContentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      contentRef.current = el
+      if (!el || !isOpen || initialFocusRef) return
+      const active = el.ownerDocument.activeElement
+      if (active instanceof HTMLElement && active !== el && el.contains(active)) {
+        setPreserveInitialFocus(true)
+      }
+    },
+    [isOpen, initialFocusRef],
+  )
 
   useEffect(() => {
     if (!isOpen) {
@@ -138,8 +161,8 @@ function useDialogLifecycle(
   }, [])
 
   return {
-    contentRef,
-    resolveInitialFocus,
+    setContentRef,
+    initialFocus: preserveInitialFocus ? ('none' as const) : resolveInitialFocus,
     resolveFinalFocus,
   }
 }
@@ -180,7 +203,7 @@ function DialogBase({
   initialFocusRef,
   preventClose = false,
 }: InternalDialogProps) {
-  const { contentRef, resolveInitialFocus, resolveFinalFocus } = useDialogLifecycle(
+  const { setContentRef, initialFocus, resolveFinalFocus } = useDialogLifecycle(
     isOpen,
     initialFocusRef,
   )
@@ -214,8 +237,8 @@ function DialogBase({
     >
       <SdkDialogBackdrop className="fixed inset-0 z-50 bg-black/50 transition-opacity" />
       <SdkDialogContent
-        ref={contentRef}
-        initialFocus={resolveInitialFocus}
+        ref={setContentRef}
+        initialFocus={initialFocus}
         finalFocus={resolveFinalFocus}
         className={cn(
           'fixed inset-0 z-50 m-auto h-fit bg-white dark:bg-gray-800 rounded shadow-xl border-0 p-0 gap-0',

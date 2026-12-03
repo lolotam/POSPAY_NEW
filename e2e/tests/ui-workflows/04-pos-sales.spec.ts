@@ -12,6 +12,7 @@ import {
   clickButton,
   clickButtonAndWait,
   expectToastSuccess,
+  dismissAllToasts,
   waitForModal,
   waitForModalClose,
   posSearchItem,
@@ -368,19 +369,7 @@ test.describe('UI — POS Sales via Browser', () => {
         }
 
         // Dismiss any error toasts
-        const errorToasts = page.getByRole('region', { name: 'Notifications' }).locator('[data-slot="toast"]')
-        const toastCount = await errorToasts.count()
-        for (let i = toastCount - 1; i >= 0; i--) {
-          try {
-            const t = errorToasts.nth(i)
-            if (await t.isVisible()) {
-              const closeBtn = t.getByRole('button', { name: 'Dismiss notification' })
-              if (await closeBtn.isVisible({ timeout: 200 }).catch(() => false)) {
-                await closeBtn.click().catch(() => {})
-              }
-            }
-          } catch { /* ignore */ }
-        }
+        await dismissAllToasts(page, 'error')
 
         // ── Step 3: Search for item in POS grid ──
         const item = company!.items[0]

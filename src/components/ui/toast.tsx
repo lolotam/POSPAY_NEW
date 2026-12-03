@@ -51,6 +51,22 @@ export const useToastStore = create<ToastStore>((set) => ({
   },
 }))
 
+const announcedToastSignatures = new Map<string, string>()
+
+function toastSignature(t: Pick<Toast, 'type' | 'message'>) {
+  return `${t.type}\0${t.message}`
+}
+
+// Clear module-level announcement tracking whenever a record leaves the store.
+useToastStore.subscribe((state) => {
+  const activeIds = new Set(state.toasts.map((t) => t.id))
+  for (const id of announcedToastSignatures.keys()) {
+    if (!activeIds.has(id)) {
+      announcedToastSignatures.delete(id)
+    }
+  }
+})
+
 // Helper functions for easy access
 export const toast = {
   success: (message: string, duration?: number) => useToastStore.getState().addToast('success', message, duration),
@@ -89,12 +105,14 @@ function reconcileToasts(
   sdkToaster: Toaster<React.ReactNode>,
   storeToasts: Toast[],
   suppressStoreRemoval: Set<string>,
+  suppressedAnnouncementIds: Set<string>,
 ) {
   const storeIds = new Set(storeToasts.map((t) => t.id))
   const sdkMap = new Map(sdkToaster.toasts().map((t) => [t.id, t]))
 
   for (const sdkToast of sdkToaster.toasts()) {
     if (!storeIds.has(sdkToast.id)) {
+      suppressedAnnouncementIds.delete(sdkToast.id)
       suppressStoreRemoval.add(sdkToast.id)
       try {
         sdkToaster.dismiss(sdkToast.id)
@@ -105,8 +123,16 @@ function reconcileToasts(
   }
 
   for (const t of storeToasts) {
+    const signature = toastSignature(t)
     const existing = sdkMap.get(t.id)
     if (!existing) {
+      if (announcedToastSignatures.get(t.id) === signature) {
+        // Already announced by an earlier mount; render visibly without re-announcing.
+        suppressedAnnouncementIds.add(t.id)
+      } else {
+        suppressedAnnouncementIds.delete(t.id)
+        announcedToastSignatures.set(t.id, signature)
+      }
       sdkToaster[t.type](t.message, {
         id: t.id,
         duration: Infinity,
@@ -119,6 +145,8 @@ function reconcileToasts(
         },
       })
     } else if (existing.title !== t.message || existing.type !== t.type) {
+      suppressedAnnouncementIds.delete(t.id)
+      announcedToastSignatures.set(t.id, signature)
       sdkToaster.update(t.id, {
         title: t.message,
         type: t.type,
@@ -143,10 +171,10 @@ function ToastExpiryTimer({
   onExpire: (id: string) => void
 }) {
   useEffect(() => {
-    if (!duration || duration <= 0) return
+    if (duration === undefined || duration === 0 || !Number.isFinite(duration)) return
     const timer = setTimeout(() => {
       onExpire(id)
-    }, duration)
+    }, Math.max(0, duration))
     return () => clearTimeout(timer)
   }, [id, duration, onExpire])
 
@@ -157,12 +185,13 @@ export function ToastContainer() {
   const toasts = useToastStore((state) => state.toasts)
   const removeToast = useToastStore((state) => state.removeToast)
   const [sdkToaster] = useState(() => createToaster<React.ReactNode>())
+  const [suppressedAnnouncementIds] = useState(() => new Set<string>())
   const align = usePanelAlign('legacy', 'right', 'end')
   const suppressStoreRemovalRef = useRef(new Set<string>())
 
   useLayoutEffect(() => {
-    reconcileToasts(sdkToaster, toasts, suppressStoreRemovalRef.current)
-  }, [sdkToaster, toasts])
+    reconcileToasts(sdkToaster, toasts, suppressStoreRemovalRef.current, suppressedAnnouncementIds)
+  }, [sdkToaster, toasts, suppressedAnnouncementIds])
 
   const durationById = new Map(toasts.map((t) => [t.id, t.duration]))
 
@@ -189,7 +218,11 @@ export function ToastContainer() {
           >
             <ToastExpiryTimer id={item.id} duration={duration} onExpire={removeToast} />
             <Icon size={16} className={cn('shrink-0', iconColorMap[toastType])} aria-hidden="true" />
-            <SdkToastTitle render={<p />} className="m-0 flex-1 text-xs font-medium" />
+            <SdkToastTitle
+              render={<p />}
+              aria-hidden={suppressedAnnouncementIds.has(item.id) ? 'true' : undefined}
+              className="m-0 flex-1 text-xs font-medium"
+            />
             <SdkToastClose
               aria-label="Dismiss notification"
               onMouseDown={(e) => e.preventDefault()}

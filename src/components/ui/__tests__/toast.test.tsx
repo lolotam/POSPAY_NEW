@@ -302,6 +302,75 @@ describe('Toast announcements and close button accessibility (regression)', () =
       })
     }
   })
+
+  it('does not re-announce an existing record on ToastContainer remount, while announcing a new toast once', async () => {
+    jest.useFakeTimers()
+    const { unmount } = render(<ToastContainer />)
+
+    act(() => {
+      toast.info('Persisted notification', 0)
+    })
+
+    const assertiveAnnouncer = document.querySelector('[data-ui-sdk-announcer="assertive"]') as HTMLElement
+    const writes: string[] = []
+    const collectAddedText = (records: MutationRecord[]) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          if (node.textContent) {
+            writes.push(node.textContent)
+          }
+        }
+      }
+    }
+    const observer = new MutationObserver(collectAddedText)
+    observer.observe(assertiveAnnouncer, { childList: true, characterData: true, subtree: true })
+
+    await act(async () => {
+      jest.advanceTimersByTime(250)
+    })
+    collectAddedText(observer.takeRecords())
+    expect(writes).toEqual(['Persisted notification'])
+
+    // Remount with the same store record still active: visible, but not re-announced.
+    unmount()
+    render(<ToastContainer />)
+    const remountedRegion = screen.getByRole('region', { name: 'Notifications' })
+    expect(within(remountedRegion).getByText('Persisted notification')).toBeInTheDocument()
+
+    await act(async () => {
+      jest.advanceTimersByTime(500)
+    })
+    collectAddedText(observer.takeRecords())
+    expect(writes).toEqual(['Persisted notification'])
+
+    // A new toast added after remount is announced once.
+    act(() => {
+      toast.success('After remount', 0)
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(250)
+    })
+    collectAddedText(observer.takeRecords())
+    expect(writes).toEqual(['Persisted notification', 'After remount'])
+
+    // Removing a record from the store clears its module-level entry so a reused id is announced again.
+    const persistedId = useToastStore.getState().toasts.find((t) => t.message === 'Persisted notification')?.id
+    expect(persistedId).toBeDefined()
+    act(() => {
+      useToastStore.getState().removeToast(persistedId!)
+    })
+    act(() => {
+      useToastStore.setState((state) => ({
+        toasts: [...state.toasts, { id: persistedId!, type: 'info', message: 'Persisted notification', duration: 0 }],
+      }))
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(250)
+    })
+    collectAddedText(observer.takeRecords())
+    observer.disconnect()
+    expect(writes).toEqual(['Persisted notification', 'After remount', 'Persisted notification'])
+  })
 })
 
 describe('Toast timers and dismissal', () => {
@@ -381,6 +450,31 @@ describe('Toast timers and dismissal', () => {
     await user.keyboard('{Escape}')
     expect(within(region).queryByText('Another persistent')).not.toBeInTheDocument()
     expect(useToastStore.getState().toasts).toHaveLength(0)
+  })
+
+  it('expires negative-duration toasts immediately while keeping duration 0 persistent', () => {
+    jest.useFakeTimers()
+    render(<ToastContainer />)
+
+    act(() => {
+      toast.info('Negative duration', -100)
+      toast.info('Zero duration', 0)
+    })
+
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    expect(within(region).getByText('Negative duration')).toBeInTheDocument()
+    expect(within(region).getByText('Zero duration')).toBeInTheDocument()
+
+    act(() => {
+      jest.advanceTimersByTime(1)
+    })
+    expect(within(region).queryByText('Negative duration')).not.toBeInTheDocument()
+    expect(within(region).getByText('Zero duration')).toBeInTheDocument()
+
+    act(() => {
+      jest.advanceTimersByTime(60_000)
+    })
+    expect(within(region).getByText('Zero duration')).toBeInTheDocument()
   })
 })
 

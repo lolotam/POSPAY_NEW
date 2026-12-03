@@ -35,10 +35,14 @@ function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
 
   const [prevOpen, setPrevOpen] = useState(isOpen)
   const [isExiting, setIsExiting] = useState(false)
+  const [preserveInitialFocus, setPreserveInitialFocus] = useState(false)
 
   if (isOpen !== prevOpen) {
     setPrevOpen(isOpen)
     setIsExiting(!isOpen)
+    if (!isOpen) {
+      setPreserveInitialFocus(false)
+    }
   }
 
   // Capture the active opener before React's layout effects run child autoFocus.
@@ -57,6 +61,27 @@ function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
     }
     wasOpenForOpenerRef.current = isOpen
   }, [isOpen])
+
+  // If React commit-phase autoFocus already focused a child field, tell ui-sdk
+  // initialFocus='none' before its microtask runs so it keeps the user's caret
+  // and selection untouched instead of calling select() on typed text.
+  const setContentRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      contentRef.current = el
+      if (!el || !isOpen) return
+      const active = el.ownerDocument.activeElement
+      if (
+        active instanceof HTMLElement &&
+        active !== el &&
+        active !== closeButtonRef.current &&
+        el.contains(active)
+      ) {
+        autoFocusTargetRef.current = active
+        setPreserveInitialFocus(true)
+      }
+    },
+    [isOpen],
+  )
 
   useEffect(() => {
     if (!isOpen && !isExiting) {
@@ -116,10 +141,10 @@ function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
   }, [])
 
   return {
-    contentRef,
+    setContentRef,
     closeButtonRef,
     isExiting,
-    resolveInitialFocus,
+    initialFocus: preserveInitialFocus ? ('none' as const) : resolveInitialFocus,
     resolveFinalFocus,
   }
 }
@@ -176,10 +201,10 @@ export function Modal({
   disableAnimation = false,
 }: ModalProps) {
   const {
-    contentRef,
+    setContentRef,
     closeButtonRef,
     isExiting,
-    resolveInitialFocus,
+    initialFocus,
     resolveFinalFocus,
   } = useOverlayLifecycle(isOpen, disableAnimation ? 0 : 200)
 
@@ -210,9 +235,9 @@ export function Modal({
         )}
       />
       <SdkDialogContent
-        ref={contentRef}
+        ref={setContentRef}
         keepMounted={isExiting}
-        initialFocus={resolveInitialFocus}
+        initialFocus={initialFocus}
         finalFocus={resolveFinalFocus}
         onClick={(e) => e.stopPropagation()}
         className={cn(
@@ -335,10 +360,10 @@ export function Drawer({
   className,
 }: DrawerProps) {
   const {
-    contentRef,
+    setContentRef,
     closeButtonRef,
     isExiting,
-    resolveInitialFocus,
+    initialFocus,
     resolveFinalFocus,
   } = useOverlayLifecycle(isOpen, 200)
 
@@ -360,9 +385,9 @@ export function Drawer({
     >
       <SdkDrawerBackdrop className="bg-black/50" />
       <SdkDrawerContent
-        ref={contentRef}
+        ref={setContentRef}
         keepMounted={isExiting}
-        initialFocus={resolveInitialFocus}
+        initialFocus={initialFocus}
         finalFocus={resolveFinalFocus}
         className={cn(
           'w-full h-full max-h-none bg-white dark:bg-gray-800 shadow-xl border-0 p-0 gap-0 flex flex-col',

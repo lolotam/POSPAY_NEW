@@ -416,46 +416,39 @@ export async function clickLink(page: Page, name: string): Promise<void> {
 // Toast / Notification Helpers
 // ──────────────────────────────────────────
 
-function getToastItems(page: Page) {
-  return page.getByRole('region', { name: 'Notifications' }).locator('[data-slot="toast"]')
+type ToastType = 'success' | 'error' | 'warning' | 'info'
+
+function getToastItems(page: Page, type?: ToastType) {
+  const selector = type ? `[data-slot="toast"][data-type="${type}"]` : '[data-slot="toast"]'
+  return page.getByRole('region', { name: 'Notifications' }).locator(selector)
 }
 
 export async function waitForToast(page: Page, textPattern?: string | RegExp): Promise<void> {
   // App uses ui-sdk ToastRegion ("Notifications") backed by the Zustand toast store
   const toasts = getToastItems(page)
-  const toast = textPattern ? toasts.filter({ hasText: textPattern }) : toasts
 
-  await toast.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {
-    // Toast might have auto-dismissed already — not a hard failure
+  if (textPattern !== undefined) {
+    await expect(toasts.filter({ hasText: textPattern }).first()).toBeVisible({ timeout: 10_000 })
+    return
+  }
+
+  await toasts.first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {
+    // Optional wait without expected text; cleanup stays separate in dismissAllToasts
   })
 }
 
-export async function expectToastSuccess(page: Page): Promise<void> {
-  await waitForToast(page)
-  // Dismiss any visible toast items by clicking their named close button
-  const toasts = getToastItems(page)
-  const count = await toasts.count()
-  for (let i = count - 1; i >= 0; i--) {
-    try {
-      const t = toasts.nth(i)
-      if (await t.isVisible()) {
-        const closeBtn = t.getByRole('button', { name: 'Dismiss notification' })
-        if (await closeBtn.isVisible({ timeout: 300 }).catch(() => false)) {
-          await closeBtn.click().catch(() => {})
-        }
-      }
-    } catch { /* toast may have auto-dismissed */ }
-  }
-  // Brief wait for toast removal animation
-  await page.waitForTimeout(500)
+export async function expectToastSuccess(page: Page, text?: string | RegExp): Promise<void> {
+  const successToasts = getToastItems(page, 'success')
+  const target = text !== undefined ? successToasts.filter({ hasText: text }) : successToasts
+  await expect(target.first()).toBeVisible({ timeout: 10_000 })
 }
 
 /**
- * Dismiss all currently visible toasts.
+ * Best-effort dismissal for currently visible toasts (optionally filtered by type).
  * Call before interacting with buttons that might be occluded.
  */
-export async function dismissAllToasts(page: Page): Promise<void> {
-  const toasts = getToastItems(page)
+export async function dismissAllToasts(page: Page, type?: ToastType): Promise<void> {
+  const toasts = getToastItems(page, type)
   const count = await toasts.count()
   for (let i = count - 1; i >= 0; i--) {
     try {

@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { flushSync } from 'react-dom'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -69,12 +70,6 @@ function StatefulChild({
       {autoFocusInput && <input aria-label={`${label} input`} autoFocus />}
     </div>
   )
-}
-
-async function flushAfterPaint() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40))
-  })
 }
 
 beforeEach(() => {
@@ -412,22 +407,26 @@ describe('Modal on ui-sdk Dialog', () => {
     }
 
     render(<AutoFocusModal />)
-    await user.click(screen.getByRole('button', { name: 'Open' }))
-
-    const input = screen.getByRole('textbox', { name: 'Folder name' })
+    let input!: HTMLInputElement
     await act(async () => {
-      await Promise.resolve()
+      flushSync(() => {
+        screen.getByRole('button', { name: 'Open' }).click()
+      })
+      input = screen.getByRole('textbox', { name: 'Folder name' }) as HTMLInputElement
+      expect(input).toHaveFocus()
+      // Type first characters before the SDK's queued initialFocus step runs.
+      fireEvent.change(input, { target: { value: 'Invoices' } })
+      input.setSelectionRange(8, 8)
     })
-    expect(input).toHaveFocus()
 
-    await user.type(input, 'Invoices')
     await act(async () => {
       jest.advanceTimersByTime(500)
     })
     expect(input).toHaveFocus()
-    await user.type(input, ' 2026')
 
-    expect(input).toHaveValue('Invoices 2026')
+    await user.keyboard('2026')
+
+    expect(input).toHaveValue('Invoices2026')
     expect(input).toHaveFocus()
   })
 
@@ -574,11 +573,12 @@ describe('Modal on ui-sdk Dialog', () => {
       </>,
     )
 
-    await flushAfterPaint()
-    expect(document.documentElement.style.overflow).toBe('hidden')
-    expect(document.body.style.overflow).toBe('')
     const bgRoot = screen.getByTestId('page-bg').parentElement as HTMLElement
-    expect(bgRoot.inert).toBe(true)
+    await waitFor(() => {
+      expect(document.documentElement.style.overflow).toBe('hidden')
+      expect(document.body.style.overflow).toBe('')
+      expect(bgRoot.inert).toBe(true)
+    })
 
     // Closing the second modal preserves the lock held by the first.
     rerender(
@@ -592,9 +592,12 @@ describe('Modal on ui-sdk Dialog', () => {
         </Modal>
       </>,
     )
-    await flushAfterPaint()
-    expect(document.documentElement.style.overflow).toBe('hidden')
-    expect(document.body.style.overflow).toBe('')
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Second' })).not.toBeInTheDocument()
+      expect(document.documentElement.style.overflow).toBe('hidden')
+      expect(document.body.style.overflow).toBe('')
+      expect(bgRoot.inert).toBe(true)
+    })
 
     // Closing the last modal restores the prior overflow style and lifts inert.
     rerender(
@@ -608,9 +611,11 @@ describe('Modal on ui-sdk Dialog', () => {
         </Modal>
       </>,
     )
-    await flushAfterPaint()
-    expect(document.documentElement.style.overflow).toBe('auto')
-    expect(bgRoot.inert).toBe(false)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'First' })).not.toBeInTheDocument()
+      expect(document.documentElement.style.overflow).toBe('auto')
+      expect(bgRoot.inert).toBe(false)
+    })
   })
 
   it('keeps children for 200ms on close, supports quick reopen, and unmounts via 0ms timeout with disableAnimation', async () => {
@@ -852,9 +857,10 @@ describe('Drawer on ui-sdk Drawer', () => {
     const cancelOrderBtn = await screen.findByRole('button', { name: 'Cancel Order' })
     await user.click(cancelOrderBtn)
     const reasonInput = await screen.findByRole('textbox', { name: 'Reason' })
-    await waitFor(() => expect(reasonInput).toHaveFocus())
-    await flushAfterPaint()
-    expect(document.documentElement.style.overflow).toBe('hidden')
+    await waitFor(() => {
+      expect(reasonInput).toHaveFocus()
+      expect(document.documentElement.style.overflow).toBe('hidden')
+    })
 
     // First Escape closes only the cancellation Modal and returns focus to Cancel Order in Drawer.
     await user.keyboard('{Escape}')
@@ -872,8 +878,7 @@ describe('Drawer on ui-sdk Drawer', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Order #100' })).not.toBeInTheDocument()
       expect(opener).toHaveFocus()
+      expect(document.documentElement.style.overflow).toBe('')
     })
-    await flushAfterPaint()
-    expect(document.documentElement.style.overflow).toBe('')
   })
 })
