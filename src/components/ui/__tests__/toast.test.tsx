@@ -525,23 +525,26 @@ describe('Toast timers and dismissal', () => {
     expect(useToastStore.getState().toasts).toHaveLength(0)
   })
 
-  it('expires negative-duration toasts immediately while keeping duration 0 persistent', () => {
+  it('expires negative and non-finite durations immediately while keeping duration 0 persistent', () => {
     jest.useFakeTimers()
     render(<ToastContainer />)
 
     act(() => {
       toast.info('Negative duration', -100)
+      toast.info('Infinite duration', Infinity)
       toast.info('Zero duration', 0)
     })
 
     const region = screen.getByRole('region', { name: 'Notifications' })
     expect(within(region).getByText('Negative duration')).toBeInTheDocument()
+    expect(within(region).getByText('Infinite duration')).toBeInTheDocument()
     expect(within(region).getByText('Zero duration')).toBeInTheDocument()
 
     act(() => {
       jest.advanceTimersByTime(1)
     })
     expect(within(region).queryByText('Negative duration')).not.toBeInTheDocument()
+    expect(within(region).queryByText('Infinite duration')).not.toBeInTheDocument()
     expect(within(region).getByText('Zero duration')).toBeInTheDocument()
 
     act(() => {

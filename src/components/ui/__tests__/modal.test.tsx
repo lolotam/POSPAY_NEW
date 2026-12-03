@@ -646,6 +646,7 @@ describe('Modal on ui-sdk Dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Open' }))
     await user.click(screen.getByRole('button', { name: 'Increment exit' }))
     expect(screen.getByTestId('exit-count')).toHaveTextContent('1')
+    await user.type(screen.getByRole('textbox', { name: 'exit input' }), 'typed')
 
     // Close and advance 199ms: child must remain mounted with state intact.
     await user.click(screen.getByRole('button', { name: 'Close dialog' }))
@@ -662,7 +663,11 @@ describe('Modal on ui-sdk Dialog', () => {
     })
     expect(onUnmount).not.toHaveBeenCalled()
     expect(screen.getByTestId('exit-count')).toHaveTextContent('1')
-    expect(screen.getByRole('textbox', { name: 'exit input' })).toHaveFocus()
+    const retained = screen.getByRole('textbox', { name: 'exit input' }) as HTMLInputElement
+    expect(retained).toHaveFocus()
+    // The retained text must not be selected, or the next keystroke would replace it.
+    expect(retained.value).toBe('typed')
+    expect(retained.selectionStart).toBe(retained.selectionEnd)
 
     // Close and wait full 200ms: child unmounts.
     await user.click(screen.getByRole('button', { name: 'Close dialog' }))

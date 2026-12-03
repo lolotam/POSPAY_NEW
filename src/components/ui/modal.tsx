@@ -40,9 +40,10 @@ function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
   if (isOpen !== prevOpen) {
     setPrevOpen(isOpen)
     setIsExiting(!isOpen)
-    if (!isOpen) {
-      setPreserveInitialFocus(false)
-    }
+    // A quick reopen during the exit keeps the children and the field that had
+    // focus. ui-sdk would select a filled input it focuses, so it is told to
+    // leave focus alone and the effect below focuses that field without selecting.
+    setPreserveInitialFocus(isOpen && isExiting)
   }
 
   // Capture the active opener before React's layout effects run child autoFocus.
@@ -82,6 +83,19 @@ function useOverlayLifecycle(isOpen: boolean, exitDelayMs: number) {
     },
     [isOpen],
   )
+
+  useEffect(() => {
+    if (!isOpen || !preserveInitialFocus) return
+    const content = contentRef.current
+    if (!content) return
+    const active = content.ownerDocument.activeElement
+    if (active instanceof HTMLElement && active !== content && content.contains(active)) return
+    const kept = autoFocusTargetRef.current
+    // Same order as resolveInitialFocus: the kept field, else the X, else the dialog.
+    const target =
+      kept && kept.isConnected && content.contains(kept) ? kept : (closeButtonRef.current ?? content)
+    target.focus({ preventScroll: true })
+  }, [isOpen, preserveInitialFocus])
 
   useEffect(() => {
     if (!isOpen && !isExiting) {

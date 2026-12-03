@@ -159,10 +159,13 @@ function ToastExpiryTimer({
   onExpire: (id: string) => void
 }) {
   useEffect(() => {
-    if (duration === undefined || duration === 0 || !Number.isFinite(duration)) return
+    if (duration === undefined || duration === 0) return
+    // Legacy passed the duration straight to setTimeout, which runs a
+    // non-finite delay (Infinity, NaN) at once; only `0` persists.
+    const delay = Number.isFinite(duration) ? Math.max(0, duration) : 0
     const timer = setTimeout(() => {
       onExpire(id)
-    }, Math.max(0, duration))
+    }, delay)
     return () => clearTimeout(timer)
   }, [id, duration, onExpire])
 

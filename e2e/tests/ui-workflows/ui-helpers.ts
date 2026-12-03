@@ -441,6 +441,10 @@ export async function expectToastSuccess(page: Page, text?: string | RegExp): Pr
   const successToasts = getToastItems(page, 'success')
   const target = text !== undefined ? successToasts.filter({ hasText: text }) : successToasts
   await expect(target.first()).toBeVisible({ timeout: 10_000 })
+  // Clear every visible toast, as the old helper did, so a later check must be
+  // met by a new toast and cannot reuse this action's one.
+  await dismissAllToasts(page)
+  await expect(successToasts).toHaveCount(0, { timeout: 5_000 })
 }
 
 /**
