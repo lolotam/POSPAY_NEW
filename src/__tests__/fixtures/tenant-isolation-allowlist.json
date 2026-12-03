@@ -140,6 +140,7 @@
     "src/app/c/[slug]/setup/page.tsx": "unreviewed",
     "src/app/sys-control/(protected)/page.tsx": "unreviewed",
     "src/lib/admin/audit.ts": "unreviewed",
+    "src/lib/admin/companies.ts": "sys-control",
     "src/lib/admin/rate-limit.ts": "unreviewed",
     "src/lib/admin/session.ts": "unreviewed",
     "src/lib/auth/account-auth.ts": "unreviewed",

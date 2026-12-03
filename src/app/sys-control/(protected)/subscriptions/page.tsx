@@ -3,9 +3,16 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
   Loader2, Building2, CheckCircle, Clock, AlertCircle, XCircle,
-  Database, HardDrive, Settings, Save, X, Lock, Unlock, CalendarClock,
+  Database, HardDrive, Settings, Save, Lock, Unlock, CalendarClock, CalendarDays, List,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
+import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
+import { Modal } from '@/components/ui/modal'
+import { cn } from '@/lib/utils'
 
 interface Subscription {
   id: string
@@ -67,25 +74,46 @@ function gbToBytes(gb: string): number | null {
   return Math.round(parseFloat(gb) * 1024 * 1024 * 1024)
 }
 
+const SUBSCRIPTION_FILTER_TABS: PageTabItem[] = [
+  { value: 'all', label: 'All', icon: List },
+  { value: 'trial', label: 'Free', icon: Clock },
+  { value: 'active', label: 'Active', icon: CheckCircle },
+  { value: 'past_due', label: 'Past Due', icon: AlertCircle },
+  { value: 'locked', label: 'Locked', icon: Lock },
+  { value: 'cancelled', label: 'Cancelled', icon: XCircle },
+]
+
+const PERIOD_MODE_TABS: PageTabItem[] = [
+  { value: 'adjust', label: 'Add/Remove Months', icon: CalendarClock },
+  { value: 'exact', label: 'Set Exact Date', icon: CalendarDays },
+]
+
+const tableHeadClass =
+  'bg-pp-surface-2 px-4 py-2 text-start text-pp-xs font-semibold uppercase text-pp-fg-muted'
+const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
+const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
+
 function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: number | null; className?: string }) {
-  if (!limit) return <span className="text-xs text-gray-400">No limit</span>
+  if (!limit) return <span className="text-pp-xs text-pp-fg-muted">No limit</span>
   const percent = Math.min((used / limit) * 100, 100)
   const isWarning = percent >= 80
   const isCritical = percent >= 95
 
   return (
-    <div className={`flex items-center gap-2 ${className}`}>
-      <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden min-w-[60px]">
+    <div className={cn('flex items-center gap-2', className)}>
+      <div className="flex-1 h-2 bg-pp-surface-3 rounded-full overflow-hidden min-w-[60px]">
         <div
-          className={`h-full rounded-full ${
-            isCritical ? 'bg-red-500' : isWarning ? 'bg-yellow-500' : 'bg-blue-500'
-          }`}
+          className={cn(
+            'h-full rounded-full',
+            isCritical ? 'bg-pp-danger' : isWarning ? 'bg-pp-warning' : 'bg-pp-info'
+          )}
           style={{ width: `${percent}%` }}
         />
       </div>
-      <span className={`text-xs font-medium whitespace-nowrap ${
-        isCritical ? 'text-red-600' : isWarning ? 'text-yellow-600' : 'text-gray-500 dark:text-gray-400'
-      }`}>
+      <span className={cn(
+        'whitespace-nowrap text-pp-xs font-medium',
+        isCritical ? 'text-pp-danger' : isWarning ? 'text-pp-warning' : 'text-pp-fg-muted'
+      )}>
         {percent.toFixed(0)}%
       </span>
     </div>
@@ -254,38 +282,38 @@ export default function SubscriptionsPage() {
     switch (status) {
       case 'active':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-green-100 text-green-700 rounded-full">
-            <CheckCircle className="w-3 h-3" />
+          <Badge tone="success">
+            <CheckCircle className="size-[12px]" aria-hidden="true" />
             Active
-          </span>
+          </Badge>
         )
       case 'trial':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-green-100 text-green-700 rounded-full">
-            <Clock className="w-3 h-3" />
+          <Badge tone="success">
+            <Clock className="size-[12px]" aria-hidden="true" />
             Free
-          </span>
+          </Badge>
         )
       case 'past_due':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-yellow-100 text-yellow-700 rounded-full">
-            <AlertCircle className="w-3 h-3" />
+          <Badge tone="warning">
+            <AlertCircle className="size-[12px]" aria-hidden="true" />
             Past Due
-          </span>
+          </Badge>
         )
       case 'cancelled':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-red-100 text-red-700 rounded-full">
-            <XCircle className="w-3 h-3" />
+          <Badge tone="danger">
+            <XCircle className="size-[12px]" aria-hidden="true" />
             Cancelled
-          </span>
+          </Badge>
         )
       case 'locked':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-red-100 text-red-700 rounded-full">
-            <Lock className="w-3 h-3" />
+          <Badge tone="danger">
+            <Lock className="size-[12px]" aria-hidden="true" />
             Locked
-          </span>
+          </Badge>
         )
       default:
         return null
@@ -294,71 +322,47 @@ export default function SubscriptionsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Subscriptions</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Manage company subscriptions and storage overrides</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-pp-2xl font-semibold text-pp-fg">Subscriptions</h1>
+          <p className="mt-1 text-pp-md text-pp-fg-muted">Manage company subscriptions and storage overrides</p>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="flex gap-2">
-        {(['all', 'trial', 'active', 'past_due', 'locked', 'cancelled'] as const).map((status) => (
-          <button
-            key={status}
-            onClick={() => setFilter(status)}
-            className={`px-4 py-2 rounded text-sm font-medium transition-colors ${
-              filter === status
-                ? 'bg-gray-900 text-white'
-                : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700'
-            }`}
-          >
-            {status === 'past_due' ? 'Past Due' : status === 'locked' ? 'Locked' : status === 'trial' ? 'Free' : status.charAt(0).toUpperCase() + status.slice(1)}
-          </button>
-        ))}
-      </div>
+      <PageTabs
+        tabs={SUBSCRIPTION_FILTER_TABS}
+        ariaLabel="Subscription status filter"
+        className="flex-wrap"
+        value={filter}
+        onValueChange={(value) => setFilter(value as 'all' | 'trial' | 'active' | 'past_due' | 'cancelled' | 'locked')}
+      />
 
       {/* Subscriptions Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 overflow-x-auto">
+      <Card className="overflow-x-auto p-0">
         {loading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+            <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
           </div>
         ) : subscriptions.length === 0 ? (
-          <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+          <div className="py-12 text-center text-pp-md text-pp-fg-muted">
             No subscriptions found
           </div>
         ) : (
           <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
+            <thead>
               <tr>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Company
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Owner
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Plan
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  DB Storage
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  File Storage
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Status
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Expires
-                </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                  Actions
-                </th>
+                <th className={tableHeadClass}>Company</th>
+                <th className={tableHeadClass}>Owner</th>
+                <th className={tableHeadClass}>Plan</th>
+                <th className={tableHeadClass}>DB Storage</th>
+                <th className={tableHeadClass}>File Storage</th>
+                <th className={tableHeadClass}>Status</th>
+                <th className={tableHeadClass}>Expires</th>
+                <th className={cn(tableHeadClass, 'text-end')}>Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {subscriptions.map((sub) => {
                 const dbLimit = sub.overrideDatabaseBytes || sub.tier?.maxDatabaseBytes || null
                 const fileLimit = sub.overrideFileStorageBytes || sub.tier?.maxFileStorageBytes || null
@@ -369,68 +373,78 @@ export default function SubscriptionsPage() {
                 const isNearLimit = dbPercent >= 80 || filePercent >= 80
 
                 return (
-                  <tr key={sub.id} className={`hover:bg-gray-50 dark:hover:bg-gray-700 ${isNearLimit ? 'bg-amber-50/50 dark:bg-amber-900/20' : ''}`}>
-                    <td className="px-6 py-4">
+                  <tr
+                    key={sub.id}
+                    className={cn(
+                      'transition-colors hover:bg-pp-surface-2',
+                      isNearLimit ? 'bg-pp-warning-soft/50' : ''
+                    )}
+                  >
+                    <td className={tableCellClass}>
                       <div className="flex items-center gap-3">
-                        <div className={`w-10 h-10 rounded flex items-center justify-center ${
-                          isNearLimit ? 'bg-amber-100' : 'bg-gray-100 dark:bg-gray-700'
-                        }`}>
-                          <Building2 className={`w-5 h-5 ${isNearLimit ? 'text-amber-600' : 'text-gray-500 dark:text-gray-400'}`} />
+                        <div className={cn(
+                          'flex h-10 w-10 items-center justify-center rounded-pp-md',
+                          isNearLimit ? 'bg-pp-warning-soft' : 'bg-pp-surface-2'
+                        )}>
+                          <Building2 className={cn(
+                            'size-[20px]',
+                            isNearLimit ? 'text-pp-warning' : 'text-pp-fg-muted'
+                          )} aria-hidden="true" />
                         </div>
-                        <div>
-                          <p className="font-medium text-gray-900 dark:text-white">{sub.tenant?.name || 'Unknown'}</p>
-                          <p className="text-sm text-gray-500 dark:text-gray-400">{sub.tenant?.slug}</p>
+                        <div className="min-w-0">
+                          <p className="font-medium text-pp-fg">{sub.tenant?.name || 'Unknown'}</p>
+                          <p className="text-pp-xs text-pp-fg-muted"><bdi dir="ltr">{sub.tenant?.slug}</bdi></p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className={tableCellClass}>
                       <div>
-                        <p className="text-gray-900 dark:text-white">{sub.billingAccount?.fullName}</p>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">{sub.billingAccount?.email}</p>
+                        <p className="text-pp-fg">{sub.billingAccount?.fullName}</p>
+                        <p className="text-pp-xs text-pp-fg-muted">
+                          <bdi dir="ltr">{sub.billingAccount?.email}</bdi>
+                        </p>
                       </div>
                     </td>
-                    <td className="px-6 py-4">
-                      <p className="text-gray-900 dark:text-white">{sub.tier?.displayName || sub.tier?.name || 'N/A'}</p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">
+                    <td className={tableCellClass}>
+                      <p className="text-pp-fg">{sub.tier?.displayName || sub.tier?.name || 'N/A'}</p>
+                      <p className="text-pp-xs text-pp-fg-muted tabular-nums">
                         {sub.subscribedPriceMonthly
                           ? `${formatCurrencyWithSymbol(Number(sub.subscribedPriceMonthly), 'LKR')}/mo`
                           : sub.tier?.priceMonthly ? `${formatCurrencyWithSymbol(Number(sub.tier.priceMonthly), 'LKR')}/mo` : ''}
                       </p>
                       {sub.subscribedPriceMonthly && sub.tier?.priceMonthly && Number(sub.subscribedPriceMonthly) !== Number(sub.tier.priceMonthly) && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 mt-1">
-                          Grandfathered
-                        </span>
+                        <Badge tone="warning" className="mt-1">Grandfathered</Badge>
                       )}
                     </td>
-                    <td className="px-6 py-4">
+                    <td className={tableCellClass}>
                       <div className="min-w-[120px]">
-                        <div className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          <Database className="w-3 h-3" />
+                        <div className="mb-1 flex items-center gap-1 text-pp-xs text-pp-fg-muted">
+                          <Database className="size-[12px]" aria-hidden="true" />
                           {formatBytes(dbUsed)} / {dbLimit ? formatBytes(dbLimit) : '∞'}
                         </div>
                         <StorageMiniBar used={dbUsed} limit={dbLimit} />
                         {sub.overrideDatabaseBytes && (
-                          <p className="text-[10px] text-purple-600 mt-0.5">Override active</p>
+                          <p className="mt-0.5 text-pp-2xs text-pp-info">Override active</p>
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className={tableCellClass}>
                       <div className="min-w-[120px]">
-                        <div className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 mb-1">
-                          <HardDrive className="w-3 h-3" />
+                        <div className="mb-1 flex items-center gap-1 text-pp-xs text-pp-fg-muted">
+                          <HardDrive className="size-[12px]" aria-hidden="true" />
                           {formatBytes(fileUsed)} / {fileLimit ? formatBytes(fileLimit) : '∞'}
                         </div>
                         <StorageMiniBar used={fileUsed} limit={fileLimit} />
                         {sub.overrideFileStorageBytes && (
-                          <p className="text-[10px] text-purple-600 mt-0.5">Override active</p>
+                          <p className="mt-0.5 text-pp-2xs text-pp-info">Override active</p>
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4">
+                    <td className={tableCellClass}>
                       {getStatusBadge(sub.status)}
                     </td>
-                    <td className="px-6 py-4">
-                      <p className="text-gray-600 dark:text-gray-400">
+                    <td className={tableCellClass}>
+                      <p className="text-pp-fg-soft">
                         {sub.status === 'trial' && sub.trialEndsAt
                           ? new Date(sub.trialEndsAt).toLocaleDateString()
                           : sub.currentPeriodEnd
@@ -438,43 +452,50 @@ export default function SubscriptionsPage() {
                           : '-'}
                       </p>
                     </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => openOverrideModal(sub)}
-                          className="p-2 text-purple-600 hover:text-purple-700 hover:bg-purple-50 rounded"
+                    <td className={cn(tableCellClass, 'text-end')}>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          data-variant="ghost"
+                          aria-label="Storage Override"
                           title="Storage Override"
+                          className={cn(iconButtonClass, 'text-pp-fg-soft hover:text-pp-fg')}
+                          onClick={() => openOverrideModal(sub)}
                         >
-                          <Settings className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => toggleLock(sub.id, sub.tenantId, sub.status === 'locked')}
-                          disabled={locking === sub.id}
-                          className={`p-2 rounded ${
-                            sub.status === 'locked'
-                              ? 'text-green-600 hover:text-green-700 hover:bg-green-50'
-                              : 'text-red-600 hover:text-red-700 hover:bg-red-50'
-                          }`}
+                          <Settings className="size-[16px]" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          data-variant="ghost"
+                          aria-label={sub.status === 'locked' ? 'Unlock Company' : 'Lock Company'}
                           title={sub.status === 'locked' ? 'Unlock Company' : 'Lock Company'}
+                          disabled={locking === sub.id}
+                          className={cn(
+                            iconButtonClass,
+                            sub.status === 'locked'
+                              ? 'text-pp-success hover:bg-pp-success-soft'
+                              : 'text-pp-danger hover:bg-pp-danger-soft'
+                          )}
+                          onClick={() => { void toggleLock(sub.id, sub.tenantId, sub.status === 'locked') }}
                         >
                           {locking === sub.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
                           ) : sub.status === 'locked' ? (
-                            <Unlock className="w-4 h-4" />
+                            <Unlock className="size-[16px]" aria-hidden="true" />
                           ) : (
-                            <Lock className="w-4 h-4" />
+                            <Lock className="size-[16px]" aria-hidden="true" />
                           )}
-                        </button>
-                        <button
-                          onClick={() => openPeriodModal(sub)}
-                          className="p-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
+                        </Button>
+                        <Button
+                          data-variant="ghost"
+                          aria-label="Manage Period"
                           title="Manage Period"
+                          className={cn(iconButtonClass, 'text-pp-info hover:text-pp-fg')}
+                          onClick={() => openPeriodModal(sub)}
                         >
-                          <CalendarClock className="w-4 h-4" />
-                        </button>
+                          <CalendarClock className="size-[16px]" aria-hidden="true" />
+                        </Button>
                       </div>
                       {sub.status === 'locked' && sub.tenant?.lockedReason && (
-                        <p className="text-xs text-red-500 mt-1">
+                        <p className="mt-1 text-pp-xs text-pp-danger">
                           Reason: {sub.tenant.lockedReason.replace(/_/g, ' ')}
                           {sub.tenant.deletionScheduledAt && (
                             <> — Deletion: {new Date(sub.tenant.deletionScheduledAt).toLocaleDateString()}</>
@@ -488,35 +509,49 @@ export default function SubscriptionsPage() {
             </tbody>
           </table>
         )}
-      </div>
+      </Card>
 
       {/* Storage Override Modal */}
       {overrideModal && (
-        <div
-          className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50"
-          onClick={() => setOverrideModal(null)}
-        >
-          <div
-            className="bg-white dark:bg-gray-800 rounded-md p-6 max-w-md w-full mx-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="font-semibold text-gray-900 dark:text-white text-lg">Storage Override</h3>
-              <button
-                onClick={() => setOverrideModal(null)}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+        <Modal
+          isOpen
+          onClose={() => setOverrideModal(null)}
+          title="Storage Override"
+          size="sm"
+          closeOnBackdrop
+          footer={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                data-variant="primary"
+                disabled={savingOverride}
+                className="min-h-[44px] flex-1 xl:min-h-0"
+                onClick={() => { void saveOverride() }}
               >
-                <X className="w-5 h-5" />
-              </button>
+                {savingOverride ? (
+                  <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
+                ) : (
+                  <Save className="size-[16px]" aria-hidden="true" />
+                )}
+                Save Override
+              </Button>
+              <Button
+                data-variant="secondary"
+                className="min-h-[44px] xl:min-h-0"
+                onClick={() => setOverrideModal(null)}
+              >
+                Cancel
+              </Button>
             </div>
-
-            <div className="mb-6">
-              <p className="text-gray-600 dark:text-gray-400 text-sm">
+          }
+        >
+          <div className="space-y-4">
+            <div>
+              <p className="text-pp-sm text-pp-fg-soft">
                 Override storage limits for <strong>{overrideModal.tenant?.name}</strong>.
                 Leave blank to use the plan defaults.
               </p>
               {overrideModal.tier && (
-                <p className="text-gray-500 dark:text-gray-400 text-xs mt-2">
+                <p className="mt-2 text-pp-xs text-pp-fg-muted">
                   Plan defaults: DB {overrideModal.tier.maxDatabaseBytes ? formatBytes(overrideModal.tier.maxDatabaseBytes) : 'Unlimited'} / Files {overrideModal.tier.maxFileStorageBytes ? formatBytes(overrideModal.tier.maxFileStorageBytes) : 'Unlimited'}
                 </p>
               )}
@@ -524,80 +559,81 @@ export default function SubscriptionsPage() {
 
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  <Database className="w-4 h-4 inline mr-1" />
+                <label htmlFor="override-db-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                  <Database className="me-1 inline size-[16px]" aria-hidden="true" />
                   Database Storage Override (GB)
                 </label>
-                <input
+                <Input
+                  id="override-db-gb"
+                  name="overrideDatabaseGB"
                   type="number"
                   step="0.1"
                   value={overrideData.dbGB}
                   onChange={(e) => setOverrideData({ ...overrideData, dbGB: e.target.value })}
                   placeholder="Leave blank for plan default"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white"
+                  className="min-h-[44px] xl:min-h-0"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  <HardDrive className="w-4 h-4 inline mr-1" />
+                <label htmlFor="override-file-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                  <HardDrive className="me-1 inline size-[16px]" aria-hidden="true" />
                   File Storage Override (GB)
                 </label>
-                <input
+                <Input
+                  id="override-file-gb"
+                  name="overrideFileStorageGB"
                   type="number"
                   step="0.1"
                   value={overrideData.fileGB}
                   onChange={(e) => setOverrideData({ ...overrideData, fileGB: e.target.value })}
                   placeholder="Leave blank for plan default"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white"
+                  className="min-h-[44px] xl:min-h-0"
                 />
               </div>
             </div>
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={saveOverride}
-                disabled={savingOverride}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-900 text-white rounded hover:bg-gray-800 disabled:opacity-50 font-medium"
-              >
-                {savingOverride ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                Save Override
-              </button>
-              <button
-                onClick={() => setOverrideModal(null)}
-                className="px-4 py-2.5 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
-              >
-                Cancel
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Manage Period Modal */}
       {periodModal && (
-        <div
-          className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50"
-          onClick={() => setPeriodModal(null)}
-        >
-          <div
-            className="bg-white dark:bg-gray-800 rounded-md p-6 max-w-md w-full mx-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="font-semibold text-gray-900 dark:text-white text-lg">Manage Period</h3>
-              <button
-                onClick={() => setPeriodModal(null)}
-                className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+        <Modal
+          isOpen
+          onClose={() => setPeriodModal(null)}
+          title="Manage Period"
+          size="sm"
+          closeOnBackdrop
+          footer={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                data-variant="primary"
+                disabled={savingPeriod || (periodMode === 'adjust' && periodMonths === 0) || (periodMode === 'exact' && !periodDate)}
+                className="min-h-[44px] flex-1 xl:min-h-0"
+                onClick={() => { void savePeriod() }}
               >
-                <X className="w-5 h-5" />
-              </button>
+                {savingPeriod ? (
+                  <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
+                ) : (
+                  <CalendarClock className="size-[16px]" aria-hidden="true" />
+                )}
+                Update Period
+              </Button>
+              <Button
+                data-variant="secondary"
+                className="min-h-[44px] xl:min-h-0"
+                onClick={() => setPeriodModal(null)}
+              >
+                Cancel
+              </Button>
             </div>
-
-            <div className="mb-4">
-              <p className="text-gray-600 dark:text-gray-400 text-sm">
+          }
+        >
+          <div className="space-y-4">
+            <div>
+              <p className="text-pp-sm text-pp-fg-soft">
                 Adjust subscription period for <strong>{periodModal.tenant?.name}</strong>
               </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <p className="mt-1 text-pp-xs text-pp-fg-muted">
                 Current end: {periodModal.currentPeriodEnd
                   ? new Date(periodModal.currentPeriodEnd).toLocaleDateString()
                   : 'Not set'}
@@ -605,132 +641,108 @@ export default function SubscriptionsPage() {
             </div>
 
             {/* Mode Tabs */}
-            <div className="flex gap-1 p-1 bg-gray-100 dark:bg-gray-700 rounded mb-4">
-              <button
-                onClick={() => setPeriodMode('adjust')}
-                className={`flex-1 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                  periodMode === 'adjust'
-                    ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400'
-                }`}
-              >
-                Add/Remove Months
-              </button>
-              <button
-                onClick={() => setPeriodMode('exact')}
-                className={`flex-1 px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                  periodMode === 'exact'
-                    ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-600 dark:text-gray-400'
-                }`}
-              >
-                Set Exact Date
-              </button>
-            </div>
+            <PageTabs
+              tabs={PERIOD_MODE_TABS}
+              ariaLabel="Period mode"
+              className="flex-wrap"
+              value={periodMode}
+              onValueChange={(value) => setPeriodMode(value as 'adjust' | 'exact')}
+            />
 
-            <div className="space-y-4">
-              {periodMode === 'adjust' ? (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    Months to add/remove
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setPeriodMonths(prev => prev - 1)}
-                      disabled={periodMonths <= -12}
-                      className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 text-gray-700 dark:text-gray-300"
-                    >
-                      -
-                    </button>
-                    <input
-                      type="number"
-                      value={periodMonths}
-                      onChange={(e) => setPeriodMonths(parseInt(e.target.value) || 0)}
-                      className="flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-center dark:bg-gray-700 dark:text-white"
-                    />
-                    <button
-                      onClick={() => setPeriodMonths(prev => prev + 1)}
-                      disabled={periodMonths >= 36}
-                      className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 text-gray-700 dark:text-gray-300"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <div className="flex gap-2 mt-2">
-                    {[1, 3, 6, 12].map(m => (
-                      <button
-                        key={m}
-                        onClick={() => setPeriodMonths(m)}
-                        className={`flex-1 px-2 py-1 text-xs rounded border transition-colors ${
-                          periodMonths === m
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400'
-                            : 'border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-                        }`}
-                      >
-                        +{m}mo
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                    New end date
-                  </label>
-                  <input
-                    type="date"
-                    value={periodDate}
-                    min={new Date().toISOString().split('T')[0]}
-                    onChange={(e) => setPeriodDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white"
-                  />
-                </div>
-              )}
-
+            {periodMode === 'adjust' ? (
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Reason (optional)
+                <label htmlFor="period-months" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                  Months to add/remove
                 </label>
-                <input
-                  type="text"
-                  value={periodReason}
-                  onChange={(e) => setPeriodReason(e.target.value)}
-                  placeholder="e.g. Customer requested extension"
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white"
+                <div className="flex items-center gap-2">
+                  <Button
+                    data-variant="secondary"
+                    data-size="sm"
+                    aria-label="Decrease months"
+                    disabled={periodMonths <= -12}
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                    onClick={() => setPeriodMonths(prev => prev - 1)}
+                  >
+                    -
+                  </Button>
+                  <Input
+                    id="period-months"
+                    name="periodMonths"
+                    type="number"
+                    value={String(periodMonths)}
+                    onChange={(e) => setPeriodMonths(parseInt(e.target.value) || 0)}
+                    className="min-h-[44px] flex-1 text-center xl:min-h-0"
+                  />
+                  <Button
+                    data-variant="secondary"
+                    data-size="sm"
+                    aria-label="Increase months"
+                    disabled={periodMonths >= 36}
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                    onClick={() => setPeriodMonths(prev => prev + 1)}
+                  >
+                    +
+                  </Button>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  {[1, 3, 6, 12].map(m => (
+                    <Button
+                      key={m}
+                      data-variant={periodMonths === m ? 'accent' : 'secondary'}
+                      data-size="sm"
+                      className="min-h-[44px] flex-1 xl:min-h-0"
+                      onClick={() => setPeriodMonths(m)}
+                    >
+                      +{m}mo
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="period-date" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                  New end date
+                </label>
+                <Input
+                  id="period-date"
+                  name="periodDate"
+                  type="date"
+                  value={periodDate}
+                  min={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setPeriodDate(e.target.value)}
+                  className="min-h-[44px] xl:min-h-0"
                 />
               </div>
+            )}
+
+            <div>
+              <label htmlFor="period-reason" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                Reason (optional)
+              </label>
+              <Input
+                id="period-reason"
+                name="periodReason"
+                type="text"
+                value={periodReason}
+                onChange={(e) => setPeriodReason(e.target.value)}
+                placeholder="e.g. Customer requested extension"
+                className="min-h-[44px] xl:min-h-0"
+              />
             </div>
 
             {/* Preview */}
             {(() => {
               const previewDate = getPreviewDate()
               return previewDate ? (
-                <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded">
-                  <p className="text-sm text-blue-700 dark:text-blue-400">
+                <div className="mt-4 p-3 bg-pp-info-soft border border-pp-border rounded-pp-md">
+                  <p className="text-pp-sm text-pp-info">
                     New end date: <strong>{previewDate.toLocaleDateString()}</strong>
                   </p>
                 </div>
               ) : null
             })()}
-
-            <div className="flex gap-3 mt-6">
-              <button
-                onClick={savePeriod}
-                disabled={savingPeriod || (periodMode === 'adjust' && periodMonths === 0) || (periodMode === 'exact' && !periodDate)}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-900 text-white rounded hover:bg-gray-800 disabled:opacity-50 font-medium"
-              >
-                {savingPeriod ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarClock className="w-4 h-4" />}
-                Update Period
-              </button>
-              <button
-                onClick={() => setPeriodModal(null)}
-                className="px-4 py-2.5 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
-              >
-                Cancel
-              </button>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

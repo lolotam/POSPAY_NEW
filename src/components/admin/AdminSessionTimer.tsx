@@ -3,11 +3,24 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Clock, AlertTriangle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { Button } from '@ui-sdk/react/button'
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogTitle,
+} from '@ui-sdk/react/dialog'
+import { cn } from '@/lib/utils'
 
 const SESSION_TIMEOUT_MS = 15 * 60 * 1000 // 15 minutes
 const WARNING_THRESHOLD_MS = 2 * 60 * 1000 // Warn at 2 minutes remaining
 
-export function AdminSessionTimer() {
+export interface AdminSessionTimerProps {
+  /** `inverse` keeps the chip of the legacy dark header. */
+  tone?: 'default' | 'inverse'
+}
+
+export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) {
   const router = useRouter()
   const [timeRemaining, setTimeRemaining] = useState(SESSION_TIMEOUT_MS)
   const [lastActivity, setLastActivity] = useState(() => Date.now())
@@ -63,50 +76,62 @@ export function AdminSessionTimer() {
 
   const isWarning = timeRemaining <= WARNING_THRESHOLD_MS
 
+  const chipClass = cn(
+    'flex items-center gap-[6px] rounded-pp-sm px-[8px] py-[4px] text-pp-xs font-medium tabular-nums',
+    tone === 'inverse'
+      ? isWarning
+        ? 'bg-red-500/20 text-red-300'
+        : 'bg-gray-700 text-gray-400'
+      : isWarning
+        ? 'bg-pp-danger-soft text-pp-danger'
+        : 'bg-pp-surface-2 text-pp-fg-muted',
+  )
+
   return (
     <div className="flex items-center gap-2">
-      <div
-        className={`flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium ${
-          isWarning
-            ? 'bg-red-500/20 text-red-300'
-            : 'bg-gray-700 text-gray-400'
-        }`}
-      >
+      <div className={chipClass} role="timer" aria-label="Session time remaining">
         {isWarning ? (
-          <AlertTriangle className="w-3 h-3" />
+          <AlertTriangle aria-hidden="true" className="size-[12px]" />
         ) : (
-          <Clock className="w-3 h-3" />
+          <Clock aria-hidden="true" className="size-[12px]" />
         )}
         <span>{formatTime(timeRemaining)}</span>
       </div>
 
       {/* Warning Modal */}
-      {showWarning && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-md p-6 max-w-sm mx-4 shadow-xl">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-gray-900">Session Expiring</h3>
-                <p className="text-sm text-gray-500">
-                  {formatTime(timeRemaining)} remaining
-                </p>
-              </div>
+      <Dialog
+        open={showWarning}
+        onOpenChange={(open) => {
+          // Any dismissal keeps the session alive.
+          if (!open) resetTimer()
+        }}
+      >
+        <DialogBackdrop className="bg-[color:var(--pp-overlay)]" />
+        <DialogContent className="max-w-sm bg-pp-surface text-pp-fg">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-pp-danger-soft text-pp-danger">
+              <AlertTriangle aria-hidden="true" className="size-5" />
             </div>
-            <p className="text-sm text-gray-600 mb-4">
-              Your admin session will expire due to inactivity. Click anywhere or press any key to stay logged in.
-            </p>
-            <button
-              onClick={resetTimer}
-              className="w-full px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors"
-            >
-              Stay Logged In
-            </button>
+            <div>
+              <DialogTitle className="text-pp-lg text-pp-fg">Session Expiring</DialogTitle>
+              <p className="text-pp-sm text-pp-fg-muted">
+                {formatTime(timeRemaining)} remaining
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+          <p className="text-pp-sm text-pp-fg-soft">
+            Your admin session will expire due to inactivity. Click anywhere or press any key to stay logged in.
+          </p>
+          <Button
+            type="button"
+            data-variant="primary"
+            onClick={resetTimer}
+            className="w-full justify-center"
+          >
+            Stay Logged In
+          </Button>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

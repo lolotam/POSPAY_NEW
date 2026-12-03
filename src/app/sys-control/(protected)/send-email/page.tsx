@@ -1,7 +1,14 @@
 'use client'
 
 import { useState } from 'react'
+import { Code, FileText } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Card } from '@/components/pospay/Card'
+import { PageTabs } from '@/components/pospay/PageTabs'
 import { CONTACT_EMAILS } from '@/lib/config/contact'
+import { cn } from '@/lib/utils'
 
 const EMAIL_TEMPLATES = [
   { label: 'Custom (blank)', value: 'custom' },
@@ -9,6 +16,11 @@ const EMAIL_TEMPLATES = [
   { label: 'Test - HTML styled', value: 'test-html' },
   { label: 'OTP simulation', value: 'otp' },
   { label: 'Invite simulation', value: 'invite' },
+]
+
+const CONTENT_TABS = [
+  { value: 'html', label: 'HTML', icon: Code },
+  { value: 'text', label: 'Plain Text', icon: FileText },
 ]
 
 function getTemplateContent(template: string): { subject: string; html: string; text: string } {
@@ -179,26 +191,32 @@ export default function SendEmailPage() {
   const canSend = to && subject && (html || text)
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-900">Send Test Email</h1>
-        <p className="text-gray-500 mt-1">
+    <div className="flex flex-col gap-[24px]">
+      <div>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">Send Test Email</h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
           Test system email delivery via Resend (primary) or Brevo (fallback).
-          Emails are sent from <code className="bg-gray-100 px-1.5 py-0.5 rounded text-sm">{CONTACT_EMAILS.noreply}</code>
+          Emails are sent from{' '}
+          <code className="rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-xs text-pp-fg-soft">
+            <bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>
+          </code>
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-[24px] md:grid-cols-2">
         {/* Form */}
-        <div className="bg-white rounded border shadow-sm">
-          <div className="p-6 space-y-4">
+        <Card>
+          <div className="space-y-[16px]">
             {/* Template selector */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Template</label>
+              <label htmlFor="email-template" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
+                Template
+              </label>
               <select
+                id="email-template"
                 value={template}
                 onChange={(e) => handleTemplateChange(e.target.value)}
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-[44px] w-full px-[12px] py-[8px] xl:min-h-0"
               >
                 {EMAIL_TEMPLATES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>
@@ -208,153 +226,167 @@ export default function SendEmailPage() {
 
             {/* To */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">To</label>
-              <input
+              <label htmlFor="email-to" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
+                To
+              </label>
+              <Input
+                id="email-to"
                 type="email"
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
                 placeholder="recipient@example.com"
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-[44px] xl:min-h-0"
               />
             </div>
 
             {/* Subject */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Subject</label>
-              <input
+              <label htmlFor="email-subject" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
+                Subject
+              </label>
+              <Input
+                id="email-subject"
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="Email subject"
-                className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                className="min-h-[44px] xl:min-h-0"
               />
             </div>
 
             {/* Content mode toggle */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Content</label>
-              <div className="flex gap-1 mb-2 bg-gray-100 rounded p-1 w-fit">
-                <button
-                  onClick={() => setContentMode('html')}
-                  className={`px-3 py-1 text-sm rounded-md transition-colors ${
-                    contentMode === 'html' ? 'bg-white shadow text-gray-900 font-medium' : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  HTML
-                </button>
-                <button
-                  onClick={() => setContentMode('text')}
-                  className={`px-3 py-1 text-sm rounded-md transition-colors ${
-                    contentMode === 'text' ? 'bg-white shadow text-gray-900 font-medium' : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  Plain Text
-                </button>
+              <div className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">Content</div>
+              <div className="mb-[8px]">
+                <PageTabs
+                  tabs={CONTENT_TABS}
+                  ariaLabel="Content"
+                  value={contentMode}
+                  onValueChange={(value) => setContentMode(value as 'html' | 'text')}
+                />
               </div>
 
               {contentMode === 'html' ? (
-                <textarea
+                <Textarea
+                  aria-label="HTML content"
                   value={html}
                   onChange={(e) => setHtml(e.target.value)}
                   placeholder="<h1>Hello</h1><p>Your email content here...</p>"
                   rows={12}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full font-mono"
                 />
               ) : (
-                <textarea
+                <Textarea
+                  aria-label="Plain text content"
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   placeholder="Plain text email content..."
                   rows={12}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full"
                 />
               )}
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                onClick={handleSend}
+            <div className="flex flex-wrap items-center gap-[12px] pt-[8px]">
+              <Button
+                data-variant="primary"
+                className="min-h-[44px] xl:min-h-0"
                 disabled={!canSend || sending}
-                className="px-5 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                onClick={() => { void handleSend() }}
               >
                 {sending ? 'Sending...' : 'Send Email'}
-              </button>
+              </Button>
               {contentMode === 'html' && html && (
-                <button
+                <Button
+                  data-variant="secondary"
+                  className="min-h-[44px] xl:min-h-0"
                   onClick={() => setShowPreview(!showPreview)}
-                  className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded hover:bg-gray-50 transition-colors"
                 >
                   {showPreview ? 'Hide Preview' : 'Preview'}
-                </button>
+                </Button>
               )}
             </div>
 
             {/* Result */}
             {result && (
-              <div className={`p-4 rounded border ${
-                result.success
-                  ? 'bg-green-50 border-green-200'
-                  : 'bg-red-50 border-red-200'
-              }`}>
+              <div
+                className={cn(
+                  'rounded-pp-md border p-[16px]',
+                  result.success
+                    ? 'border-pp-success bg-pp-success-soft'
+                    : 'border-pp-danger bg-pp-danger-soft',
+                )}
+              >
                 {result.success ? (
                   <div>
-                    <p className="text-green-800 font-medium text-sm">Email sent successfully</p>
+                    <p className="text-pp-sm font-medium text-pp-success">Email sent successfully</p>
                     {result.messageId && (
-                      <p className="text-green-600 text-xs mt-1">Message ID: {result.messageId}</p>
+                      <p className="mt-[4px] text-pp-xs text-pp-success">
+                        Message ID: <bdi dir="ltr">{result.messageId}</bdi>
+                      </p>
                     )}
                     {result.dev && (
-                      <p className="text-yellow-700 text-xs mt-1">Dev mode: logged to console (no email provider configured)</p>
+                      <p className="mt-[4px] text-pp-xs text-pp-warning">
+                        Dev mode: logged to console (no email provider configured)
+                      </p>
                     )}
                   </div>
                 ) : (
                   <div>
-                    <p className="text-red-800 font-medium text-sm">Failed to send</p>
-                    <p className="text-red-600 text-xs mt-1">{result.error}</p>
+                    <p className="text-pp-sm font-medium text-pp-danger">Failed to send</p>
+                    <p className="mt-[4px] text-pp-xs text-pp-danger">{result.error}</p>
                   </div>
                 )}
               </div>
             )}
           </div>
-        </div>
+        </Card>
 
         {/* Preview panel */}
-        <div className="bg-white rounded border shadow-sm">
-          <div className="p-4 border-b">
-            <h2 className="text-sm font-medium text-gray-700">Email Preview</h2>
+        <Card className="p-0">
+          <div className="border-b border-pp-border p-[16px]">
+            <h2 className="text-pp-sm font-medium text-pp-fg">Email Preview</h2>
           </div>
-          <div className="p-4">
+          <div className="p-[16px]">
             {contentMode === 'html' && html ? (
-              <div className="border rounded overflow-hidden">
-                <div className="bg-gray-50 px-4 py-2 border-b">
-                  <p className="text-xs text-gray-500">From: Retail Smart POS &lt;{CONTACT_EMAILS.noreply}&gt;</p>
-                  <p className="text-xs text-gray-500">To: {to || '(not set)'}</p>
-                  <p className="text-xs font-medium text-gray-700">{subject || '(no subject)'}</p>
+              <div className="overflow-hidden rounded-pp-md border border-pp-border">
+                <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    From: Retail Smart POS &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
+                  </p>
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    To: <bdi dir="ltr">{to || '(not set)'}</bdi>
+                  </p>
+                  <p className="text-pp-xs font-medium text-pp-fg">{subject || '(no subject)'}</p>
                 </div>
                 <iframe
                   srcDoc={html}
-                  className="w-full border-0"
-                  style={{ height: '500px' }}
+                  className="h-[500px] w-full border-0"
                   sandbox=""
                   title="Email preview"
                 />
               </div>
             ) : contentMode === 'text' && text ? (
-              <div className="border rounded overflow-hidden">
-                <div className="bg-gray-50 px-4 py-2 border-b">
-                  <p className="text-xs text-gray-500">From: Retail Smart POS &lt;{CONTACT_EMAILS.noreply}&gt;</p>
-                  <p className="text-xs text-gray-500">To: {to || '(not set)'}</p>
-                  <p className="text-xs font-medium text-gray-700">{subject || '(no subject)'}</p>
+              <div className="overflow-hidden rounded-pp-md border border-pp-border">
+                <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    From: Retail Smart POS &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
+                  </p>
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    To: <bdi dir="ltr">{to || '(not set)'}</bdi>
+                  </p>
+                  <p className="text-pp-xs font-medium text-pp-fg">{subject || '(no subject)'}</p>
                 </div>
-                <pre className="p-4 text-sm text-gray-700 whitespace-pre-wrap font-sans">{text}</pre>
+                <pre className="whitespace-pre-wrap p-[16px] font-sans text-pp-sm text-pp-fg">{text}</pre>
               </div>
             ) : (
-              <div className="flex items-center justify-center h-64 text-gray-400 text-sm">
+              <div className="flex h-[256px] items-center justify-center text-pp-sm text-pp-fg-muted">
                 Select a template or write content to preview
               </div>
             )}
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   )
