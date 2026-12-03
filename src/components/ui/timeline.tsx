@@ -2,6 +2,15 @@
 
 import * as React from 'react'
 import {
+  Timeline as SdkTimeline,
+  TimelineConnector as SdkTimelineConnector,
+  TimelineDescription as SdkTimelineDescription,
+  TimelineItem as SdkTimelineItem,
+  TimelineMarker as SdkTimelineMarker,
+  TimelineTime as SdkTimelineTime,
+  TimelineTitle as SdkTimelineTitle,
+} from '@ui-sdk/react/timeline'
+import {
   Circle,
   Clock,
   User,
@@ -67,15 +76,15 @@ const typeIcons: Record<TimelineItemType, React.ComponentType<{ size: number; cl
 }
 
 const typeColors: Record<TimelineItemType, string> = {
-  default: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
-  created: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',
-  updated: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400',
-  deleted: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
-  status_change: 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400',
-  comment: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400',
-  assignment: 'bg-indigo-100 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400',
-  document: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
-  system: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-500',
+  default: 'bg-pp-surface-2 text-pp-fg-muted',
+  created: 'bg-pp-success-soft text-pp-success',
+  updated: 'bg-pp-info-soft text-pp-info',
+  deleted: 'bg-pp-danger-soft text-pp-danger',
+  status_change: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  comment: 'bg-pp-warning-soft text-pp-warning',
+  assignment: 'bg-pp-info-soft text-pp-info',
+  document: 'bg-pp-surface-2 text-pp-fg-soft',
+  system: 'bg-pp-surface-2 text-pp-fg-muted',
 }
 
 // ============================================
@@ -94,46 +103,55 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
 
   const timestamp = typeof item.timestamp === 'string' ? new Date(item.timestamp) : item.timestamp
   const timeAgo = formatDistanceToNow(timestamp, { addSuffix: true })
+  const dateTimeAttr = Number.isNaN(timestamp.getTime()) ? undefined : timestamp.toISOString()
 
   return (
-    <div className="relative flex gap-3">
-      {/* Line connector */}
-      {showLine && !isLast && (
-        <div className="absolute left-4 top-10 w-0.5 h-full bg-gray-200 dark:bg-gray-700 -translate-x-1/2" />
-      )}
-
-      {/* Icon */}
-      <div className={cn('relative z-10 flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center', colorClass)}>
-        <Icon size={14} />
+    <SdkTimelineItem
+      value={item.id}
+      className="relative grid grid-cols-[2rem_1fr] gap-x-3"
+    >
+      {/* Marker & connector column (logical alignment in both LTR and RTL) */}
+      <div className="col-start-1 row-start-1 flex flex-col items-center">
+        <SdkTimelineMarker
+          className={cn(
+            'relative z-10 flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center',
+            colorClass
+          )}
+        >
+          <Icon size={14} aria-hidden="true" />
+        </SdkTimelineMarker>
+        {showLine && !isLast && (
+          <SdkTimelineConnector className="w-0.5 flex-1 min-h-4 bg-pp-border mt-1" />
+        )}
       </div>
 
-      {/* Content */}
-      <div className="flex-1 min-w-0 pb-4">
+      {/* Content column */}
+      <div className={cn('col-start-2 row-start-1 flex-1 min-w-0', !isLast && 'pb-4')}>
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-900 dark:text-white">
+            <SdkTimelineTitle className="text-pp-sm font-medium text-pp-fg">
               {item.title}
-            </p>
+            </SdkTimelineTitle>
             {item.description && (
-              <p className="mt-0.5 text-sm text-gray-600 dark:text-gray-400">
+              <SdkTimelineDescription className="mt-0.5 text-pp-sm text-pp-fg-muted">
                 {item.description}
-              </p>
+              </SdkTimelineDescription>
             )}
             {/* Status change display */}
             {item.type === 'status_change' && item.metadata?.fromStatus && item.metadata?.toStatus && (
-              <div className="mt-1 flex items-center gap-2 text-sm">
-                <span className="px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+              <div className="mt-1 flex items-center gap-2 text-pp-sm">
+                <span className="px-2 py-0.5 rounded-pp-sm text-pp-xs bg-pp-surface-2 text-pp-fg-soft">
                   {item.metadata.fromStatus}
                 </span>
-                <ArrowRight size={12} className="text-gray-400" />
-                <span className="px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
+                <ArrowRight size={12} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+                <span className="px-2 py-0.5 rounded-pp-sm text-pp-xs bg-pp-info-soft text-pp-info">
                   {item.metadata.toStatus}
                 </span>
               </div>
             )}
             {/* Field change display */}
             {item.type === 'updated' && item.metadata?.fieldName && (
-              <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <div className="mt-1 text-pp-xs text-pp-fg-muted">
                 <span className="font-medium">{item.metadata.fieldName}:</span>{' '}
                 {item.metadata.oldValue && (
                   <>
@@ -141,23 +159,23 @@ function TimelineItem({ item, isLast = false, showLine = true }: TimelineItemPro
                     {' → '}
                   </>
                 )}
-                <span className="text-gray-700 dark:text-gray-300">{item.metadata.newValue}</span>
+                <span className="text-pp-fg-soft">{item.metadata.newValue}</span>
               </div>
             )}
           </div>
-          <div className="flex-shrink-0 text-right">
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+          <div className="flex-shrink-0 text-end">
+            <SdkTimelineTime dateTime={dateTimeAttr} className="block text-pp-xs text-pp-fg-muted">
               {timeAgo}
-            </p>
+            </SdkTimelineTime>
             {item.user && (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <p className="text-pp-xs text-pp-fg-muted">
                 by {item.user.name}
               </p>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </SdkTimelineItem>
   )
 }
 
@@ -186,25 +204,30 @@ export function Timeline({
   if (items.length === 0) {
     return (
       <div className={cn('text-center py-8', className)}>
-        <Clock size={24} className="mx-auto text-gray-400 mb-2" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">{emptyMessage}</p>
+        <Clock size={24} className="mx-auto text-pp-fg-muted mb-2" aria-hidden="true" />
+        <p className="text-pp-sm text-pp-fg-muted">{emptyMessage}</p>
       </div>
     )
   }
 
   return (
     <div className={className}>
-      {displayItems.map((item, index) => (
-        <TimelineItem
-          key={item.id}
-          item={item}
-          isLast={index === displayItems.length - 1}
-          showLine={showLine}
-        />
-      ))}
+      <SdkTimeline aria-label="Activity" className="flex flex-col">
+        {displayItems.map((item, index) => (
+          <TimelineItem
+            key={item.id}
+            item={item}
+            isLast={index === displayItems.length - 1}
+            showLine={showLine}
+          />
+        ))}
+      </SdkTimeline>
       {hasMore && (
         <div className="text-center pt-2">
-          <button className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
+          <button
+            type="button"
+            className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
+          >
             Show {items.length - (maxItems || 0)} more
           </button>
         </div>
@@ -237,7 +260,7 @@ export function ActivityFeed({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!comment.trim() || !onAddComment) return
+    if (!comment.trim() || !onAddComment || isSubmitting) return
 
     setIsSubmitting(true)
     try {
@@ -260,12 +283,12 @@ export function ActivityFeed({
               onChange={(e) => setComment(e.target.value)}
               placeholder={placeholder}
               disabled={isSubmitting}
-              className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+              className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 px-3 py-2 text-pp-sm border border-pp-border-strong rounded-pp-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:opacity-50"
             />
             <button
               type="submit"
               disabled={!comment.trim() || isSubmitting}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-pp-sm font-medium text-pp-primary-fg bg-pp-primary rounded-pp-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {isSubmitting ? 'Posting...' : 'Post'}
             </button>
@@ -302,7 +325,7 @@ export function ActivityList({ items, className, maxItems = 10 }: ActivityListPr
 
   if (items.length === 0) {
     return (
-      <div className={cn('text-center py-4 text-sm text-gray-500 dark:text-gray-400', className)}>
+      <div className={cn('text-center py-4 text-pp-sm text-pp-fg-muted', className)}>
         No recent activity
       </div>
     )
@@ -315,25 +338,28 @@ export function ActivityList({ items, className, maxItems = 10 }: ActivityListPr
         const timeAgo = formatDistanceToNow(timestamp, { addSuffix: true })
 
         return (
-          <li key={item.id} className="flex items-start gap-3 text-sm">
+          <li key={item.id} className="flex items-start gap-3 text-pp-sm">
             {item.icon && (
-              <span className="flex-shrink-0 w-5 h-5 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center text-gray-500">
+              <span className="flex-shrink-0 w-5 h-5 rounded-full bg-pp-surface-2 flex items-center justify-center text-pp-fg-muted">
                 {item.icon}
               </span>
             )}
             <div className="flex-1 min-w-0">
-              <p className="text-gray-700 dark:text-gray-300">
-                <span className="font-medium text-gray-900 dark:text-white">{item.user}</span>{' '}
+              <p className="text-pp-fg-soft">
+                <span className="font-medium text-pp-fg">{item.user}</span>{' '}
                 {item.action}
               </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">{timeAgo}</p>
+              <p className="text-pp-xs text-pp-fg-muted">{timeAgo}</p>
             </div>
           </li>
         )
       })}
       {items.length > maxItems && (
         <li className="text-center">
-          <button className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400">
+          <button
+            type="button"
+            className="text-pp-sm text-pp-accent hover:text-pp-accent-hover min-h-[44px] xl:min-h-0 px-2"
+          >
             View all activity
           </button>
         </li>
