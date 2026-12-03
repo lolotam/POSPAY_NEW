@@ -241,4 +241,42 @@ describe('RegisterLayout', () => {
     expect(screen.getByLabelText('Search products')).toBe(productsInput)
     expect(productsInput.value).toBe('brake pad')
   })
+
+  it('shows the pane holding focus when the viewport shrinks below md', () => {
+    const media = createMatchMediaController(true)
+    const slots = renderSlots()
+    render(<RegisterLayout itemCount={1} products={slots.products} cart={slots.cart} />)
+
+    // Desktop: focus a field in the cart while the hidden tab state is Products.
+    const cartInput = screen.getByLabelText('Cart note') as HTMLInputElement
+    cartInput.focus()
+    expect(document.activeElement).toBe(cartInput)
+
+    act(() => {
+      media.setDesktop(false)
+    })
+
+    expect(screen.getByRole('tab', { name: 'Cart (1)' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByLabelText('Cart note')).toBe(cartInput)
+    expect(cartInput).toBeVisible()
+    expect(document.activeElement).toBe(cartInput)
+  })
+
+  it('moves focus from a tab to its pane when the viewport grows to md', async () => {
+    const media = createMatchMediaController(false)
+    const user = userEvent.setup()
+    const slots = renderSlots()
+    render(<RegisterLayout itemCount={1} products={slots.products} cart={slots.cart} />)
+
+    const cartTab = screen.getByRole('tab', { name: 'Cart (1)' })
+    await user.click(cartTab)
+    expect(document.activeElement).toBe(cartTab)
+
+    act(() => {
+      media.setDesktop(true)
+    })
+
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByLabelText('Cart note'))
+  })
 })

@@ -168,7 +168,7 @@ export function ProductGrid({
           )}
 
           {/* Search */}
-          <div className="order-last basis-full flex-1 min-w-0 md:order-none md:basis-0">
+          <div className="basis-full flex-1 min-w-0 md:basis-0">
             <FormInput
               type="text"
               placeholder={terms.searchPlaceholder}
