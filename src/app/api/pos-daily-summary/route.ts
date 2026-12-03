@@ -7,8 +7,9 @@ import { and, gte, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, subMoney } from '@/lib/money'
+import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/money-values'
 
 // GET daily summary - aggregate all shifts for a given date
 export async function GET(request: NextRequest) {
@@ -127,9 +128,13 @@ export async function GET(request: NextRequest) {
         }
       })
 
-      // Calculate total variance
-      const totalVariance = Object.values(paymentMethodTotals).reduce(
-        (sum, pm) => sum + pm.variance, 0
+      // Calculate total variance. The sum is exact: the variances are added at the
+      // currency's decimals, not as floats.
+      const totalVariance = Number(
+        sumMoney(
+          Object.values(paymentMethodTotals).map((totals) => toAmountText(totals.variance)),
+          currency
+        )
       )
 
       return NextResponse.json({

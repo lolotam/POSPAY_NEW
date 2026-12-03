@@ -334,11 +334,12 @@ export async function POST(
         },
       })
 
-      // Calculate variances for response
+      // Calculate variances for response. The difference is exact: the counted cash
+      // and the expected cash are compared at the currency's decimals, not as floats.
       const reconciliationWithVariance = completeClosing?.reconciliation.map(rec => ({
         ...rec,
-        difference: parseFloat(rec.actualAmount) - parseFloat(rec.expectedAmount),
-        variance: parseFloat(rec.actualAmount) - parseFloat(rec.expectedAmount),
+        difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+        variance: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
       }))
 
       logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id)
