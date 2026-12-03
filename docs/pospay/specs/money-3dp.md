@@ -51,7 +51,7 @@ Recorded 2026-12-03. The owner chose the recommended option in every case. Alter
 3. **Rounding:** half-up (away from zero) per line and per line tax; document totals are the sum of rounded lines; several inclusive taxes on a line are split by largest remainder; a partial refund is stored line × returned / sold, and the last return takes the remainder.
 4. **Column size:** `numeric(14,3)` standard, `numeric(16,3)` for the 70 columns now at (14,2) or (15,2).
 5. **Cost scale:** the 8 unit-cost columns at scale 3; exchange rate (12,6), loyalty factors and SMS cost (10,4) unchanged.
-6. **Owned UI files** (`editable-items-grid.tsx`, `c/[slug]/layout.tsx`): the UI session makes the changes; PR 3 is not complete until theirs lands.
+6. **Owned UI files**: the UI session changes the `c/[slug]/layout.tsx` fallback. `editable-items-grid.tsx` is unused and is deleted by the design session (P2.4a), so PR 3 does not wait on it.
 7. **PR order:** 3 then 4, with the `MONEY_STORAGE_SCALE` guard that refuses third-decimal writes until the migration lands.
 
 Still open, by design: coordination waits only (the migration writer slot for 0130 and 0131, the UI session's change before PR 3 completes, and the owner's yes on each code PR).
