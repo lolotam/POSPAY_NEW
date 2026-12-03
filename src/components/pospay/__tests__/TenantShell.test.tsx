@@ -443,7 +443,33 @@ describe('TenantShell', () => {
       expect(container.querySelector('main')?.parentElement).not.toHaveAttribute('inert')
     })
 
-    it('closes the phone drawer when pathname, query, or breakpoint changes', async () => {
+    // One open/close cycle per test. The three cycles used to share one test, which spent
+    // about 3 s of CPU in jsdom (shell render plus three user-event clicks) and hit jest's
+    // 5 s limit when the full suite ran in parallel. Each wait below is on a DOM condition.
+    it.each([
+      [
+        'pathname',
+        (rerenderShell: () => void) => {
+          mockUsePathname.mockReturnValue('/c/acme/stock')
+          rerenderShell()
+        },
+      ],
+      [
+        'query',
+        (rerenderShell: () => void) => {
+          mockUseSearchParams.mockReturnValue(new URLSearchParams('q=1'))
+          rerenderShell()
+        },
+      ],
+      [
+        'breakpoint',
+        () => {
+          act(() => {
+            viewport.setViewport({ md: true, xl: false })
+          })
+        },
+      ],
+    ])('closes the phone drawer when the %s changes', async (_trigger, change) => {
       const user = userEvent.setup()
       viewport = createMatchMediaController({ md: false, xl: false })
       const { rerender } = renderShell()
@@ -453,39 +479,13 @@ describe('TenantShell', () => {
         expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
       })
 
-      mockUsePathname.mockReturnValue('/c/acme/stock')
-      rerender(
-        <TenantShell {...DEFAULT_PROPS}>
-          <div data-testid="page-content">Page body</div>
-        </TenantShell>,
+      change(() =>
+        rerender(
+          <TenantShell {...DEFAULT_PROPS}>
+            <div data-testid="page-content">Page body</div>
+          </TenantShell>,
+        ),
       )
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
-      })
-
-      await user.click(screen.getByRole('button', { name: 'Open navigation' }))
-      await waitFor(() => {
-        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
-      })
-
-      mockUseSearchParams.mockReturnValue(new URLSearchParams('q=1'))
-      rerender(
-        <TenantShell {...DEFAULT_PROPS}>
-          <div data-testid="page-content">Page body</div>
-        </TenantShell>,
-      )
-      await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
-      })
-
-      await user.click(screen.getByRole('button', { name: 'Open navigation' }))
-      await waitFor(() => {
-        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
-      })
-
-      act(() => {
-        viewport.setViewport({ md: true, xl: false })
-      })
       await waitFor(() => {
         expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
       })

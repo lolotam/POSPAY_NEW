@@ -1,8 +1,20 @@
 'use client'
 
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { createPortal } from 'react-dom'
-import { ChevronDown, X, Plus, Loader2, Search } from 'lucide-react'
+import {
+  Combobox,
+  ComboboxClear,
+  ComboboxContent,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxList,
+  ComboboxStatus,
+  ComboboxTrigger,
+  createComboboxController,
+} from '@ui-sdk/react/combobox'
+import { Check, ChevronDown, X, Plus, Loader2, Search } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 export interface LinkFieldOption {
   value: string
@@ -24,6 +36,8 @@ export interface LinkFieldProps {
   autoFocus?: boolean
 }
 
+const CREATE_OPTION_VALUE = '__pp_link_field_create__'
+
 export function LinkField({
   value,
   onChange,
@@ -36,336 +50,456 @@ export function LinkField({
   displayValue,
   autoFocus = false,
 }: LinkFieldProps) {
+  const [controller] = useState(() => createComboboxController<string>())
+  const [fieldEl, setFieldEl] = useState<HTMLDivElement | null>(null)
   const [isOpen, setIsOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [options, setOptions] = useState<LinkFieldOption[]>([])
   const [loading, setLoading] = useState(false)
-  const [highlightedIndex, setHighlightedIndex] = useState(-1)
+  const [debouncing, setDebouncing] = useState(false)
+  const [fetchedQuery, setFetchedQuery] = useState<string | null>(null)
   const [selectedLabel, setSelectedLabel] = useState(displayValue || '')
-  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({})
+  const [inputQuery, setInputQuery] = useState(() => displayValue || '')
 
-  const containerRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
-  const fetchIdRef = useRef(0)
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const [prevDisplayValue, setPrevDisplayValue] = useState(displayValue)
+  const [prevValue, setPrevValue] = useState(value)
 
-  // Calculate dropdown position based on input field's bounding rect
-  const updateDropdownPosition = useCallback(() => {
-    if (!containerRef.current) return
-    const rect = containerRef.current.getBoundingClientRect()
-    setDropdownStyle({
-      position: 'fixed',
-      top: rect.bottom + 4,
-      left: rect.left,
-      width: rect.width,
-      zIndex: 9999,
-    })
-  }, [])
-
-  // Core fetch function
-  const doFetch = useCallback((searchTerm: string) => {
-    const fetchId = ++fetchIdRef.current
-    setLoading(true)
-
-    fetchOptions(searchTerm)
-      .then((results) => {
-        if (fetchId === fetchIdRef.current) {
-          setOptions(results || [])
-          setHighlightedIndex(-1)
-          setLoading(false)
-        }
-      })
-      .catch((error) => {
-        console.error('LinkField fetch error:', error)
-        if (fetchId === fetchIdRef.current) {
-          setOptions([])
-          setLoading(false)
-        }
-      })
-  }, [fetchOptions])
-
-  // Open dropdown and fetch initial results
-  const openDropdown = useCallback(() => {
-    if (disabled) return
-    updateDropdownPosition()
-    setIsOpen(true)
-    doFetch('')
-  }, [disabled, doFetch, updateDropdownPosition])
-
-  // Handle search input change with debounce
-  const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value
-    setSearch(val)
-    if (!isOpen) {
-      setIsOpen(true)
-      updateDropdownPosition()
-    }
-
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current)
-    }
-    debounceTimerRef.current = setTimeout(() => {
-      doFetch(val)
-    }, 300)
-  }, [isOpen, doFetch, updateDropdownPosition])
-
-  // Cleanup debounce timer on unmount
-  useEffect(() => {
-    return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current)
-      }
-    }
-  }, [])
-
-  // Update selected label when displayValue changes
-  useEffect(() => {
+  if (displayValue !== prevDisplayValue) {
+    setPrevDisplayValue(displayValue)
     if (displayValue !== undefined) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedLabel(displayValue)
-    }
-  }, [displayValue])
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    if (!isOpen) return
-
-    function handleClickOutside(event: MouseEvent) {
-      const target = event.target as Node
-      if (
-        containerRef.current && !containerRef.current.contains(target) &&
-        dropdownRef.current && !dropdownRef.current.contains(target)
-      ) {
-        setIsOpen(false)
-        setSearch('')
+      if (!isOpen) {
+        setInputQuery(displayValue)
       }
     }
+  }
 
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isOpen])
-
-  // Update position on scroll/resize while open
-  useEffect(() => {
-    if (!isOpen) return
-
-    const handleScroll = () => updateDropdownPosition()
-    window.addEventListener('scroll', handleScroll, true)
-    window.addEventListener('resize', handleScroll)
-    return () => {
-      window.removeEventListener('scroll', handleScroll, true)
-      window.removeEventListener('resize', handleScroll)
-    }
-  }, [isOpen, updateDropdownPosition])
-
-  // Scroll highlighted option into view
-  useEffect(() => {
-    if (highlightedIndex >= 0 && listRef.current) {
-      const items = listRef.current.querySelectorAll('[data-option]')
-      const item = items[highlightedIndex] as HTMLElement
-      if (item) {
-        item.scrollIntoView({ block: 'nearest' })
+  if (value !== prevValue) {
+    setPrevValue(value)
+    if (!value && displayValue === undefined) {
+      setSelectedLabel('')
+      if (!isOpen) {
+        setInputQuery('')
       }
     }
-  }, [highlightedIndex])
+  }
 
-  const handleSelect = useCallback((option: LinkFieldOption) => {
-    onChange(option.value, option)
-    setSelectedLabel(option.label)
-    setIsOpen(false)
-    setSearch('')
-    setHighlightedIndex(-1)
-  }, [onChange])
+  const fetchIdRef = useRef(0)
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const suppressCreateQueryRef = useRef(false)
+  const itemPressHandledRef = useRef(false)
+  const selectedOptionRef = useRef<LinkFieldOption | null>(null)
+  // ui-sdk clears a single selection as soon as the text is deleted and restores
+  // it on Escape, so the option that was selected before the user started editing
+  // has to outlive the cleared value: Escape restores its label and re-sends the
+  // original onChange arguments.
+  const preservedOptionRef = useRef<LinkFieldOption | null>(null)
+  const clearedRestoreRef = useRef<{ value: string; label: string } | null>(null)
+  const typingClearRef = useRef(false)
+  const escapeRestoredRef = useRef(false)
 
-  const handleClear = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation()
-    onChange('', undefined)
-    setSelectedLabel('')
-    setSearch('')
-    inputRef.current?.focus()
-  }, [onChange])
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (!isOpen) {
-      if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === ' ') {
-        e.preventDefault()
-        openDropdown()
+  useEffect(() => {
+    if (!value) {
+      // An empty value from our own typing clear is restorable by Escape; an empty
+      // value set from outside means there is nothing to restore.
+      if (!typingClearRef.current) {
+        preservedOptionRef.current = null
+        clearedRestoreRef.current = null
       }
+      typingClearRef.current = false
       return
     }
-
-    const totalOptions = options.length + (onCreateNew ? 1 : 0)
-
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault()
-        setHighlightedIndex(prev => (prev + 1) % totalOptions)
-        break
-      case 'ArrowUp':
-        e.preventDefault()
-        setHighlightedIndex(prev => (prev - 1 + totalOptions) % totalOptions)
-        break
-      case 'Enter':
-        e.preventDefault()
-        if (highlightedIndex >= 0 && highlightedIndex < options.length) {
-          handleSelect(options[highlightedIndex])
-        } else if (highlightedIndex === options.length && onCreateNew) {
-          onCreateNew(search)
-          setIsOpen(false)
-          setSearch('')
-        }
-        break
-      case 'Escape':
-        e.preventDefault()
-        setIsOpen(false)
-        setSearch('')
-        break
-      case 'Tab':
-        setIsOpen(false)
-        setSearch('')
-        break
+    if (preservedOptionRef.current && preservedOptionRef.current.value !== value) {
+      preservedOptionRef.current = null
     }
-  }, [isOpen, options, highlightedIndex, handleSelect, onCreateNew, search, openDropdown])
-
-  const handleInputFocus = useCallback(() => {
-    if (!isOpen) {
-      openDropdown()
+    if (clearedRestoreRef.current && clearedRestoreRef.current.value !== value) {
+      clearedRestoreRef.current = null
     }
-  }, [isOpen, openDropdown])
+  }, [value])
 
-  // Render dropdown via portal to escape overflow clipping
-  const dropdownContent = isOpen ? createPortal(
-    <div
-      ref={dropdownRef}
-      style={dropdownStyle}
-      className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg max-h-60 overflow-hidden"
-    >
-      <div ref={listRef} className="overflow-y-auto max-h-48">
-        {loading ? (
-          <div className="flex items-center justify-center py-4">
-            <Loader2 size={16} className="animate-spin text-gray-400" />
-            <span className="ml-2 text-sm text-gray-500">Loading...</span>
-          </div>
-        ) : options.length === 0 ? (
-          <div className="py-3 px-3 text-sm text-gray-500 dark:text-gray-400 text-center">
-            {search ? 'No results found' : 'No items found'}
-          </div>
-        ) : (
-          options.map((option, index) => (
-            <div
-              key={option.value}
-              data-option
-              onClick={() => handleSelect(option)}
-              className={`
-                px-3 py-2 cursor-pointer text-sm
-                ${highlightedIndex === index
-                  ? 'bg-blue-50 dark:bg-blue-900/50'
-                  : 'hover:bg-gray-50 dark:hover:bg-gray-700'
-                }
-                ${option.value === value ? 'bg-blue-50 dark:bg-blue-900/30' : ''}
-              `}
-            >
-              <div className="font-medium text-gray-900 dark:text-white truncate">
-                {option.label}
-              </div>
-              {option.sublabel && (
-                <div className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                  {option.sublabel}
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
+  const clearDebounce = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+    setDebouncing(false)
+  }, [])
 
-      {/* Create New Option */}
-      {onCreateNew && (
-        <div
-          data-option
-          onClick={() => {
-            onCreateNew(search)
-            setIsOpen(false)
-            setSearch('')
-          }}
-          className={`
-            flex items-center gap-2 px-3 py-2 border-t border-gray-200 dark:border-gray-700
-            cursor-pointer text-sm text-blue-600 dark:text-blue-400
-            ${highlightedIndex === options.length
-              ? 'bg-blue-50 dark:bg-blue-900/50'
-              : 'hover:bg-gray-50 dark:hover:bg-gray-700'
-            }
-          `}
-        >
-          <Plus size={14} />
-          {createLabel}{search && `: "${search}"`}
-        </div>
-      )}
-    </div>,
-    document.body
-  ) : null
+  useEffect(() => {
+    return () => {
+      clearDebounce()
+    }
+  }, [clearDebounce])
+
+  const doFetch = useCallback(
+    (searchTerm: string) => {
+      const fetchId = ++fetchIdRef.current
+      setLoading(true)
+
+      fetchOptions(searchTerm)
+        .then((results) => {
+          if (fetchId === fetchIdRef.current) {
+            setOptions(results || [])
+            setFetchedQuery(searchTerm)
+            setLoading(false)
+          }
+        })
+        .catch((error) => {
+          console.error('LinkField fetch error:', error)
+          if (fetchId === fetchIdRef.current) {
+            setOptions([])
+            setFetchedQuery(searchTerm)
+            setLoading(false)
+          }
+        })
+    },
+    [fetchOptions],
+  )
+
+  // fetchOptions is called with the trimmed text, so the exact-match rule and the
+  // pending/result comparisons use the same trimmed form.
+  const trimmedSearch = search.trim()
+  const normalizedQuery = trimmedSearch.toLowerCase()
+  const isPendingNonEmpty =
+    trimmedSearch.length > 0 && (debouncing || loading || fetchedQuery !== trimmedSearch)
+  const resultsForCurrentQuery = fetchedQuery === trimmedSearch ? options : []
+  const hasExactMatch = resultsForCurrentQuery.some(
+    (opt) => opt.label.trim().toLowerCase() === normalizedQuery,
+  )
+  const showCreateOption = Boolean(onCreateNew && !isPendingNonEmpty && !hasExactMatch)
+
+  const handleCreateNew = useCallback(() => {
+    if (!onCreateNew || !showCreateOption) return
+    const rawText = search
+    clearDebounce()
+    itemPressHandledRef.current = true
+    suppressCreateQueryRef.current = true
+    queueMicrotask(() => {
+      itemPressHandledRef.current = false
+      suppressCreateQueryRef.current = false
+    })
+    setSearch('')
+    setInputQuery(value ? selectedLabel : '')
+    controller.close({ reason: 'item-press' })
+    onCreateNew(rawText)
+  }, [clearDebounce, controller, onCreateNew, search, selectedLabel, showCreateOption, value])
+
+  const itemToLabel = useCallback(
+    (v: string) => {
+      if (v === value && selectedLabel) {
+        return selectedLabel
+      }
+      const preserved = preservedOptionRef.current
+      if (preserved && preserved.value === v) {
+        return preserved.label
+      }
+      const snapshot = clearedRestoreRef.current
+      if (snapshot && snapshot.value === v) {
+        return snapshot.label
+      }
+      return options.find((opt) => opt.value === v)?.label ?? v
+    },
+    [options, selectedLabel, value],
+  )
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      {/* Input Field */}
-      <div
-        className={`
-          flex items-center gap-1 px-2 py-1.5 border rounded-md bg-white dark:bg-gray-800
-          ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-text'}
-          ${isOpen ? 'ring-2 ring-blue-500 border-blue-500' : 'border-gray-300 dark:border-gray-600'}
-          dark:text-white
-        `}
-        onClick={() => {
-          if (!disabled) {
-            if (!isOpen) {
-              openDropdown()
+    <div className={cn('relative', className)}>
+      <Combobox<string>
+        controller={controller}
+        value={value ? value : null}
+        query={inputQuery}
+        filter={false}
+        disabled={disabled}
+        status={loading ? 'loading' : 'idle'}
+        itemToLabel={itemToLabel}
+        onOpenChange={(nextOpen, details) => {
+          setIsOpen(nextOpen)
+          if (nextOpen) {
+            escapeRestoredRef.current = false
+            if (details.reason !== 'input-change') {
+              clearDebounce()
+              setSearch('')
+              doFetch('')
             }
-            inputRef.current?.focus()
+          } else {
+            const wasHandled = itemPressHandledRef.current
+            itemPressHandledRef.current = false
+            if (details.reason === 'item-press' && !wasHandled && value) {
+              const matched =
+                options.find((opt) => opt.value === value) ??
+                (selectedOptionRef.current?.value === value ? selectedOptionRef.current : null)
+              if (matched) {
+                clearDebounce()
+                selectedOptionRef.current = matched
+                setSelectedLabel(matched.label)
+                setInputQuery(matched.label)
+                setSearch('')
+                onChange(matched.value, matched)
+                return
+              }
+              if (selectedLabel) {
+                clearDebounce()
+                setInputQuery(selectedLabel)
+                setSearch('')
+                onChange(value, { value, label: selectedLabel })
+                return
+              }
+            }
+            if (details.reason === 'escape-key') {
+              // Escape restores the selection ui-sdk cleared while typing; keep the
+              // original label so it survives an empty result set.
+              const preserved = preservedOptionRef.current
+              const snapshot = clearedRestoreRef.current
+              const restored = escapeRestoredRef.current
+              escapeRestoredRef.current = false
+              clearDebounce()
+              setSearch('')
+              const label = preserved?.label ?? snapshot?.label
+              if (
+                label &&
+                (restored || preserved?.value === value || snapshot?.value === value)
+              ) {
+                setSelectedLabel(label)
+                setInputQuery(label)
+              }
+              return
+            }
+            clearDebounce()
+            setSearch('')
+            setInputQuery(value ? selectedLabel : '')
+          }
+        }}
+        onQueryChange={(nextQuery, details) => {
+          if (suppressCreateQueryRef.current && details.reason === 'item-press') {
+            return
+          }
+          if (details.reason === 'input-change') {
+            setInputQuery(nextQuery)
+            setSearch(nextQuery)
+            clearDebounce()
+            setDebouncing(true)
+            debounceTimerRef.current = setTimeout(() => {
+              debounceTimerRef.current = null
+              setDebouncing(false)
+              doFetch(nextQuery.trim())
+            }, 300)
+          } else if (details.reason === 'clear-press') {
+            clearDebounce()
+            setInputQuery('')
+            setSearch('')
+            if (isOpen) {
+              doFetch('')
+            }
+          } else {
+            setInputQuery(nextQuery)
+          }
+        }}
+        onValueChange={(nextValue, details) => {
+          if (details.reason === 'item-press') {
+            itemPressHandledRef.current = true
+            queueMicrotask(() => {
+              itemPressHandledRef.current = false
+            })
+          }
+          if (nextValue === CREATE_OPTION_VALUE) {
+            details.cancel()
+            handleCreateNew()
+            return
+          }
+          if (nextValue === null) {
+            if (details.reason === 'clear-press') {
+              selectedOptionRef.current = null
+              preservedOptionRef.current = null
+              clearedRestoreRef.current = null
+              typingClearRef.current = false
+              setSelectedLabel('')
+              setInputQuery('')
+              setSearch('')
+            } else {
+              // The text was deleted: ui-sdk clears the value but Escape brings it
+              // back, so keep the original option (or at least its label) and
+              // remember that this clear came from typing, not from the caller.
+              if (!preservedOptionRef.current && selectedOptionRef.current) {
+                preservedOptionRef.current = selectedOptionRef.current
+              }
+              if (selectedLabel) {
+                clearedRestoreRef.current = { value, label: selectedLabel }
+              }
+              typingClearRef.current = true
+              selectedOptionRef.current = null
+              setSelectedLabel('')
+            }
+            onChange('', undefined)
+            return
+          }
+          const matched =
+            options.find((opt) => opt.value === nextValue) ??
+            (preservedOptionRef.current?.value === nextValue ? preservedOptionRef.current : null)
+          if (matched) {
+            clearDebounce()
+            selectedOptionRef.current = matched
+            preservedOptionRef.current = matched
+            clearedRestoreRef.current = null
+            typingClearRef.current = false
+            if (details.reason === 'escape-key') {
+              escapeRestoredRef.current = true
+            }
+            setSelectedLabel(matched.label)
+            setInputQuery(matched.label)
+            setSearch('')
+            onChange(matched.value, matched)
+          } else if (nextValue === value && selectedLabel) {
+            onChange(nextValue, { value: nextValue, label: selectedLabel })
+          } else if (clearedRestoreRef.current?.value === nextValue) {
+            // Escape restore for a value whose original option object is unknown
+            const restored = { value: nextValue, label: clearedRestoreRef.current.label }
+            clearDebounce()
+            selectedOptionRef.current = restored
+            preservedOptionRef.current = restored
+            clearedRestoreRef.current = null
+            typingClearRef.current = false
+            escapeRestoredRef.current = true
+            setSelectedLabel(restored.label)
+            setInputQuery(restored.label)
+            setSearch('')
+            onChange(nextValue, restored)
           }
         }}
       >
-        {isOpen ? (
-          <>
-            <Search size={14} className="text-gray-400 flex-shrink-0" />
-            <input
-              ref={inputRef}
-              type="text"
-              value={search}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-              onFocus={handleInputFocus}
-              placeholder={selectedLabel || placeholder}
-              disabled={disabled}
-              autoFocus={autoFocus}
-              className="flex-1 min-w-0 bg-transparent outline-none text-sm placeholder-gray-400 dark:placeholder-gray-500"
-            />
-          </>
-        ) : (
-          <>
-            <span className={`flex-1 text-sm truncate ${value ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`}>
-              {selectedLabel || placeholder}
-            </span>
-          </>
-        )}
+        <div
+          ref={setFieldEl}
+          onMouseDown={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (!target.closest('button, input')) {
+              e.preventDefault()
+            }
+          }}
+          onClick={(e) => {
+            if (disabled) return
+            const target = e.target as HTMLElement
+            if (target.closest('button, input')) return
+            controller.focus()
+            if (!isOpen) {
+              controller.open({ reason: 'trigger-press', event: e.nativeEvent })
+            }
+          }}
+          className={cn(
+            'flex items-center gap-1 border rounded-pp-md bg-pp-surface text-pp-fg transition-all',
+            'min-h-[44px] xl:min-h-0 xl:h-9 ps-2.5 pe-1.5 py-0 xl:py-1 text-pp-sm w-full',
+            disabled ? 'opacity-50 cursor-not-allowed' : 'border-pp-border-strong hover:border-pp-fg-muted cursor-text',
+            isOpen && !disabled && 'ring-2 ring-pp-ring border-pp-ring',
+          )}
+        >
+          <Search size={14} className="text-pp-fg-muted flex-shrink-0" aria-hidden="true" />
+          <ComboboxInput
+            aria-label={placeholder}
+            placeholder={selectedLabel || placeholder}
+            autoFocus={autoFocus}
+            className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
+          />
 
-        {value && !disabled && !isOpen && (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="p-0.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+          <div className="flex items-center gap-0.5 flex-shrink-0">
+            <ComboboxClear
+              aria-label="Clear selection"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 rounded-pp-sm text-pp-fg-muted hover:text-pp-fg transition-colors"
+            >
+              <X size={14} aria-hidden="true" />
+            </ComboboxClear>
+            <ComboboxTrigger
+              aria-label="Toggle options"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg bg-transparent border-0 rounded-pp-sm"
+            >
+              <ChevronDown
+                size={14}
+                className={cn('flex-shrink-0 transition-transform', isOpen && 'rotate-180')}
+                aria-hidden="true"
+              />
+            </ComboboxTrigger>
+          </div>
+        </div>
+
+        <ComboboxContent
+          anchor={fieldEl}
+          container={typeof document !== 'undefined' ? document.body : undefined}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          className="z-[9999] w-[var(--anchor-width)] [--list-h:var(--available-height)] max-h-[min(var(--list-h,18rem),18rem)] flex flex-col bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md overflow-hidden text-pp-fg"
+        >
+          <ComboboxStatus
+            className={
+              loading
+                ? 'flex items-center justify-center py-4 px-3'
+                : 'sr-only'
+            }
           >
-            <X size={14} className="text-gray-400" />
-          </button>
-        )}
+            {(state) =>
+              state.loading ? (
+                <>
+                  <Loader2 size={16} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
+                  <span className="ms-2 text-pp-sm text-pp-fg-muted">Loading...</span>
+                </>
+              ) : (
+                `${options.length} results`
+              )
+            }
+          </ComboboxStatus>
 
-        <ChevronDown
-          size={14}
-          className={`text-gray-400 flex-shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`}
-        />
-      </div>
+          {!loading && options.length === 0 ? (
+            <div className="py-3 px-3 text-pp-sm text-pp-fg-muted text-center">
+              {search ? 'No results found' : 'No items found'}
+            </div>
+          ) : null}
 
-      {dropdownContent}
+          <ComboboxList className="overflow-y-auto min-h-0 flex-1 max-h-[min(var(--list-h,12rem),12rem)]">
+            {!loading &&
+              options.map((option) => (
+                <ComboboxItem
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  className={cn(
+                    'px-3 py-2 min-h-[44px] xl:min-h-0 cursor-pointer text-pp-sm flex items-center gap-2 outline-none transition-colors text-start',
+                    'data-highlighted:bg-pp-surface-2',
+                    option.value === value && 'bg-pp-accent-soft text-pp-accent-soft-fg',
+                  )}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-pp-fg truncate">
+                      {option.label}
+                    </div>
+                    {option.sublabel && (
+                      <div className="text-pp-xs text-pp-fg-muted truncate">
+                        {option.sublabel}
+                      </div>
+                    )}
+                  </div>
+                  <ComboboxItemIndicator className="text-pp-accent flex-shrink-0">
+                    <Check size={14} aria-hidden="true" />
+                  </ComboboxItemIndicator>
+                </ComboboxItem>
+              ))}
+
+            {showCreateOption && (
+              <ComboboxItem
+                value={CREATE_OPTION_VALUE}
+                label={search}
+                className={cn(
+                  'flex items-center gap-2 px-3 py-2 min-h-[44px] xl:min-h-0 border-t border-pp-border cursor-pointer text-pp-sm text-pp-accent outline-none transition-colors text-start',
+                  'data-highlighted:bg-pp-accent-soft',
+                )}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>
+                  {createLabel}
+                  {search && `: "${search}"`}
+                </span>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
     </div>
   )
 }

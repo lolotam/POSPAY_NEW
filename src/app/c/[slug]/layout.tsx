@@ -19,6 +19,7 @@ import { ChatHub } from '@/components/chat/ChatHub'
 import { SubdomainUrlCleaner } from '@/components/layout/SubdomainUrlCleaner'
 import { TenantShell } from '@/components/pospay/TenantShell'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -137,7 +138,7 @@ export default async function CompanyLayout({
     businessType: tenant.businessType,
     role: userRecord.role,
     isOwner: userRecord.role === 'owner',
-    currency: tenant.currency || 'LKR',
+    currency: tenant.currency || DEFAULT_CURRENCY_CODE,
     dateFormat: tenant.dateFormat || 'DD/MM/YYYY',
     timeFormat: tenant.timeFormat || '12h',
   }

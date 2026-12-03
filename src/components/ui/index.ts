@@ -50,10 +50,6 @@ export {
   SearchInput,
 } from './page-header'
 
-// Data table components
-export { DataTable, ActionMenu } from './data-table'
-export { ResponsiveTable, useResponsiveTableConfig } from './ResponsiveTable'
-
 // Modal components
 export { Modal, ModalFooter, ModalBody, Drawer } from './modal'
 
@@ -84,7 +80,6 @@ export { CreatableSelect } from './creatable-select'
 export { WarehouseSelector } from './warehouse-selector'
 export { ConnectionStatus } from './connection-status'
 export { ThemeToggle } from './theme-toggle'
-export { EditableItemsGrid } from './editable-items-grid'
 export { EditableGrid } from './editable-grid'
 export type { ColumnDef, ColumnType, EditableGridProps } from './editable-grid'
 

@@ -127,10 +127,6 @@ This document provides guidelines for using the UI component library in the Reta
 - Filter bars and search inputs
 - Tab-based navigation
 
-#### Responsive Table (`ResponsiveTable.tsx`)
-- Table that transforms to cards on mobile
-- Maintains functionality across breakpoints
-
 ### 5. Feedback Components
 
 #### Toast Notifications (`toast.tsx`)
@@ -269,14 +265,14 @@ function ExampleForm() {
 
 ### Loading States
 ```tsx
-function DataTableWithLoading() {
+function TableWithLoading() {
   const { data, isLoading } = useQuery()
   
   if (isLoading) {
     return <SkeletonTable rows={5} columns={4} />
   }
   
-  return <DataTable data={data} />
+  return <ItemsTable data={data} /> // the screen's own table
 }
 ```
 
@@ -296,7 +292,7 @@ function ListWithEmptyState() {
     )
   }
   
-  return <DataTable data={items} />
+  return <ItemsTable data={items} /> // the screen's own table
 }
 ```
 

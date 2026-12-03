@@ -18,7 +18,7 @@ export function Skeleton({ className, animation = 'pulse', style }: SkeletonProp
   return (
     <div
       className={cn(
-        'rounded-md bg-gray-200 dark:bg-gray-700',
+        'rounded-pp-md bg-pp-surface-3',
         animation === 'pulse' && 'animate-pulse',
         animation === 'shimmer' && 'skeleton-shimmer',
         className
@@ -110,7 +110,7 @@ export function SkeletonCard({
   className
 }: SkeletonCardProps) {
   return (
-    <div className={cn('bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4', className)}>
+    <div className={cn('bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs', className)}>
       {hasHeader && (
         <div className="flex items-center gap-3 mb-4">
           <SkeletonAvatar size="md" />
@@ -122,7 +122,7 @@ export function SkeletonCard({
       )}
       <SkeletonText lines={lines} lastLineWidth="3/4" />
       {hasFooter && (
-        <div className="flex gap-2 mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
+        <div className="flex gap-2 mt-4 pt-4 border-t border-pp-border">
           <Skeleton className="h-8 w-20" />
           <Skeleton className="h-8 w-20" />
         </div>
@@ -160,7 +160,7 @@ export function SkeletonTable({
   return (
     <div className={cn('w-full', className)}>
       {hasHeader && (
-        <div className="flex gap-4 pb-3 mb-3 border-b border-gray-200 dark:border-gray-700">
+        <div className="flex gap-4 pb-3 mb-3 border-b border-pp-border">
           {widths.map((width, i) => (
             <Skeleton
               key={`header-${i}`}
@@ -220,7 +220,7 @@ export function SkeletonForm({
         ))}
       </div>
       {hasSubmit && (
-        <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-gray-200 dark:border-gray-700">
+        <div className="flex justify-end gap-2 mt-6 pt-4 border-t border-pp-border">
           <Skeleton className="h-9 w-20" /> {/* Cancel button */}
           <Skeleton className="h-9 w-24" /> {/* Submit button */}
         </div>
@@ -262,8 +262,8 @@ export function SkeletonListItem({
       </div>
       {hasActions && (
         <div className="flex gap-2">
-          <Skeleton className="h-8 w-8 rounded-md" />
-          <Skeleton className="h-8 w-8 rounded-md" />
+          <Skeleton className="h-8 w-8 rounded-pp-md" />
+          <Skeleton className="h-8 w-8 rounded-pp-md" />
         </div>
       )}
     </div>
@@ -291,7 +291,7 @@ export function SkeletonList({
   className,
 }: SkeletonListProps) {
   return (
-    <div className={cn(dividers && 'divide-y divide-gray-200 dark:divide-gray-700', className)}>
+    <div className={cn(dividers && 'divide-y divide-pp-border', className)}>
       {Array.from({ length: items }).map((_, i) => (
         <SkeletonListItem key={i} {...itemProps} />
       ))}
@@ -324,7 +324,7 @@ export function PageSkeleton({ layout = 'list', className }: PageSkeletonProps) 
           <Skeleton className="h-9 w-32" />
         </div>
         {/* Table */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+        <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs">
           <SkeletonTable rows={8} columns={5} />
         </div>
       </div>
@@ -367,7 +367,7 @@ export function PageSkeleton({ layout = 'list', className }: PageSkeletonProps) 
           <Skeleton className="h-4 w-64 mt-2" />
         </div>
         {/* Form */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-6">
+        <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-6 shadow-pp-xs">
           <SkeletonForm fields={6} columns={2} />
         </div>
       </div>
@@ -380,7 +380,7 @@ export function PageSkeleton({ layout = 'list', className }: PageSkeletonProps) 
         {/* Stats row */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+            <div key={i} className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs">
               <Skeleton className="h-4 w-24 mb-2" />
               <Skeleton className="h-8 w-16" />
             </div>
@@ -388,11 +388,11 @@ export function PageSkeleton({ layout = 'list', className }: PageSkeletonProps) 
         </div>
         {/* Charts row */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs">
             <Skeleton className="h-6 w-32 mb-4" />
             <Skeleton className="h-64 w-full" />
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs">
             <Skeleton className="h-6 w-32 mb-4" />
             <Skeleton className="h-64 w-full" />
           </div>

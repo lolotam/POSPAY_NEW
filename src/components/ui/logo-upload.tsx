@@ -1,8 +1,15 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import {
+  FileInput,
+  FileInputDropzone,
+  FileInputTrigger,
+  createFileInputController,
+} from '@ui-sdk/react/file-input'
 import { Upload, X, Loader2, Image as ImageIcon, Crop } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { cn } from '@/lib/utils'
 
 interface LogoUploadProps {
   /** Current logo URL (if any) */
@@ -35,9 +42,17 @@ export function LogoUpload({
 }: LogoUploadProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [dragOver, setDragOver] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [fileInputController] = useState(() => createFileInputController())
+  const rootRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  // Keep caller's `accept` on the hidden picker input while preserving MIME validation for drops
+  useLayoutEffect(() => {
+    const inputEl = rootRef.current?.querySelector('input[type="file"]')
+    if (inputEl instanceof HTMLInputElement) {
+      inputEl.accept = accept
+    }
+  }, [accept])
 
   // Set preview URL from current logo or selected file
   useEffect(() => {
@@ -133,10 +148,10 @@ export function LogoUpload({
     }
   }
 
-  const handleFileSelect = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return
+  const handleFileSelect = async (files: readonly File[]) => {
+    if (files.length === 0) return
 
-    const file = fileList[0]
+    const file = files[0]
 
     // Validate file type
     const allowedTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
@@ -197,21 +212,6 @@ export function LogoUpload({
     }
   }
 
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragOver(false)
-    handleFileSelect(e.dataTransfer.files)
-  }
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragOver(true)
-  }
-
-  const handleDragLeave = () => {
-    setDragOver(false)
-  }
-
   const formatSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -219,7 +219,7 @@ export function LogoUpload({
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {/* Hidden canvas for image resizing */}
       <canvas ref={canvasRef} className="hidden" />
 
@@ -227,7 +227,7 @@ export function LogoUpload({
       <div className="flex flex-col md:flex-row gap-6">
         {/* Preview */}
         <div className="flex-shrink-0">
-          <div className="w-32 h-32 border-2 border-dashed border-gray-300 rounded flex items-center justify-center bg-gray-50 overflow-hidden">
+          <div className="w-32 h-32 border-2 border-dashed border-pp-border-strong rounded-pp-md flex items-center justify-center bg-pp-surface-2 overflow-hidden">
             {previewUrl ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -237,68 +237,68 @@ export function LogoUpload({
               />
             ) : selectedFile ? (
               <div className="text-center p-4">
-                <ImageIcon size={32} className="mx-auto text-gray-400 mb-2" />
-                <p className="text-xs text-gray-500 truncate">{selectedFile.name}</p>
-                <p className="text-xs text-gray-400">{formatSize(selectedFile.size)}</p>
+                <ImageIcon size={32} className="mx-auto text-pp-fg-muted mb-2" aria-hidden="true" />
+                <p className="text-pp-xs text-pp-fg-muted truncate">{selectedFile.name}</p>
+                <p className="text-pp-xs text-pp-fg-muted">{formatSize(selectedFile.size)}</p>
               </div>
             ) : (
-              <ImageIcon size={32} className="text-gray-400" />
+              <ImageIcon size={32} className="text-pp-fg-muted" aria-hidden="true" />
             )}
           </div>
         </div>
 
         {/* Upload Controls */}
-        <div className="flex-1 space-y-4">
+        <FileInput
+          controller={fileInputController}
+          value={selectedFile ? [selectedFile] : []}
+          onValueChange={(nextFiles, details) => {
+            details.cancel()
+            void handleFileSelect(nextFiles)
+          }}
+          className="flex-1 space-y-4"
+        >
           {/* Drop Zone */}
-          <div
-            className={`border-2 border-dashed rounded p-6 text-center transition-colors cursor-pointer ${
-              dragOver
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
-            }`}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
+          <FileInputDropzone
+            onClick={() => fileInputController.open()}
+            className={cn(
+              'border-2 border-dashed rounded-pp-lg p-6 text-center transition-colors cursor-pointer',
+              'border-pp-border-strong hover:border-pp-primary',
+              'data-dragging:border-pp-accent data-dragging:bg-pp-accent-soft'
+            )}
           >
-            <Upload size={28} className="mx-auto mb-3 text-gray-400" />
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Drag & drop or click to upload
+            <Upload size={28} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
+            <p className="text-pp-sm font-medium text-pp-fg-soft mb-1">
+              Drag &amp; drop or click to upload
             </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
+            <p className="text-pp-xs text-pp-fg-muted">
               PNG, JPEG, WebP • Max {maxSizeMB}MB
             </p>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+            <p className="text-pp-xs text-pp-fg-muted mt-1">
               Image will be automatically resized to max 500px
             </p>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={accept}
-              className="hidden"
-              onChange={(e) => handleFileSelect(e.target.files)}
-            />
-          </div>
+          </FileInputDropzone>
 
           {/* Selected File Info */}
           {selectedFile && (
-            <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ImageIcon size={16} className="text-blue-600 dark:text-blue-400" />
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
+            <div className="bg-pp-info-soft border border-pp-info/30 rounded-pp-md p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ImageIcon size={16} className="text-pp-info shrink-0" aria-hidden="true" />
+                  <span className="text-pp-sm font-medium text-pp-fg truncate">
                     {selectedFile.name}
                   </span>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setSelectedFile(null)}
-                  className="text-gray-400 hover:text-red-500"
+                  aria-label="Clear selected file"
+                  className="text-pp-fg-muted hover:text-pp-danger min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-sm shrink-0"
                   disabled={uploading}
                 >
-                  <X size={16} />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
-              <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <div className="mt-1 text-pp-xs text-pp-fg-muted">
                 {formatSize(selectedFile.size)} • Ready to upload
               </div>
             </div>
@@ -308,18 +308,19 @@ export function LogoUpload({
           <div className="flex flex-wrap gap-2">
             {selectedFile && (
               <button
+                type="button"
                 onClick={handleUpload}
                 disabled={uploading}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-md hover:bg-pp-primary-hover transition-colors text-pp-sm font-medium flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {uploading ? (
                   <>
-                    <Loader2 size={14} className="animate-spin" />
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     Uploading...
                   </>
                 ) : (
                   <>
-                    <Upload size={14} />
+                    <Upload size={14} aria-hidden="true" />
                     Upload Logo
                   </>
                 )}
@@ -328,32 +329,32 @@ export function LogoUpload({
 
             {showRemoveButton && currentLogoUrl && !selectedFile && (
               <button
+                type="button"
                 onClick={handleRemove}
                 disabled={uploading}
-                className="px-4 py-2 bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 rounded hover:bg-red-200 dark:hover:bg-red-900/50 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-danger-soft text-pp-danger rounded-pp-md hover:opacity-90 transition-colors text-pp-sm font-medium flex items-center gap-2 disabled:opacity-50"
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
                 Remove Logo
               </button>
             )}
 
             {!selectedFile && (
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors text-sm font-medium flex items-center gap-2"
+              <FileInputTrigger
+                className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-2 text-pp-fg-soft border border-pp-border rounded-pp-md hover:bg-pp-surface-3 hover:text-pp-fg transition-colors text-pp-sm font-medium flex items-center gap-2"
               >
-                <Crop size={14} />
+                <Crop size={14} aria-hidden="true" />
                 Choose Different File
-              </button>
+              </FileInputTrigger>
             )}
           </div>
 
           {/* Help Text */}
-          <div className="text-xs text-gray-500 dark:text-gray-400">
+          <div className="text-pp-xs text-pp-fg-muted">
             <p className="mb-1">• Logo will appear on invoices, receipts, and reports</p>
             <p>• Recommended: Square image, transparent background, at least 200×200 pixels</p>
           </div>
-        </div>
+        </FileInput>
       </div>
     </div>
   )

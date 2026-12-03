@@ -2,6 +2,11 @@
 
 import * as React from 'react'
 import { useState } from 'react'
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from '@ui-sdk/react/collapsible'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -34,47 +39,78 @@ export function SectionCard({
   headerClassName,
   noPadding = false,
 }: SectionCardProps) {
-  const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed)
+  const cardClasses = cn(
+    'bg-pp-surface rounded-pp-lg border border-pp-border shadow-pp-xs',
+    className
+  )
+
+  const headerClasses = cn(
+    'flex items-center justify-between px-4 py-2 border-b border-pp-border',
+    headerClassName
+  )
+
+  const bodyContent = (
+    <div className={cn(!noPadding && 'p-3', contentClassName)}>
+      {children}
+    </div>
+  )
+
+  if (!collapsible) {
+    return (
+      <div className={cardClasses}>
+        <div className={headerClasses}>
+          <div className="flex items-center gap-2 min-w-0">
+            {icon && <span className="text-pp-fg-muted shrink-0">{icon}</span>}
+            <h3 className="text-pp-md font-medium text-pp-fg truncate">{title}</h3>
+          </div>
+          {actions && (
+            <div className="flex items-center gap-2 ms-2 shrink-0">
+              {actions}
+            </div>
+          )}
+        </div>
+        {!defaultCollapsed && bodyContent}
+      </div>
+    )
+  }
 
   return (
-    <div
-      className={cn(
-        'bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 shadow-sm',
-        className
-      )}
-    >
-      {/* Header */}
-      <div
-        className={cn(
-          'flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-700',
-          collapsible && 'cursor-pointer select-none hover:bg-gray-50 dark:hover:bg-gray-700/50',
-          headerClassName
-        )}
-        onClick={collapsible ? () => setIsCollapsed(!isCollapsed) : undefined}
-      >
-        <div className="flex items-center gap-2">
-          {collapsible && (
-            <span className="text-gray-400">
-              {isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-            </span>
+    <Collapsible defaultOpen={!defaultCollapsed} className={cardClasses}>
+      <div className={headerClasses}>
+        <CollapsibleTrigger
+          render={(triggerProps) => (
+            <h3 className="m-0 flex-1 min-w-0 flex">
+              <button {...triggerProps} />
+            </h3>
           )}
-          {icon && <span className="text-gray-500 dark:text-gray-400">{icon}</span>}
-          <h3 className="font-medium text-gray-900 dark:text-white">{title}</h3>
-        </div>
+          className={cn(
+            'flex flex-1 min-w-0 items-center gap-2 text-start bg-transparent border-0 p-0 cursor-pointer select-none',
+            'min-h-[44px] xl:min-h-0',
+            'hover:bg-pp-surface-2 rounded-pp-sm transition-colors',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pp-ring'
+          )}
+        >
+          {(state) => (
+            <>
+              {state.open ? (
+                <ChevronDown size={16} className="shrink-0 text-pp-fg-muted" aria-hidden="true" />
+              ) : (
+                <ChevronRight size={16} className="shrink-0 text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
+              )}
+              {icon && <span className="text-pp-fg-muted shrink-0">{icon}</span>}
+              <span className="text-pp-md font-medium text-pp-fg truncate">{title}</span>
+            </>
+          )}
+        </CollapsibleTrigger>
         {actions && (
-          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-2 ms-2 shrink-0" onClick={(e) => e.stopPropagation()}>
             {actions}
           </div>
         )}
       </div>
 
-      {/* Content */}
-      {!isCollapsed && (
-        <div className={cn(!noPadding && 'p-3', contentClassName)}>
-          {children}
-        </div>
-      )}
-    </div>
+      <CollapsiblePanel>{bodyContent}</CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -117,14 +153,14 @@ export function Field({
 
   const renderValue = () => {
     if (!value && value !== 0) {
-      return <span className="text-gray-400 dark:text-gray-500">-</span>
+      return <span className="text-pp-fg-muted">-</span>
     }
 
     if (href) {
       return (
         <a
           href={href}
-          className="text-[var(--primary)] hover:opacity-80 hover:underline"
+          className="text-pp-accent hover:opacity-80 hover:underline"
         >
           {value}
         </a>
@@ -136,7 +172,7 @@ export function Field({
         <button
           type="button"
           onClick={onClick}
-          className="text-[var(--primary)] hover:opacity-80 hover:underline text-left"
+          className="text-pp-accent hover:opacity-80 hover:underline text-start min-h-[44px] xl:min-h-0"
         >
           {value}
         </button>
@@ -150,7 +186,7 @@ export function Field({
     <div className={cn('space-y-0.5', className)}>
       <dt
         className={cn(
-          'text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide',
+          'text-pp-xs font-medium text-pp-fg-muted uppercase tracking-wide',
           labelClassName
         )}
       >
@@ -158,25 +194,26 @@ export function Field({
       </dt>
       <dd
         className={cn(
-          'text-sm text-gray-900 dark:text-white flex items-center gap-2',
+          'text-pp-sm text-pp-fg flex items-center gap-2',
           valueClassName
         )}
       >
-        {icon && <span className="text-gray-400">{icon}</span>}
+        {icon && <span className="text-pp-fg-muted">{icon}</span>}
         {renderValue()}
         {copyable && value && typeof value === 'string' && (
           <button
             type="button"
             onClick={handleCopy}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-0.5"
+            className="text-pp-fg-muted hover:text-pp-fg p-1 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-sm"
             title="Copy to clipboard"
+            aria-label="Copy to clipboard"
           >
             {copied ? (
-              <svg className="w-4 h-4 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-4 h-4 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               </svg>
             ) : (
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
               </svg>
             )}
@@ -239,38 +276,38 @@ export function InfoCard({
   return (
     <div
       className={cn(
-        'bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4',
+        'bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs',
         className
       )}
     >
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-sm font-medium text-gray-500 dark:text-gray-400">
+          <p className="text-pp-sm font-medium text-pp-fg-muted">
             {title}
           </p>
-          <p className="mt-1 text-2xl font-semibold text-gray-900 dark:text-white">
+          <p className="mt-1 text-pp-2xl font-semibold text-pp-fg tabular-nums">
             {value}
           </p>
           {subtitle && (
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-pp-xs text-pp-fg-muted">
               {subtitle}
             </p>
           )}
           {trend && (
             <p
               className={cn(
-                'mt-1 text-xs font-medium flex items-center gap-1',
+                'mt-1 text-pp-xs font-medium flex items-center gap-1',
                 trend.value >= 0
-                  ? 'text-green-600 dark:text-green-400'
-                  : 'text-red-600 dark:text-red-400'
+                  ? 'text-pp-success'
+                  : 'text-pp-danger'
               )}
             >
               {trend.value >= 0 ? (
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7-7v18" />
                 </svg>
               ) : (
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                 </svg>
               )}
@@ -279,7 +316,7 @@ export function InfoCard({
           )}
         </div>
         {icon && (
-          <div className="p-2 bg-gray-100 dark:bg-gray-700 rounded text-gray-600 dark:text-gray-400">
+          <div className="p-2 bg-pp-surface-2 rounded-pp-md text-pp-fg-soft">
             {icon}
           </div>
         )}
@@ -315,15 +352,15 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <div className="w-12 h-12 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-4 text-gray-400">
+        <div className="w-12 h-12 rounded-full bg-pp-surface-2 flex items-center justify-center mb-4 text-pp-fg-muted">
           {icon}
         </div>
       )}
-      <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+      <h3 className="text-pp-sm font-medium text-pp-fg">
         {title}
       </h3>
       {description && (
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 max-w-sm">
+        <p className="mt-1 text-pp-sm text-pp-fg-muted max-w-sm">
           {description}
         </p>
       )}
@@ -351,25 +388,25 @@ export function StatCard({ label, value, icon, change, className }: StatCardProp
   return (
     <div
       className={cn(
-        'bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4',
+        'bg-pp-surface rounded-pp-lg border border-pp-border p-4 shadow-pp-xs',
         className
       )}
     >
       <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-500 dark:text-gray-400">{label}</p>
+        <p className="text-pp-sm font-medium text-pp-fg-muted">{label}</p>
         {icon && (
-          <span className="text-gray-400 dark:text-gray-500">{icon}</span>
+          <span className="text-pp-fg-muted">{icon}</span>
         )}
       </div>
       <div className="mt-2 flex items-baseline gap-2">
-        <p className="text-2xl font-semibold text-gray-900 dark:text-white">{value}</p>
+        <p className="text-pp-2xl font-semibold text-pp-fg tabular-nums">{value}</p>
         {change && (
           <span
             className={cn(
-              'text-xs font-medium',
+              'text-pp-xs font-medium',
               change.type === 'increase'
-                ? 'text-green-600 dark:text-green-400'
-                : 'text-red-600 dark:text-red-400'
+                ? 'text-pp-success'
+                : 'text-pp-danger'
             )}
           >
             {change.type === 'increase' ? '+' : '-'}

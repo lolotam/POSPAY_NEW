@@ -1,7 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useCallback } from 'react'
-import { createPortal } from 'react-dom'
+import { Fragment, useEffect, useRef, useCallback } from 'react'
+import {
+  Menu as SdkMenu,
+  MenuContent as SdkMenuContent,
+  MenuItem as SdkMenuItem,
+  MenuItemIcon as SdkMenuItemIcon,
+  MenuSeparator as SdkMenuSeparator,
+} from '@ui-sdk/react/menu'
+import { cn } from '@/lib/utils'
 
 export interface ContextMenuItem {
   label: string
@@ -21,8 +28,15 @@ interface ContextMenuProps {
 
 export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null)
+  const closedRef = useRef(false)
 
-  const handleClose = useCallback(() => {
+  useEffect(() => {
+    closedRef.current = false
+  }, [position])
+
+  const closeOnce = useCallback(() => {
+    if (closedRef.current) return
+    closedRef.current = true
     onClose()
   }, [onClose])
 
@@ -31,98 +45,89 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
 
     function handleClickOutside(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        handleClose()
+        closeOnce()
       }
     }
 
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') handleClose()
+    function handleScroll(e: Event) {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return
+      }
+      closeOnce()
     }
 
-    function handleScroll() {
-      handleClose()
-    }
-
-    // Delay adding click listener to avoid immediately closing from the right-click event
+    // Delay adding mousedown listener to avoid immediately closing from the opening right-click
     const timer = setTimeout(() => {
       document.addEventListener('mousedown', handleClickOutside)
     }, 0)
-    document.addEventListener('keydown', handleKeyDown)
     window.addEventListener('scroll', handleScroll, true)
-    window.addEventListener('resize', handleClose)
+    window.addEventListener('resize', closeOnce)
 
     return () => {
       clearTimeout(timer)
       document.removeEventListener('mousedown', handleClickOutside)
-      document.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('scroll', handleScroll, true)
-      window.removeEventListener('resize', handleClose)
+      window.removeEventListener('resize', closeOnce)
     }
-  }, [position, handleClose])
+  }, [position, closeOnce])
 
-  if (!position) return null
-
-  // Calculate position with edge detection
-  const menuWidth = 220
-  const menuHeight = items.reduce((h, item) => h + (item.divider ? 9 : 36), 8)
-
-  let x = position.x
-  let y = position.y
-
-  if (typeof window !== 'undefined') {
-    if (x + menuWidth > window.innerWidth - 8) {
-      x = position.x - menuWidth
-    }
-    if (y + menuHeight > window.innerHeight - 8) {
-      y = Math.max(8, position.y - menuHeight)
-    }
-  }
-
-  const menu = (
-    <div
-      ref={menuRef}
-      className="fixed z-[9999] min-w-[200px] max-w-[280px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-xl py-1 animate-in fade-in zoom-in-95 duration-100"
-      style={{ left: x, top: y }}
-      role="menu"
+  return (
+    <SdkMenu
+      open={Boolean(position)}
+      modal={false}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          closeOnce()
+        }
+      }}
     >
-      {items.map((item, index) => (
-        <div key={index}>
-          {item.divider && index > 0 && (
-            <div className="border-t border-gray-100 dark:border-gray-700 my-1" />
-          )}
-          <button
-            role="menuitem"
-            disabled={item.disabled}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (!item.disabled) {
-                item.onClick()
-                handleClose()
-              }
-            }}
-            className={`w-full flex items-center gap-3 px-3 py-2 text-sm transition-colors text-left ${
-              item.disabled
-                ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-                : item.danger
-                  ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20'
-                  : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-            }`}
-          >
-            {item.icon && (
-              <span className="w-4 h-4 flex items-center justify-center flex-shrink-0">
-                {item.icon}
-              </span>
+      <SdkMenuContent
+        ref={menuRef}
+        anchor={position ?? undefined}
+        side="bottom"
+        align="start"
+        sideOffset={0}
+        collisionPadding={8}
+        finalFocus="none"
+        container={typeof document !== 'undefined' ? document.body : undefined}
+        onClick={(e) => e.stopPropagation()}
+        className="z-[9999] min-w-[200px] max-w-[280px] [--list-h:var(--available-height)] max-h-[min(var(--list-h,18rem),18rem)] overflow-y-auto bg-pp-surface border border-pp-border rounded-pp-lg shadow-pp-md py-1 text-pp-fg outline-none"
+      >
+        {items.map((item, index) => (
+          <Fragment key={index}>
+            {item.divider && index > 0 && (
+              <SdkMenuSeparator className="border-t border-pp-border my-1" />
             )}
-            <span className="flex-1">{item.label}</span>
-            {item.shortcut && (
-              <span className="text-xs text-gray-400 dark:text-gray-500 ml-4">{item.shortcut}</span>
-            )}
-          </button>
-        </div>
-      ))}
-    </div>
+            <SdkMenuItem
+              disabled={item.disabled}
+              destructive={item.danger}
+              onSelect={() => {
+                if (!item.disabled) {
+                  item.onClick()
+                }
+              }}
+              className={cn(
+                'w-full flex items-center gap-3 px-3 py-2 min-h-[44px] xl:min-h-0 text-pp-sm transition-colors text-start outline-none cursor-default',
+                item.disabled
+                  ? 'text-pp-fg-muted opacity-50 cursor-not-allowed'
+                  : item.danger
+                    ? 'text-pp-danger data-highlighted:bg-pp-danger-soft'
+                    : 'text-pp-fg-soft data-highlighted:bg-pp-surface-2 data-highlighted:text-pp-fg'
+              )}
+            >
+              {item.icon && (
+                <SdkMenuItemIcon className="w-4 h-4 flex items-center justify-center flex-shrink-0">
+                  {item.icon}
+                </SdkMenuItemIcon>
+              )}
+              <span className="flex-1">{item.label}</span>
+              {item.shortcut && (
+                <span className="text-pp-xs text-pp-fg-muted ms-4">{item.shortcut}</span>
+              )}
+            </SdkMenuItem>
+          </Fragment>
+        ))}
+      </SdkMenuContent>
+    </SdkMenu>
   )
-
-  if (typeof document === 'undefined') return null
-  return createPortal(menu, document.body)
 }
