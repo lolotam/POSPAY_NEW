@@ -4,6 +4,17 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { Building2, ChevronDown, Check, Settings } from 'lucide-react'
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu'
+import { usePanelAlign } from '@/lib/ui/use-panel-align'
+import { cn } from '@/lib/utils'
 
 interface Company {
   id: string
@@ -21,15 +32,37 @@ interface Company {
 
 interface CompanySwitcherProps {
   currentSlug?: string
+  /** Extra classes for the trigger, so a shell can give it a larger hit area. */
+  className?: string
+  /**
+   * The palette of the trigger. The legacy variant keeps the white text of
+   * the dark navbar, and the shell variant uses the PosPay tokens, so the
+   * trigger stays readable in the light mode.
+   */
+  variant?: 'legacy' | 'shell'
+  /** Controlled open state, so a shell can close open panels before a modal. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  onOpenChangeComplete?: (open: boolean) => void
 }
 
-export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
+export function CompanySwitcher({
+  currentSlug,
+  className,
+  variant = 'legacy',
+  open: controlledOpen,
+  onOpenChange,
+  onOpenChangeComplete,
+}: CompanySwitcherProps) {
   const { data: session } = useSession()
   const router = useRouter()
+  const [internalOpen, setInternalOpen] = useState(false)
+  const isControlled = controlledOpen !== undefined
+  const isOpen = isControlled ? controlledOpen : internalOpen
+  const pendingHrefRef = useRef<string | null>(null)
+  const align = usePanelAlign(variant, 'left', 'start')
   const [companies, setCompanies] = useState<Company[]>([])
-  const [open, setOpen] = useState(false)
   const [switching, setSwitching] = useState<string | null>(null)
-  const dropdownRef = useRef<HTMLDivElement>(null)
   const fetchedRef = useRef(false)
 
   const fetchCompanies = useCallback(async () => {
@@ -56,32 +89,32 @@ export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
     fetchCompanies()
   }, [fetchCompanies])
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
+  const handleOpenChange = useCallback((next: boolean) => {
+    if (!isControlled) setInternalOpen(next)
+    onOpenChange?.(next)
+  }, [isControlled, onOpenChange])
 
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const handleSwitchCompany = async (company: Company) => {
-    if (company.slug === currentSlug) {
-      setOpen(false)
-      return
+  const handleOpenChangeComplete = useCallback((next: boolean) => {
+    if (!next && pendingHrefRef.current) {
+      const href = pendingHrefRef.current
+      pendingHrefRef.current = null
+      router.push(href)
     }
+    onOpenChangeComplete?.(next)
+  }, [onOpenChangeComplete, router])
+
+  const handleSwitchCompany = (company: Company) => {
+    if (company.slug === currentSlug) return
 
     setSwitching(company.id)
-    setOpen(false)
-    // Navigate to the company's dashboard
-    router.push(`/c/${company.slug}/dashboard`)
+    // Navigate after the top-layer menu settles.
+    pendingHrefRef.current = `/c/${company.slug}/dashboard`
+    handleOpenChange(false)
   }
 
   const handleGoToAccount = () => {
-    router.push('/account')
-    setOpen(false)
+    pendingHrefRef.current = '/account'
+    handleOpenChange(false)
   }
 
   // Don't render if no accountId (legacy users)
@@ -97,43 +130,86 @@ export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
   const currentCompany = companies.find((c) => c.slug === currentSlug)
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-white/10 transition-colors"
+    <Menu
+      modal={false}
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={handleOpenChangeComplete}
+    >
+      <MenuTrigger
+        className={cn(
+          'group',
+          variant === 'shell'
+            ? 'flex items-center gap-2 rounded px-2.5 py-1.5 transition-colors text-pp-fg hover:bg-pp-surface-2'
+            : 'flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-white/10 transition-colors',
+          // The menu trigger brings its own surface, border and height. The
+          // legacy trigger had none of them.
+          'h-auto border-0 bg-transparent text-inherit font-normal',
+          className,
+        )}
       >
-        <div className="w-6 h-6 bg-white/15 rounded flex items-center justify-center">
-          <Building2 className="w-3.5 h-3.5 text-white/80" />
+        <div
+          className={cn(
+            variant === 'shell'
+              ? 'w-6 h-6 bg-pp-surface-2 rounded flex items-center justify-center'
+              : 'w-6 h-6 bg-white/15 rounded flex items-center justify-center',
+          )}
+        >
+          <Building2
+            className={cn(
+              'w-3.5 h-3.5',
+              variant === 'shell' ? 'text-pp-fg-soft' : 'text-white/80',
+            )}
+          />
         </div>
-        <span className="text-sm font-medium text-white/90 max-w-[120px] truncate">
+        <span
+          className={cn(
+            'text-sm font-medium max-w-[120px] truncate',
+            variant === 'shell' ? 'text-pp-fg' : 'text-white/90',
+          )}
+        >
           {currentCompany?.name || session?.user?.tenantName}
         </span>
-        <ChevronDown className={`w-3.5 h-3.5 text-white/50 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+        <ChevronDown
+          className={cn(
+            'w-3.5 h-3.5 transition-transform group-data-open:rotate-180',
+            variant === 'shell' ? 'text-pp-fg-muted' : 'text-white/50',
+          )}
+        />
+      </MenuTrigger>
 
-      {open && (
-        <div className="absolute top-full left-0 mt-1 w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 z-50">
-          <div className="p-2">
-            <div className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
+      {/* The legacy panel hugs the physical left, while the shell panel follows
+          the reading direction. */}
+      <MenuContent
+        side="bottom"
+        align={align}
+        sideOffset={4}
+        className="w-64 bg-white dark:bg-gray-800 rounded shadow-lg border border-[#dee2e6] dark:border-gray-700 p-0"
+      >
+        <div className="p-2">
+          <MenuGroup>
+            <MenuGroupLabel className="text-xs font-medium text-gray-500 dark:text-gray-400 px-2 py-1">
               Switch Company
-            </div>
+            </MenuGroupLabel>
             <div className="max-h-64 overflow-y-auto">
               {companies.map((company) => {
                 const isCurrent = company.slug === currentSlug
                 const isDisabled = company.status !== 'active'
 
                 return (
-                  <button
+                  <MenuItem
                     key={company.id}
-                    onClick={() => !isDisabled && handleSwitchCompany(company)}
+                    value={company.id}
                     disabled={isDisabled || switching === company.id}
-                    className={`w-full flex items-center gap-3 px-2 py-2 rounded text-left transition-colors ${
+                    onSelect={() => !isDisabled && handleSwitchCompany(company)}
+                    className={cn(
+                      'w-full flex items-center gap-3 px-2 py-2 rounded text-left transition-colors',
                       isCurrent
                         ? 'bg-[#e8f0fe] dark:bg-blue-900/30'
                         : isDisabled
                         ? 'opacity-50 cursor-not-allowed'
-                        : 'hover:bg-[#f8f9fa] dark:hover:bg-gray-700'
-                    }`}
+                        : 'data-highlighted:bg-[#f8f9fa] dark:data-highlighted:bg-gray-700',
+                    )}
                   >
                     <div className="w-8 h-8 bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center flex-shrink-0">
                       <Building2 className="w-4 h-4 text-gray-600 dark:text-gray-400" />
@@ -150,22 +226,24 @@ export function CompanySwitcher({ currentSlug }: CompanySwitcherProps) {
                     {switching === company.id && (
                       <div className="w-4 h-4 border-2 border-blue-600 dark:border-blue-400 border-t-transparent rounded-full animate-spin" />
                     )}
-                  </button>
+                  </MenuItem>
                 )
               })}
             </div>
-          </div>
-          <div className="border-t border-gray-200 dark:border-gray-700 p-2">
-            <button
-              onClick={handleGoToAccount}
-              className="w-full flex items-center gap-2 px-2 py-2 rounded text-left hover:bg-[#f8f9fa] dark:hover:bg-gray-700 transition-colors"
-            >
-              <Settings className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-              <span className="text-sm text-gray-700 dark:text-gray-300">Manage Companies</span>
-            </button>
-          </div>
+          </MenuGroup>
         </div>
-      )}
-    </div>
+        <MenuSeparator className="mx-0 my-0 bg-gray-200 dark:bg-gray-700" />
+        <div className="p-2">
+          <MenuItem
+            value="account"
+            onSelect={handleGoToAccount}
+            className="w-full flex items-center gap-2 px-2 py-2 rounded text-left data-highlighted:bg-[#f8f9fa] dark:data-highlighted:bg-gray-700 transition-colors"
+          >
+            <Settings className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+            <span className="text-sm text-gray-700 dark:text-gray-300">Manage Companies</span>
+          </MenuItem>
+        </div>
+      </MenuContent>
+    </Menu>
   )
 }

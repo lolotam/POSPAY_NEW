@@ -1,8 +1,19 @@
 'use client'
 
-import { useRef, useState, useEffect } from 'react'
+import { useState, useCallback } from 'react'
 import { Sun, Moon, Monitor } from 'lucide-react'
+import {
+  Menu,
+  MenuContent,
+  MenuItemIcon,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from '@ui-sdk/react/menu'
 import { useTheme } from '@/components/providers/ThemeProvider'
+import { usePanelAlign } from '@/lib/ui/use-panel-align'
+import { cn } from '@/lib/utils'
 
 const themeOptions = [
   { value: 'light' as const, label: 'Light', icon: Sun },
@@ -10,73 +21,110 @@ const themeOptions = [
   { value: 'system' as const, label: 'System', icon: Monitor },
 ]
 
+type ThemeChoice = 'light' | 'dark' | 'system'
+
 interface ThemeToggleProps {
   onThemeChange?: (theme: 'light' | 'dark' | 'system') => void
+  /** Extra classes for the trigger, so a shell can give it a larger hit area. */
+  className?: string
+  /**
+   * The alignment of the panel. The legacy panel hugs the physical right, and
+   * the shell panel follows the reading direction.
+   */
+  variant?: 'legacy' | 'shell'
+  /** Controlled open state, so a shell can close open panels before a modal. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  onOpenChangeComplete?: (open: boolean) => void
 }
 
-export function ThemeToggle({ onThemeChange }: ThemeToggleProps) {
+export function ThemeToggle({
+  onThemeChange,
+  className,
+  variant = 'legacy',
+  open: controlledOpen,
+  onOpenChange,
+  onOpenChangeComplete,
+}: ThemeToggleProps) {
   const { theme, setTheme, resolvedTheme } = useTheme()
-  const [isOpen, setIsOpen] = useState(false)
-  const dropdownRef = useRef<HTMLDivElement>(null)
+  const [internalOpen, setInternalOpen] = useState(false)
+  const isControlled = controlledOpen !== undefined
+  const isOpen = isControlled ? controlledOpen : internalOpen
+  const align = usePanelAlign(variant, 'right', 'end')
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
+  const handleOpenChange = useCallback((next: boolean) => {
+    if (!isControlled) setInternalOpen(next)
+    onOpenChange?.(next)
+  }, [isControlled, onOpenChange])
 
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const handleSelect = (value: 'light' | 'dark' | 'system') => {
+  // The menu owns the dismissal now: an outside press and Escape close it.
+  const handleSelect = (value: ThemeChoice) => {
     setTheme(value)
-    setIsOpen(false)
     onThemeChange?.(value)
   }
 
   const CurrentIcon = resolvedTheme === 'dark' ? Moon : Sun
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className="p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+    <Menu
+      modal={false}
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
+      <MenuTrigger
+        className={cn(
+          'p-2 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors',
+          // The menu trigger brings its own surface, border and height. The
+          // legacy trigger had none of them.
+          'h-auto border-0 bg-transparent text-inherit font-normal',
+          className,
+        )}
         aria-label="Toggle theme"
       >
         <CurrentIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-      </button>
+      </MenuTrigger>
 
-      {isOpen && (
-        <div className="absolute right-0 mt-2 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 z-50">
+      {/* The legacy panel hugs the physical right, while the shell panel follows
+          the reading direction. */}
+      <MenuContent
+        side="bottom"
+        align={align}
+        sideOffset={8}
+        className="min-w-0 w-36 rounded shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 py-1 px-0"
+      >
+        <MenuRadioGroup
+          name="theme"
+          value={theme}
+          onValueChange={(value) => handleSelect(value as ThemeChoice)}
+        >
           {themeOptions.map((option) => {
             const Icon = option.icon
-            const isSelected = theme === option.value
 
             return (
-              <button
+              <MenuRadioItem
                 key={option.value}
-                type="button"
-                onClick={() => handleSelect(option.value)}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors
-                  ${isSelected
+                value={option.value}
+                closeOnSelect
+                className={(state) => cn(
+                  'w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors',
+                  state.checked
                     ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                    : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
-                  }`}
-              >
-                <Icon className="w-4 h-4" />
-                {option.label}
-                {isSelected && (
-                  <span className="ml-auto text-blue-600 dark:text-blue-400">✓</span>
+                    : 'text-gray-700 dark:text-gray-300 data-highlighted:bg-gray-100 dark:data-highlighted:bg-gray-700',
                 )}
-              </button>
+              >
+                <MenuItemIcon>
+                  <Icon className="w-4 h-4" />
+                </MenuItemIcon>
+                {option.label}
+                <MenuItemIndicator className="static ms-auto text-blue-600 dark:text-blue-400 before:hidden">
+                  ✓
+                </MenuItemIndicator>
+              </MenuRadioItem>
             )
           })}
-        </div>
-      )}
-    </div>
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
   )
 }

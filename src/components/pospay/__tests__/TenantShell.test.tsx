@@ -1,0 +1,559 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
+import { getModuleSidebar } from '@/lib/navigation/module-sidebar'
+
+const mockUsePathname = jest.fn<string, []>()
+const mockUseSearchParams = jest.fn<URLSearchParams, []>()
+const mockUseSession = jest.fn()
+const mockUseModuleAccess = jest.fn()
+const mockPush = jest.fn()
+
+jest.mock('next/server', () => ({
+  NextResponse: {
+    json: jest.fn(),
+  },
+}))
+
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockUsePathname(),
+  useSearchParams: () => mockUseSearchParams(),
+  useRouter: () => ({ push: mockPush }),
+}))
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => mockUseSession(),
+  signOut: jest.fn(() => Promise.resolve()),
+}))
+
+jest.mock('@/hooks/useModuleAccess', () => ({
+  useModuleAccess: () => mockUseModuleAccess(),
+}))
+
+jest.mock('@/components/providers/ThemeProvider', () => ({
+  useTheme: () => ({ theme: 'light', setTheme: jest.fn(), resolvedTheme: 'light' }),
+}))
+
+jest.mock('@/components/layout/CompanySwitcher', () => ({
+  CompanySwitcher: () => <div data-testid="company-switcher" />,
+}))
+
+jest.mock('@/components/layout/AlertBell', () => ({
+  AlertBell: () => <div data-testid="alert-bell" />,
+}))
+
+jest.mock('@/components/ui/connection-status', () => ({
+  ConnectionDot: () => <span data-testid="connection-dot" />,
+}))
+
+jest.mock('@/components/ui/theme-toggle', () => ({
+  ThemeToggle: () => <button type="button" data-testid="theme-toggle" />,
+}))
+
+jest.mock('@/components/modals/BugReportModal', () => ({
+  BugReportModal: ({ isOpen }: { isOpen: boolean }) =>
+    isOpen ? <div role="dialog" data-testid="bug-report-modal" /> : null,
+}))
+
+jest.mock('@/components/layout/SystemAnnouncement', () => ({
+  SystemAnnouncement: () => null,
+}))
+
+jest.mock('@/components/layout/TrialBanner', () => ({
+  TrialBanner: () => null,
+}))
+
+jest.mock('@/components/layout/StorageBanner', () => ({
+  StorageBanner: () => null,
+}))
+
+const DEFAULT_PROPS: Omit<TenantShellProps, 'children'> = {
+  tenantName: 'Acme Retail',
+  userEmail: 'owner@acme.test',
+  appVersion: '1.0.0',
+  companySlug: 'acme',
+}
+
+type ViewportState = { md: boolean; xl: boolean }
+
+function createMatchMediaController(initial: ViewportState) {
+  let state = { ...initial }
+  const entries = new Map<
+    string,
+    {
+      mql: MediaQueryList
+      listeners: Set<(event: MediaQueryListEvent) => void>
+    }
+  >()
+
+  const matchesForQuery = (query: string) => {
+    if (query.includes('768px')) return state.md
+    if (query.includes('1280px')) return state.xl
+    return false
+  }
+
+  window.matchMedia = jest.fn((query: string) => {
+    const existing = entries.get(query)
+    if (existing) return existing.mql
+
+    const listeners = new Set<(event: MediaQueryListEvent) => void>()
+    const mql: MediaQueryList = {
+      get matches() {
+        return matchesForQuery(query)
+      },
+      media: query,
+      onchange: null,
+      addListener: (listener) => listeners.add(listener as (event: MediaQueryListEvent) => void),
+      removeListener: (listener) => listeners.delete(listener as (event: MediaQueryListEvent) => void),
+      addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        listeners.add(listener as (event: MediaQueryListEvent) => void)
+      },
+      removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        listeners.delete(listener as (event: MediaQueryListEvent) => void)
+      },
+      dispatchEvent: () => true,
+    }
+    entries.set(query, { mql, listeners })
+    return mql
+  })
+
+  return {
+    setViewport(next: ViewportState) {
+      state = { ...next }
+      entries.forEach(({ mql, listeners }, query) => {
+        const event = { matches: matchesForQuery(query), media: query } as MediaQueryListEvent
+        listeners.forEach((listener) => listener(event))
+        mql.onchange?.(event)
+      })
+    },
+  }
+}
+
+function renderShell(
+  children: React.ReactNode = <div data-testid="page-content">Page body</div>,
+  overrides: Partial<TenantShellProps> = {},
+) {
+  return render(
+    <TenantShell {...DEFAULT_PROPS} {...overrides}>
+      {children}
+    </TenantShell>,
+  )
+}
+
+describe('TenantShell', () => {
+  const originalGetEntriesByType = performance.getEntriesByType
+  const originalMatchMedia = window.matchMedia
+  let viewport: ReturnType<typeof createMatchMediaController>
+
+  beforeAll(() => {
+    Element.prototype.getAnimations = () => []
+    global.CSS = {
+      ...(global.CSS || {}),
+      supports: () => false,
+    } as typeof CSS
+    if (typeof global.ResizeObserver === 'undefined') {
+      global.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    }
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  afterAll(() => {
+    window.matchMedia = originalMatchMedia
+    if (originalGetEntriesByType) {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: originalGetEntriesByType,
+      })
+    } else {
+      delete (performance as unknown as Record<string, unknown>).getEntriesByType
+    }
+  })
+
+  beforeEach(() => {
+    window.localStorage.clear()
+    mockPush.mockReset()
+    viewport = createMatchMediaController({ md: true, xl: true })
+    mockUsePathname.mockReturnValue('/c/acme/items')
+    mockUseSearchParams.mockReturnValue(new URLSearchParams())
+    mockUseSession.mockReturnValue({
+      data: {
+        user: {
+          name: 'Ada Lovelace',
+          role: 'owner',
+          businessType: 'retail',
+        },
+      },
+      status: 'authenticated',
+    })
+    mockUseModuleAccess.mockReturnValue({
+      isModuleEnabled: () => true,
+      loaded: true,
+      loadError: false,
+    })
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  describe('focus mode', () => {
+    it.each(['/c/acme/pos', '/pos'])(
+      'renders [data-content-mode="focus"] and no module rail on %s',
+      (pathname) => {
+        mockUsePathname.mockReturnValue(pathname)
+        const { container } = renderShell()
+
+        const focusContainer = container.querySelector('[data-content-mode="focus"]')
+        expect(focusContainer).toBeInTheDocument()
+        expect(focusContainer).toContainElement(screen.getByTestId('page-content'))
+
+        // No module rail or sidebar should be rendered in focus mode.
+        expect(container.querySelector('a[href="/c/acme/dashboard"]')).toBeNull()
+        expect(container.querySelector('a[href="/c/acme/stock"]')).toBeNull()
+        expect(screen.queryByRole('complementary', { hidden: true })).toBeNull()
+      },
+    )
+
+    it.each(['/c/acme/pos/daily-summary', '/c/acme/items'])(
+      'renders the normal shell on %s',
+      (pathname) => {
+        mockUsePathname.mockReturnValue(pathname)
+        const { container } = renderShell()
+
+        expect(container.querySelector('[data-content-mode="focus"]')).toBeNull()
+        expect(container.querySelector('a[href="/c/acme/dashboard"]')).toBeInTheDocument()
+        expect(container.querySelector('a[href="/c/acme/stock"]')).toBeInTheDocument()
+        expect(screen.getByRole('complementary', { hidden: true })).toBeInTheDocument()
+      },
+    )
+  })
+
+  describe('visible modules and module access', () => {
+    it('omits a rail link when useModuleAccess disables that module', () => {
+      mockUseModuleAccess.mockReturnValue({
+        isModuleEnabled: (moduleKey: string) => moduleKey !== 'buying',
+        loaded: true,
+        loadError: false,
+      })
+
+      const { container } = renderShell()
+
+      expect(container.querySelector('a[href="/c/acme/buying"]')).toBeNull()
+      expect(container.querySelector('a[href="/c/acme/stock"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/selling"]')).toBeInTheDocument()
+    })
+
+    it('keeps modules visible while access is still loading', () => {
+      mockUseModuleAccess.mockReturnValue({
+        isModuleEnabled: () => true,
+        loaded: false,
+        loadError: false,
+      })
+
+      const { container } = renderShell()
+
+      expect(container.querySelector('a[href="/c/acme/buying"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/stock"]')).toBeInTheDocument()
+      expect(container.querySelector('a[href="/c/acme/selling"]')).toBeInTheDocument()
+    })
+  })
+
+  describe('sidebar /pos link', () => {
+    it('renders the /pos sidebar link once with the label returned by getModuleSidebar', () => {
+      mockUsePathname.mockReturnValue('/c/acme/selling')
+      const expectedLabel = getModuleSidebar('selling', 'retail', 'owner', () => true)
+        .flatMap((section) => section.items)
+        .find((item) => item.href === '/pos')?.label
+
+      expect(expectedLabel).toBeDefined()
+
+      const { container } = renderShell()
+      const posLinks = Array.from(container.querySelectorAll('a[href="/c/acme/pos"]'))
+
+      expect(posLinks).toHaveLength(1)
+      expect(posLinks[0]).toHaveTextContent(expectedLabel!)
+    })
+  })
+
+  describe('sidebar collapsed state', () => {
+    it('does not read localStorage before mount and applies stored collapsed state after mount', () => {
+      window.localStorage.setItem('pospay.sidebar.collapsed', 'true')
+      const getItemSpy = jest.spyOn(Storage.prototype, 'getItem')
+      const setItemSpy = jest.spyOn(Storage.prototype, 'setItem')
+
+      const getItemCallsDuringRender: number[] = []
+      function RenderProbe() {
+        getItemCallsDuringRender.push(getItemSpy.mock.calls.length)
+        return <div data-testid="probe">Probe</div>
+      }
+
+      renderShell(<RenderProbe />)
+
+      // First render pass must not read localStorage (prevents SSR/client hydration mismatch).
+      expect(getItemCallsDuringRender[0]).toBe(0)
+      expect(getItemSpy).toHaveBeenCalledWith('pospay.sidebar.collapsed')
+      expect(setItemSpy).not.toHaveBeenCalled()
+
+      const aside = screen.getByRole('complementary', { hidden: true })
+      expect(aside).toHaveAttribute('inert')
+      expect(aside).toHaveClass('w-0')
+    })
+
+    it('never overwrites a stored value on mount', () => {
+      window.localStorage.setItem('pospay.sidebar.collapsed', 'false')
+      const setItemSpy = jest.spyOn(Storage.prototype, 'setItem')
+
+      renderShell()
+
+      expect(setItemSpy).not.toHaveBeenCalled()
+      expect(window.localStorage.getItem('pospay.sidebar.collapsed')).toBe('false')
+    })
+
+    it('does not crash when localStorage getItem and setItem throw', () => {
+      jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('localStorage unavailable')
+      })
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('localStorage unavailable')
+      })
+
+      expect(() => renderShell()).not.toThrow()
+
+      const aside = screen.getByRole('complementary', { hidden: true })
+      expect(aside).not.toHaveAttribute('inert')
+
+      expect(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+      }).not.toThrow()
+
+      expect(aside).toHaveAttribute('inert')
+    })
+  })
+
+  describe('normal mode content wrapper', () => {
+    it('renders children inside a p-5 wrapper in normal mode', () => {
+      mockUsePathname.mockReturnValue('/c/acme/items')
+      renderShell(<div data-testid="legacy-child">Legacy</div>)
+
+      const child = screen.getByTestId('legacy-child')
+      const wrapper = child.parentElement
+      expect(wrapper).not.toBeNull()
+      expect(wrapper).toHaveClass('p-5')
+      expect(wrapper?.parentElement?.tagName).toBe('MAIN')
+    })
+  })
+
+  describe('responsive overlays, focus management, and navigation moves', () => {
+    it('updates visible rail modules when permissions change after first render', () => {
+      mockUseModuleAccess.mockReturnValue({
+        isModuleEnabled: () => true,
+        loaded: false,
+        loadError: false,
+      })
+
+      const { container, rerender } = renderShell()
+      expect(container.querySelector('a[href="/c/acme/buying"]')).toBeInTheDocument()
+
+      mockUseModuleAccess.mockReturnValue({
+        isModuleEnabled: (moduleKey: string) => moduleKey !== 'buying',
+        loaded: true,
+        loadError: false,
+      })
+
+      rerender(
+        <TenantShell {...DEFAULT_PROPS}>
+          <div data-testid="page-content">Page body</div>
+        </TenantShell>,
+      )
+
+      expect(container.querySelector('a[href="/c/acme/buying"]')).toBeNull()
+    })
+
+    it('closes the tablet overlay and removes inert when pathname changes', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: true, xl: false })
+      const { container, rerender } = renderShell()
+
+      const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
+      await user.click(toggleBtn)
+
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
+
+      mockUsePathname.mockReturnValue('/c/acme/stock')
+      rerender(
+        <TenantShell {...DEFAULT_PROPS}>
+          <div data-testid="page-content">Page body</div>
+        </TenantShell>,
+      )
+
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+      expect(container.querySelector('main')?.parentElement).not.toHaveAttribute('inert')
+    })
+
+    it('closes the tablet overlay and removes inert when query changes', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: true, xl: false })
+      const { container, rerender } = renderShell()
+
+      const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
+      await user.click(toggleBtn)
+
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
+
+      mockUseSearchParams.mockReturnValue(new URLSearchParams('filter=low-stock'))
+      rerender(
+        <TenantShell {...DEFAULT_PROPS}>
+          <div data-testid="page-content">Page body</div>
+        </TenantShell>,
+      )
+
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+      expect(container.querySelector('main')?.parentElement).not.toHaveAttribute('inert')
+    })
+
+    it('closes the tablet overlay and removes inert when crossing a breakpoint', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: true, xl: false })
+      const { container } = renderShell()
+
+      const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
+      await user.click(toggleBtn)
+
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
+
+      act(() => {
+        viewport.setViewport({ md: true, xl: true })
+      })
+
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+      expect(container.querySelector('main')?.parentElement).not.toHaveAttribute('inert')
+    })
+
+    it('closes the phone drawer when pathname, query, or breakpoint changes', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: false, xl: false })
+      const { rerender } = renderShell()
+
+      await user.click(screen.getByRole('button', { name: 'Open navigation' }))
+      await waitFor(() => {
+        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+      })
+
+      mockUsePathname.mockReturnValue('/c/acme/stock')
+      rerender(
+        <TenantShell {...DEFAULT_PROPS}>
+          <div data-testid="page-content">Page body</div>
+        </TenantShell>,
+      )
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+      })
+
+      await user.click(screen.getByRole('button', { name: 'Open navigation' }))
+      await waitFor(() => {
+        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+      })
+
+      mockUseSearchParams.mockReturnValue(new URLSearchParams('q=1'))
+      rerender(
+        <TenantShell {...DEFAULT_PROPS}>
+          <div data-testid="page-content">Page body</div>
+        </TenantShell>,
+      )
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+      })
+
+      await user.click(screen.getByRole('button', { name: 'Open navigation' }))
+      await waitFor(() => {
+        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+      })
+
+      act(() => {
+        viewport.setViewport({ md: true, xl: false })
+      })
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+      })
+    })
+
+    it('focuses the real search input on Ctrl+K when tablet overlay is open and keeps opener focus only on Escape', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: true, xl: false })
+      const { container } = renderShell()
+
+      const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
+      const searchInput = screen.getByRole('combobox', { name: 'Search' })
+
+      // Escape dismisses the overlay and returns focus to its opener.
+      await user.click(toggleBtn)
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+      expect(document.activeElement).toBe(toggleBtn)
+
+      // Ctrl+K closes the overlay, lifts inert, and keeps focus on the search input.
+      await user.click(toggleBtn)
+      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
+
+      fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
+
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
+        expect(container.querySelector('main')?.parentElement).not.toHaveAttribute('inert')
+        expect(document.activeElement).toBe(searchInput)
+      })
+    })
+
+    it('returns focus to the phone Search button when Escape hides the expanded search field', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: false, xl: false })
+      renderShell()
+
+      const searchButton = screen.getByRole('button', { name: 'Search' })
+      const searchInput = screen.getByRole('combobox', { name: 'Search' })
+
+      await user.click(searchButton)
+      await waitFor(() => {
+        expect(document.activeElement).toBe(searchInput)
+      })
+
+      fireEvent.keyDown(document, { key: 'Escape' })
+      await waitFor(() => {
+        expect(document.activeElement).toBe(searchButton)
+      })
+    })
+
+    it('closes an open shell menu before opening the legacy BugReportModal', async () => {
+      const user = userEvent.setup()
+      viewport = createMatchMediaController({ md: false, xl: false })
+      renderShell()
+
+      await user.click(screen.getByRole('button', { name: 'More actions' }))
+      await waitFor(() => {
+        expect(screen.getByRole('menu')).toBeInTheDocument()
+      })
+
+      await user.click(screen.getByRole('menuitem', { name: 'Report Bug' }))
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull()
+        expect(screen.getByTestId('bug-report-modal')).toBeInTheDocument()
+      })
+    })
+  })
+})
