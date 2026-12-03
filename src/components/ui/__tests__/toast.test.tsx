@@ -290,44 +290,31 @@ describe('Toast announcements and close button accessibility (regression)', () =
       expect(assertiveAnnouncer).toBeInTheDocument()
       expect(assertiveAnnouncer).toHaveAttribute('role', 'alert')
 
-      const writes: string[] = []
-      const observer = new MutationObserver(() => {
-        if (assertiveAnnouncer.textContent) {
-          writes.push(assertiveAnnouncer.textContent)
-        }
-      })
-      observer.observe(assertiveAnnouncer, { childList: true, characterData: true, subtree: true })
+      const { writes, flush, disconnect } = observeAssertiveWrites()
 
       act(() => {
         jest.advanceTimersByTime(250)
       })
 
-      for (const record of observer.takeRecords()) {
-        const text = record.target.textContent
-        if (text) {
-          writes.push(text)
-        }
-      }
+      flush()
       expect(writes).toEqual([message])
+      expect(assertiveAnnouncer.textContent).toBe(message)
       expect(politeAnnouncer.textContent).toBe('')
 
       // Advancing further must not re-announce the same toast: the observer
-      // keeps counting writes for the whole window.
+      // records every added text node for the whole window.
       act(() => {
         jest.advanceTimersByTime(500)
       })
-      for (const record of observer.takeRecords()) {
-        const text = record.target.textContent
-        if (text) {
-          writes.push(text)
-        }
-      }
-      observer.disconnect()
+      flush()
+      disconnect()
       expect(writes).toEqual([message])
 
-      // Dismiss and clean up before next type.
+      // Dismiss, then run the follow-up reconcile microtask queued by the
+      // dismissal before the next type (and before timers switch back to real).
       act(() => {
         fireEvent.click(closeButtons[0])
+        jest.runAllTicks()
       })
     }
   })
