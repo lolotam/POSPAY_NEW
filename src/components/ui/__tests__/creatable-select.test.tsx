@@ -27,13 +27,15 @@ beforeAll(() => {
 
 import { CreatableSelect } from '@/components/ui/creatable-select'
 
+// Every test types with userEvent.setup({ delay: null }): no timer per keystroke, so the
+// suite does not slow past jest's 5 s limit when the full run is under load.
 describe('CreatableSelect on ui-sdk Combobox', () => {
   afterEach(() => {
     cleanup()
   })
 
   it('calls onChange(value) with 1 arg on select and onChange("") on clear', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const options = [
       { value: 'v1', label: 'Sedan' },
       { value: 'v2', label: 'SUV' },
@@ -60,7 +62,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('filters synchronously, updates label when options rerender, and shows empty copy', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const { rerender } = render(
       <CreatableSelect options={[]} value="t1" onChange={jest.fn()} placeholder="Select type" />,
     )
@@ -94,7 +96,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('filters with trimmed query so surrounding spaces still match options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const options = [
       { value: 'a1', label: 'Acme' },
       { value: 'a2', label: 'Beta' },
@@ -120,7 +122,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('re-picks already-selected row on click and Enter, and supports 44px touch target + wrapper click', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const options = [
       { value: 'v1', label: 'Sedan' },
       { value: 'v2', label: 'SUV' },
@@ -152,7 +154,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('creates by click with trimmed text, hides create on exact match, and keeps create visible for Arabic tashkeel', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const onChange = jest.fn()
     const onCreateNew = jest.fn()
     const options = [
@@ -201,7 +203,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
 
   describe('keyboard (owner decision 2026-12-03, option A: ui-sdk standard behaviour)', () => {
     it('does not autoHighlight while typing; Enter creates when no row highlighted and selects when highlighted', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const options = [
         { value: '1', label: 'Car Wash' },
         { value: '2', label: 'Car Detailing' },
@@ -254,7 +256,7 @@ describe('CreatableSelect on ui-sdk Combobox', () => {
     })
 
     it('creates on highlighted Enter on the create row without calling onChange, and closes on Escape', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const options = [{ value: '1', label: 'Sedan' }]
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
