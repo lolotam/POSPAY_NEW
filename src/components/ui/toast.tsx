@@ -74,6 +74,9 @@ function reconcileToasts(storeToasts: Toast[]) {
   }
 
   for (const t of storeToasts) {
+    // The SDK is still removing its record with this id; the follow-up pass
+    // queued in `onDismiss` adds the store record once that removal is done.
+    if (closingFromSdk.has(t.id)) continue
     const existing = sdkMap.get(t.id)
     if (!existing) {
       sdkToaster[t.type](t.message, {
@@ -88,7 +91,12 @@ function reconcileToasts(storeToasts: Toast[]) {
           try {
             useToastStore.getState().removeToast(t.id)
           } finally {
-            closingFromSdk.delete(t.id)
+            // Reconcile again after the SDK has removed its record, so a store
+            // record re-added under the same id during this dismissal shows.
+            queueMicrotask(() => {
+              closingFromSdk.delete(t.id)
+              reconcileToasts(useToastStore.getState().toasts)
+            })
           }
         },
       })

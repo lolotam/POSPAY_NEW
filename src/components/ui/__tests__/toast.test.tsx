@@ -308,21 +308,60 @@ describe('Toast announcements and close button accessibility (regression)', () =
           writes.push(text)
         }
       }
-      observer.disconnect()
       expect(writes).toEqual([message])
       expect(politeAnnouncer.textContent).toBe('')
 
-      // Advancing further must not re-announce the same toast.
+      // Advancing further must not re-announce the same toast: the observer
+      // keeps counting writes for the whole window.
       act(() => {
         jest.advanceTimersByTime(500)
       })
-      expect(assertiveAnnouncer.textContent).toBe(message)
+      for (const record of observer.takeRecords()) {
+        const text = record.target.textContent
+        if (text) {
+          writes.push(text)
+        }
+      }
+      observer.disconnect()
+      expect(writes).toEqual([message])
 
       // Dismiss and clean up before next type.
       act(() => {
         fireEvent.click(closeButtons[0])
       })
     }
+  })
+
+  it('shows a record re-added under the same id while the SDK dismissal of that id is in progress', async () => {
+    jest.useFakeTimers()
+    render(<ToastContainer />)
+
+    act(() => {
+      toast.info('Re-added notification', 0)
+    })
+    const original = useToastStore.getState().toasts[0]
+
+    // A store subscriber puts the same record back as soon as it is removed.
+    let reAdded = false
+    const unsubscribe = useToastStore.subscribe((state) => {
+      if (!reAdded && !state.toasts.some((t) => t.id === original.id)) {
+        reAdded = true
+        useToastStore.setState({ toasts: [...state.toasts, original] })
+      }
+    })
+
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    act(() => {
+      fireEvent.click(within(region).getByRole('button', { name: 'Dismiss notification' }))
+    })
+    await act(async () => {
+      jest.advanceTimersByTime(500)
+    })
+    unsubscribe()
+
+    expect(reAdded).toBe(true)
+    expect(useToastStore.getState().toasts.map((t) => t.id)).toEqual([original.id])
+    expect(within(region).getByText('Re-added notification')).toBeInTheDocument()
   })
 
   it('announces a toast added once exactly once on a single mount and keeps content accessible', async () => {
