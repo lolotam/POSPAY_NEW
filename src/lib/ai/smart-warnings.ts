@@ -2,7 +2,11 @@
  * AI Smart Warnings — Pre-action rule-based warning engine.
  * Pure functions, no DB queries, no AI API calls.
  * Returns warnings instantly for UI display before user submits.
+ *
+ * The amounts are tenant money, so the caller passes the tenant's currency.
  */
+
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 export interface SmartWarning {
   id: string
@@ -35,7 +39,7 @@ export function validateSaleWarnings(data: {
   discountAmount: number
   total: number
   customerId?: string
-}): SmartWarning[] {
+}, currency: string = DEFAULT_CURRENCY_CODE): SmartWarning[] {
   const warnings: SmartWarning[] = []
 
   // 1. High overall discount
@@ -47,7 +51,7 @@ export function validateSaleWarnings(data: {
         type: 'high_discount',
         severity: 'danger',
         title: `Extremely high discount: ${discountPct.toFixed(0)}%`,
-        message: `A ${discountPct.toFixed(1)}% discount (${formatAmount(data.discountAmount)}) is being applied to this sale. This is unusually high and may indicate a data entry error.`,
+        message: `A ${discountPct.toFixed(1)}% discount (${formatAmount(data.discountAmount, currency)}) is being applied to this sale. This is unusually high and may indicate a data entry error.`,
         field: 'discount',
         dismissible: true,
       })
@@ -57,7 +61,7 @@ export function validateSaleWarnings(data: {
         type: 'high_discount',
         severity: 'warning',
         title: `High discount: ${discountPct.toFixed(0)}%`,
-        message: `A ${discountPct.toFixed(1)}% discount (${formatAmount(data.discountAmount)}) is being applied. Please verify this is correct.`,
+        message: `A ${discountPct.toFixed(1)}% discount (${formatAmount(data.discountAmount, currency)}) is being applied. Please verify this is correct.`,
         field: 'discount',
         dismissible: true,
       })
@@ -73,7 +77,7 @@ export function validateSaleWarnings(data: {
         type: 'below_cost',
         severity: 'danger',
         title: `${item.name} sold below cost`,
-        message: `Selling at ${formatAmount(item.unitPrice)} but cost is ${formatAmount(item.costPrice)}. This results in a loss of ${formatAmount(loss)} on ${item.quantity} unit(s).`,
+        message: `Selling at ${formatAmount(item.unitPrice, currency)} but cost is ${formatAmount(item.costPrice, currency)}. This results in a loss of ${formatAmount(loss, currency)} on ${item.quantity} unit(s).`,
         field: 'unitPrice',
         dismissible: true,
       })
@@ -90,7 +94,7 @@ export function validateSaleWarnings(data: {
           type: 'item_high_discount',
           severity: 'warning',
           title: `${item.name}: ${itemDiscPct.toFixed(0)}% below catalog price`,
-          message: `Catalog price is ${formatAmount(item.originalPrice)} but selling at ${formatAmount(item.unitPrice)}.`,
+          message: `Catalog price is ${formatAmount(item.originalPrice, currency)} but selling at ${formatAmount(item.unitPrice, currency)}.`,
           field: 'unitPrice',
           dismissible: true,
         })
@@ -135,7 +139,7 @@ export function validateSaleWarnings(data: {
       type: 'no_customer_large_sale',
       severity: 'info',
       title: 'Large sale without customer',
-      message: `This sale totals ${formatAmount(data.total)}. Consider adding a customer for record-keeping and loyalty tracking.`,
+      message: `This sale totals ${formatAmount(data.total, currency)}. Consider adding a customer for record-keeping and loyalty tracking.`,
       dismissible: true,
     })
   }
@@ -157,7 +161,7 @@ export function validateReturnWarnings(data: {
   refundMethod: string
   originalPaymentMethod?: string
   existingReturnTotal: number
-}): SmartWarning[] {
+}, currency: string = DEFAULT_CURRENCY_CODE): SmartWarning[] {
   const warnings: SmartWarning[] = []
   const remainingBalance = data.originalSaleTotal - data.existingReturnTotal
 
@@ -168,7 +172,7 @@ export function validateReturnWarnings(data: {
       type: 'full_refund',
       severity: 'warning',
       title: 'Full refund',
-      message: `This will fully refund the original sale of ${formatAmount(data.originalSaleTotal)}. Please verify all return items are correct.`,
+      message: `This will fully refund the original sale of ${formatAmount(data.originalSaleTotal, currency)}. Please verify all return items are correct.`,
       dismissible: true,
     })
   }
@@ -205,7 +209,7 @@ export function validateReturnWarnings(data: {
       id: nextId(),
       type: 'large_refund',
       severity: 'warning',
-      title: `Large refund: ${formatAmount(data.refundAmount)}`,
+      title: `Large refund: ${formatAmount(data.refundAmount, currency)}`,
       message: `This is a significant refund. Please ensure the return is authorized.`,
       dismissible: true,
     })
@@ -226,7 +230,7 @@ export function validatePurchaseWarnings(data: {
     averagePurchasePrice?: number
   }>
   total: number
-}): SmartWarning[] {
+}, currency: string = DEFAULT_CURRENCY_CODE): SmartWarning[] {
   const warnings: SmartWarning[] = []
 
   for (const item of data.items) {
@@ -239,7 +243,7 @@ export function validatePurchaseWarnings(data: {
           type: 'purchase_price_spike',
           severity: 'danger',
           title: `${item.itemName}: ${increase.toFixed(0)}% above last purchase`,
-          message: `Buying at ${formatAmount(item.unitPrice)} but last purchased at ${formatAmount(item.lastPurchasePrice)}. This is a significant price increase.`,
+          message: `Buying at ${formatAmount(item.unitPrice, currency)} but last purchased at ${formatAmount(item.lastPurchasePrice, currency)}. This is a significant price increase.`,
           field: 'unitPrice',
           dismissible: true,
         })
@@ -249,7 +253,7 @@ export function validatePurchaseWarnings(data: {
           type: 'purchase_price_increase',
           severity: 'warning',
           title: `${item.itemName}: ${increase.toFixed(0)}% above last purchase`,
-          message: `Buying at ${formatAmount(item.unitPrice)} but last purchased at ${formatAmount(item.lastPurchasePrice)}. Please verify with supplier.`,
+          message: `Buying at ${formatAmount(item.unitPrice, currency)} but last purchased at ${formatAmount(item.lastPurchasePrice, currency)}. Please verify with supplier.`,
           field: 'unitPrice',
           dismissible: true,
         })
@@ -265,7 +269,7 @@ export function validatePurchaseWarnings(data: {
           type: 'purchase_above_average',
           severity: 'danger',
           title: `${item.itemName}: ${aboveAvg.toFixed(0)}% above average price`,
-          message: `Buying at ${formatAmount(item.unitPrice)} but average purchase price is ${formatAmount(item.averagePurchasePrice)}.`,
+          message: `Buying at ${formatAmount(item.unitPrice, currency)} but average purchase price is ${formatAmount(item.averagePurchasePrice, currency)}.`,
           field: 'unitPrice',
           dismissible: true,
         })
@@ -292,7 +296,7 @@ export function validatePurchaseWarnings(data: {
       id: nextId(),
       type: 'large_purchase',
       severity: 'info',
-      title: `Large purchase: ${formatAmount(data.total)}`,
+      title: `Large purchase: ${formatAmount(data.total, currency)}`,
       message: `This is a significant purchase. Please ensure proper authorization.`,
       dismissible: true,
     })
@@ -388,7 +392,7 @@ export function validatePriceChangeWarnings(data: {
   newSellingPrice: number
   oldCostPrice: number
   newCostPrice: number
-}): SmartWarning[] {
+}, currency: string = DEFAULT_CURRENCY_CODE): SmartWarning[] {
   const warnings: SmartWarning[] = []
 
   // 1. Zero selling price
@@ -412,7 +416,7 @@ export function validatePriceChangeWarnings(data: {
       type: 'selling_below_cost',
       severity: 'danger',
       title: `${data.itemName}: selling below cost`,
-      message: `Selling price (${formatAmount(data.newSellingPrice)}) is below cost (${formatAmount(data.newCostPrice)}). Each sale will lose ${formatAmount(loss)}.`,
+      message: `Selling price (${formatAmount(data.newSellingPrice, currency)}) is below cost (${formatAmount(data.newCostPrice, currency)}). Each sale will lose ${formatAmount(loss, currency)}.`,
       field: 'sellingPrice',
       dismissible: true,
     })
@@ -427,7 +431,7 @@ export function validatePriceChangeWarnings(data: {
         type: 'price_drop',
         severity: 'warning',
         title: `${data.itemName}: ${dropPct.toFixed(0)}% price decrease`,
-        message: `Selling price dropping from ${formatAmount(data.oldSellingPrice)} to ${formatAmount(data.newSellingPrice)}. Verify this is intentional.`,
+        message: `Selling price dropping from ${formatAmount(data.oldSellingPrice, currency)} to ${formatAmount(data.newSellingPrice, currency)}. Verify this is intentional.`,
         field: 'sellingPrice',
         dismissible: true,
       })
@@ -443,7 +447,7 @@ export function validatePriceChangeWarnings(data: {
         type: 'price_spike',
         severity: 'warning',
         title: `${data.itemName}: ${increasePct.toFixed(0)}% price increase`,
-        message: `Selling price increasing from ${formatAmount(data.oldSellingPrice)} to ${formatAmount(data.newSellingPrice)}. This is a significant increase.`,
+        message: `Selling price increasing from ${formatAmount(data.oldSellingPrice, currency)} to ${formatAmount(data.newSellingPrice, currency)}. This is a significant increase.`,
         field: 'sellingPrice',
         dismissible: true,
       })
@@ -459,7 +463,7 @@ export function validatePriceChangeWarnings(data: {
         type: 'cost_spike',
         severity: 'warning',
         title: `${data.itemName}: cost increased ${costIncrease.toFixed(0)}%`,
-        message: `Cost price increasing from ${formatAmount(data.oldCostPrice)} to ${formatAmount(data.newCostPrice)}. Consider adjusting selling price.`,
+        message: `Cost price increasing from ${formatAmount(data.oldCostPrice, currency)} to ${formatAmount(data.newCostPrice, currency)}. Consider adjusting selling price.`,
         field: 'costPrice',
         dismissible: true,
       })
@@ -476,7 +480,7 @@ export function validatePaymentWarnings(data: {
   remainingBalance: number
   total: number
   method: string
-}): SmartWarning[] {
+}, currency: string = DEFAULT_CURRENCY_CODE): SmartWarning[] {
   const warnings: SmartWarning[] = []
 
   // 1. Overpayment
@@ -486,8 +490,8 @@ export function validatePaymentWarnings(data: {
       id: nextId(),
       type: 'overpayment',
       severity: 'info',
-      title: `Overpayment: ${formatAmount(overpayment)} extra`,
-      message: `Payment of ${formatAmount(data.amount)} exceeds the remaining balance of ${formatAmount(data.remainingBalance)} by ${formatAmount(overpayment)}.`,
+      title: `Overpayment: ${formatAmount(overpayment, currency)} extra`,
+      message: `Payment of ${formatAmount(data.amount, currency)} exceeds the remaining balance of ${formatAmount(data.remainingBalance, currency)} by ${formatAmount(overpayment, currency)}.`,
       field: 'amount',
       dismissible: true,
     })
@@ -499,7 +503,7 @@ export function validatePaymentWarnings(data: {
       id: nextId(),
       type: 'large_payment',
       severity: 'info',
-      title: `Large payment: ${formatAmount(data.amount)}`,
+      title: `Large payment: ${formatAmount(data.amount, currency)}`,
       message: `This is a significant payment amount. Please verify before processing.`,
       field: 'amount',
       dismissible: true,
@@ -511,6 +515,6 @@ export function validatePaymentWarnings(data: {
 
 // ─── Helpers ────────────────────────────────────────────────────
 
-function formatAmount(amount: number): string {
-  return `LKR ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+function formatAmount(amount: number, currency: string): string {
+  return `${currency} ${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }

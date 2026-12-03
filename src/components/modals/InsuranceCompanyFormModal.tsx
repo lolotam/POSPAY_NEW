@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { Building2, Phone, Mail, AlertTriangle, Shield, DollarSign } from 'lucide-react'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 type TabType = 'basic' | 'contact' | 'settings'
 
@@ -34,6 +36,8 @@ export function InsuranceCompanyFormModal({
   editCompany = null,
   initialName = '',
 }: InsuranceCompanyFormModalProps) {
+  const company = useCompanyOptional()
+  const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -291,7 +295,7 @@ export function InsuranceCompanyFormModal({
               <div>
                 <label className="block text-sm font-medium mb-1 dark:text-gray-200">
                   <DollarSign size={14} className="inline mr-1" />
-                  Estimate Threshold (LKR)
+                  Estimate Threshold ({currency})
                 </label>
                 <input
                   type="number"

@@ -5,7 +5,8 @@ import { db } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { getTaxSuggestionForCountryCode } from './country-wise-tax'
-import { getCountryByCode } from '@/lib/utils/countries'
+import { getCurrencyByCountry } from '@/lib/utils/countries'
+import { getCurrencySymbol } from '@/lib/money/currencies'
 
 /**
  * Retry a transaction with exponential backoff for concurrency safety
@@ -235,9 +236,8 @@ export function getCountryBusinessDefaults(
   const defaults: Partial<DefaultSettings> = {}
   
   // Currency defaults from country mapping
-  const countryInfo = getCountryByCode(countryCode)
-  defaults.currency = countryInfo?.currency || 'LKR'
-  defaults.currencySymbol = countryInfo?.currencySymbol || 'Rs'
+  defaults.currency = getCurrencyByCountry(countryCode)
+  defaults.currencySymbol = getCurrencySymbol(defaults.currency)
   
   // Get tax suggestions
   const taxSuggestion = getTaxSuggestionForCountryCode(countryCode, businessType)

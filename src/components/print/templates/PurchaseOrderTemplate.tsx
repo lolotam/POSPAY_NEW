@@ -1,6 +1,7 @@
 'use client'
 
 import { PrintSettings } from '@/lib/print/types'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface PurchaseOrderItem {
   id: string
@@ -50,7 +51,7 @@ export function PurchaseOrderTemplate({
   businessEmail,
   currencyCode
 }: PurchaseOrderTemplateProps) {
-  const currency = currencyCode || 'LKR'
+  const currency = currencyCode || DEFAULT_CURRENCY_CODE
   const formatCurrency = (value: string | null) => {
     if (!value) return '-'
     return `${currency} ${parseFloat(value).toLocaleString('en-US', { minimumFractionDigits: 2 })}`

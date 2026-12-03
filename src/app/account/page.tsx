@@ -32,6 +32,7 @@ import {
   Star,
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { toast } from '@/components/ui/toast'
 import { BUSINESS_TYPES, getBusinessTypeLabel, getBusinessTypeEmoji } from '@/lib/constants/business-types'
 import { PageSkeleton } from '@/components/ui/skeleton'
@@ -612,7 +613,7 @@ export default function AccountDashboard() {
     totalDatabaseBytes: 0,
     totalFileStorageBytes: 0,
     credits: 0,
-    currency: 'USD',
+    currency: PLATFORM_BILLING_CURRENCY,
   })
 
   // Update current time on mount
@@ -711,7 +712,7 @@ export default function AccountDashboard() {
         setStats((prev) => ({
           ...prev,
           credits: walletData.balance || 0,
-          currency: walletData.currency || 'USD',
+          currency: walletData.currency || PLATFORM_BILLING_CURRENCY,
         }))
       }
 

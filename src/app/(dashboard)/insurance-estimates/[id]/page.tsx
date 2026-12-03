@@ -2084,7 +2084,7 @@ export default function InsuranceEstimateDetailPage() {
                     {/* X5: Show customer credit balance */}
                     {parseFloat(estimate.customer.balance || '0') !== 0 && (
                       <p className={`text-sm font-medium ${parseFloat(estimate.customer.balance || '0') > 0 ? 'text-green-600' : 'text-red-600'}`}>
-                        Credit: LKR {parseFloat(estimate.customer.balance || '0').toLocaleString()}
+                        Credit: {currency} {parseFloat(estimate.customer.balance || '0').toLocaleString()}
                       </p>
                     )}
                   </div>
@@ -3020,16 +3020,16 @@ export default function InsuranceEstimateDetailPage() {
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
                 <span className="text-gray-500">Services ({estimate.items.filter(i => i.itemType === 'service').length})</span>
-                <span>LKR {estimate.items.filter(i => i.itemType === 'service').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0).toLocaleString()}</span>
+                <span>{currency} {estimate.items.filter(i => i.itemType === 'service').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0).toLocaleString()}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-500">Parts ({estimate.items.filter(i => i.itemType === 'part').length})</span>
-                <span>LKR {estimate.items.filter(i => i.itemType === 'part').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0).toLocaleString()}</span>
+                <span>{currency} {estimate.items.filter(i => i.itemType === 'part').reduce((sum, i) => sum + parseFloat(i.originalAmount), 0).toLocaleString()}</span>
               </div>
               <div className="border-t pt-2 mt-2">
                 <div className="flex justify-between font-medium">
                   <span>Original Total</span>
-                  <span>LKR {originalTotal.toLocaleString()}</span>
+                  <span>{currency} {originalTotal.toLocaleString()}</span>
                 </div>
               </div>
 
@@ -3038,7 +3038,7 @@ export default function InsuranceEstimateDetailPage() {
                   <div className="border-t pt-2 mt-2">
                     <div className="flex justify-between text-green-600 font-medium">
                       <span>Approved Total</span>
-                      <span>LKR {approvedTotal.toLocaleString()}</span>
+                      <span>{currency} {approvedTotal.toLocaleString()}</span>
                     </div>
                     {variance && (
                       <div className="flex justify-between text-xs mt-1">

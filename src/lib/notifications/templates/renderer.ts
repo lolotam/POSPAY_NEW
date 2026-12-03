@@ -11,6 +11,7 @@ import {
   insuranceCompanies,
 } from '@/lib/db/schema'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 /**
  * Template Renderer
@@ -62,7 +63,7 @@ async function buildVariables(context: RenderContext): Promise<Record<string, st
 
   // Load tenant (business) info
   const tenant = await loadTenant(context.tenantId)
-  const currency = tenant?.currency || 'LKR'
+  const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
   if (tenant) {
     variables.business_name = tenant.name
     variables.business_phone = tenant.phone || ''

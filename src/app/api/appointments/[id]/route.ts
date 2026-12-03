@@ -4,6 +4,7 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { appointments, workOrders, workOrderServices, customers, vehicles, serviceTypes, warehouses, tenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
+import { DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -256,7 +257,7 @@ export async function PUT(
       where: eq(tenants.id, session.user.tenantId),
       columns: { timezone: true },
     })
-    const timezone = tenant?.timezone || 'Asia/Colombo'
+    const timezone = tenant?.timezone || DEFAULT_TIMEZONE
 
     // Optimistic locking
     if (expectedUpdatedAt) {

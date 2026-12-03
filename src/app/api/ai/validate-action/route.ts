@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withAuthTenant } from '@/lib/db'
-import { purchaseItems, items } from '@/lib/db/schema'
+import { purchaseItems, items, tenants } from '@/lib/db/schema'
 import { eq, and, isNotNull, inArray, sql } from 'drizzle-orm'
 import {
   validateSaleWarnings,
@@ -13,6 +13,7 @@ import {
 } from '@/lib/ai/smart-warnings'
 import { validateBody } from '@/lib/validation/helpers'
 import { validateActionSchema } from '@/lib/validation/schemas/ai'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 export async function POST(request: NextRequest) {
   const parsed = await validateBody(request, validateActionSchema)
@@ -25,13 +26,21 @@ export async function POST(request: NextRequest) {
 
     let warnings: SmartWarning[] = []
 
+    // The amounts in the warnings are tenant money, so they carry the tenant's currency.
+    const [tenant] = await db
+      .select({ currency: tenants.currency })
+      .from(tenants)
+      .where(eq(tenants.id, session.user.tenantId))
+      .limit(1)
+    const currency = tenant?.currency || DEFAULT_CURRENCY_CODE
+
     switch (action) {
       case 'sale':
-        warnings = validateSaleWarnings(data)
+        warnings = validateSaleWarnings(data, currency)
         break
 
       case 'return':
-        warnings = validateReturnWarnings(data)
+        warnings = validateReturnWarnings(data, currency)
         break
 
       case 'purchase': {
@@ -81,7 +90,7 @@ export async function POST(request: NextRequest) {
           averagePurchasePrice: item.itemId ? priceMap[item.itemId]?.avgPrice : undefined,
         }))
 
-        warnings = validatePurchaseWarnings({ ...data, items: enrichedItems })
+        warnings = validatePurchaseWarnings({ ...data, items: enrichedItems }, currency)
         break
       }
 
@@ -109,14 +118,14 @@ export async function POST(request: NextRequest) {
               newSellingPrice: parseFloat(data.newSellingPrice || '0'),
               oldCostPrice: parseFloat(currentItem.costPrice || '0'),
               newCostPrice: parseFloat(data.newCostPrice || '0'),
-            })
+            }, currency)
           }
         }
         break
       }
 
       case 'payment':
-        warnings = validatePaymentWarnings(data)
+        warnings = validatePaymentWarnings(data, currency)
         break
 
       default:

@@ -4,6 +4,7 @@ import Google from 'next-auth/providers/google'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import { db } from '@/lib/db'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { linkGoogleAndClearPassword } from '@/lib/auth/sync-account-password'
@@ -218,8 +219,8 @@ export const {
               googleId: authAccount.providerAccountId,
               emailVerified: true,
               isActive: true,
-              country: 'LK',
-              currency: 'LKR',
+              country: 'KW',
+              currency: DEFAULT_CURRENCY_CODE,
             }).returning()
             existingAccount = newAccount
           }

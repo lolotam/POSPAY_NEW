@@ -1,11 +1,10 @@
 // Exact amount comparison for PayHere notifications
 
-const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR'])
+import { currencyDecimals } from '@/lib/money/currencies'
 
-// Minor-unit digits of the currency: the Gulf dinars are 1/1000, everything else we bill in is 1/100
-export function currencyDecimals(currency: string): number {
-  return THREE_DECIMAL_CURRENCIES.has(currency) ? 3 : 2
-}
+// The minor-unit digits come from the shared currency module: the Gulf dinars are
+// 1/1000, everything else the provider bills in is 1/100.
+export { currencyDecimals }
 
 // A payment is only genuine when it equals the order amount to the last minor unit; any tolerance
 // would let an underpayment through. Rounding to minor units absorbs only float parsing noise.

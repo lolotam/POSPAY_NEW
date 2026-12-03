@@ -277,6 +277,10 @@ export async function POST(request: NextRequest) {
     // Flow A: First company → create immediately (free forever, or apply credit)
     // All critical checks (membership re-check, credit locking, slug uniqueness)
     // are performed inside the transaction to prevent race conditions.
+    // The country decides the currency: a Gulf country gets its own currency, every other
+    // country gets the default one (owner decision 1.5). A currency named in the request is
+    // validated by the schema but never overrides the derivation, so this path and the
+    // pending-company activation path always agree.
     const currency = getCurrencyByCountry(country)
     const now = new Date()
 

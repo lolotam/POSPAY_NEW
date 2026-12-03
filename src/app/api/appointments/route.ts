@@ -4,6 +4,7 @@ import { withAuthTenant, withAuthTenantTransaction } from '@/lib/db'
 import { appointments, customers, vehicles, serviceTypes, tenants } from '@/lib/db/schema'
 import { eq, and, gte, lte, desc, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
+import { DEFAULT_TIMEZONE } from '@/lib/money/currencies'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -218,7 +219,7 @@ export async function POST(request: NextRequest) {
       where: eq(tenants.id, session.user.tenantId),
       columns: { timezone: true },
     })
-    const timezone = tenant?.timezone || 'Asia/Colombo'
+    const timezone = tenant?.timezone || DEFAULT_TIMEZONE
 
     // Issue #23: Notes are optional - validate date not in the past
     if (isDateTimeInPast(scheduledDate, scheduledTime, timezone)) {

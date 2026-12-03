@@ -4,6 +4,7 @@ import { withTenant } from '@/lib/db'
 import { customers, vehicles, workOrders, insuranceEstimates, sales, items, tenants, suppliers, categories, purchaseOrders } from '@/lib/db/schema'
 import { eq, or, ilike, sql } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
       const tenant = await db.query.tenants.findFirst({
         where: eq(tenants.id, session.user.tenantId),
       })
-      const tenantCurrency = tenant?.currency || 'LKR'
+      const tenantCurrency = tenant?.currency || DEFAULT_CURRENCY_CODE
 
       // Search customers (RLS scopes)
       const customerResults = await db

@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import type { ServiceGroupSeed } from '@/lib/setup/seed-data'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface CompanyInfo {
   id: string
@@ -120,7 +121,7 @@ export function useSetupWizard(companySlug: string) {
         id: companyData.id,
         name: companyData.name,
         businessType: companyData.businessType || 'retail',
-        currency: companyData.currency || 'LKR',
+        currency: companyData.currency || DEFAULT_CURRENCY_CODE,
         country: companyData.country || '',
         countryName: companyData.countryName || '',
         setupCompleted: !!companyData.setupCompletedAt,

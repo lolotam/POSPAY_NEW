@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useRouter, useParams } from 'next/navigation'
 import { Car, FileText, Clock, CheckCircle, XCircle, AlertCircle, X } from 'lucide-react'
 import { usePaginatedData } from '@/hooks'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -65,6 +67,8 @@ const statusConfig: Record<string, { color: string; icon: React.ComponentType<{ 
 }
 
 export default function InsuranceEstimatesPage() {
+  const company = useCompanyOptional()
+  const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
   const searchParams = useSearchParams()
   const router = useRouter()
   const params = useParams()
@@ -300,12 +304,12 @@ export default function InsuranceEstimatesPage() {
                       {est.insuranceCompany?.shortName || est.insuranceCompany?.name || '-'}
                     </td>
                     <td className="px-4 py-3 text-right font-medium dark:text-white">
-                      LKR {parseFloat(est.originalTotal).toLocaleString()}
+                      {currency} {parseFloat(est.originalTotal).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right font-medium">
                       {parseFloat(est.approvedTotal) > 0 ? (
                         <span className="text-green-600 dark:text-green-400">
-                          LKR {parseFloat(est.approvedTotal).toLocaleString()}
+                          {currency} {parseFloat(est.approvedTotal).toLocaleString()}
                         </span>
                       ) : (
                         <span className="text-gray-400 dark:text-gray-500">-</span>

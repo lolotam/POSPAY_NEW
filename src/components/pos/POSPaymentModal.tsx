@@ -5,6 +5,7 @@ import { X, Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, 
 import { FormInput } from '@/components/ui/form-elements'
 import { useCurrency } from '@/hooks/useCurrency'
 import { getCurrencyNotes } from '@/lib/utils/countries'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import type { Customer, PaymentMethodConfig, LoyaltyProgram, GiftCardInfo } from './types'
 
 const PAYMENT_METHOD_META: Record<string, { icon: typeof Banknote; label: string }> = {
@@ -112,7 +113,7 @@ export function POSPaymentModal({
       { label: 'Exact', value: remainingAfterCredit }
     ]
     if (paymentMethod === 'cash' && payableTotal > 0) {
-      const notes = getCurrencyNotes(currency || 'LKR')
+      const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
       const seen = new Set<number>()
       // Find the smallest combination of notes >= payableTotal
       for (let i = notes.length - 1; i >= 0; i--) {

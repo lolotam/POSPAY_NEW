@@ -1,15 +1,31 @@
 import { withTenant } from '@/lib/db'
-import { aiAlerts, sales } from '@/lib/db/schema'
+import { aiAlerts, sales, tenants } from '@/lib/db/schema'
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { broadcastChange } from '@/lib/websocket/broadcast'
 import { generateText } from './gemini'
 import { SYSTEM_PROMPTS, formatAnomalyForPrompt } from './prompts'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 interface AnomalyResult {
   type: string
   severity: 'low' | 'medium' | 'high' | 'critical'
   title: string
   details: Record<string, unknown>
+}
+
+/**
+ * The currency of the tenant an anomaly belongs to. The amounts in an anomaly title are
+ * tenant money, so they are labelled with the tenant's own currency.
+ */
+async function getTenantCurrency(tenantId: string): Promise<string> {
+  const [tenant] = await withTenant(tenantId, async (db) =>
+    db
+      .select({ currency: tenants.currency })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1)
+  )
+  return tenant?.currency || DEFAULT_CURRENCY_CODE
 }
 
 /**
@@ -156,14 +172,15 @@ async function _checkWorkOrderAsync(
   }
 ): Promise<void> {
   const anomalies: AnomalyResult[] = []
+  const currency = await getTenantCurrency(tenantId)
 
-  // Rule: Labor charge significantly high (over LKR 50,000 for a single service)
+  // Rule: Labor charge significantly high (over 50,000 for a single service)
   for (const svc of workOrder.services) {
     if (svc.laborCharge > 50000) {
       anomalies.push({
         type: 'high_labor',
         severity: 'medium',
-        title: `High labor charge: LKR ${svc.laborCharge.toLocaleString()} for ${svc.serviceName}`,
+        title: `High labor charge: ${currency} ${svc.laborCharge.toLocaleString()} for ${svc.serviceName}`,
         details: {
           workOrderNo: workOrder.workOrderNo,
           serviceName: svc.serviceName,
@@ -276,6 +293,7 @@ async function _checkRefundAsync(
   }
 ): Promise<void> {
   const anomalies: AnomalyResult[] = []
+  const currency = await getTenantCurrency(tenantId)
 
   // Rule 1: Full refund on old sale (>7 days)
   const daysSinceSale = Math.floor(
@@ -301,7 +319,7 @@ async function _checkRefundAsync(
     anomalies.push({
       type: 'large_refund',
       severity: 'high',
-      title: `Large refund: LKR ${refund.refundAmount.toLocaleString()} on ${refund.invoiceNo}`,
+      title: `Large refund: ${currency} ${refund.refundAmount.toLocaleString()} on ${refund.invoiceNo}`,
       details: {
         invoiceNo: refund.invoiceNo,
         refundAmount: refund.refundAmount,
@@ -369,6 +387,7 @@ async function _checkPurchaseAsync(
   }
 ): Promise<void> {
   const anomalies: AnomalyResult[] = []
+  const currency = await getTenantCurrency(tenantId)
 
   // Rule 1: Item price significantly higher than last purchase (>30%)
   for (const item of purchase.items) {
@@ -396,7 +415,7 @@ async function _checkPurchaseAsync(
     anomalies.push({
       type: 'large_purchase',
       severity: 'medium',
-      title: `Large purchase: LKR ${purchase.total.toLocaleString()} (${purchase.purchaseNo})`,
+      title: `Large purchase: ${currency} ${purchase.total.toLocaleString()} (${purchase.purchaseNo})`,
       details: {
         purchaseNo: purchase.purchaseNo,
         total: purchase.total,

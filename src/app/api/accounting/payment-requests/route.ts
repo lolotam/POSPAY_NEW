@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentRequests, tenants } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
       .from(tenants)
       .where(eq(tenants.id, tenantId))
       .limit(1)
-    const tenantCurrency = tenant[0]?.currency || 'LKR'
+    const tenantCurrency = tenant[0]?.currency || DEFAULT_CURRENCY_CODE
 
     // Generate request number
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payment_request_' || ${tenantId}))`)

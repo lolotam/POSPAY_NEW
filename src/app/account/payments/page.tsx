@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import {
   Loader2,
   Plus,
@@ -101,7 +102,7 @@ function PaymentsContent() {
   const [payments, setPayments] = useState<Payment[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [bankDetails, setBankDetails] = useState<BankDetails | null>(null)
-  const [wallet, setWallet] = useState<WalletInfo>({ balance: 0, currency: 'LKR' })
+  const [wallet, setWallet] = useState<WalletInfo>({ balance: 0, currency: PLATFORM_BILLING_CURRENCY })
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(isWalletDeposit || !!pendingCompanyId)
   const [submitting, setSubmitting] = useState(false)
@@ -162,7 +163,7 @@ function PaymentsContent() {
       const res = await fetch('/api/account/wallet')
       if (res.ok) {
         const data = await res.json()
-        setWallet({ balance: data.balance || 0, currency: data.currency || 'LKR' })
+        setWallet({ balance: data.balance || 0, currency: data.currency || PLATFORM_BILLING_CURRENCY })
       }
     } catch (error) {
       console.error('Failed to fetch wallet:', error)

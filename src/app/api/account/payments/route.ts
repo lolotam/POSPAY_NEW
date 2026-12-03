@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { accounts, paymentDeposits, subscriptions, pendingCompanies } from '@/lib/db/schema'
+import { paymentDeposits, subscriptions, pendingCompanies } from '@/lib/db/schema'
 import { eq, desc, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPaymentDepositSchema, MAX_DEPOSIT_PERIOD_MONTHS } from '@/lib/validation/schemas/account'
@@ -73,11 +74,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Get user's currency
-    const account = await db.query.accounts.findFirst({
-      where: eq(accounts.id, session.user.accountId),
-    })
-    const userCurrency = account?.currency || 'LKR'
+    // Deposits are denominated in the platform billing currency, not in the account's
+    // display currency (owner decision 1.4).
+    const userCurrency = PLATFORM_BILLING_CURRENCY
 
     // For subscription payments, verify subscription belongs to user
     if (!isWalletDeposit && subscriptionId) {

@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { sales, customers, items, workOrders, appointments, insuranceEstimates, warehouseStock, tenants } from '@/lib/db/schema'
 import { eq, and, gte, sql, or } from 'drizzle-orm'
 import { formatCurrencyShort } from '@/lib/config'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import {
   DollarSign,
   TrendingUp,
@@ -247,7 +248,7 @@ export default async function DashboardPage() {
   const isAutoService = session?.user?.businessType === 'auto_service'
 
   // Get tenant currency
-  let currencyCode = 'LKR'
+  let currencyCode = DEFAULT_CURRENCY_CODE
   if (session?.user?.tenantId) {
     const [tenant] = await db.select({ currency: tenants.currency }).from(tenants).where(eq(tenants.id, session.user.tenantId))
     if (tenant) currencyCode = tenant.currency

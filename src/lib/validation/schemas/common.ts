@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SUPPORTED_CURRENCY_CODES } from '@/lib/money/currencies'
 
 // ==================== ATOMIC FIELD SCHEMAS ====================
 
@@ -56,6 +57,12 @@ export const currencyAmountSchema = z.coerce.number().min(0, 'Amount cannot be n
 
 /** Positive currency amount (> 0) */
 export const positiveCurrencySchema = z.coerce.number().positive('Amount must be greater than zero')
+
+/**
+ * A currency the product accepts: one of the six GCC codes. Any other code is rejected
+ * on the way in, so an unsupported currency never reaches a column (owner decision 1).
+ */
+export const supportedCurrencySchema = z.enum(SUPPORTED_CURRENCY_CODES)
 
 /** Non-negative number (>= 0) */
 export const nonNegativeNumberSchema = z.coerce.number().min(0, 'Value cannot be negative')

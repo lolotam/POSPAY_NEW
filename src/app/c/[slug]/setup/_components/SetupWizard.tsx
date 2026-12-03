@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { StepRail } from './StepRail'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { StepBusinessProfile } from './StepBusinessProfile'
 import { StepBusinessConfig } from './StepBusinessConfig'
 import { StepWarehouses } from './StepWarehouses'
@@ -205,7 +206,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
         return (
           <StepBusinessProfile
             data={wizardData}
-            currency={companyInfo?.currency || 'LKR'}
+            currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
             businessType={companyInfo?.businessType || 'retail'}
@@ -222,7 +223,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             companySlug={companySlug}
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
-            currency={companyInfo?.currency || 'LKR'}
+            currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
           />
@@ -235,7 +236,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             businessType={companyInfo?.businessType || 'retail'}
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
-            currency={companyInfo?.currency || 'LKR'}
+            currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
             companyName={companyInfo?.name || 'Your Company'}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
@@ -249,7 +250,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             businessType={companyInfo?.businessType || 'retail'}
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
-            currency={companyInfo?.currency || 'LKR'}
+            currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
             companyName={companyInfo?.name || 'Your Company'}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
@@ -263,7 +264,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             businessType={companyInfo?.businessType || 'retail'}
             country={companyInfo?.country || ''}
             countryName={companyInfo?.countryName || ''}
-            currency={companyInfo?.currency || 'LKR'}
+            currency={companyInfo?.currency || DEFAULT_CURRENCY_CODE}
             aiEnabled={companyInfo?.aiEnabled}
             onChange={updateWizardData}
           />

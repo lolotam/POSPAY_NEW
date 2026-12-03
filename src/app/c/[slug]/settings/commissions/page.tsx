@@ -172,6 +172,7 @@ export default function CommissionsPage() {
 // ==================== COMMISSION RATES TAB ====================
 
 function CommissionRatesTab() {
+  const { currency } = useCompany()
   const [rates, setRates] = useState<CommissionRate[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -422,7 +423,7 @@ function CommissionRatesTab() {
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-medium dark:text-white">
-                        {rate.rateType === 'percentage' ? `${rate.rate}%` : `LKR ${rate.rate}`}
+                        {rate.rateType === 'percentage' ? `${rate.rate}%` : `${currency} ${rate.rate}`}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -550,7 +551,7 @@ function CommissionRatesTab() {
                 onChange={(e) => setFormData({ ...formData, rateType: e.target.value as 'percentage' | 'fixed' })}
               >
                 <option value="percentage">Percentage (%)</option>
-                <option value="fixed">Fixed Amount (LKR)</option>
+                <option value="fixed">Fixed Amount ({currency})</option>
               </FormSelect>
             </FormField>
 
@@ -575,6 +576,7 @@ function CommissionRatesTab() {
 // ==================== COMMISSIONS TAB ====================
 
 function CommissionsTab() {
+  const { currency } = useCompany()
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
@@ -713,7 +715,7 @@ function CommissionsTab() {
   function formatCurrency(amount: string | number) {
     return new Intl.NumberFormat('en-LK', {
       style: 'currency',
-      currency: 'LKR',
+      currency,
       minimumFractionDigits: 2,
     }).format(Number(amount))
   }
@@ -890,6 +892,7 @@ function CommissionsTab() {
 // ==================== PAYOUTS TAB ====================
 
 function PayoutsTab() {
+  const { currency } = useCompany()
   const [payouts, setPayouts] = useState<CommissionPayout[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
@@ -1181,7 +1184,7 @@ function PayoutsTab() {
   function formatCurrency(amount: string | number) {
     return new Intl.NumberFormat('en-LK', {
       style: 'currency',
-      currency: 'LKR',
+      currency,
       minimumFractionDigits: 2,
     }).format(Number(amount))
   }

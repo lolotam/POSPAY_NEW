@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { ProfileTab } from './_components/ProfileTab'
 import { SecurityTab } from './_components/SecurityTab'
 import { SessionsTab } from './_components/SessionsTab'
@@ -32,7 +33,7 @@ export default function SettingsPage() {
     language: 'en',
     timezone: 'UTC',
     dateFormat: 'MM/DD/YYYY',
-    currency: 'LKR',
+    currency: DEFAULT_CURRENCY_CODE,
   })
 
   const [notifications, setNotifications] = useState({
@@ -44,7 +45,7 @@ export default function SettingsPage() {
 
   // Track original values for unsaved changes detection
   const [originalProfile, setOriginalProfile] = useState({ fullName: '', email: '', phone: '' })
-  const [originalPreferences, setOriginalPreferences] = useState({ language: 'en', timezone: 'UTC', dateFormat: 'MM/DD/YYYY', currency: 'LKR' })
+  const [originalPreferences, setOriginalPreferences] = useState({ language: 'en', timezone: 'UTC', dateFormat: 'MM/DD/YYYY', currency: DEFAULT_CURRENCY_CODE })
   const [originalNotifications, setOriginalNotifications] = useState({ email: true, billing: true, security: true, marketing: false })
 
   const hasUnsavedChanges = useMemo(() => {
@@ -83,7 +84,7 @@ export default function SettingsPage() {
           language: data.language || 'en',
           timezone: data.timezone || 'UTC',
           dateFormat: data.dateFormat || 'MM/DD/YYYY',
-          currency: data.currency || 'LKR',
+          currency: data.currency || DEFAULT_CURRENCY_CODE,
         }
         const notifs = {
           email: data.notifications?.email ?? true,

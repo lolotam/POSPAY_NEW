@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation'
 import { Clock, Loader2 } from 'lucide-react'
 import { CustomerFormModal, VehicleModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import {
   ShiftOpenModal,
   ShiftCloseModal,
@@ -326,7 +327,7 @@ export default function POSPage() {
           phone: tenant.phone || null,
           address: tenant.address || null,
           email: tenant.email || null,
-          currency: tenant.currency || 'LKR',
+          currency: tenant.currency || DEFAULT_CURRENCY_CODE,
           taxRate: parseFloat(tenant.taxRate) || 0,
           taxInclusive: tenant.taxInclusive || false,
         })

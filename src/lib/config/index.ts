@@ -3,6 +3,8 @@
  * Centralizes configurable values that were previously hardcoded
  */
 
+import { DEFAULT_CURRENCY_CODE, getCurrencySymbol } from '@/lib/money/currencies'
+
 // Polling intervals (in milliseconds)
 export const POLLING_INTERVALS = {
   DEFAULT: 10000, // 10 seconds - used for most data refresh
@@ -12,8 +14,8 @@ export const POLLING_INTERVALS = {
 
 // Default currency (can be extended for tenant-specific currencies later)
 export const DEFAULT_CURRENCY = {
-  code: 'USD',
-  symbol: '$',
+  code: DEFAULT_CURRENCY_CODE,
+  symbol: getCurrencySymbol(DEFAULT_CURRENCY_CODE),
   locale: 'en-US',
 } as const
 

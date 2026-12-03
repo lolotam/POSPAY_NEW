@@ -4,6 +4,7 @@
  */
 
 import type { PaymentMethod } from '@/lib/db/schema'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 
 export interface PaymentMethodTotal {
   paymentMethod: PaymentMethod
@@ -74,7 +75,7 @@ export function calculateVariance(
  * Format currency for display within POS calculations module.
  * For general use, prefer `formatCurrency` from `@/lib/utils/currency`.
  */
-function formatPOSCurrency(amount: number, currency: string = 'LKR'): string {
+function formatPOSCurrency(amount: number, currency: string = DEFAULT_CURRENCY_CODE): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency,

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import {
   Building2,
   CreditCard,
@@ -94,7 +95,7 @@ interface AccountSidebarProps {
 export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSidebarProps) {
   const pathname = usePathname()
   const [walletBalance, setWalletBalance] = useState(0)
-  const [currency, setCurrency] = useState('LKR')
+  const [currency, setCurrency] = useState(PLATFORM_BILLING_CURRENCY)
 
   // Close mobile sidebar on route change
   useEffect(() => {
@@ -109,7 +110,7 @@ export function AccountSidebar({ mobileOpen = false, onMobileClose }: AccountSid
         if (res.ok) {
           const data = await res.json()
           setWalletBalance(data.balance || 0)
-          setCurrency(data.currency || 'LKR')
+          setCurrency(data.currency || PLATFORM_BILLING_CURRENCY)
         }
       } catch (error) {
         console.error('Failed to fetch wallet:', error)

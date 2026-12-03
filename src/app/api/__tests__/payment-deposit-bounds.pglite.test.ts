@@ -8,6 +8,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 const { PGlite } = (
   Module as unknown as {
@@ -337,7 +338,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       accountId: ACCOUNT_ID,
       subscriptionId: SUBSCRIPTION_ID,
       amount: '500.00',
-      currency: 'LKR',
+      currency: PLATFORM_BILLING_CURRENCY,
       depositDate: '2026-12-01',
       periodMonths: 1200,
       isWalletDeposit: false,
@@ -372,7 +373,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       accountId: ACCOUNT_ID,
       subscriptionId: SUBSCRIPTION_ID,
       amount: '240.00',
-      currency: 'LKR',
+      currency: PLATFORM_BILLING_CURRENCY,
       depositDate: '2026-12-01',
       periodMonths: 12,
       isWalletDeposit: false,

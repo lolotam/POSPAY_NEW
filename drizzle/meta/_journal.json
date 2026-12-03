@@ -911,6 +911,13 @@
       "when": 1796083200008,
       "tag": "0129_admin_rate_limit_bucket_key",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1796083200009,
+      "tag": "0130_gcc_currency_timezone_defaults",
+      "breakpoints": true
     }
   ]
 }

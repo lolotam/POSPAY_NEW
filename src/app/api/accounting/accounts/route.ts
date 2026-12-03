@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { chartOfAccounts, tenants } from '@/lib/db/schema'
 import { eq, and, ilike, sql, asc, or } from 'drizzle-orm'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -200,7 +201,7 @@ export async function POST(request: NextRequest) {
         .where(eq(tenants.id, tenantId))
         .limit(1)
 
-      const tenantCurrency = tenant[0]?.currency || 'LKR'
+      const tenantCurrency = tenant[0]?.currency || DEFAULT_CURRENCY_CODE
 
       const [newAccount] = await db.insert(chartOfAccounts).values({
         tenantId,
