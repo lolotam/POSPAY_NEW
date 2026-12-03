@@ -6,6 +6,7 @@ import { glEntries, chartOfAccounts, customers, suppliers, items, accountingSett
 import { eq, and, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { createGLEntries, validateDoubleEntry, type GLEntryInput } from '@/lib/accounting/gl'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation'
@@ -338,15 +339,18 @@ export async function POST(request: NextRequest) {
       remarks: entry.remarks || 'Opening balance',
     }))
 
-    // Validate double entry (debits must equal credits)
-    const validation = validateDoubleEntry(glEntryInputs)
-    if (!validation.valid) {
-      return NextResponse.json({
-        error: `Debits and credits must be equal. Difference: ${validation.difference}`,
-      }, { status: 400 })
-    }
-
     const result = await withTenantTransaction(tenantId, async (db) => {
+      // Validate double entry (debits must equal credits)
+      const validation = validateDoubleEntry(
+        glEntryInputs,
+        await getTenantCurrency(db, tenantId)
+      )
+      if (!validation.valid) {
+        return NextResponse.json({
+          error: `Debits and credits must be equal. Difference: ${validation.difference}`,
+        }, { status: 400 })
+      }
+
       // Get fiscal year from settings
       const [settings] = await db
         .select()
@@ -370,6 +374,8 @@ export async function POST(request: NextRequest) {
 
       return insertedIds
     })
+
+    if (result instanceof NextResponse) return result
 
     logAndBroadcast(tenantId, 'gl-entry', 'created', tenantId)
     return NextResponse.json({

@@ -98,8 +98,8 @@ export async function POST(request: NextRequest) {
 
         // Update payment entry amounts
         await tx.update(paymentEntries).set({
-          totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) + ${allocatedAmount} AS numeric(15,2))`,
-          unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) - ${allocatedAmount} AS numeric(15,2))`,
+          totalAllocatedAmount: sql`CAST(CAST(${paymentEntries.totalAllocatedAmount} AS numeric) + ${allocatedAmount} AS numeric(16,3))`,
+          unallocatedAmount: sql`CAST(CAST(${paymentEntries.unallocatedAmount} AS numeric) - ${allocatedAmount} AS numeric(16,3))`,
           updatedAt: new Date(),
         }).where(eq(paymentEntries.id, paymentEntryId))
 
@@ -193,20 +193,20 @@ export async function POST(request: NextRequest) {
       // Update invoice outstanding (same for both PE and JE-based)
       if (referenceType === 'sale') {
         await tx.update(sales).set({
-          paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2))`,
+          paidAmount: sql`CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2)) >= CAST(${sales.total} AS numeric) THEN 'completed'
-            WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2)) > 0 THEN 'partial'
+            WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3)) >= CAST(${sales.total} AS numeric) THEN 'completed'
+            WHEN CAST(CAST(${sales.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3)) > 0 THEN 'partial'
             ELSE ${sales.status}
           END`,
         }).where(eq(sales.id, referenceId))
         logAndBroadcast(tenantId, 'sale', 'updated', referenceId)
       } else if (referenceType === 'purchase') {
         await tx.update(purchases).set({
-          paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2))`,
+          paidAmount: sql`CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3))`,
           status: sql`CASE
-            WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
-            WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(12,2)) > 0 THEN 'partial'
+            WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3)) >= CAST(${purchases.total} AS numeric) THEN 'paid'
+            WHEN CAST(CAST(${purchases.paidAmount} AS numeric) + ${allocatedAmount} AS numeric(14,3)) > 0 THEN 'partial'
             ELSE ${purchases.status}
           END`,
         }).where(eq(purchases.id, referenceId))

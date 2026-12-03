@@ -7,6 +7,9 @@
 import { evaluateFormula, type FormulaContext } from './formula-engine'
 import type { TenantDb } from '@/lib/db'
 import { eq, and, asc, or } from 'drizzle-orm'
+import { mulDivMoney, roundMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/round'
 import {
   employeeProfiles,
   salaryStructures,
@@ -73,6 +76,9 @@ export async function computeSalarySlip(
   }
 
   const baseSalary = Number(profile.baseSalary) || 0
+
+  // The currency of the tenant decides the number of decimals of every amount below.
+  const currency = await getTenantCurrency(db, profile.tenantId)
 
   // 2. Load salary structure and its components
   let structureComponents: Array<{
@@ -190,7 +196,7 @@ export async function computeSalarySlip(
 
     // Pro-rate if depends on payment days AND ratio is not exactly 1 (full month)
     if (comp.dependsOnPaymentDays && proRateRatio !== 1) {
-      amount = Math.round(amount * proRateRatio * 100) / 100
+      amount = Number(mulDivMoney(toAmountText(amount), String(paymentDays), String(totalWorkingDays), currency))
     }
 
     context[comp.abbreviation] = amount
@@ -241,7 +247,7 @@ export async function computeSalarySlip(
 
     // Pro-rate if depends on payment days
     if (comp.dependsOnPaymentDays && proRateRatio < 1) {
-      amount = Math.round(amount * proRateRatio * 100) / 100
+      amount = Number(mulDivMoney(toAmountText(amount), String(paymentDays), String(totalWorkingDays), currency))
     }
 
     context[comp.abbreviation] = amount
@@ -297,19 +303,24 @@ export async function computeSalarySlip(
   context.net -= advanceDeduction
 
   // Calculate totals
-  const grossPay = Math.round(context.gross * 100) / 100
-  const totalDeductions = Math.round(
-    computedComponents
-      .filter((c) => c.componentType === 'deduction' && !c.doNotIncludeInTotal)
-      .reduce((sum, c) => sum + c.amount, 0) * 100
-  ) / 100
-  const netPay = Math.round(context.net * 100) / 100
+  const grossPay = Number(roundMoney(toAmountText(context.gross), currency))
+  const totalDeductions = Number(
+    roundMoney(
+      toAmountText(
+        computedComponents
+          .filter((c) => c.componentType === 'deduction' && !c.doNotIncludeInTotal)
+          .reduce((sum, c) => sum + c.amount, 0)
+      ),
+      currency
+    )
+  )
+  const netPay = Number(roundMoney(toAmountText(context.net), currency))
 
   return {
     baseSalary,
     grossPay,
     totalDeductions: totalDeductions + advanceDeduction,
-    totalEmployerContributions: Math.round(totalEmployerContributions * 100) / 100,
+    totalEmployerContributions: Number(roundMoney(toAmountText(totalEmployerContributions), currency)),
     netPay,
     commissionAmount,
     advanceDeduction,

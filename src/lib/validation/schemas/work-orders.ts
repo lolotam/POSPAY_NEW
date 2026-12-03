@@ -36,7 +36,7 @@ const workOrderPartSchema = z.object({
   itemId: uuidSchema,
   quantity: z.coerce.number().positive('Quantity must be greater than zero'),
   unitPrice: currencyAmountSchema,
-  discount: currencyAmountSchema.default(0),
+  discount: currencyAmountSchema.default('0'),
 })
 
 // POST /api/work-orders

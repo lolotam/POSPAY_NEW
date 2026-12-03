@@ -157,6 +157,24 @@ describe('mulDivMoney', () => {
     expect(mulDivMoney('12.500', 3, 3, 'KWD')).toBe('12.500')
   })
 
+  it('pro-rates a payroll component over a ratio that does not end', () => {
+    // 10 of 30 working days: one exact step, rounded once.
+    expect(mulDivMoney('100.000', 10, 30, 'KWD')).toBe('33.333')
+    expect(mulDivMoney('90.000', 10, 30, 'KWD')).toBe('30.000')
+  })
+
+  it('gives the last partial return the remainder of the stored line', () => {
+    const storedLine = '1.000'
+    const sold = 3
+
+    const first = mulDivMoney(storedLine, 1, sold, 'KWD')
+    const second = mulDivMoney(storedLine, 1, sold, 'KWD')
+    const third = subMoney(storedLine, addMoney(first, second, 'KWD'), 'KWD')
+
+    expect([first, second, third]).toEqual(['0.333', '0.333', '0.334'])
+    expect(sumMoney([first, second, third], 'KWD')).toBe(storedLine)
+  })
+
   it('refuses a zero denominator', () => {
     expect(() => mulDivMoney('100.000', 1, 0, 'KWD')).toThrow(RangeError)
   })

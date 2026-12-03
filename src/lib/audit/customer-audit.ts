@@ -28,7 +28,7 @@ async function runCustomerAudit(tenantId: string): Promise<AuditFinding[]> {
         ORDER BY created_at DESC
         LIMIT 1
       ) latest ON true
-      WHERE ABS(c.balance::numeric - latest.balance_after::numeric) > 0.01
+      WHERE ABS(c.balance::numeric - latest.balance_after::numeric) > 0
       LIMIT 500
     `)
     for (const r of balanceMismatches.rows) {

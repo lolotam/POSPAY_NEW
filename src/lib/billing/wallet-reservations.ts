@@ -9,6 +9,8 @@
 import type * as dbModule from '@/lib/db'
 import { accounts, payhereTransactions } from '@/lib/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
+import { fromMinor, toMinor } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 export type Tx = Parameters<Parameters<typeof dbModule.db.transaction>[0]>[0]
 
@@ -16,9 +18,10 @@ export type Tx = Parameters<Parameters<typeof dbModule.db.transaction>[0]>[0]
 // payment completes would hand out unpaid credit, so the window errs long.
 export const WALLET_RESERVATION_WINDOW_HOURS = 24
 
-// numeric(12,2) strings -> integer minor units, so the arithmetic below is exact.
-function toCents(value: string | null | undefined): number {
-  return Math.round(Number(value || 0) * 100)
+// The wallet is denominated in the platform billing currency (owner decision 1.4), so
+// its amounts are minor units of that currency: the arithmetic below is exact.
+function toMinorUnits(value: string | null | undefined): bigint {
+  return toMinor(value || '0', PLATFORM_BILLING_CURRENCY)
 }
 
 // The one definition of "pending": a card checkout still awaiting its webhook and not yet expired.
@@ -76,8 +79,9 @@ export async function getFreeWalletAmount(
       sql`${payhereTransactions.subscriptionId} is distinct from ${subscriptionId}`,
     ))
 
-  const freeCents = toCents(account.walletBalance) - toCents(reserved?.total)
-  return Math.max(freeCents, 0) / 100
+  const freeMinorUnits = toMinorUnits(account.walletBalance) - toMinorUnits(reserved?.total)
+  const freeMinorUnitsClamped = freeMinorUnits > BigInt(0) ? freeMinorUnits : BigInt(0)
+  return Number(fromMinor(freeMinorUnitsClamped, PLATFORM_BILLING_CURRENCY))
 }
 
 /**

@@ -221,12 +221,27 @@ describe('the money storage scale on a write path (PGlite)', () => {
       buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('1.235', 'SAR')),
     )
 
-    expect(response.status).toBe(201)
+    expect(response.status).toBe(400)
+  })
 
-    const row = await testDb.query.paymentRequests.findFirst({
-      where: eq(schema.paymentRequests.tenantId, TENANT_ID),
-    })
-    expect(row?.currency).toBe('SAR')
-    expect(row?.amount).toBe('1.24')
+  it('checks the decimals of the amount against the currency of the request', async () => {
+    // A two-decimal currency refuses a third decimal: the request is refused with a
+    // 400 and nothing is written.
+    const refused = await createPaymentRequest(
+      buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('1.235', 'SAR')),
+    )
+    expect(refused.status).toBe(400)
+
+    const rows = await testDb.select().from(schema.paymentRequests)
+    expect(rows).toHaveLength(0)
+
+    // A three-decimal currency accepts it: the request gets past the validation and is
+    // refused later by the storage scale guard, because the money columns still hold
+    // two decimals.
+    await expect(
+      createPaymentRequest(
+        buildJsonRequest('http://localhost/api/accounting/payment-requests', 'POST', paymentRequestBody('1.235')),
+      ),
+    ).rejects.toThrow(MoneyScaleError)
   })
 })

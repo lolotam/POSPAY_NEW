@@ -22,12 +22,12 @@ async function runLayawayAudit(tenantId: string): Promise<AuditFinding[]> {
         COALESCE(lp.pay_sum, 0) AS actual_paid
       FROM layaways l
       LEFT JOIN (
-        SELECT layaway_id, ROUND(SUM(amount::numeric), 2) AS pay_sum
+        SELECT layaway_id, ROUND(SUM(amount::numeric), 3) AS pay_sum
         FROM layaway_payments
         GROUP BY layaway_id
       ) lp ON lp.layaway_id = l.id
       WHERE l.status != 'cancelled'
-        AND ABS(l.paid_amount::numeric - COALESCE(lp.pay_sum, 0)) > 0.01
+        AND ABS(l.paid_amount::numeric - COALESCE(lp.pay_sum, 0)) > 0
       LIMIT 500
     `)
     for (const r of paymentMismatches.rows) {

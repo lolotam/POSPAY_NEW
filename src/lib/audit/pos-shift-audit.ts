@@ -23,14 +23,14 @@ async function runPosShiftAudit(tenantId: string): Promise<AuditFinding[]> {
       FROM pos_closing_entries ce
       LEFT JOIN (
         SELECT pos_opening_entry_id,
-          ROUND(SUM(CASE WHEN is_return = false THEN total::numeric ELSE 0 END), 2) AS actual_total
+          ROUND(SUM(CASE WHEN is_return = false THEN total::numeric ELSE 0 END), 3) AS actual_total
         FROM sales
         WHERE status != 'void'
           AND pos_opening_entry_id IS NOT NULL
         GROUP BY pos_opening_entry_id
       ) s ON s.pos_opening_entry_id = ce.opening_entry_id
       WHERE ce.status = 'submitted'
-        AND ABS(ce.total_sales::numeric - COALESCE(s.actual_total, 0)) > 0.01
+        AND ABS(ce.total_sales::numeric - COALESCE(s.actual_total, 0)) > 0
       LIMIT 500
     `)
     for (const r of totalMismatches.rows) {

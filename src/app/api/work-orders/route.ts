@@ -7,7 +7,8 @@ import { escapeLikePattern } from '@/lib/utils/sql'
 import { requirePermission } from '@/lib/auth/roles'
 import { generateActivityDescription } from '@/lib/utils/activity-log'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency } from '@/lib/utils/currency'
+import { addMoney, mulMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import type { TenantDb } from '@/lib/db/tenant-context'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { logError } from '@/lib/ai/error-logger'
@@ -203,12 +204,28 @@ export async function GET(request: NextRequest) {
 }
 
 // Helper function to calculate work order totals
-function calculateTotals(services: { hours: number; rate: number }[], parts: { quantity: number; unitPrice: number; discount?: number }[]) {
-  const servicesTotal = services.reduce((sum, s) => sum + roundCurrency(s.hours * s.rate), 0)
-  const partsTotal = parts.reduce((sum, p) => sum + roundCurrency(p.quantity * p.unitPrice - (p.discount || 0)), 0)
-  const subtotal = roundCurrency(servicesTotal + partsTotal)
-  const taxAmount = 0 // Can be configured based on tenant settings
-  const total = roundCurrency(subtotal + taxAmount)
+function calculateTotals(
+  services: { hours: number; rate: number }[],
+  parts: { quantity: number; unitPrice: string; discount?: string }[],
+  currency: string
+): { subtotal: string; taxAmount: string; total: string } {
+  const servicesTotal = sumMoney(
+    services.map((s) => mulMoney(s.hours, s.rate, currency)),
+    currency
+  )
+  const partsTotal = sumMoney(
+    parts.map((p) =>
+      subMoney(
+        mulMoney(p.quantity, p.unitPrice, currency),
+        p.discount || '0',
+        currency
+      )
+    ),
+    currency
+  )
+  const subtotal = addMoney(servicesTotal, partsTotal, currency)
+  const taxAmount = '0' // Can be configured based on tenant settings
+  const total = addMoney(subtotal, taxAmount, currency)
   return { subtotal, taxAmount, total }
 }
 
@@ -287,7 +304,8 @@ export async function POST(request: NextRequest) {
       }
 
       // Calculate totals from services and parts
-      const { subtotal, taxAmount, total } = calculateTotals(services, parts)
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction
       const orderNo = await nextDocumentNumber(db, session.user.tenantId, DOCUMENT_SERIES.workOrder)
@@ -308,9 +326,9 @@ export async function POST(request: NextRequest) {
         assignedTo: assignedTo || null,
         costCenterId: costCenterId || null,
         createdBy: userId,
-        subtotal: String(subtotal),
-        taxAmount: String(taxAmount),
-        total: String(total),
+        subtotal: toDbAmount(subtotal, currency, { integerDigits: 11 }),
+        taxAmount: toDbAmount(taxAmount, currency, { integerDigits: 11 }),
+        total: toDbAmount(total, currency, { integerDigits: 11 }),
       }).returning()
 
       // Insert services if provided
@@ -323,7 +341,7 @@ export async function POST(request: NextRequest) {
             description: s.description || null,
             hours: String(s.hours),
             rate: String(s.rate),
-            amount: String(roundCurrency(s.hours * s.rate)),
+            amount: toDbAmount(mulMoney(s.hours, s.rate, currency), currency, { integerDigits: 11 }),
           }))
         )
       }
@@ -336,9 +354,17 @@ export async function POST(request: NextRequest) {
             workOrderId: result.id,
             itemId: p.itemId,
             quantity: String(p.quantity),
-            unitPrice: String(p.unitPrice),
-            discount: String(p.discount || 0),
-            total: String(roundCurrency(p.quantity * p.unitPrice - (p.discount || 0))),
+            unitPrice: toDbAmount(p.unitPrice, currency, { integerDigits: 11 }),
+            discount: toDbAmount(p.discount || '0', currency, { integerDigits: 11 }),
+            total: toDbAmount(
+              subMoney(
+                mulMoney(p.quantity, p.unitPrice, currency),
+                p.discount || '0',
+                currency
+              ),
+              currency,
+              { integerDigits: 11 }
+            ),
           }))
         )
       }

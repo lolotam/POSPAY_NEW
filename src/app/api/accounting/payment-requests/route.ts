@@ -4,7 +4,7 @@ import { requirePermission } from '@/lib/auth/roles'
 import { paymentRequests, tenants } from '@/lib/db/schema'
 import { eq, desc, and, ilike, sql, or } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
-import { DEFAULT_CURRENCY_CODE, toDbAmount } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE, parseMoneyInput, toDbAmount } from '@/lib/money'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateSearchParams } from '@/lib/validation/helpers'
@@ -60,6 +60,17 @@ export async function POST(request: NextRequest) {
       .limit(1)
     const tenantCurrency = tenant[0]?.currency || DEFAULT_CURRENCY_CODE
     const currency = body.currency || tenantCurrency
+
+    // The currency is known now, so the amount can be checked against it: a third
+    // decimal is refused for a two-decimal currency and accepted for a three-decimal
+    // one.
+    const parsedAmount = parseMoneyInput(body.amount, currency)
+    if (!parsedAmount.ok) {
+      return NextResponse.json(
+        { error: `Amount is not valid for ${currency}: ${parsedAmount.reason}` },
+        { status: 400 },
+      )
+    }
 
     // Generate request number
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('payment_request_' || ${tenantId}))`)

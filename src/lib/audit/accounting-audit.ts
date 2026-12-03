@@ -20,12 +20,12 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
     }>(sql`
       SELECT voucher_type, voucher_id,
         MAX(voucher_number) AS voucher_number,
-        ROUND(SUM(debit::numeric), 2) AS debit_sum,
-        ROUND(SUM(credit::numeric), 2) AS credit_sum
+        ROUND(SUM(debit::numeric), 3) AS debit_sum,
+        ROUND(SUM(credit::numeric), 3) AS credit_sum
       FROM gl_entries
       WHERE tenant_id = ${tenantId}
       GROUP BY voucher_type, voucher_id
-      HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0.01
+      HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0
       LIMIT 500
     `)
     for (const r of unbalancedVouchers.rows) {
@@ -50,14 +50,14 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
       FROM chart_of_accounts coa
       LEFT JOIN (
         SELECT account_id,
-          ROUND(SUM(debit::numeric) - SUM(credit::numeric), 2) AS calc_balance
+          ROUND(SUM(debit::numeric) - SUM(credit::numeric), 3) AS calc_balance
         FROM gl_entries
         WHERE tenant_id = ${tenantId}
         GROUP BY account_id
       ) g ON g.account_id = coa.id
       WHERE coa.tenant_id = ${tenantId}
         AND coa.is_group = false
-        AND ABS(coa.balance::numeric - COALESCE(g.calc_balance, 0)) > 0.01
+        AND ABS(coa.balance::numeric - COALESCE(g.calc_balance, 0)) > 0
       LIMIT 500
     `)
     for (const r of accountMismatches.rows) {
@@ -110,7 +110,7 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
       WHERE tenant_id = ${tenantId}
         AND is_group = false
         AND allow_negative = false
-        AND balance::numeric < -0.01
+        AND balance::numeric < 0
       LIMIT 500
     `)
     for (const r of negativeBalances.rows) {
@@ -152,14 +152,14 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
       id: string; voucher_no: string; expected: string; actual: string
     }>(sql`
       SELECT je.id, je.voucher_no,
-        ROUND(COALESCE(SUM(g.debit::numeric), 0), 2) AS expected,
+        ROUND(COALESCE(SUM(g.debit::numeric), 0), 3) AS expected,
         je.total AS actual
       FROM journal_entries je
       LEFT JOIN gl_entries g ON g.voucher_type = 'journal_entry' AND g.voucher_id = je.id AND g.tenant_id = ${tenantId}
       WHERE je.tenant_id = ${tenantId}
         AND je.status = 'posted'
       GROUP BY je.id, je.voucher_no, je.total
-      HAVING ABS(ROUND(COALESCE(SUM(g.debit::numeric), 0), 2) - je.total::numeric) > 0.01
+      HAVING ABS(ROUND(COALESCE(SUM(g.debit::numeric), 0), 3) - je.total::numeric) > 0
       LIMIT 500
     `)
     for (const r of journalArithmeticMismatches.rows) {
@@ -178,14 +178,14 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
       id: string; voucher_no: string; expected: string; actual: string
     }>(sql`
       SELECT pe.id, pe.voucher_no,
-        ROUND(COALESCE(SUM(g.debit::numeric), 0), 2) AS expected,
+        ROUND(COALESCE(SUM(g.debit::numeric), 0), 3) AS expected,
         pe.amount AS actual
       FROM payment_entries pe
       LEFT JOIN gl_entries g ON g.voucher_type = 'payment_entry' AND g.voucher_id = pe.id AND g.tenant_id = ${tenantId}
       WHERE pe.tenant_id = ${tenantId}
         AND pe.status = 'posted'
       GROUP BY pe.id, pe.voucher_no, pe.amount
-      HAVING ABS(ROUND(COALESCE(SUM(g.debit::numeric), 0), 2) - pe.amount::numeric) > 0.01
+      HAVING ABS(ROUND(COALESCE(SUM(g.debit::numeric), 0), 3) - pe.amount::numeric) > 0
       LIMIT 500
     `)
     for (const r of paymentValidationMismatches.rows) {
@@ -208,8 +208,8 @@ async function runAccountingAudit(tenantId: string): Promise<AuditFinding[]> {
       WHERE tenant_id = ${tenantId}
         AND is_group = false
         AND (
-          (root_type = 'Income' AND balance::numeric < -0.01)
-          OR (root_type = 'Expense' AND balance::numeric > 0.01)
+          (root_type = 'Income' AND balance::numeric < 0)
+          OR (root_type = 'Expense' AND balance::numeric > 0)
         )
       LIMIT 500
     `)

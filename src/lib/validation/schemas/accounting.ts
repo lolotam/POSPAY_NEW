@@ -6,7 +6,7 @@ import {
   accountRootTypeSchema, accountTypeSchema, partyTypeSchema,
   budgetControlActionSchema, budgetStatusSchema,
   optimisticLockSchema, modeOfPaymentTypeSchema, dueDateBasedOnSchema,
-  bankTransactionStatusSchema, supportedCurrencySchema,
+  bankTransactionStatusSchema, supportedCurrencySchema, positiveCurrencySchema,
 } from './common'
 
 // ==================== JOURNAL ENTRIES ====================
@@ -577,7 +577,7 @@ export const createPaymentRequestSchema = z.object({
   referenceId: uuidSchema,
   partyType: z.enum(['customer', 'supplier']),
   partyId: uuidSchema,
-  amount: z.coerce.number().positive('Amount must be greater than zero'),
+  amount: positiveCurrencySchema,
   currency: supportedCurrencySchema.optional(),
   emailTo: z.string().email().max(255).nullish(),
   subject: z.string().max(255).nullish(),

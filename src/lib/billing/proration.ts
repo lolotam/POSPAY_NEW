@@ -1,7 +1,15 @@
 // Proration engine for plan upgrades/downgrades
 
+import { mulDivMoney } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { toAmountText } from '@/lib/utils/round'
+
 /**
  * Calculate prorated amount for a plan change
+ *
+ * The plan prices are platform billing money, so they are prorated in the platform
+ * billing currency (owner decision 1.1). The pro-rating is one exact step: the price
+ * times the days left over the days in the period, rounded once.
  */
 export function calculateProration(options: {
   currentPlanPrice: number    // Monthly or yearly price of current plan
@@ -28,12 +36,30 @@ export function calculateProration(options: {
     (periodEnd.getTime() - changeDate.getTime()) / (1000 * 60 * 60 * 24)
   ))
 
-  const dailyRateCurrent = options.currentPlanPrice / totalDaysInPeriod
-  const dailyRateNew = options.newPlanPrice / totalDaysInPeriod
-
-  const creditAmount = Math.round(dailyRateCurrent * daysRemaining * 100) / 100
-  const newPlanCost = Math.round(dailyRateNew * daysRemaining * 100) / 100
-  const amountDue = Math.round((newPlanCost - creditAmount) * 100) / 100
+  const creditAmount = Number(
+    mulDivMoney(
+      toAmountText(options.currentPlanPrice),
+      String(daysRemaining),
+      String(totalDaysInPeriod),
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
+  const newPlanCost = Number(
+    mulDivMoney(
+      toAmountText(options.newPlanPrice),
+      String(daysRemaining),
+      String(totalDaysInPeriod),
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
+  const amountDue = Number(
+    mulDivMoney(
+      toAmountText(newPlanCost - creditAmount),
+      '1',
+      '1',
+      PLATFORM_BILLING_CURRENCY
+    )
+  )
 
   return {
     daysRemaining,

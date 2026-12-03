@@ -152,12 +152,14 @@ export async function postSaleToGL(
   const taxEntries: { accountId: string; amount: number; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
-    // Group breakdown items by accountId (fallback to defaultTaxAccountId)
+    // Group breakdown items by accountId (fallback to defaultTaxAccountId).
+    // The payload holds numbers (written before the money module) or decimal text.
     const byAccount = new Map<string, number>()
     for (const item of data.taxBreakdown) {
       const acctId = item.accountId || config.defaultTaxAccountId
-      if (!acctId || item.amount <= 0) continue
-      byAccount.set(acctId, (byAccount.get(acctId) || 0) + item.amount)
+      const amount = Number(item.amount)
+      if (!acctId || amount <= 0) continue
+      byAccount.set(acctId, (byAccount.get(acctId) || 0) + amount)
     }
     for (const [acctId, amount] of byAccount) {
       taxEntries.push({ accountId: acctId, amount: roundCurrency(amount), remark: 'Tax collected on sale' })
@@ -416,12 +418,14 @@ export async function postPurchaseToGL(
   const taxEntries: { accountId: string; amount: number; remark: string }[] = []
 
   if (data.taxBreakdown && data.taxBreakdown.length > 0) {
-    // Group breakdown items by accountId (fallback to defaultTaxAccountId)
+    // Group breakdown items by accountId (fallback to defaultTaxAccountId).
+    // The payload holds numbers (written before the money module) or decimal text.
     const byAccount = new Map<string, number>()
     for (const item of data.taxBreakdown) {
       const acctId = item.accountId || config.defaultTaxAccountId
-      if (!acctId || item.amount <= 0) continue
-      byAccount.set(acctId, (byAccount.get(acctId) || 0) + item.amount)
+      const amount = Number(item.amount)
+      if (!acctId || amount <= 0) continue
+      byAccount.set(acctId, (byAccount.get(acctId) || 0) + amount)
     }
     for (const [acctId, amount] of byAccount) {
       taxEntries.push({ accountId: acctId, amount: roundCurrency(amount), remark: 'Input tax on purchase' })

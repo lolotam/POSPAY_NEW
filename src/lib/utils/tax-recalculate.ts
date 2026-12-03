@@ -3,10 +3,18 @@
  * Centralizes the tax template resolution + per-item calculation pattern
  * used by work orders, restaurant orders, insurance estimates,
  * purchases, purchase orders, sales orders, layaways, and supplier quotations.
+ *
+ * The arithmetic is exact: the currency of the tenant decides the number of decimals
+ * and every operation goes through the shared money module (owner decision 3).
  */
 
-import { roundCurrency } from './currency'
-import { calculateItemTax, aggregateTaxBreakdown, type TaxBreakdownItem } from './tax-template'
+import { addMoney, roundMoney, sumMoney } from '@/lib/money'
+import {
+  calculateItemTaxForCurrency,
+  aggregateTaxBreakdownForCurrency,
+  type TaxBreakdownItem,
+} from './tax-template'
+import { getTenantCurrency } from './tenant-currency'
 import {
   resolveTaxTemplatesForItems,
   getDefaultTaxTemplate,
@@ -23,7 +31,7 @@ export interface LineItemInput {
   /** Item ID from the items table (null for services or non-inventory items) */
   itemId: string | null
   /** Line total (qty * unitPrice) before tax */
-  lineTotal: number
+  lineTotal: number | string
 }
 
 export interface PerItemTaxResult {
@@ -36,6 +44,8 @@ export interface PerItemTaxResult {
 }
 
 export interface DocumentTaxResult {
+  /** The currency of the tenant the document belongs to */
+  currency: string
   /** Sum of line totals before tax */
   subtotal: number
   /** Total tax across all items */
@@ -60,6 +70,18 @@ export interface RecalculateOptions {
 }
 
 /**
+ * The decimal text of a line total.
+ *
+ * A line total that was computed as a float (the legacy request shape) carries
+ * representation noise below the sixth decimal; it is dropped here so the money module
+ * can read the amount exactly. A line total that is already text is kept as it is.
+ */
+function amountText(value: number | string): string {
+  if (typeof value === 'string') return value
+  return String(Number(value.toFixed(6)))
+}
+
+/**
  * Recalculate tax for a document's line items using the tax template system.
  *
  * Resolution priority per item:
@@ -76,6 +98,9 @@ export async function recalculateDocumentTax(
 ): Promise<DocumentTaxResult> {
   const { type, transactionTaxTemplateId, taxExempt = false } = options
 
+  // The currency of the tenant decides the number of decimals of every amount below.
+  const currency = await getTenantCurrency(db, tenantId)
+
   // 1. Resolve transaction-level template (if specified)
   const txTemplate = await resolveTransactionTaxTemplate(db, transactionTaxTemplateId)
 
@@ -89,7 +114,7 @@ export async function recalculateDocumentTax(
   // 3. Batch-resolve item-level templates (only if no transaction override)
   const itemIds = txTemplate
     ? [] // Transaction template overrides everything, skip item lookup
-    : lineItems.map(li => li.itemId).filter((id): id is string => !!id)
+    : lineItems.map((li) => li.itemId).filter((id): id is string => !!id)
   const itemTemplateMap = itemIds.length > 0
     ? await resolveTaxTemplatesForItems(db, itemIds)
     : new Map<string, null>()
@@ -97,21 +122,20 @@ export async function recalculateDocumentTax(
   // 4. Calculate per-item tax
   const allBreakdowns: TaxBreakdownItem[][] = []
   const perItemTax: PerItemTaxResult[] = []
-  let subtotal = 0
-  let totalTax = 0
+  const lineTotals: string[] = []
 
   for (const lineItem of lineItems) {
-    const lineTotal = roundCurrency(lineItem.lineTotal)
-    subtotal += lineTotal
+    const lineTotal = roundMoney(amountText(lineItem.lineTotal), currency)
+    lineTotals.push(lineTotal)
 
-    if (lineTotal <= 0) {
+    if (Number(lineTotal) <= 0) {
       perItemTax.push({
         itemId: lineItem.itemId,
         taxRate: 0,
-        taxAmount: 0,
+        taxAmount: Number(roundMoney('0', currency)),
         taxBreakdown: null,
-        baseAmount: lineTotal,
-        totalAmount: lineTotal,
+        baseAmount: Number(lineTotal),
+        totalAmount: Number(lineTotal),
       })
       continue
     }
@@ -120,8 +144,7 @@ export async function recalculateDocumentTax(
     const template = txTemplate
       || getEffectiveTaxTemplate(itemTemplateMap, lineItem.itemId, defaultTemplate)
 
-    const taxResult = calculateItemTax(lineTotal, template, taxExempt)
-    totalTax += taxResult.totalTax
+    const taxResult = calculateItemTaxForCurrency(lineTotal, currency, template, taxExempt)
 
     if (taxResult.breakdown.length > 0) {
       allBreakdowns.push(taxResult.breakdown)
@@ -137,23 +160,31 @@ export async function recalculateDocumentTax(
     })
   }
 
-  subtotal = roundCurrency(subtotal)
-  totalTax = roundCurrency(totalTax)
-
-  const taxBreakdown = allBreakdowns.length > 0 ? aggregateTaxBreakdown(allBreakdowns) : null
+  const subtotal = sumMoney(lineTotals, currency)
+  const taxBreakdown = allBreakdowns.length > 0
+    ? aggregateTaxBreakdownForCurrency(allBreakdowns, currency)
+    : null
 
   // Only exclusive tax is added to total (inclusive is already in subtotal)
-  const exclusiveTax = roundCurrency(
-    (taxBreakdown || []).filter(b => !b.includedInPrice).reduce((s, b) => s + b.amount, 0)
+  const exclusiveTax = sumMoney(
+    (taxBreakdown || [])
+      .filter((item) => !item.includedInPrice)
+      .map((item) => String(item.amount)),
+    currency,
   )
-  const total = roundCurrency(subtotal + exclusiveTax)
+  const totalTax = sumMoney(
+    (taxBreakdown || []).map((item) => String(item.amount)),
+    currency,
+  )
+  const total = addMoney(subtotal, exclusiveTax, currency)
 
   return {
-    subtotal,
-    totalTax,
+    currency,
+    subtotal: Number(subtotal),
+    totalTax: Number(totalTax),
     taxBreakdown,
-    exclusiveTax,
-    total,
+    exclusiveTax: Number(exclusiveTax),
+    total: Number(total),
     perItemTax,
   }
 }

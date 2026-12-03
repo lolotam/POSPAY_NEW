@@ -18,7 +18,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateSerialAvailability, allocateSerials } from '@/lib/inventory/serial-numbers'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
-import { type TaxBreakdownItem } from '@/lib/utils/tax-template'
+import { type TaxBreakdownItem, toTaxBreakdownJson } from '@/lib/utils/tax-template'
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 
@@ -749,7 +749,7 @@ export async function POST(request: NextRequest) {
         discountType: discountType || null,
         discountReason: discountReason || null,
         taxAmount: String(finalTax),
-        taxBreakdown: bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null,
+        taxBreakdown: toTaxBreakdownJson(bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null),
         total: String(finalTotal),
         paidAmount: String(isReturn ? 0 : actualPaidAmount), // Returns don't have payments received
         paymentMethod: isReturn ? 'cash' : (creditUsed > 0 && cashCardAmount === 0 ? 'credit' : (paymentMethod || 'cash')),

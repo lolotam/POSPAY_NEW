@@ -22,14 +22,14 @@ async function runPurchaseAudit(tenantId: string): Promise<AuditFinding[]> {
         p.total AS actual
       FROM purchases p
       JOIN (
-        SELECT purchase_id, ROUND(COALESCE(SUM(total::numeric), 0), 2) AS item_sum
+        SELECT purchase_id, ROUND(COALESCE(SUM(total::numeric), 0), 3) AS item_sum
         FROM purchase_items
         WHERE tenant_id = ${tenantId}
         GROUP BY purchase_id
       ) pi ON pi.purchase_id = p.id
       WHERE p.tenant_id = ${tenantId}
         AND p.status != 'cancelled'
-        AND ABS(pi.item_sum - p.total::numeric) > 0.01
+        AND ABS(pi.item_sum - p.total::numeric) > 0
       LIMIT 500
     `)
     for (const r of totalMismatches.rows) {
@@ -109,13 +109,13 @@ async function runPurchaseAudit(tenantId: string): Promise<AuditFinding[]> {
       FROM purchases p
       JOIN (
         SELECT voucher_id,
-          ROUND(SUM(debit::numeric), 2) AS debit_sum,
-          ROUND(SUM(credit::numeric), 2) AS credit_sum
+          ROUND(SUM(debit::numeric), 3) AS debit_sum,
+          ROUND(SUM(credit::numeric), 3) AS credit_sum
         FROM gl_entries
         WHERE voucher_type = 'purchase'
           AND tenant_id = ${tenantId}
         GROUP BY voucher_id
-        HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0.01
+        HAVING ABS(SUM(debit::numeric) - SUM(credit::numeric)) > 0
       ) g ON g.voucher_id = p.id
       WHERE p.tenant_id = ${tenantId}
         AND p.status != 'cancelled'

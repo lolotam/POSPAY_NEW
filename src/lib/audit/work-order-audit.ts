@@ -23,17 +23,17 @@ async function runWorkOrderAudit(tenantId: string): Promise<AuditFinding[]> {
         wo.subtotal AS recorded_total
       FROM work_orders wo
       LEFT JOIN (
-        SELECT work_order_id, ROUND(SUM(amount::numeric), 2) AS total
+        SELECT work_order_id, ROUND(SUM(amount::numeric), 3) AS total
         FROM work_order_services
         GROUP BY work_order_id
       ) svc ON svc.work_order_id = wo.id
       LEFT JOIN (
-        SELECT work_order_id, ROUND(SUM(total::numeric), 2) AS total
+        SELECT work_order_id, ROUND(SUM(total::numeric), 3) AS total
         FROM work_order_parts
         GROUP BY work_order_id
       ) pts ON pts.work_order_id = wo.id
       WHERE wo.status != 'cancelled'
-        AND ABS((COALESCE(svc.total, 0) + COALESCE(pts.total, 0)) - wo.subtotal::numeric) > 0.01
+        AND ABS((COALESCE(svc.total, 0) + COALESCE(pts.total, 0)) - wo.subtotal::numeric) > 0
       LIMIT 500
     `)
     for (const r of totalMismatches.rows) {
@@ -79,7 +79,7 @@ async function runWorkOrderAudit(tenantId: string): Promise<AuditFinding[]> {
       FROM work_orders wo
       JOIN sales s ON s.id = wo.sale_id AND s.status != 'void'
       WHERE wo.status = 'invoiced'
-        AND ABS(wo.total::numeric - s.total::numeric) > 0.01
+        AND ABS(wo.total::numeric - s.total::numeric) > 0
       LIMIT 500
     `)
     for (const r of saleTotalMismatch.rows) {

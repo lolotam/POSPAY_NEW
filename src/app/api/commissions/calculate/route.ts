@@ -5,7 +5,10 @@ import { withTenant, withTenantTransaction } from '@/lib/db'
 import { commissions, commissionRates, sales, workOrders, users } from '@/lib/db/schema'
 import { eq, and, isNull, sql } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { roundCurrency, parseCurrency } from '@/lib/utils/currency'
+import { mulMoney, percentOf, roundMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { toAmountText } from '@/lib/utils/round'
+import { parseCurrency } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody } from '@/lib/validation/helpers'
@@ -114,14 +117,24 @@ async function findCommissionRate(
   return null
 }
 
-// Calculate commission amount based on rate type
-function calculateCommissionAmount(amount: number, rate: number, rateType: string): number {
+/**
+ * Calculate commission amount based on rate type.
+ *
+ * A percentage is a share of the amount, rounded once at the currency's decimals. A
+ * fixed rate is an amount of its own and is kept as it is (owner decision 3).
+ */
+function calculateCommissionAmount(
+  amount: number,
+  rate: number,
+  rateType: string,
+  currency: string
+): number {
   if (rateType === 'percentage') {
-    return roundCurrency(amount * rate / 100)
-  } else {
-    // Fixed rate per item/service
-    return roundCurrency(rate)
+    return Number(percentOf(toAmountText(amount), rate, currency))
   }
+
+  // Fixed rate per item/service
+  return Number(roundMoney(toAmountText(rate), currency))
 }
 
 // POST calculate and create commission for a sale or work order
@@ -140,6 +153,9 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session!.user.tenantId, async (db) => {
+      // The currency of the tenant decides the number of decimals of every amount.
+      const currency = await getTenantCurrency(db, session!.user.tenantId)
+
       // Verify user exists
       const user = await db.query.users.findFirst({
         where: eq(users.id, userId),
@@ -190,7 +206,7 @@ export async function POST(request: NextRequest) {
           const rateConfig = await findCommissionRate(db, userId, null, categoryId)
 
           if (rateConfig) {
-            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType)
+            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType, currency)
 
             if (commissionAmount > 0) {
               calculations.push({
@@ -211,7 +227,7 @@ export async function POST(request: NextRequest) {
           const rateConfig = await findCommissionRate(db, userId, null, null)
 
           if (rateConfig) {
-            const commissionAmount = calculateCommissionAmount(totalAmount, rateConfig.rate, rateConfig.rateType)
+            const commissionAmount = calculateCommissionAmount(totalAmount, rateConfig.rate, rateConfig.rateType, currency)
 
             if (commissionAmount > 0) {
               calculations.push({
@@ -265,13 +281,13 @@ export async function POST(request: NextRequest) {
         for (const service of workOrder.services) {
           const serviceTypeId = service.serviceTypeId || null
           // Fix #9: Round intermediate amount before commission calculation
-          const amount = roundCurrency(parseCurrency(service.hours) * parseCurrency(service.rate))
+          const amount = Number(mulMoney(service.hours, service.rate, currency))
 
           // Find applicable commission rate for service
           const rateConfig = await findCommissionRate(db, userId, serviceTypeId, null)
 
           if (rateConfig) {
-            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType)
+            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType, currency)
 
             if (commissionAmount > 0) {
               calculations.push({
@@ -290,13 +306,13 @@ export async function POST(request: NextRequest) {
         for (const part of workOrder.parts) {
           const categoryId = part.item?.categoryId || null
           // Fix #9: Round intermediate amount before commission calculation
-          const amount = roundCurrency(parseCurrency(part.quantity) * parseCurrency(part.unitPrice))
+          const amount = Number(mulMoney(part.quantity, part.unitPrice, currency))
 
           // Find applicable commission rate for part
           const rateConfig = await findCommissionRate(db, userId, null, categoryId)
 
           if (rateConfig) {
-            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType)
+            const commissionAmount = calculateCommissionAmount(amount, rateConfig.rate, rateConfig.rateType, currency)
 
             if (commissionAmount > 0) {
               calculations.push({
@@ -317,7 +333,7 @@ export async function POST(request: NextRequest) {
           const rateConfig = await findCommissionRate(db, userId, null, null)
 
           if (rateConfig) {
-            const commissionAmount = calculateCommissionAmount(totalAmount, rateConfig.rate, rateConfig.rateType)
+            const commissionAmount = calculateCommissionAmount(totalAmount, rateConfig.rate, rateConfig.rateType, currency)
 
             if (commissionAmount > 0) {
               calculations.push({
@@ -390,7 +406,7 @@ export async function POST(request: NextRequest) {
         message: 'Commission calculated successfully',
         commissions: createdCommissions,
         calculations,
-        totalCommission: roundCurrency(totalCommission),
+        totalCommission: Number(roundMoney(toAmountText(totalCommission), currency)),
       })
     })
   } catch (error) {
