@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { FileText, AlertCircle } from 'lucide-react'
 
 interface CostCenter {
@@ -50,6 +52,10 @@ export function CreatePurchaseInvoiceModal({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
+    if (!isOpen) {
+      return
+    }
+
     if (!supplierInvoiceNo.trim()) {
       return
     }
@@ -71,11 +77,11 @@ export function CreatePurchaseInvoiceModal({
     <Modal isOpen={isOpen} onClose={onClose} title={`Create Purchase Invoice - ${orderNo}`} size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
-        <div className="flex items-start gap-3 p-4 bg-blue-50 border border-blue-200 rounded">
-          <FileText className="text-blue-600 shrink-0 mt-0.5" size={24} />
+        <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
+          <FileText className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-blue-800 font-semibold">Create Purchase Invoice</p>
-            <p className="text-blue-700 text-sm mt-1">
+            <p className="text-pp-info font-semibold">Create Purchase Invoice</p>
+            <p className="text-pp-primary text-sm mt-1">
               Enter the supplier&apos;s invoice details to create a purchase invoice linked to this order.
             </p>
           </div>
@@ -84,40 +90,40 @@ export function CreatePurchaseInvoiceModal({
         {/* Supplier Invoice Details */}
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Supplier Invoice No. <span className="text-red-500">*</span>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Supplier Invoice No. <span className="text-pp-danger">*</span>
             </label>
-            <input
+            <Input
               type="text"
               value={supplierInvoiceNo}
               onChange={(e) => setSupplierInvoiceNo(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               placeholder="Enter supplier's invoice number"
               autoFocus
               required
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Bill Date <span className="text-red-500">*</span>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Bill Date <span className="text-pp-danger">*</span>
             </label>
-            <input
+            <Input
               type="date"
               value={supplierBillDate}
               onChange={(e) => setSupplierBillDate(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               required
             />
           </div>
           {requireCostCenter && (
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Cost Center <span className="text-red-500">*</span>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                Cost Center <span className="text-pp-danger">*</span>
               </label>
               <select
                 value={costCenterId}
                 onChange={(e) => setCostCenterId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 required
               >
                 <option value="">Select Cost Center</option>
@@ -129,7 +135,7 @@ export function CreatePurchaseInvoiceModal({
 
         {/* Warning if validation fails */}
         {!canSubmit && (
-          <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded text-amber-700">
+          <div className="flex items-center gap-2 p-3 bg-pp-warning-soft border border-pp-warning rounded text-pp-warning">
             <AlertCircle size={18} />
             <span className="text-sm">
               {!supplierInvoiceNo.trim()
@@ -143,19 +149,20 @@ export function CreatePurchaseInvoiceModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={!canSubmit || processing}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            disabled={!canSubmit || processing || !isOpen}
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {processing ? (
               'Creating...'
@@ -165,7 +172,7 @@ export function CreatePurchaseInvoiceModal({
                 Create Invoice
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

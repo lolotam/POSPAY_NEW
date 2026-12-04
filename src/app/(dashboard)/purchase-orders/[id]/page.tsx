@@ -15,6 +15,8 @@ import { CancellationReasonModal, ItemModal, SupplierModal, ReceiveItemsModal, R
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
@@ -135,13 +137,13 @@ interface ReceiptRecord {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-red-600', bgColor: 'bg-red-50 border-red-200', dotColor: 'bg-red-500' },
-  submitted: { label: 'Submitted', color: 'text-blue-600', bgColor: 'bg-blue-50 border-blue-200', dotColor: 'bg-blue-500' },
-  confirmed: { label: 'To Receive', color: 'text-orange-600', bgColor: 'bg-orange-50 border-orange-200', dotColor: 'bg-orange-500' },
-  partially_received: { label: 'Partially Received', color: 'text-amber-600', bgColor: 'bg-amber-50 border-amber-200', dotColor: 'bg-amber-500' },
-  fully_received: { label: 'Fully Received', color: 'text-teal-600', bgColor: 'bg-teal-50 border-teal-200', dotColor: 'bg-teal-500' },
-  invoice_created: { label: 'Completed', color: 'text-green-600', bgColor: 'bg-green-50 border-green-200', dotColor: 'bg-green-500' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-600', bgColor: 'bg-gray-100 border-gray-300', dotColor: 'bg-gray-500' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-fg-soft' },
+  submitted: { label: 'Submitted', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
+  confirmed: { label: 'To Receive', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+  partially_received: { label: 'Partially Received', color: 'text-pp-accent-soft-fg', bgColor: 'bg-pp-accent-soft border-pp-accent', dotColor: 'bg-pp-accent' },
+  fully_received: { label: 'Fully Received', color: 'text-pp-primary', bgColor: 'bg-pp-surface-2 border-pp-primary', dotColor: 'bg-pp-primary' },
+  invoice_created: { label: 'Completed', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bgColor: 'bg-pp-surface-3 border-pp-border-strong', dotColor: 'bg-pp-fg-muted' },
 }
 
 export default function PurchaseOrderDetailPage() {
@@ -868,40 +870,44 @@ export default function PurchaseOrderDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
-        <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+            <Link
+              href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
+              aria-label="Dashboard"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
+            >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
-            <ChevronRight size={14} />
-            <span className="text-gray-400">Buying</span>
-            <ChevronRight size={14} />
-            <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-blue-600 dark:hover:text-blue-400">
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
+            <span className="text-pp-fg-muted">Buying</span>
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
+            <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-pp-primary">
               Purchase Order
             </Link>
-            <ChevronRight size={14} />
-            <span className="text-gray-900 dark:text-white font-medium">New</span>
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
+            <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
 
         {/* Header */}
-        <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">New Purchase Order</h1>
+        <div className="bg-pp-surface border-b border-pp-border px-4 md:px-6 py-4">
+          <h1 className="text-xl font-semibold text-pp-fg">New Purchase Order</h1>
         </div>
 
         {/* Form */}
-        <div className="p-6 max-w-4xl">
+        <div className="p-4 md:p-6 max-w-4xl">
           {/* Supplier Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
-            <div className="px-4 py-3 font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
               Supplier and Warehouse
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Supplier <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Supplier <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchSuppliers}
@@ -914,44 +920,45 @@ export default function PurchaseOrderDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Target Warehouse <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Target Warehouse <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
                   Required By Date
                 </label>
-                <input
+                <Input
                   type="date"
                   value={createFormData.expectedDeliveryDate}
                   onChange={(e) => setCreateFormData({ ...createFormData, expectedDeliveryDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 rounded-md text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-3">
-            <button
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
               onClick={handleCreate}
               disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving ? 'Creating...' : 'Create'}
-            </button>
+            </Button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </Link>
@@ -971,7 +978,7 @@ export default function PurchaseOrderDetailPage() {
 
   // ==================== VIEW/EDIT MODE ====================
   if (!order) {
-    return <div className="text-center py-8 text-gray-500">Purchase order not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">Purchase order not found</div>
   }
 
   const isDraft = order.status === 'draft'
@@ -981,60 +988,71 @@ export default function PurchaseOrderDetailPage() {
   const status = statusConfig[order.status] || statusConfig.draft
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5">
       {/* ===== BREADCRUMB ===== */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+          <Link
+            href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
+            aria-label="Dashboard"
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
+          >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-gray-400">Buying</span>
-          <ChevronRight size={14} />
-          <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <span className="text-pp-fg-muted">Buying</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-pp-primary">
             Purchase Order
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">{order.orderNo}</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <span className="text-pp-fg font-medium"><bdi dir="ltr">{order.orderNo}</bdi></span>
         </div>
       </div>
 
       {/* ===== HEADER ===== */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{order.orderNo}</h1>
+      <div className="bg-pp-surface border-b border-pp-border px-4 md:px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 md:gap-4">
+            <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
             </span>
             {hasUnsavedChanges && (
-              <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">Not Saved</span>
+              <span className="text-xs text-pp-warning font-medium">Not Saved</span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setLiked(!liked)}
-              className={`p-2 rounded transition-colors ${liked ? 'text-red-500' : 'text-gray-400 hover:text-gray-600'}`}
+              aria-label={liked ? 'Unlike purchase order' : 'Like purchase order'}
+              className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 ${liked ? 'text-pp-danger hover:text-pp-danger dark:hover:text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft dark:hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
-            </button>
+            </Button>
 
             <div className="relative">
-              <button
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
                 Menu <ChevronDown size={14} />
-              </button>
+              </Button>
               {showMenuDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMenuDropdown(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+                  <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     <button
+                      type="button"
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
-                      className="w-full px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
                       <Printer size={14} /> Print
                     </button>
@@ -1043,25 +1061,37 @@ export default function PurchaseOrderDetailPage() {
               )}
             </div>
 
-            <button onClick={() => fetchOrder()} className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => fetchOrder()}
+              aria-label="Refresh purchase order"
+              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+            >
               <RotateCw size={16} />
-            </button>
+            </Button>
 
             <div className="relative">
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                aria-label="More options"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
                 <MoreHorizontal size={16} />
-              </button>
+              </Button>
               {showMoreDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMoreDropdown(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+                  <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     {isDraft && (
                       <button
+                        type="button"
                         onClick={() => { setShowMoreDropdown(false); setShowDeleteConfirm(true) }}
-                        className="w-full px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2"
+                        className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
                         <Trash2 size={14} /> Delete
                       </button>
@@ -1074,33 +1104,37 @@ export default function PurchaseOrderDetailPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
           {isDraft && (
             <>
               {hasUnsavedChanges ? (
-                <button
+                <Button
+                  type="button"
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
                   {saving ? 'Saving...' : 'Save'}
-                </button>
+                </Button>
               ) : (
                 <>
-                  <button
+                  <Button
+                    type="button"
                     onClick={() => setShowSubmitConfirm(true)}
                     disabled={saving || editingItems.length === 0}
-                    className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     Submit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
                     onClick={() => setShowCancelModal(true)}
                     disabled={saving}
-                    className="px-4 py-1.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </>
               )}
             </>
@@ -1108,77 +1142,89 @@ export default function PurchaseOrderDetailPage() {
 
           {isSubmitted && (
             <>
-              <button
+              <Button
+                type="button"
                 onClick={() => setShowConfirmConfirm(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 Confirm
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 Cancel
-              </button>
+              </Button>
             </>
           )}
 
           {(isConfirmed || order?.status === 'partially_received') && (
             <>
-              <button
+              <Button
+                type="button"
+                variant="success"
                 onClick={() => setShowReceiveModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-green-600 text-white text-sm font-medium rounded hover:bg-green-700 disabled:opacity-50 transition-colors flex items-center gap-1"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <TruckIcon size={14} />
                 Receive Items
-              </button>
+              </Button>
               {isConfirmed && (
-                <button
+                <Button
+                  type="button"
                   onClick={() => setShowCreateInvoiceModal(true)}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
                   Create Purchase Invoice
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 Cancel
-              </button>
+              </Button>
             </>
           )}
 
           {order?.status === 'fully_received' && (
             <>
-              <button
+              <Button
+                type="button"
                 onClick={() => setShowCreateInvoiceModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-1"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 <PackageCheck size={14} />
                 Create Purchase Invoice
-              </button>
+              </Button>
             </>
           )}
 
           {isCancelled && (
-            <button className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors">
+            <Button
+              type="button"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
               Amend
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
       {/* ===== CANCELLED BANNER ===== */}
       {isCancelled && (
-        <div className="bg-red-50 dark:bg-red-900/20 border-b border-red-200 dark:border-red-800 px-6 py-3">
-          <div className="flex items-center gap-2 text-red-700 dark:text-red-400">
+        <div className="bg-pp-danger-soft border-b border-pp-danger px-4 md:px-6 py-3">
+          <div className="flex items-center gap-2 text-pp-danger">
             <X size={16} />
             <span className="font-medium">This document is cancelled.</span>
             {order.cancellationReason && <span>Reason: {order.cancellationReason}</span>}
@@ -1187,81 +1233,104 @@ export default function PurchaseOrderDetailPage() {
       )}
 
       {/* ===== MAIN LAYOUT WITH SIDEBAR ===== */}
-      <div className="flex">
+      <div className="flex flex-col lg:flex-row">
         {/* LEFT SIDEBAR */}
-        <div className="w-64 flex-shrink-0 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 p-4 space-y-6 min-h-[calc(100vh-128px)]">
+        <div className="w-full lg:w-64 flex-shrink-0 bg-pp-surface border-b lg:border-b-0 lg:border-e border-pp-border p-4 space-y-6 lg:min-h-[calc(100dvh-128px)]">
           {/* Document Info */}
           <div>
-            <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Document Info</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Document Info</h3>
             <div className="space-y-3">
               <div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">ID</div>
-                <div className="text-sm font-medium text-gray-900 dark:text-white">{order.orderNo}</div>
+                <div className="text-xs text-pp-fg-muted">ID</div>
+                <div className="text-sm font-medium text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Owner</div>
+                <div className="text-xs text-pp-fg-muted">Owner</div>
                 <div className="flex items-center gap-2 mt-1">
-                  <div className="w-6 h-6 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center">
-                    <User size={12} className="text-blue-600 dark:text-blue-400" />
+                  <div className="w-6 h-6 bg-pp-info-soft rounded-full flex items-center justify-center">
+                    <User size={12} className="text-pp-primary" />
                   </div>
-                  <span className="text-sm text-gray-900 dark:text-white">{order.createdByName || 'Unknown'}</span>
+                  <span className="text-sm text-pp-fg">{order.createdByName || 'Unknown'}</span>
                 </div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Created</div>
-                <div className="text-sm text-gray-900 dark:text-white">{formatDate(order.createdAt)}</div>
+                <div className="text-xs text-pp-fg-muted">Created</div>
+                <div className="text-sm text-pp-fg">{formatDate(order.createdAt)}</div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Modified</div>
-                <div className="text-sm text-gray-900 dark:text-white">{formatDate(order.updatedAt)}</div>
+                <div className="text-xs text-pp-fg-muted">Modified</div>
+                <div className="text-sm text-pp-fg">{formatDate(order.updatedAt)}</div>
               </div>
             </div>
           </div>
 
           {/* Tags */}
           <div>
-            <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Tags</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Tags</h3>
             <div className="flex flex-wrap gap-2">
               {tags.map(tag => (
-                <span key={tag} className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 dark:bg-gray-700 text-xs text-gray-700 dark:text-gray-300 rounded">
+                <span key={tag} className="inline-flex items-center gap-1 px-2 py-1 bg-pp-surface-2 text-xs text-pp-fg-soft rounded">
                   {tag}
-                  <button onClick={() => handleRemoveTag(tag)} className="hover:text-red-500">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleRemoveTag(tag)}
+                    aria-label={`Remove tag ${tag}`}
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-danger dark:hover:bg-pp-surface-3 dark:hover:text-pp-danger"
+                  >
                     <X size={12} />
-                  </button>
+                  </Button>
                 </span>
               ))}
               {showTagInput ? (
                 <div className="flex items-center gap-1">
-                  <input
+                  <Input
                     type="text"
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAddTag()}
-                    className="w-20 px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 w-24 px-2 py-1 text-[16px] sm:text-[16px] md:text-xs bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     placeholder="Tag..."
                     autoFocus
                   />
-                  <button onClick={handleAddTag} className="text-blue-600 hover:text-blue-700">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleAddTag}
+                    aria-label="Save tag"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
+                  >
                     <Plus size={14} />
-                  </button>
-                  <button onClick={() => { setShowTagInput(false); setNewTag('') }} className="text-gray-400 hover:text-gray-600">
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => { setShowTagInput(false); setNewTag('') }}
+                    aria-label="Cancel adding tag"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
+                  >
                     <X size={14} />
-                  </button>
+                  </Button>
                 </div>
               ) : (
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
                   onClick={() => setShowTagInput(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
+                  className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary"
                 >
                   <Tag size={12} /> Add Tag
-                </button>
+                </Button>
               )}
             </div>
           </div>
 
           {/* Attachments */}
           <div>
-            <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Attachments</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Attachments</h3>
             <div className="space-y-2">
               {attachments.map((attachment) => (
                 <div key={attachment.id} className="flex items-center justify-between text-sm group">
@@ -1269,21 +1338,25 @@ export default function PurchaseOrderDetailPage() {
                     href={attachment.filePath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 text-blue-600 dark:text-blue-400 hover:underline truncate"
+                    className="flex items-center gap-2 text-pp-primary hover:underline truncate min-h-[44px] xl:min-h-0"
                   >
                     <FileIcon size={14} />
                     <span className="truncate">{attachment.fileName}</span>
                   </a>
-                  <button
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
-                    className="text-gray-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity p-1"
+                    aria-label={`Delete ${attachment.fileName}`}
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 pointer-fine:xl:opacity-0 pointer-fine:xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
-            <label className={`inline-flex items-center gap-1 px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded cursor-pointer mt-2 ${uploadingAttachment ? 'opacity-50 cursor-not-allowed' : ''}`}>
+            <label className={`inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft rounded cursor-pointer mt-2 ${uploadingAttachment ? 'opacity-50 cursor-not-allowed' : ''}`}>
               <input type="file" multiple className="hidden" onChange={handleAttachmentUpload} disabled={uploadingAttachment} />
               <Paperclip size={12} /> {uploadingAttachment ? 'Uploading...' : 'Attach File'}
             </label>
@@ -1291,22 +1364,23 @@ export default function PurchaseOrderDetailPage() {
 
           {/* Linked Documents */}
           <div>
-            <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Linked Documents</h3>
+            <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Linked Documents</h3>
             <div className="space-y-2 text-sm">
               {order.linkedInvoices && order.linkedInvoices.length > 0 ? (
                 order.linkedInvoices.map((inv) => (
                   <div key={inv.id} className="flex items-center justify-between">
                     <Link
                       href={tenantSlug ? `/c/${tenantSlug}/purchases/${inv.id}` : `/purchases/${inv.id}`}
-                      className="text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-pp-primary hover:underline"
                     >
-                      {inv.purchaseNo}
+                      <bdi dir="ltr">{inv.purchaseNo}</bdi>
                     </Link>
                     <span className={`text-xs px-1.5 py-0.5 rounded ${
-                      inv.status === 'cancelled' ? 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400' :
-                      inv.status === 'paid' ? 'bg-green-50 text-green-600 dark:bg-green-900/20 dark:text-green-400' :
-                      inv.status === 'draft' ? 'bg-gray-50 text-gray-500 dark:bg-gray-700 dark:text-gray-400' :
-                      'bg-orange-50 text-orange-600 dark:bg-orange-900/20 dark:text-orange-400'
+                      inv.status === 'cancelled' ? 'bg-pp-surface-3 text-pp-fg-muted' :
+                      inv.status === 'paid' ? 'bg-pp-success-soft text-pp-success' :
+                      inv.status === 'draft' ? 'bg-pp-surface-2 text-pp-fg-soft' :
+                      inv.status === 'pending' ? 'bg-pp-danger-soft text-pp-danger' :
+                      'bg-pp-warning-soft text-pp-warning'
                     }`}>
                       {inv.status}
                     </span>
@@ -1314,8 +1388,8 @@ export default function PurchaseOrderDetailPage() {
                 ))
               ) : (
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Purchase Invoice</span>
-                  <span className="text-gray-900 dark:text-white">0</span>
+                  <span className="text-pp-fg-soft">Purchase Invoice</span>
+                  <span className="text-pp-fg">0</span>
                 </div>
               )}
             </div>
@@ -1323,40 +1397,41 @@ export default function PurchaseOrderDetailPage() {
         </div>
 
         {/* MAIN CONTENT */}
-        <div className="flex-1 p-6 overflow-auto">
+        <div className="flex-1 min-w-0 p-4 md:p-6 overflow-auto">
           {/* Supplier & Warehouse */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('supplier')}
-              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-gray-900 dark:text-white">Supplier and Warehouse</span>
-              {sectionsOpen.supplier ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
+              <span className="font-medium text-pp-fg">Supplier and Warehouse</span>
+              {sectionsOpen.supplier ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.supplier && (
-              <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-gray-100 dark:border-gray-700 pt-4">
+              <div className="px-4 pb-4 grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-pp-border pt-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Supplier</label>
-                  <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded">
-                    <Building2 size={14} className="text-gray-400" />
-                    <Link href="#" className="text-sm text-blue-600 dark:text-blue-400 hover:underline">{order.supplierName || 'Not set'}</Link>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Supplier</label>
+                  <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
+                    <Building2 size={14} className="text-pp-fg-muted" />
+                    <Link href="#" className="text-sm text-pp-primary hover:underline">{order.supplierName || 'Not set'}</Link>
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Target Warehouse</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Target Warehouse</label>
                   {isDraft ? (
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
                       <option value="">Select Warehouse</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </select>
                   ) : (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded">
-                      <Warehouse size={14} className="text-gray-400" />
-                      <Link href="#" className="text-sm text-blue-600 dark:text-blue-400 hover:underline">{order.warehouseName || 'Not set'}</Link>
+                    <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
+                      <Warehouse size={14} className="text-pp-fg-muted" />
+                      <Link href="#" className="text-sm text-pp-primary hover:underline">{order.warehouseName || 'Not set'}</Link>
                     </div>
                   )}
                 </div>
@@ -1365,19 +1440,20 @@ export default function PurchaseOrderDetailPage() {
           </div>
 
           {/* Items */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-gray-900 dark:text-white">Items</span>
-              {sectionsOpen.items ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
+              <span className="font-medium text-pp-fg">Items</span>
+              {sectionsOpen.items ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.items && (
-              <div className="border-t border-gray-100 dark:border-gray-700">
+              <div className="border-t border-pp-border">
                 {/* Receiving Progress Indicator */}
                 {(order.status === 'confirmed' || order.status === 'partially_received' || order.status === 'fully_received') && order.items.length > 0 && (
-                  <div className="px-4 py-3 bg-gray-50 dark:bg-gray-700/30 border-b border-gray-100 dark:border-gray-700">
+                  <div className="px-4 py-3 bg-pp-surface-2 border-b border-pp-border">
                     {(() => {
                       const totalOrdered = order.items.reduce((sum, item) => sum + parseFloat(item.quantity), 0)
                       const totalReceived = order.items.reduce((sum, item) => sum + parseFloat(item.receivedQuantity || '0'), 0)
@@ -1386,15 +1462,15 @@ export default function PurchaseOrderDetailPage() {
                       return (
                         <div>
                           <div className="flex items-center justify-between mb-2">
-                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Receiving Progress</span>
-                            <span className="text-sm text-gray-600 dark:text-gray-400">
+                            <span className="text-sm font-medium text-pp-fg-soft">Receiving Progress</span>
+                            <span className="text-sm text-pp-fg-soft">
                               {totalReceived} / {totalOrdered} items ({percentComplete}%)
                             </span>
                           </div>
-                          <div className="w-full bg-gray-200 rounded-full h-2 dark:bg-gray-700">
+                          <div className="w-full bg-pp-surface-3 rounded-full h-2">
                             <div
                               className={`h-2 rounded-full transition-all duration-300 ${
-                                percentComplete === 100 ? 'bg-green-600' : percentComplete > 0 ? 'bg-amber-500' : 'bg-gray-300'
+                                percentComplete === 100 ? 'bg-pp-success' : percentComplete > 0 ? 'bg-pp-warning' : 'bg-pp-surface-3'
                               }`}
                               style={{ width: `${Math.min(percentComplete, 100)}%` }}
                             />
@@ -1405,26 +1481,26 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                 )}
                 <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead className="bg-gray-50 dark:bg-gray-700/50">
+                  <table className="w-full text-xs md:text-sm">
+                    <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">No.</th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Item</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-20">Ordered</th>
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase w-10">No.</th>
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-20">Ordered</th>
                         {!isDraft && (
-                          <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-20">Received</th>
+                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-20">Received</th>
                         )}
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-28">Rate</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-28">Amount</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
                         {isDraft && <th className="px-3 py-2 w-10"></th>}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                    <tbody className="divide-y divide-pp-border">
                       {editingItems.length === 0 ? (
                         <tr>
-                          <td colSpan={isDraft ? 6 : 6} className="px-3 py-8 text-center text-gray-500">
-                            <Package size={24} className="mx-auto mb-2 text-gray-300" />
-                            <p className="text-sm">No items</p>
+                          <td colSpan={isDraft ? 6 : 6} className="px-3 py-8 text-center text-pp-fg-muted">
+                            <Package size={24} className="mx-auto mb-2 text-pp-fg-muted" />
+                            <p className="text-xs md:text-sm">No items</p>
                           </td>
                         </tr>
                       ) : (
@@ -1435,8 +1511,8 @@ export default function PurchaseOrderDetailPage() {
                           const isFullyReceived = receivedQty >= orderedQty && orderedQty > 0
 
                           return (
-                            <tr key={item.id} className={`hover:bg-gray-50 dark:hover:bg-gray-700/30 ${isFullyReceived ? 'bg-green-50/50 dark:bg-green-900/10' : ''}`}>
-                              <td className="px-3 py-2 text-sm text-gray-500">{index + 1}</td>
+                            <tr key={item.id} className={`hover:bg-pp-surface-2 ${isFullyReceived ? 'bg-pp-success-soft/50' : ''}`}>
+                              <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">{index + 1}</td>
                               <td className="px-3 py-2">
                                 {isDraft ? (
                                   <LinkField
@@ -1451,60 +1527,67 @@ export default function PurchaseOrderDetailPage() {
                                 ) : (
                                   <div className="flex items-center gap-2">
                                     <div>
-                                      <div className="text-sm font-medium text-gray-900 dark:text-white">
+                                      <div className="text-xs md:text-sm font-medium text-pp-fg">
                                         {formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                                       </div>
                                     </div>
                                     {isFullyReceived && (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">
-                                        <PackageCheck size={12} className="mr-0.5" />
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-success-soft text-pp-success">
+                                        <PackageCheck size={12} className="me-0.5" />
                                         Received
                                       </span>
                                     )}
                                   </div>
                                 )}
                               </td>
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-end">
                                 {isDraft ? (
-                                  <input
+                                  <Input
                                     type="number"
                                     value={item.quantity}
                                     onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                                    className="w-16 px-2 py-1 text-right text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-16 px-2 py-1 text-end text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                                   />
                                 ) : (
-                                  <span className="text-sm">{item.quantity}</span>
+                                  <span className="text-xs md:text-sm">{item.quantity}</span>
                                 )}
                               </td>
                               {!isDraft && (
-                                <td className="px-3 py-2 text-right">
-                                  <span className={`text-sm font-medium ${
-                                    isFullyReceived ? 'text-green-600' : receivedQty > 0 ? 'text-amber-600' : 'text-gray-400'
+                                <td className="px-3 py-2 text-end">
+                                  <span className={`text-xs md:text-sm font-medium ${
+                                    isFullyReceived ? 'text-pp-success' : receivedQty > 0 ? 'text-pp-warning' : 'text-pp-fg-muted'
                                   }`}>
                                     {receivedQty}
                                   </span>
                                 </td>
                               )}
-                              <td className="px-3 py-2 text-right">
+                              <td className="px-3 py-2 text-end">
                                 {isDraft ? (
-                                  <input
+                                  <Input
                                     type="number"
                                     value={item.unitPrice}
                                     onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
-                                    className="w-24 px-2 py-1 text-right text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-24 px-2 py-1 text-end text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                                   />
                                 ) : (
-                                  <span className="text-sm">{displayMoney(item.unitPrice, currency)}</span>
+                                  <span className="text-xs md:text-sm"><bdi>{displayMoney(item.unitPrice, currency)}</bdi></span>
                                 )}
                               </td>
-                              <td className="px-3 py-2 text-right">
-                                <span className="text-sm font-medium">{displayMoney(item.total, currency)}</span>
+                              <td className="px-3 py-2 text-end">
+                                <span className="text-xs md:text-sm font-medium"><bdi>{displayMoney(item.total, currency)}</bdi></span>
                               </td>
                               {isDraft && (
                                 <td className="px-3 py-2">
-                                  <button onClick={() => handleDeleteRow(index)} className="p-1 text-gray-400 hover:text-red-500">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleDeleteRow(index)}
+                                    aria-label="Remove item row"
+                                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
+                                  >
                                     <Trash2 size={14} />
-                                  </button>
+                                  </Button>
                                 </td>
                               )}
                             </tr>
@@ -1515,10 +1598,15 @@ export default function PurchaseOrderDetailPage() {
                   </table>
                 </div>
                 {isDraft && (
-                  <div className="px-3 py-2 border-t border-gray-100 dark:border-gray-700">
-                    <button onClick={handleAddRow} className="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                  <div className="px-3 py-2 border-t border-pp-border">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={handleAddRow}
+                      className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
+                    >
                       <Plus size={14} /> Add Row
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1526,29 +1614,30 @@ export default function PurchaseOrderDetailPage() {
           </div>
 
           {/* Totals */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('totals')}
-              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-gray-900 dark:text-white">Totals</span>
-              {sectionsOpen.totals ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
+              <span className="font-medium text-pp-fg">Totals</span>
+              {sectionsOpen.totals ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.totals && (
-              <div className="px-4 pb-4 border-t border-gray-100 dark:border-gray-700 pt-4">
-                <div className="max-w-xs ml-auto space-y-2">
+              <div className="px-4 pb-4 border-t border-pp-border pt-4">
+                <div className="max-w-xs ms-auto space-y-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-500">Total Quantity</span>
+                    <span className="text-pp-fg-muted">Total Quantity</span>
                     <span className="font-medium">{totalQty}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-gray-500">Total Amount</span>
-                    <span className="font-medium">{displayMoney(totalAmount, currency)}</span>
+                    <span className="text-pp-fg-muted">Total Amount</span>
+                    <span className="font-medium"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
                   </div>
-                  <hr className="border-gray-200 dark:border-gray-700" />
+                  <hr className="border-pp-border" />
                   <div className="flex justify-between">
                     <span className="font-semibold">Grand Total</span>
-                    <span className="font-bold text-lg">{displayMoney(totalAmount, currency)}</span>
+                    <span className="font-bold text-lg"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
                   </div>
                 </div>
               </div>
@@ -1557,70 +1646,71 @@ export default function PurchaseOrderDetailPage() {
 
           {/* Receiving History */}
           {!isCreateMode && order && order.status !== 'draft' && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
+            <div className="bg-pp-surface rounded border border-pp-border mb-4">
               <button
+                type="button"
                 onClick={() => {
                   toggleSection('receivingHistory')
                   if (!sectionsOpen.receivingHistory) fetchReceipts()
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="flex items-center gap-2">
-                  <PackageCheck size={16} className="text-teal-600" />
-                  <span className="font-medium text-gray-900 dark:text-white">Receiving History</span>
+                  <PackageCheck size={16} className="text-pp-info" />
+                  <span className="font-medium text-pp-fg">Receiving History</span>
                   {receipts.length > 0 && (
-                    <span className="text-xs bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-300 px-2 py-0.5 rounded-full">
+                    <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full">
                       {receipts.filter(r => r.status === 'completed').length} receipt{receipts.filter(r => r.status === 'completed').length !== 1 ? 's' : ''}
                     </span>
                   )}
                 </div>
-                {sectionsOpen.receivingHistory ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
+                {sectionsOpen.receivingHistory ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
               </button>
               {sectionsOpen.receivingHistory && (
-                <div className="border-t border-gray-100 dark:border-gray-700">
+                <div className="border-t border-pp-border">
                   {receiptsLoading ? (
-                    <div className="px-4 py-6 text-center text-sm text-gray-500">Loading receipts...</div>
+                    <div className="px-4 py-6 text-center text-sm text-pp-fg-muted">Loading receipts...</div>
                   ) : receipts.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                    <div className="px-4 py-6 text-center text-sm text-pp-fg-muted">
                       No items received yet
                     </div>
                   ) : (
-                    <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                    <div className="divide-y divide-pp-border">
                       {receipts.map((receipt) => (
                         <div key={receipt.id} className="px-4 py-3">
-                          <div className="flex items-center justify-between mb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                             <div className="flex items-center gap-3">
-                              <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{receipt.receiptNo}</span>
+                              <span className="text-sm font-medium text-pp-primary"><bdi dir="ltr">{receipt.receiptNo}</bdi></span>
                               <span className={`text-xs px-2 py-0.5 rounded-full ${
                                 receipt.status === 'completed'
-                                  ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300'
+                                  ? 'bg-pp-success-soft text-pp-success'
                                   : receipt.status === 'cancelled'
-                                  ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 line-through'
-                                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                                  ? 'bg-pp-danger-soft text-pp-danger line-through'
+                                  : 'bg-pp-surface-2 text-pp-fg-soft'
                               }`}>
                                 {receipt.status === 'completed' ? 'Completed' : receipt.status === 'cancelled' ? 'Cancelled' : 'Draft'}
                               </span>
                             </div>
-                            <span className="text-xs text-gray-500 dark:text-gray-400">{formatDate(receipt.receiptDate)}</span>
+                            <span className="text-xs text-pp-fg-muted">{formatDate(receipt.receiptDate)}</span>
                           </div>
-                          <div className="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400">
+                          <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                             <span>{receipt.totalItems} item{receipt.totalItems !== 1 ? 's' : ''}</span>
                             <span>Qty: {receipt.totalQtyReceived}</span>
                             {receipt.receivedByName && <span>By: {receipt.receivedByName}</span>}
-                            {receipt.supplierInvoiceNo && <span>Invoice: {receipt.supplierInvoiceNo}</span>}
+                            {receipt.supplierInvoiceNo && <span>Invoice: <bdi dir="ltr">{receipt.supplierInvoiceNo}</bdi></span>}
                           </div>
                           {receipt.status === 'cancelled' && receipt.cancellationReason && (
-                            <div className="mt-1 text-xs text-red-500">Reason: {receipt.cancellationReason}</div>
+                            <div className="mt-1 text-xs text-pp-danger">Reason: {receipt.cancellationReason}</div>
                           )}
                           {receipt.items.length > 0 && (
                             <div className="mt-2 space-y-1">
                               {receipt.items.map((item) => (
-                                <div key={item.id} className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-400 pl-2 border-l-2 border-gray-200 dark:border-gray-600">
+                                <div key={item.id} className="flex items-center justify-between text-xs text-pp-fg-soft ps-2 border-s-2 border-pp-border">
                                   <span>{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</span>
                                   <span className="font-medium">
                                     {parseFloat(item.quantityReceived).toFixed(0)} received
                                     {parseFloat(item.quantityRejected) > 0 && (
-                                      <span className="text-red-500 ml-1">({parseFloat(item.quantityRejected).toFixed(0)} rejected)</span>
+                                      <span className="text-pp-danger ms-1">({parseFloat(item.quantityRejected).toFixed(0)} rejected)</span>
                                     )}
                                   </span>
                                 </div>
@@ -1637,44 +1727,45 @@ export default function PurchaseOrderDetailPage() {
           )}
 
           {/* More Information */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('moreInfo')}
-              className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
-              <span className="font-medium text-gray-900 dark:text-white">More Information</span>
-              {sectionsOpen.moreInfo ? <ChevronUp size={18} className="text-gray-400" /> : <ChevronDown size={18} className="text-gray-400" />}
+              <span className="font-medium text-pp-fg">More Information</span>
+              {sectionsOpen.moreInfo ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
             </button>
             {sectionsOpen.moreInfo && (
-              <div className="px-4 pb-4 border-t border-gray-100 dark:border-gray-700 pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="px-4 pb-4 border-t border-pp-border pt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Required By Date</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Required By Date</label>
                   {isDraft ? (
-                    <input
+                    <Input
                       type="date"
                       value={headerForm.expectedDeliveryDate}
                       onChange={(e) => { setHeaderForm({ ...headerForm, expectedDeliveryDate: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                      className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     />
                   ) : (
-                    <div className="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded">
-                      <Calendar size={14} className="text-gray-400" />
+                    <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">
+                      <Calendar size={14} className="text-pp-fg-muted" />
                       <span className="text-sm">{order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : 'Not set'}</span>
                     </div>
                   )}
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Terms & Conditions</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Terms & Conditions</label>
                   {isDraft ? (
                     <textarea
                       value={headerForm.notes}
                       onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                       rows={3}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white resize-none"
+                      className="w-full px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
                       placeholder="Add terms or notes..."
                     />
                   ) : (
-                    <div className="px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded min-h-[60px] text-sm">
+                    <div className="px-3 py-2 bg-pp-surface-2 rounded min-h-[60px] text-sm">
                       {order.notes || 'No notes'}
                     </div>
                   )}

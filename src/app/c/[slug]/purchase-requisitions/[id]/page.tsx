@@ -12,6 +12,9 @@ import {
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, usePermission } from '@/hooks'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { formatDate } from '@/lib/utils/date-format'
 import { CancellationReasonModal } from '@/components/modals'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
@@ -74,13 +77,13 @@ interface Warehouse {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  pending_approval: { label: 'Pending Approval', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  approved: { label: 'Approved', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  partially_ordered: { label: 'Partially Ordered', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  ordered: { label: 'Ordered', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  pending_approval: { label: 'Pending Approval', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  approved: { label: 'Approved', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  partially_ordered: { label: 'Partially Ordered', color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+  ordered: { label: 'Ordered', color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
 }
 
 export default function PurchaseRequisitionDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -345,16 +348,19 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <Loader2 className="h-6 w-6 animate-spin text-pp-primary" />
       </div>
     )
   }
 
   if (!requisition) {
     return (
-      <div className="text-center py-20 text-muted-foreground">
+      <div className="text-center py-20 text-pp-fg-muted">
         <p>Requisition not found</p>
-        <Link href={`/c/${tenantSlug}/purchase-requisitions`} className="text-primary hover:underline mt-2 inline-block">
+        <Link
+          href={`/c/${tenantSlug}/purchase-requisitions`}
+          className="text-pp-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
           Back to list
         </Link>
       </div>
@@ -369,30 +375,48 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
-        <Link href={`/c/${tenantSlug}/purchase-requisitions`} className="hover:text-foreground">Purchase Requisitions</Link>
-        <ChevronRight className="h-3 w-3" />
-        <span className="text-foreground font-medium">{requisition.requisitionNo}</span>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <Link
+          href={`/c/${tenantSlug}/purchase-requisitions`}
+          className="hover:text-pp-fg inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
+          Purchase Requisitions
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium"><bdi dir="ltr">{requisition.requisitionNo}</bdi></span>
       </div>
 
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push(`/c/${tenantSlug}/purchase-requisitions`)} className="p-2 hover:bg-muted rounded">
-            <ArrowLeft className="h-4 w-4" />
-          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => router.push(`/c/${tenantSlug}/purchase-requisitions`)}
+            aria-label="Back to purchase requisitions"
+            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+          >
+            <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
+          </Button>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">{requisition.requisitionNo}</h1>
-            <div className="flex items-center gap-3 mt-1">
+            <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{requisition.requisitionNo}</bdi></h1>
+            <div className="flex flex-wrap items-center gap-3 mt-1">
               <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${status.color} ${status.bg}`}>
                 {status.label}
               </span>
               {requisition.requestedByName && (
-                <span className="text-sm text-muted-foreground">by {requisition.requestedByName}</span>
+                <span className="text-sm text-pp-fg-muted">by {requisition.requestedByName}</span>
               )}
-              <span className="text-sm text-muted-foreground">{formatDate(requisition.createdAt)}</span>
+              <span className="text-sm text-pp-fg-muted">{formatDate(requisition.createdAt)}</span>
             </div>
           </div>
         </div>
@@ -401,87 +425,87 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
       {/* Rejection info */}
       {requisition.status === 'rejected' && requisition.rejectionReason && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded p-4">
-          <p className="text-sm font-medium text-red-800 dark:text-red-200">Rejected</p>
-          <p className="text-sm text-red-700 dark:text-red-300 mt-1">{requisition.rejectionReason}</p>
+        <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
+          <p className="text-sm font-medium text-pp-danger">Rejected</p>
+          <p className="text-sm text-pp-danger mt-1">{requisition.rejectionReason}</p>
         </div>
       )}
 
       {/* Cancellation info */}
       {requisition.status === 'cancelled' && requisition.cancellationReason && (
-        <div className="bg-gray-50 dark:bg-gray-800 border rounded p-4">
-          <p className="text-sm font-medium text-foreground">Cancelled</p>
-          <p className="text-sm text-muted-foreground mt-1">{requisition.cancellationReason}</p>
+        <div className="bg-pp-surface-2 border border-pp-border rounded p-4">
+          <p className="text-sm font-medium text-pp-fg">Cancelled</p>
+          <p className="text-sm text-pp-fg-muted mt-1">{requisition.cancellationReason}</p>
         </div>
       )}
 
       {/* Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="bg-card rounded border p-4 space-y-3">
-          <h3 className="text-sm font-medium text-foreground">Details</h3>
+        <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
+          <h3 className="text-sm font-medium text-pp-fg">Details</h3>
           <div className="space-y-2">
             <div>
-              <label className="text-xs text-muted-foreground">Purpose</label>
+              <label className="text-xs text-pp-fg-muted">Purpose</label>
               {isDraft ? (
-                <input
+                <Input
                   value={editPurpose}
                   onChange={e => { setEditPurpose(e.target.value); setHeaderDirty(true) }}
                   placeholder="Purpose of this requisition..."
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               ) : (
-                <p className="text-sm text-foreground mt-1">{requisition.purpose || '-'}</p>
+                <p className="text-sm text-pp-fg mt-1">{requisition.purpose || '-'}</p>
               )}
             </div>
             <div>
-              <label className="text-xs text-muted-foreground">Department</label>
+              <label className="text-xs text-pp-fg-muted">Department</label>
               {isDraft ? (
-                <input
+                <Input
                   value={editDepartment}
                   onChange={e => { setEditDepartment(e.target.value); setHeaderDirty(true) }}
                   placeholder="Department..."
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               ) : (
-                <p className="text-sm text-foreground mt-1">{requisition.department || '-'}</p>
+                <p className="text-sm text-pp-fg mt-1">{requisition.department || '-'}</p>
               )}
             </div>
           </div>
         </div>
-        <div className="bg-card rounded border p-4 space-y-3">
-          <h3 className="text-sm font-medium text-foreground">Timeline</h3>
+        <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
+          <h3 className="text-sm font-medium text-pp-fg">Timeline</h3>
           <div className="space-y-2">
             <div>
-              <label className="text-xs text-muted-foreground">Required By Date</label>
+              <label className="text-xs text-pp-fg-muted">Required By Date</label>
               {isDraft ? (
-                <input
+                <Input
                   type="date"
                   value={editRequiredBy}
                   onChange={e => { setEditRequiredBy(e.target.value); setHeaderDirty(true) }}
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               ) : (
-                <p className="text-sm text-foreground mt-1">{requisition.requiredByDate ? formatDate(requisition.requiredByDate) : '-'}</p>
+                <p className="text-sm text-pp-fg mt-1">{requisition.requiredByDate ? formatDate(requisition.requiredByDate) : '-'}</p>
               )}
             </div>
             <div>
-              <label className="text-xs text-muted-foreground">Notes</label>
+              <label className="text-xs text-pp-fg-muted">Notes</label>
               {isDraft ? (
                 <textarea
                   value={editNotes}
                   onChange={e => { setEditNotes(e.target.value); setHeaderDirty(true) }}
                   rows={2}
                   placeholder="Additional notes..."
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground resize-none"
+                  className="w-full mt-1 px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted resize-none"
                 />
               ) : (
-                <p className="text-sm text-foreground mt-1">{requisition.notes || '-'}</p>
+                <p className="text-sm text-pp-fg mt-1">{requisition.notes || '-'}</p>
               )}
             </div>
             {requisition.costCenterName && (
               <div>
-                <label className="text-xs text-muted-foreground">Cost Center</label>
-                <p className="text-sm text-foreground mt-1">{requisition.costCenterName}</p>
+                <label className="text-xs text-pp-fg-muted">Cost Center</label>
+                <p className="text-sm text-pp-fg mt-1">{requisition.costCenterName}</p>
               </div>
             )}
           </div>
@@ -489,27 +513,29 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       </div>
 
       {/* Items */}
-      <div className="bg-card rounded border">
-        <div className="flex items-center justify-between p-4 border-b">
-          <h3 className="text-sm font-medium text-foreground">
+      <div className="bg-pp-surface rounded border border-pp-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-pp-border">
+          <h3 className="text-sm font-medium text-pp-fg">
             Items ({requisition.items.length})
           </h3>
           {isDraft && canCreate && (
-            <button
+            <Button
+              type="button"
+              size="sm"
               onClick={() => setShowAddItem(!showAddItem)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90"
+              className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Plus className="h-3.5 w-3.5" /> Add Item
-            </button>
+            </Button>
           )}
         </div>
 
         {/* Add item form */}
         {showAddItem && (
-          <div className="p-4 bg-muted/30 border-b space-y-3">
+          <div className="p-4 bg-pp-surface-2 border-b border-pp-border space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div className="md:col-span-2">
-                <label className="text-xs text-muted-foreground">Item</label>
+                <label className="text-xs text-pp-fg-muted">Item</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
                   value=""
@@ -526,91 +552,99 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                   createLabel="Use custom name"
                 />
                 {newItemName && (
-                  <p className="text-xs text-muted-foreground mt-1">Selected: {newItemName}</p>
+                  <p className="text-xs text-pp-fg-muted mt-1">Selected: {newItemName}</p>
                 )}
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Quantity</label>
-                <input
+                <label className="text-xs text-pp-fg-muted">Quantity</label>
+                <Input
                   type="number"
                   value={newItemQty}
                   onChange={e => setNewItemQty(e.target.value)}
                   min="0.001"
                   step="any"
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Est. Unit Price</label>
-                <input
+                <label className="text-xs text-pp-fg-muted">Est. Unit Price</label>
+                <Input
                   type="number"
                   value={newItemPrice}
                   onChange={e => setNewItemPrice(e.target.value)}
                   min="0"
                   step={moneyInputStep(currency)}
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setShowAddItem(false)} className="px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAddItem(false)}
+                className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+              >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 onClick={handleAddItem}
                 disabled={!newItemName.trim() || addingItem}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50"
+                className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 {addingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Add
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="table-sticky-header">
-              <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Quantity</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Ordered</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Total</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Supplier</th>
+        <div className="overflow-auto max-h-[70dvh]">
+          <table className="w-full text-xs md:text-sm">
+            <thead className="sticky top-0 z-10 bg-pp-surface-2">
+              <tr className="border-b border-pp-border bg-pp-surface-2">
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Item</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Quantity</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Ordered</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Unit Price</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Total</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Supplier</th>
               </tr>
             </thead>
             <tbody>
               {requisition.items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">
                     No items added yet
                   </td>
                 </tr>
               ) : (
                 requisition.items.map(item => (
-                  <tr key={item.id} className="border-b">
-                    <td className="px-4 py-3 font-medium text-foreground">{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</td>
-                    <td className="px-4 py-3 text-right">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-right">
+                  <tr key={item.id} className="border-b border-pp-border">
+                    <td className="px-4 py-3 font-medium text-pp-fg">{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</td>
+                    <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
+                    <td className="px-4 py-3 text-end">
                       {parseFloat(item.orderedQuantity) > 0 ? (
-                        <span className={parseFloat(item.orderedQuantity) >= parseFloat(item.quantity) ? 'text-green-600' : 'text-blue-600'}>
+                        <span className={parseFloat(item.orderedQuantity) >= parseFloat(item.quantity) ? 'text-pp-success' : 'text-pp-primary'}>
                           {parseFloat(item.orderedQuantity)}
                         </span>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{item.preferredSupplierName || '-'}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-pp-fg-muted">{item.preferredSupplierName || '-'}</td>
                   </tr>
                 ))
               )}
             </tbody>
             {requisition.items.length > 0 && (
               <tfoot>
-                <tr className="bg-muted/30">
-                  <td colSpan={4} className="px-4 py-3 text-right font-medium text-foreground">Estimated Total</td>
-                  <td className="px-4 py-3 text-right font-bold text-foreground">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
+                <tr className="bg-pp-surface-2">
+                  <td colSpan={4} className="px-4 py-3 text-end font-medium text-pp-fg">Estimated Total</td>
+                  <td className="px-4 py-3 text-end font-bold text-pp-fg">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -621,93 +655,112 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
       {/* Approval info */}
       {requisition.approvedAt && (
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded p-4">
-          <p className="text-sm font-medium text-green-800 dark:text-green-200">
+        <div className="bg-pp-success-soft border border-pp-success rounded p-4">
+          <p className="text-sm font-medium text-pp-success">
             Approved on {formatDate(requisition.approvedAt)}
           </p>
           {requisition.approvalNotes && (
-            <p className="text-sm text-green-700 dark:text-green-300 mt-1">{requisition.approvalNotes}</p>
+            <p className="text-sm text-pp-success mt-1">{requisition.approvalNotes}</p>
           )}
         </div>
       )}
 
       {/* Reject Modal */}
-      {showRejectModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
-            <h3 className="text-lg font-medium text-foreground mb-4">Reject Requisition</h3>
-            <textarea
-              value={rejectReason}
-              onChange={e => setRejectReason(e.target.value)}
-              placeholder="Reason for rejection..."
-              rows={3}
-              className="w-full px-3 py-2 border rounded text-sm bg-background text-foreground resize-none"
-            />
-            <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => { setShowRejectModal(false); setRejectReason('') }} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
-                Cancel
-              </button>
-              <button
-                onClick={handleReject}
-                disabled={!rejectReason.trim() || processing}
-                className="px-3 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
-              >
-                {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject'}
-              </button>
-            </div>
+      <Modal
+        isOpen={showRejectModal}
+        onClose={() => { if (!processing) setShowRejectModal(false) }}
+        title="Reject Requisition"
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={processing}
+              onClick={() => { if (!processing) { setShowRejectModal(false); setRejectReason('') } }}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => { if (showRejectModal) handleReject() }}
+              disabled={!rejectReason.trim() || processing || !showRejectModal}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-danger text-pp-primary-fg hover:bg-pp-danger active:bg-pp-danger"
+            >
+              {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject'}
+            </Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <textarea
+          value={rejectReason}
+          onChange={e => setRejectReason(e.target.value)}
+          placeholder="Reason for rejection..."
+          rows={3}
+          className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted resize-none"
+        />
+      </Modal>
 
       {/* Convert to PO Modal */}
-      {showConvertModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
-            <h3 className="text-lg font-medium text-foreground mb-4">Create Purchase Order</h3>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs text-muted-foreground">Supplier *</label>
-                <select
-                  value={convertSupplierId}
-                  onChange={e => setConvertSupplierId(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
-                >
-                  <option value="">Select supplier...</option>
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs text-muted-foreground">Warehouse *</label>
-                <select
-                  value={convertWarehouseId}
-                  onChange={e => setConvertWarehouseId(e.target.value)}
-                  className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
-                >
-                  <option value="">Select warehouse...</option>
-                  {warehouses.map(w => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => setShowConvertModal(false)} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
-                Cancel
-              </button>
-              <button
-                onClick={handleConvertToPO}
-                disabled={!convertSupplierId || !convertWarehouseId || processing}
-                className="flex items-center gap-1.5 px-3 py-2 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50"
-              >
-                {processing && <Loader2 className="h-4 w-4 animate-spin" />}
-                Create PO
-              </button>
-            </div>
+      <Modal
+        isOpen={showConvertModal}
+        onClose={() => { if (!processing) setShowConvertModal(false) }}
+        title="Create Purchase Order"
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={processing}
+              onClick={() => setShowConvertModal(false)}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => { if (showConvertModal) handleConvertToPO() }}
+              disabled={!convertSupplierId || !convertWarehouseId || processing || !showConvertModal}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
+              {processing && <Loader2 className="h-4 w-4 animate-spin" />}
+              Create PO
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-pp-fg-muted">Supplier *</label>
+            <select
+              value={convertSupplierId}
+              onChange={e => setConvertSupplierId(e.target.value)}
+              className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
+            >
+              <option value="">Select supplier...</option>
+              {suppliers.map(s => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-pp-fg-muted">Warehouse *</label>
+            <select
+              value={convertWarehouseId}
+              onChange={e => setConvertWarehouseId(e.target.value)}
+              className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
+            >
+              <option value="">Select warehouse...</option>
+              {warehouses.map(w => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
           </div>
         </div>
-      )}
+      </Modal>
 
       <DetailPageActions actions={(() => {
         const a: ActionConfig[] = []

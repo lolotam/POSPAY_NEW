@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Package, CheckCircle, AlertCircle, FileText } from 'lucide-react'
 
 export interface ReceiveItemData {
@@ -126,6 +128,10 @@ export function ReceiveItemsModal({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
+    if (!isOpen) {
+      return
+    }
+
     // Filter items with quantity > 0
     const itemsToReceive = receivingItems
       .filter(ri => ri.receivingNow > 0)
@@ -162,31 +168,31 @@ export function ReceiveItemsModal({
     <Modal isOpen={isOpen} onClose={onClose} title={`Receive Items - ${orderNo}`} size="xl">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
-        <div className="flex items-start gap-3 p-4 bg-blue-50 border border-blue-200 rounded">
-          <Package className="text-blue-600 shrink-0 mt-0.5" size={24} />
+        <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
+          <Package className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-blue-800 font-semibold">Receive Items into Inventory</p>
-            <p className="text-blue-700 text-sm mt-1">
+            <p className="text-pp-info font-semibold">Receive Items into Inventory</p>
+            <p className="text-pp-primary text-sm mt-1">
               Enter the quantity being received for each item. You can do partial receives over multiple deliveries.
             </p>
           </div>
         </div>
 
         {/* Items table */}
-        <div className="border rounded overflow-hidden">
-          <div className="max-h-[350px] overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-700 sticky top-0">
+        <div className="border border-pp-border rounded overflow-hidden">
+          <div className="max-h-[350px] overflow-auto">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="sticky top-0 z-10 bg-pp-surface-2">
                 <tr>
-                  <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300">Item</th>
-                  <th className="px-3 py-2 text-right font-medium text-gray-600 dark:text-gray-300 w-20">Ordered</th>
-                  <th className="px-3 py-2 text-right font-medium text-gray-600 dark:text-gray-300 w-24">Received</th>
-                  <th className="px-3 py-2 text-center font-medium text-gray-600 dark:text-gray-300 w-28">Receiving</th>
-                  <th className="px-3 py-2 text-right font-medium text-gray-600 dark:text-gray-300 w-24">Remaining</th>
-                  <th className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-300 w-32">Notes</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft">Item</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-20">Ordered</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24">Received</th>
+                  <th className="px-3 py-2 text-center font-medium text-pp-fg-soft w-28">Receiving</th>
+                  <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-24">Remaining</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-soft w-32">Notes</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody className="divide-y divide-pp-border">
                 {items.map((item, index) => {
                   const receivingNow = receivingItems[index]?.receivingNow || 0
                   const remaining = item.orderedQty - item.receivedQty - receivingNow
@@ -194,52 +200,52 @@ export function ReceiveItemsModal({
                   const isFullyReceived = maxReceivable <= 0
 
                   return (
-                    <tr key={item.id} className={isFullyReceived ? 'bg-green-50 dark:bg-green-900/20' : ''}>
+                    <tr key={item.id} className={isFullyReceived ? 'bg-pp-success-soft' : ''}>
                       <td className="px-3 py-2">
-                        <div className="font-medium text-gray-900 dark:text-white">{item.displayName || item.itemName}</div>
+                        <div className="font-medium text-pp-fg">{item.displayName || item.itemName}</div>
                       </td>
-                      <td className="px-3 py-2 text-right text-gray-700 dark:text-gray-300">
+                      <td className="px-3 py-2 text-end text-pp-fg-soft">
                         {item.orderedQty}
                       </td>
-                      <td className="px-3 py-2 text-right">
-                        <span className={item.receivedQty > 0 ? 'text-green-600 font-medium' : 'text-gray-500'}>
+                      <td className="px-3 py-2 text-end">
+                        <span className={item.receivedQty > 0 ? 'text-pp-success font-medium' : 'text-pp-fg-muted'}>
                           {item.receivedQty}
                         </span>
                       </td>
                       <td className="px-3 py-2 text-center">
                         {isFullyReceived ? (
-                          <span className="inline-flex items-center gap-1 text-green-600 text-xs">
+                          <span className="inline-flex items-center gap-1 text-pp-success text-xs">
                             <CheckCircle size={14} />
                             Complete
                           </span>
                         ) : (
-                          <input
+                          <Input
                             type="number"
                             min={0}
                             max={maxReceivable}
                             value={receivingNow || ''}
                             onChange={(e) => handleQuantityChange(index, parseFloat(e.target.value) || 0)}
-                            className="w-20 px-2 py-1 text-center text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-20 px-2 py-1 text-center text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary mx-auto"
                             placeholder="0"
                           />
                         )}
                       </td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-end">
                         {isFullyReceived ? (
-                          <span className="text-green-600">0</span>
+                          <span className="text-pp-success">0</span>
                         ) : (
-                          <span className={remaining === 0 && receivingNow > 0 ? 'text-green-600 font-medium' : 'text-gray-700 dark:text-gray-300'}>
+                          <span className={remaining === 0 && receivingNow > 0 ? 'text-pp-success font-medium' : 'text-pp-fg-soft'}>
                             {remaining}
                           </span>
                         )}
                       </td>
                       <td className="px-3 py-2">
                         {!isFullyReceived && (
-                          <input
+                          <Input
                             type="text"
                             value={receivingItems[index]?.notes || ''}
                             onChange={(e) => handleNotesChange(index, e.target.value)}
-                            className="w-full px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full min-w-[100px] px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                             placeholder="Optional"
                           />
                         )}
@@ -254,42 +260,43 @@ export function ReceiveItemsModal({
 
         {/* Quick actions */}
         <div className="flex justify-end">
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={handleReceiveAll}
-            className="text-sm text-blue-600 hover:text-blue-700 hover:underline"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary hover:underline dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
           >
             Receive all remaining quantities
-          </button>
+          </Button>
         </div>
 
         {/* Summary */}
-        <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded">
-          <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Receiving Summary</h4>
+        <div className="p-4 bg-pp-surface-2 rounded">
+          <h4 className="text-sm font-medium text-pp-fg-soft mb-3">Receiving Summary</h4>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div>
-              <span className="text-gray-500">Total Ordered</span>
-              <p className="font-semibold text-gray-900 dark:text-white">{summary.totalOrdered}</p>
+              <span className="text-pp-fg-muted">Total Ordered</span>
+              <p className="font-semibold text-pp-fg">{summary.totalOrdered}</p>
             </div>
             <div>
-              <span className="text-gray-500">Already Received</span>
-              <p className="font-semibold text-green-600">{summary.totalPreviouslyReceived}</p>
+              <span className="text-pp-fg-muted">Already Received</span>
+              <p className="font-semibold text-pp-success">{summary.totalPreviouslyReceived}</p>
             </div>
             <div>
-              <span className="text-gray-500">Receiving Now</span>
-              <p className="font-semibold text-blue-600">{summary.totalReceivingNow}</p>
+              <span className="text-pp-fg-muted">Receiving Now</span>
+              <p className="font-semibold text-pp-primary">{summary.totalReceivingNow}</p>
             </div>
             <div>
-              <span className="text-gray-500">Completion</span>
-              <p className="font-semibold text-gray-900 dark:text-white">{summary.percentComplete}%</p>
+              <span className="text-pp-fg-muted">Completion</span>
+              <p className="font-semibold text-pp-fg">{summary.percentComplete}%</p>
             </div>
           </div>
 
           {/* Progress bar */}
           <div className="mt-3">
-            <div className="w-full bg-gray-200 rounded-full h-2.5 dark:bg-gray-700">
+            <div className="w-full bg-pp-surface-3 rounded-full h-2.5">
               <div
-                className="bg-green-600 h-2.5 rounded-full transition-all duration-300"
+                className="bg-pp-success h-2.5 rounded-full transition-all duration-300"
                 style={{ width: `${Math.min(summary.percentComplete, 100)}%` }}
               />
             </div>
@@ -297,34 +304,34 @@ export function ReceiveItemsModal({
         </div>
 
         {/* Supplier Invoice Details */}
-        <div className="p-4 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800">
+        <div className="p-4 bg-pp-info-soft rounded border border-pp-primary">
           <div className="flex items-center gap-2 mb-3">
-            <FileText className="text-blue-600 dark:text-blue-400" size={18} />
-            <h4 className="text-sm font-medium text-blue-800 dark:text-blue-300">Supplier Invoice Details</h4>
+            <FileText className="text-pp-primary" size={18} />
+            <h4 className="text-sm font-medium text-pp-info">Supplier Invoice Details</h4>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Supplier Invoice No. <span className="text-red-500">*</span>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                Supplier Invoice No. <span className="text-pp-danger">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={supplierInvoiceNo}
                 onChange={(e) => setSupplierInvoiceNo(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 placeholder="Enter supplier's invoice number"
                 required
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                Bill Date <span className="text-red-500">*</span>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                Bill Date <span className="text-pp-danger">*</span>
               </label>
-              <input
+              <Input
                 type="date"
                 value={supplierBillDate}
                 onChange={(e) => setSupplierBillDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 required
               />
             </div>
@@ -333,26 +340,26 @@ export function ReceiveItemsModal({
 
         {/* Options */}
         <div className="space-y-3">
-          <label className="flex items-center gap-2 cursor-pointer">
+          <label className="flex items-center gap-2 cursor-pointer min-h-[44px] xl:min-h-0">
             <input
               type="checkbox"
               checked={updateStock}
               onChange={(e) => setUpdateStock(e.target.checked)}
-              className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+              className="w-4 h-4 text-pp-primary border-pp-border rounded focus:ring-pp-ring"
             />
-            <span className="text-sm text-gray-700 dark:text-gray-300">
+            <span className="text-sm text-pp-fg-soft">
               Update warehouse stock (add received quantities to inventory)
             </span>
           </label>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Overall Notes (optional)
             </label>
             <textarea
               value={overallNotes}
               onChange={(e) => setOverallNotes(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               rows={2}
               placeholder="Add notes about this delivery..."
             />
@@ -361,7 +368,7 @@ export function ReceiveItemsModal({
 
         {/* Warning if validation fails */}
         {!canSubmit && (
-          <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded text-amber-700">
+          <div className="flex items-center gap-2 p-3 bg-pp-warning-soft border border-pp-warning rounded text-pp-warning">
             <AlertCircle size={18} />
             <span className="text-sm">
               {summary.itemsWithQuantity === 0
@@ -375,19 +382,20 @@ export function ReceiveItemsModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={!canSubmit || processing}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            disabled={!canSubmit || processing || !isOpen}
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {processing ? (
               'Processing...'
@@ -397,7 +405,7 @@ export function ReceiveItemsModal({
                 Receive {summary.itemsWithQuantity} Item{summary.itemsWithQuantity !== 1 ? 's' : ''}
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

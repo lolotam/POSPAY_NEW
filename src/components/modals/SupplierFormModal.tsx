@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Building2, Mail, Phone, MapPin, FileText, AlertTriangle } from 'lucide-react'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -102,6 +104,7 @@ export function SupplierFormModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!isOpen) return
 
     if (!formData.name.trim()) {
       setError('Supplier name is required')
@@ -172,23 +175,23 @@ export function SupplierFormModal({
     >
       <form onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
-          <div className="p-3 mb-4 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded text-sm flex items-center gap-2">
+          <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm flex items-center gap-2">
             <AlertTriangle size={16} />
             {error}
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-4 border-b dark:border-gray-700">
+        <div className="flex gap-1 mb-4 border-b border-pp-border overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition ${
+              className={`flex items-center gap-2 px-4 py-2 min-h-[44px] xl:min-h-0 whitespace-nowrap text-sm font-medium border-b-2 transition ${
                 activeTab === tab.key
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-primary text-pp-primary'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.icon}
@@ -203,14 +206,14 @@ export function SupplierFormModal({
           {activeTab === 'basic' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  Supplier Name <span className="text-red-500">*</span>
+                <label className="block text-sm font-medium mb-1">
+                  Supplier Name <span className="text-pp-danger">*</span>
                 </label>
-                <input
+                <Input
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   placeholder="e.g., ABC Trading, XYZ Supplies"
                   autoFocus
                 />
@@ -218,22 +221,22 @@ export function SupplierFormModal({
 
               {/* Status (only in edit mode) */}
               {editSupplier && (
-                <div className="flex items-center justify-between p-4 border dark:border-gray-700 rounded">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border border-pp-border rounded">
                   <div>
-                    <label className="block text-sm font-medium dark:text-gray-200">Supplier Status</label>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <label className="block text-sm font-medium">Supplier Status</label>
+                    <p className="text-xs text-pp-fg-muted">
                       Inactive suppliers will not appear in supplier dropdowns
                     </p>
                   </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
+                  <label className="relative inline-flex items-center cursor-pointer min-h-[44px] xl:min-h-0">
                     <input
                       type="checkbox"
                       checked={formData.isActive}
                       onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
-                    <span className="ml-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
+                    <span className="ms-3 text-sm font-medium text-pp-fg-soft">
                       {formData.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </label>
@@ -242,26 +245,26 @@ export function SupplierFormModal({
 
               {/* Balance info (only in edit mode, read-only) */}
               {editSupplier && (
-                <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded">
+                <div className="p-4 bg-pp-surface-2 rounded">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600 dark:text-gray-400">Current Balance</span>
+                    <span className="text-sm text-pp-fg-soft">Current Balance</span>
                     <span className={`text-lg font-semibold ${
                       parseFloat(editSupplier.balance) < 0
-                        ? 'text-red-600 dark:text-red-400'
+                        ? 'text-pp-danger'
                         : parseFloat(editSupplier.balance) > 0
-                          ? 'text-green-600 dark:text-green-400'
-                          : 'text-gray-600 dark:text-gray-400'
+                          ? 'text-pp-success'
+                          : 'text-pp-fg-soft'
                     }`}>
                       {currency} {parseFloat(editSupplier.balance).toLocaleString()}
                     </span>
                   </div>
                   {parseFloat(editSupplier.balance) < 0 && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                    <p className="text-xs text-pp-danger mt-1">
                       You owe this supplier
                     </p>
                   )}
                   {parseFloat(editSupplier.balance) > 0 && (
-                    <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                    <p className="text-xs text-pp-success mt-1">
                       Credit balance with this supplier
                     </p>
                   )}
@@ -275,44 +278,44 @@ export function SupplierFormModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                    <Mail size={14} className="inline mr-1" />
+                  <label className="block text-sm font-medium mb-1">
+                    <Mail size={14} className="inline me-1" />
                     Email
                   </label>
-                  <input
+                  <Input
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     placeholder="supplier@example.com"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                    <Phone size={14} className="inline mr-1" />
+                  <label className="block text-sm font-medium mb-1">
+                    <Phone size={14} className="inline me-1" />
                     Phone
                   </label>
-                  <input
+                  <Input
                     type="text"
                     value={formData.phone}
                     onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     placeholder="+94 77 123 4567"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  <MapPin size={14} className="inline mr-1" />
+                <label className="block text-sm font-medium mb-1">
+                  <MapPin size={14} className="inline me-1" />
                   Address
                 </label>
                 <textarea
                   value={formData.address}
                   onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
                   rows={3}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   placeholder="Full supplier address"
                 />
               </div>
@@ -323,41 +326,41 @@ export function SupplierFormModal({
           {activeTab === 'billing' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">Tax ID / VAT Number</label>
-                <input
+                <label className="block text-sm font-medium mb-1">Tax ID / VAT Number</label>
+                <Input
                   type="text"
                   value={formData.taxId}
                   onChange={(e) => setFormData(prev => ({ ...prev, taxId: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   placeholder="Tax registration number"
                 />
               </div>
 
-              <div className="flex items-center p-4 border dark:border-gray-700 rounded">
-                <label className="flex items-center gap-2 cursor-pointer">
+              <div className="flex items-center p-4 border border-pp-border rounded">
+                <label className="flex items-center gap-2 cursor-pointer min-h-[44px] xl:min-h-0">
                   <input
                     type="checkbox"
                     checked={formData.taxInclusive}
                     onChange={(e) => setFormData(prev => ({ ...prev, taxInclusive: e.target.checked }))}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm dark:text-gray-200">Tax Inclusive Pricing</span>
+                  <span className="text-sm">Tax Inclusive Pricing</span>
                 </label>
               </div>
 
               {formData.taxInclusive && (
-                <p className="text-xs text-gray-500 dark:text-gray-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded">
+                <p className="text-xs text-pp-fg-muted bg-pp-info-soft p-3 rounded">
                   Prices from this supplier include tax. The system will calculate the tax component automatically.
                 </p>
               )}
 
               {paymentTemplates.length > 0 && (
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-200">Payment Terms Template</label>
+                  <label className="block text-sm font-medium mb-1">Payment Terms Template</label>
                   <select
                     value={formData.paymentTermsTemplateId}
                     onChange={(e) => setFormData(prev => ({ ...prev, paymentTermsTemplateId: e.target.value }))}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
                     <option value="">Select...</option>
                     {paymentTemplates.map((tpl) => (
@@ -371,22 +374,23 @@ export function SupplierFormModal({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={handleClose}
             disabled={saving}
-            className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            disabled={saving || !isOpen}
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {saving ? 'Saving...' : editSupplier ? 'Update Supplier' : 'Create Supplier'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

@@ -5,6 +5,8 @@ import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Clock, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 
 interface AgedPayableRow {
@@ -64,130 +66,138 @@ export default function AgedPayablesPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex flex-wrap items-center gap-2">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/buying`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link
+          href={`/c/${tenantSlug}/buying`}
+          className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
           Buying
         </Link>
-        <ChevronRight size={14} />
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span>Aged Payables</span>
       </div>
 
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-orange-100 dark:bg-orange-900/30 rounded">
-            <Clock size={20} className="text-orange-600 dark:text-orange-400" />
+          <div className="p-2 bg-pp-warning-soft rounded">
+            <Clock size={20} className="text-pp-warning" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white">Aged Payables</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Outstanding supplier balances by aging period</p>
+            <h1 className="text-xl font-bold text-pp-fg">Aged Payables</h1>
+            <p className="text-sm text-pp-fg-muted">Outstanding supplier balances by aging period</p>
           </div>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-        <div className="flex items-end gap-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">As of Date</label>
-            <input
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="w-full sm:w-auto">
+            <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">As of Date</label>
+            <Input
               type="date"
               value={asOfDate}
               onChange={(e) => setAsOfDate(e.target.value)}
-              className="border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+              className="w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
-          <button
+          <Button
+            type="button"
             onClick={handleGenerate}
             disabled={loading}
-            className="px-4 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {loading ? <Loader2 size={16} className="animate-spin" /> : null}
             Generate
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Summary Cards */}
       {data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Current (0-30d)</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{displayMoney(data.summary.current, currency, { symbol: true })}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <div className="text-xs text-pp-fg-muted uppercase">Current (0-30d)</div>
+            <div className="text-lg font-bold text-pp-success mt-1">{displayMoney(data.summary.current, currency, { symbol: true })}</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">31-60 Days</div>
-            <div className="text-lg font-bold text-yellow-600 dark:text-yellow-400 mt-1">{displayMoney(data.summary.days30, currency, { symbol: true })}</div>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <div className="text-xs text-pp-fg-muted uppercase">31-60 Days</div>
+            <div className="text-lg font-bold text-pp-info mt-1">{displayMoney(data.summary.days30, currency, { symbol: true })}</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">61-90 Days</div>
-            <div className="text-lg font-bold text-orange-600 dark:text-orange-400 mt-1">{displayMoney(data.summary.days60, currency, { symbol: true })}</div>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <div className="text-xs text-pp-fg-muted uppercase">61-90 Days</div>
+            <div className="text-lg font-bold text-pp-warning mt-1">{displayMoney(data.summary.days60, currency, { symbol: true })}</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Over 90 Days</div>
-            <div className="text-lg font-bold text-red-600 dark:text-red-400 mt-1">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</div>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <div className="text-xs text-pp-fg-muted uppercase">Over 90 Days</div>
+            <div className="text-lg font-bold text-pp-danger mt-1">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <div className="text-xs text-gray-500 dark:text-gray-400 uppercase">Total Payables</div>
-            <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">{displayMoney(data.summary.total, currency, { symbol: true })}</div>
-            <div className="text-xs text-gray-400 mt-0.5">{data.summary.supplierCount} supplier{data.summary.supplierCount !== 1 ? 's' : ''}</div>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <div className="text-xs text-pp-fg-muted uppercase">Total Payables</div>
+            <div className="text-lg font-bold text-pp-fg mt-1">{displayMoney(data.summary.total, currency, { symbol: true })}</div>
+            <div className="text-xs text-pp-fg-muted mt-0.5">{data.summary.supplierCount} supplier{data.summary.supplierCount !== 1 ? 's' : ''}</div>
           </div>
         </div>
       )}
 
       {/* Table */}
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+        <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead>
-                <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
-                  <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Supplier</th>
-                  <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Current (0-30d)</th>
-                  <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">31-60 Days</th>
-                  <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">61-90 Days</th>
-                  <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Over 90 Days</th>
-                  <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Total</th>
+                <tr className="border-b border-pp-border bg-pp-surface-2">
+                  <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Supplier</th>
+                  <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Current (0-30d)</th>
+                  <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">31-60 Days</th>
+                  <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">61-90 Days</th>
+                  <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Over 90 Days</th>
+                  <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody className="divide-y divide-pp-border">
                 {data.data.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">
                       No outstanding payables
                     </td>
                   </tr>
                 ) : (
                   <>
                     {data.data.map((row) => (
-                      <tr key={row.supplierId} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                      <tr key={row.supplierId} className="hover:bg-pp-surface-2">
                         <td className="px-4 py-3">
                           <Link
                             href={`/c/${tenantSlug}/suppliers`}
-                            className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                            className="text-pp-primary hover:underline font-medium"
                           >
                             {row.supplierName}
                           </Link>
                         </td>
-                        <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{row.current > 0 ? displayMoney(row.current, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{row.days30 > 0 ? displayMoney(row.days30, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{row.days60 > 0 ? displayMoney(row.days60, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{row.days90Plus > 0 ? displayMoney(row.days90Plus, currency, { symbol: true }) : '-'}</td>
-                        <td className="px-4 py-3 text-right font-bold text-gray-900 dark:text-white">{displayMoney(row.total, currency, { symbol: true })}</td>
+                        <td className="px-4 py-3 text-end text-pp-success">{row.current > 0 ? displayMoney(row.current, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-info">{row.days30 > 0 ? displayMoney(row.days30, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-warning">{row.days60 > 0 ? displayMoney(row.days60, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-end text-pp-danger">{row.days90Plus > 0 ? displayMoney(row.days90Plus, currency, { symbol: true }) : '-'}</td>
+                        <td className="px-4 py-3 text-end font-bold text-pp-fg">{displayMoney(row.total, currency, { symbol: true })}</td>
                       </tr>
                     ))}
                     {/* Totals row */}
-                    <tr className="bg-gray-50 dark:bg-gray-900/50 font-bold border-t-2 border-gray-300 dark:border-gray-600">
-                      <td className="px-4 py-3 text-gray-900 dark:text-white">Total</td>
-                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{displayMoney(data.summary.current, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-right text-yellow-600 dark:text-yellow-400">{displayMoney(data.summary.days30, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-right text-orange-600 dark:text-orange-400">{displayMoney(data.summary.days60, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-right text-red-600 dark:text-red-400">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-right text-gray-900 dark:text-white">{displayMoney(data.summary.total, currency, { symbol: true })}</td>
+                    <tr className="bg-pp-surface-2 font-bold border-t-2 border-pp-border">
+                      <td className="px-4 py-3 text-pp-fg">Total</td>
+                      <td className="px-4 py-3 text-end text-pp-success">{displayMoney(data.summary.current, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end text-pp-info">{displayMoney(data.summary.days30, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end text-pp-warning">{displayMoney(data.summary.days60, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end text-pp-danger">{displayMoney(data.summary.days90Plus, currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end text-pp-fg">{displayMoney(data.summary.total, currency, { symbol: true })}</td>
                     </tr>
                   </>
                 )}
@@ -199,9 +209,9 @@ export default function AgedPayablesPage() {
 
       {/* Loading state */}
       {loading && !data && (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-          <Loader2 size={24} className="animate-spin mx-auto text-gray-400" />
-          <p className="text-sm text-gray-500 mt-2">Generating report...</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+          <Loader2 size={24} className="animate-spin mx-auto text-pp-fg-muted" />
+          <p className="text-sm text-pp-fg-muted mt-2">Generating report...</p>
         </div>
       )}
     </div>

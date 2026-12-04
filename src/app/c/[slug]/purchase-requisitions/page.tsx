@@ -8,6 +8,8 @@ import { Home, ChevronRight, Plus, FileText, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
 
@@ -24,13 +26,13 @@ interface Requisition {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  pending_approval: { label: 'Pending Approval', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  approved: { label: 'Approved', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  partially_ordered: { label: 'Partially Ordered', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  ordered: { label: 'Ordered', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  pending_approval: { label: 'Pending Approval', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  approved: { label: 'Approved', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  partially_ordered: { label: 'Partially Ordered', color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+  ordered: { label: 'Ordered', color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
 }
 
 const statusTabs = [
@@ -87,38 +89,46 @@ export default function PurchaseRequisitionsPage() {
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
-        <span className="text-foreground font-medium">Purchase Requisitions</span>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium">Purchase Requisitions</span>
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Purchase Requisitions</h1>
-          <p className="text-sm text-muted-foreground mt-1">Request and track purchase approvals</p>
+          <h1 className="text-2xl font-bold text-pp-fg">Purchase Requisitions</h1>
+          <p className="text-sm text-pp-fg-muted mt-1">Request and track purchase approvals</p>
         </div>
-        <button
+        <Button
+          type="button"
           onClick={handleCreate}
           disabled={creating}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
           {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           New Requisition
-        </button>
+        </Button>
       </div>
 
       {/* Status tabs */}
-      <div className="flex gap-1 border-b overflow-x-auto">
+      <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
         {statusTabs.map(tab => (
           <button
             key={tab.value}
+            type="button"
             onClick={() => setStatusFilter(tab.value)}
-            className={`px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+            className={`px-3 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
               statusFilter === tab.value
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
+                ? 'border-pp-accent text-pp-fg'
+                : 'border-transparent text-pp-fg-muted hover:text-pp-fg'
             }`}
           >
             {tab.label}
@@ -128,41 +138,41 @@ export default function PurchaseRequisitionsPage() {
 
       {/* Search */}
       <div>
-        <input
+        <Input
           type="text"
           placeholder="Search by requisition no, purpose, department..."
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="w-full max-w-md px-3 py-2 border rounded text-sm bg-background text-foreground"
+          className="w-full max-w-md h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
         />
       </div>
 
       {/* Table */}
-      <div className="bg-card rounded border">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="table-sticky-header">
-              <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Requisition No</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Status</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Requested By</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Department</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Required By</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Est. Total</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Created</th>
+      <div className="bg-pp-surface rounded border border-pp-border">
+        <div className="overflow-auto max-h-[70dvh]">
+          <table className="w-full text-xs md:text-sm">
+            <thead className="sticky top-0 z-10 bg-pp-surface-2">
+              <tr className="border-b border-pp-border bg-pp-surface-2">
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Requisition No</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Status</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Requested By</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Department</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Required By</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Est. Total</th>
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Created</th>
               </tr>
             </thead>
             <tbody>
               {loading && requisitions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                     <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2" />
                     Loading...
                   </td>
                 </tr>
               ) : requisitions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                     <FileText className="h-8 w-8 mx-auto mb-2 opacity-50" />
                     <p>No purchase requisitions found</p>
                   </td>
@@ -174,19 +184,19 @@ export default function PurchaseRequisitionsPage() {
                     <tr
                       key={req.id}
                       onClick={() => router.push(`/c/${tenantSlug}/purchase-requisitions/${req.id}`)}
-                      className="border-b hover:bg-muted/30 cursor-pointer transition-colors"
+                      className="border-b border-pp-border hover:bg-pp-surface-2 cursor-pointer transition-colors"
                     >
-                      <td className="px-4 py-3 font-medium text-foreground">{req.requisitionNo}</td>
+                      <td className="px-4 py-3 font-medium text-pp-fg"><bdi dir="ltr">{req.requisitionNo}</bdi></td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${status.color} ${status.bg}`}>
                           {status.label}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">{req.requestedByName || '-'}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{req.department || '-'}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{req.requiredByDate ? formatDate(req.requiredByDate) : '-'}</td>
-                      <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{formatDate(req.createdAt)}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted">{req.requestedByName || '-'}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted">{req.department || '-'}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted">{req.requiredByDate ? formatDate(req.requiredByDate) : '-'}</td>
+                      <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-pp-fg-muted">{formatDate(req.createdAt)}</td>
                     </tr>
                   )
                 })
@@ -201,7 +211,7 @@ export default function PurchaseRequisitionsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </div>

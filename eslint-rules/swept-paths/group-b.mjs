@@ -47,6 +47,22 @@ const sweptPaths = [
   'src/components/auth/PermissionGuard.tsx',
   'src/components/labels/PrintLabelsModal.tsx',
   'src/components/ai/SmartWarningBanner.tsx',
+  // P2.8 buying (purchases, orders, requisitions, quotations, suppliers, buying reports)
+  'src/app/c/\\[slug\\]/buying/**',
+  'src/app/c/\\[slug\\]/purchases/**',
+  'src/app/c/\\[slug\\]/purchase-orders/**',
+  'src/app/c/\\[slug\\]/purchase-requisitions/**',
+  'src/app/c/\\[slug\\]/supplier-quotations/**',
+  'src/app/c/\\[slug\\]/suppliers/**',
+  'src/app/c/\\[slug\\]/reports/aged-payables/**',
+  'src/app/c/\\[slug\\]/reports/supplier-performance/**',
+  'src/app/\\(dashboard\\)/purchase-orders/**',
+  'src/app/\\(dashboard\\)/purchases/\\[id\\]/**',
+  'src/components/modals/CreatePurchaseInvoiceModal.tsx',
+  'src/components/modals/ReceiveItemsModal.tsx',
+  'src/components/modals/SupplierFormModal.tsx',
+  'src/components/modals/SupplierModal.tsx',
+  'src/components/print/PrintPreview.tsx',
 ]
 
 export default sweptPaths

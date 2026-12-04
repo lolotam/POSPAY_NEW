@@ -5,6 +5,9 @@ import { X, Printer, Settings2, FileText, Minus, Plus } from 'lucide-react'
 import { DocumentType, PaperSize, PrintSettings, PAPER_SIZES, DEFAULT_PRINT_SETTINGS, MAX_MARGIN, MAX_COPIES } from '@/lib/print/types'
 import { executePrint, buildPrintStyles } from '@/lib/print/print-executor'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 
 interface PrintPreviewProps {
   isOpen: boolean
@@ -142,49 +145,58 @@ export function PrintPreview({
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-2 md:p-4"
+      className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50 p-2 md:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Print preview for ${title}`}
     >
-      <div className="bg-white rounded-md shadow-2xl max-w-6xl w-full max-h-[100dvh] md:max-h-[90vh] flex flex-col">
+      <div className="bg-pp-surface rounded-md shadow-pp-lg max-w-6xl w-full max-h-[100dvh] md:max-h-[90dvh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b">
+        <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-pp-border">
           <div className="flex items-center gap-3 min-w-0">
-            <FileText className="w-5 h-5 text-gray-600 shrink-0" />
+            <FileText className="w-5 h-5 text-pp-fg-soft shrink-0" />
             <h2 className="text-base md:text-lg font-semibold truncate">Print Preview - {title}</h2>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setShowSettings(!showSettings)}
-              className={`p-2 rounded transition-colors ${
-                showSettings ? 'bg-blue-100 text-blue-600' : 'hover:bg-gray-100'
-              }`}
+              className={cn(
+                'h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2',
+                showSettings
+                  ? 'bg-pp-info-soft text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary'
+                  : 'text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg'
+              )}
               aria-label="Toggle print settings"
               title="Print Settings"
             >
               <Settings2 className="w-5 h-5" />
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={onClose}
-              className="p-2 hover:bg-gray-100 rounded transition-colors"
+              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               aria-label="Close print preview"
             >
               <X className="w-5 h-5" />
-            </button>
+            </Button>
           </div>
         </div>
 
         <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
           {/* Preview Area */}
-          <div className="flex-1 bg-gray-100 p-2 md:p-6 overflow-auto flex items-start justify-center">
+          <div className="flex-1 min-w-0 bg-pp-surface-2 p-2 md:p-6 overflow-auto flex items-start justify-center">
             {loading ? (
               <div className="flex items-center justify-center h-full">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-pp-primary" />
               </div>
             ) : (
               <div
-                className="bg-white shadow-lg"
+                className="bg-pp-surface shadow-pp-lg"
                 style={{
                   width: `${previewWidth}mm`,
                   minHeight: `${previewHeight}mm`,
@@ -202,19 +214,19 @@ export function PrintPreview({
 
           {/* Settings Panel */}
           {showSettings && (
-            <div className="w-full md:w-72 border-t md:border-t-0 md:border-l bg-white p-4 overflow-y-auto max-h-60 md:max-h-none">
+            <div className="w-full md:w-72 border-t md:border-t-0 md:border-s border-pp-border bg-pp-surface p-4 overflow-y-auto max-h-60 md:max-h-none">
               <h3 className="font-semibold mb-4">Print Settings</h3>
 
               {/* Paper Size */}
               <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="print-paper-size">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1" htmlFor="print-paper-size">
                   Paper Size
                 </label>
                 <select
                   id="print-paper-size"
                   value={settings.paperSize}
                   onChange={(e) => updateSettings({ paperSize: e.target.value as PaperSize })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 >
                   {Object.entries(PAPER_SIZES).map(([key, { label }]) => (
                     <option key={key} value={key}>{label}</option>
@@ -224,27 +236,29 @@ export function PrintPreview({
 
               {/* Orientation */}
               <div className="mb-4">
-                <span className="block text-sm font-medium text-gray-700 mb-1">
+                <span className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Orientation
                 </span>
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={() => updateSettings({ orientation: 'portrait' })}
-                    className={`flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
+                    className={`flex-1 min-h-[44px] xl:min-h-0 px-3 py-2 border rounded text-sm font-medium transition-colors ${
                       settings.orientation === 'portrait'
-                        ? 'bg-blue-50 border-blue-500 text-blue-700'
-                        : 'hover:bg-gray-50'
+                        ? 'bg-pp-info-soft border-pp-primary text-pp-primary'
+                        : 'border-pp-border hover:bg-pp-surface-2'
                     }`}
                     aria-pressed={settings.orientation === 'portrait'}
                   >
                     Portrait
                   </button>
                   <button
+                    type="button"
                     onClick={() => updateSettings({ orientation: 'landscape' })}
-                    className={`flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
+                    className={`flex-1 min-h-[44px] xl:min-h-0 px-3 py-2 border rounded text-sm font-medium transition-colors ${
                       settings.orientation === 'landscape'
-                        ? 'bg-blue-50 border-blue-500 text-blue-700'
-                        : 'hover:bg-gray-50'
+                        ? 'bg-pp-info-soft border-pp-primary text-pp-primary'
+                        : 'border-pp-border hover:bg-pp-surface-2'
                     }`}
                     aria-pressed={settings.orientation === 'landscape'}
                   >
@@ -255,53 +269,59 @@ export function PrintPreview({
 
               {/* Copies */}
               <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 mb-1" htmlFor="print-copies">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1" htmlFor="print-copies">
                   Copies
                 </label>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
                     onClick={() => updateSettings({ copies: Math.max(1, settings.copies - 1) })}
-                    className="p-2 border rounded hover:bg-gray-50"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                     aria-label="Decrease copies"
                   >
                     <Minus className="w-4 h-4" />
-                  </button>
-                  <input
+                  </Button>
+                  <Input
                     id="print-copies"
                     type="number"
                     value={settings.copies}
                     onChange={(e) => updateSettings({ copies: Math.max(1, Math.min(MAX_COPIES, parseInt(e.target.value) || 1)) })}
-                    className="w-16 px-3 py-2 border rounded text-center"
+                    className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-16 px-3 py-2 text-center text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     min={1}
                     max={MAX_COPIES}
                   />
-                  <button
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
                     onClick={() => updateSettings({ copies: Math.min(MAX_COPIES, settings.copies + 1) })}
-                    className="p-2 border rounded hover:bg-gray-50"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                     aria-label="Increase copies"
                   >
                     <Plus className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
               </div>
 
               {/* Margins */}
               <div className="mb-4">
-                <span className="block text-sm font-medium text-gray-700 mb-2">
+                <span className="block text-sm font-medium text-pp-fg-soft mb-2">
                   Margins (mm)
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
                     <div key={side}>
-                      <label className="block text-xs text-gray-500 mb-1 capitalize" htmlFor={`margin-${side}`}>
+                      <label className="block text-xs text-pp-fg-muted mb-1 capitalize" htmlFor={`margin-${side}`}>
                         {side}
                       </label>
-                      <input
+                      <Input
                         id={`margin-${side}`}
                         type="number"
                         value={settings.margins[side]}
                         onChange={(e) => updateMargin(side, parseInt(e.target.value) || 0)}
-                        className="w-full px-2 py-1 border rounded text-sm"
+                        className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                         min={0}
                         max={MAX_MARGIN}
                       />
@@ -312,34 +332,34 @@ export function PrintPreview({
 
               {/* Display Options */}
               <div className="mb-4">
-                <span className="block text-sm font-medium text-gray-700 mb-2">
+                <span className="block text-sm font-medium text-pp-fg-soft mb-2">
                   Display Options
                 </span>
                 <div className="space-y-2">
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
                       type="checkbox"
                       checked={settings.showHeader}
                       onChange={(e) => updateSettings({ showHeader: e.target.checked })}
-                      className="rounded border-gray-300"
+                      className="rounded border-pp-border"
                     />
                     <span className="text-sm">Show Header</span>
                   </label>
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
                       type="checkbox"
                       checked={settings.showFooter}
                       onChange={(e) => updateSettings({ showFooter: e.target.checked })}
-                      className="rounded border-gray-300"
+                      className="rounded border-pp-border"
                     />
                     <span className="text-sm">Show Footer</span>
                   </label>
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
                       type="checkbox"
                       checked={settings.showLogo}
                       onChange={(e) => updateSettings({ showLogo: e.target.checked })}
-                      className="rounded border-gray-300"
+                      className="rounded border-pp-border"
                     />
                     <span className="text-sm">Show Logo</span>
                   </label>
@@ -348,11 +368,11 @@ export function PrintPreview({
 
               {/* Watermark */}
               <div className="mb-4">
-                <span className="block text-sm font-medium text-gray-700 mb-2">
+                <span className="block text-sm font-medium text-pp-fg-soft mb-2">
                   Watermark
                 </span>
                 <div className="space-y-2">
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
                     <input
                       type="checkbox"
                       checked={!!settings.watermark?.text}
@@ -363,17 +383,17 @@ export function PrintPreview({
                           updateSettings({ watermark: null })
                         }
                       }}
-                      className="rounded border-gray-300"
+                      className="rounded border-pp-border"
                     />
                     <span className="text-sm">Enable Watermark</span>
                   </label>
                   {settings.watermark?.text && (
                     <>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1" htmlFor="watermark-text">
+                        <label className="block text-xs text-pp-fg-muted mb-1" htmlFor="watermark-text">
                           Text
                         </label>
-                        <input
+                        <Input
                           id="watermark-text"
                           type="text"
                           value={settings.watermark.text}
@@ -381,13 +401,13 @@ export function PrintPreview({
                             const text = e.target.value.slice(0, 20)
                             updateSettings({ watermark: { ...settings.watermark!, text } })
                           }}
-                          className="w-full px-2 py-1 border rounded text-sm"
+                          className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           maxLength={20}
                           placeholder="DRAFT"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs text-gray-500 mb-1" htmlFor="watermark-opacity">
+                        <label className="block text-xs text-pp-fg-muted mb-1" htmlFor="watermark-opacity">
                           Opacity ({Math.round((settings.watermark.opacity || 0.08) * 100)}%)
                         </label>
                         <input
@@ -399,7 +419,7 @@ export function PrintPreview({
                           onChange={(e) => {
                             updateSettings({ watermark: { ...settings.watermark!, opacity: parseInt(e.target.value) / 100 } })
                           }}
-                          className="w-full"
+                          className="w-full min-h-[44px] xl:min-h-0"
                         />
                       </div>
                     </>
@@ -411,22 +431,25 @@ export function PrintPreview({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-4 md:px-6 py-3 md:py-4 border-t bg-gray-50">
-          <button
+        <div className="flex flex-wrap items-center justify-end gap-3 px-4 md:px-6 py-3 md:py-4 border-t border-pp-border bg-pp-surface-2">
+          <Button
+            type="button"
+            variant="ghost"
             onClick={onClose}
-            className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded transition-colors"
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-3 dark:hover:text-pp-fg"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={handlePrint}
             disabled={loading}
-            className="flex items-center gap-2 px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-6 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             aria-label="Print document"
           >
             <Printer className="w-4 h-4" />
             Print
-          </button>
+          </Button>
         </div>
       </div>
     </div>
