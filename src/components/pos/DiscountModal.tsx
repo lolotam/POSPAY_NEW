@@ -188,7 +188,7 @@ export function DiscountModal({
               onChange={(e) => { setValue(e.target.value); setError('') }}
               disabled={!allowDiscount}
               placeholder={type === 'percentage' ? '0' : moneyText(0, currencyCode)}
-              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 text-lg sm:text-lg font-bold border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-3 text-lg sm:text-lg font-bold border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
             />
             <span className="absolute end-4 top-1/2 -translate-y-1/2 text-pp-fg-muted font-medium">
               {type === 'percentage' ? '%' : currencyCode}
@@ -220,7 +220,7 @@ export function DiscountModal({
             onChange={(e) => { setReason(e.target.value); setError('') }}
             disabled={!allowDiscount}
             placeholder="e.g., Loyal customer, Bulk purchase, Promotion"
-            className="min-h-[44px] xl:min-h-0 w-full px-4 py-2.5 border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-4 py-2.5 border-2 border-pp-border bg-pp-surface text-pp-fg rounded-md focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary placeholder:text-pp-fg-muted disabled:opacity-50"
           />
         </div>
 
