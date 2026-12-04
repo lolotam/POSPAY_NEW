@@ -184,11 +184,11 @@ export default function BulkStockAdjustmentPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">New Quantity</label>
-              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-base sm:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">Reason</label>
-              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-base sm:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
             </div>
             <Button onClick={handleAddRow} disabled={!addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
               <Plus className="h-4 w-4" /> Add

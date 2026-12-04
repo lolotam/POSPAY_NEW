@@ -74,7 +74,7 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring text-base sm:text-sm"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring text-[16px] md:text-sm"
             placeholder="e.g., Engine Parts, Brake Parts, Accessories"
             required
             autoFocus

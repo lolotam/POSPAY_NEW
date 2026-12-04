@@ -473,7 +473,7 @@ export default function StockTransferDetailPage() {
                       min={0}
                       max={parseFloat(item.quantity)}
                       aria-labelledby={`receive-item-${item.id}`}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-base sm:text-sm"
+                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] md:text-sm"
                     />
                   </td>
                 </tr>

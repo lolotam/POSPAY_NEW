@@ -498,7 +498,7 @@ export default function ItemSerialNumbersPage({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by serial number..."
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 
@@ -845,7 +845,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyStart}
                 onChange={(e) => setWarrantyStart(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
             <div>
@@ -857,7 +857,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyEnd}
                 onChange={(e) => setWarrantyEnd(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
           </div>
@@ -872,7 +872,7 @@ export default function ItemSerialNumbersPage({
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
               placeholder="Optional notes for all serial numbers..."
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
         </div>
@@ -978,7 +978,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyStart(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
                 <div>
@@ -992,7 +992,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyEnd(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
               </div>
@@ -1009,7 +1009,7 @@ export default function ItemSerialNumbersPage({
                     setEditWarrantyNotes(e.target.value)
                   }
                   placeholder="Warranty details or terms..."
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
 

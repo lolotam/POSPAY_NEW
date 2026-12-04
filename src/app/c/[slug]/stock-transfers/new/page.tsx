@@ -275,7 +275,7 @@ export default function NewStockTransferPage() {
               }}
               onFocus={() => setShowResults(true)}
               disabled={!fromWarehouseId}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 text-base sm:text-sm"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 text-[16px] md:text-sm"
             />
             {searching && (
               <Loader2 size={20} className="absolute end-3 top-1/2 transform -translate-y-1/2 animate-spin text-pp-fg-muted" />
@@ -345,7 +345,7 @@ export default function NewStockTransferPage() {
                           min={1}
                           max={item.availableStock}
                           aria-label={`Quantity for ${item.name}`}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-base sm:text-sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] md:text-sm"
                         />
                         <Button
                           variant="outline"

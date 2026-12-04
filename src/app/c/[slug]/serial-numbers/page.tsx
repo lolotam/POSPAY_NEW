@@ -312,7 +312,7 @@ export default function SerialNumbersPage() {
             placeholder="Search by serial number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-base sm:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 

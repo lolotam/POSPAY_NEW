@@ -308,7 +308,7 @@ export default function StockTakeDetailPage() {
                           value={countVal}
                           onChange={(e) => handleCountChange(item.id, e.target.value)}
                           aria-label={`Counted quantity for ${item.itemName}`}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-base sm:text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-[16px] md:text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           placeholder="--"
                         />
                       ) : (

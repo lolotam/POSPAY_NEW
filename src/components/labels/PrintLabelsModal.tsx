@@ -183,7 +183,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                 type="number"
                 value={config.gapMm}
                 onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring text-base sm:text-sm"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring text-[16px] md:text-sm"
                 min={0}
                 max={20}
               />
@@ -241,7 +241,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           type="number"
                           value={row.quantity}
                           onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-base sm:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
                           min={1}
                           max={999}
                           aria-label={`Quantity for ${row.item.name}`}

@@ -213,13 +213,13 @@ export default function StockMovementsPage() {
             type="date"
             value={startDate}
             onChange={(e) => { setStartDate(e.target.value); setPage(1) }}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-base sm:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           <Input
             type="date"
             value={endDate}
             onChange={(e) => { setEndDate(e.target.value); setPage(1) }}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-base sm:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           {hasFilters && (
             <Button
