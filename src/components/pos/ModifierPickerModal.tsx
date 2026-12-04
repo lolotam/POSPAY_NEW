@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
-import { X, Loader2, Check } from 'lucide-react'
+import { Loader2, Check } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import type { ModifierGroupForPOS, SelectedModifier } from './types'
 
 interface ModifierPickerModalProps {
@@ -54,8 +56,6 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
       setSelections({})
     }
   }, [isOpen, itemId, fetchModifierGroups])
-
-  if (!isOpen) return null
 
   function toggleModifier(groupId: string, modifierId: string, maxSelections: number | null) {
     setSelections(prev => {
@@ -120,106 +120,108 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   const validationError = validate()
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--pp-overlay)]">
-      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-lg mx-4 max-h-[85dvh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
-          <div>
-            <h3 className="font-bold text-lg">Customize</h3>
-            <p className="text-sm text-pp-fg-muted">{itemName}</p>
-          </div>
-          <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {loading && (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
-              <span className="text-pp-fg-muted">Loading modifiers...</span>
-            </div>
-          )}
-
-          {!loading && groups.length === 0 && (
-            <p className="text-center text-pp-fg-muted py-8">No modifier groups for this item</p>
-          )}
-
-          {groups.map(group => {
-            const selected = selections[group.id]?.size || 0
-            const isValid = !group.isRequired || selected >= group.minSelections
-
-            return (
-              <div key={group.id}>
-                <div className="flex items-center justify-between mb-2">
-                  <div>
-                    <h4 className="font-semibold text-sm text-pp-fg">{group.name}</h4>
-                    <p className="text-xs text-pp-fg-muted">
-                      {group.isRequired ? 'Required' : 'Optional'}
-                      {group.minSelections > 0 && ` · Min ${group.minSelections}`}
-                      {group.maxSelections && ` · Max ${group.maxSelections}`}
-                    </p>
-                  </div>
-                  {!isValid && (
-                    <span className="text-xs text-pp-danger font-medium">Select {group.minSelections - selected} more</span>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  {group.modifiers.map(mod => {
-                    const isSelected = selections[group.id]?.has(mod.id) || false
-                    const price = parseFloat(mod.price) || 0
-
-                    return (
-                      <button
-                        key={mod.id}
-                        onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
-                        className={`w-full flex items-center justify-between p-3 rounded-md border-2 transition-all ${
-                          isSelected
-                            ? 'border-pp-primary bg-pp-info-soft'
-                            : 'border-pp-border hover:border-pp-border bg-pp-surface-2'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                            isSelected ? 'border-pp-primary bg-pp-primary' : 'border-pp-border'
-                          }`}>
-                            {isSelected && <Check size={12} className="text-pp-primary-fg" />}
-                          </div>
-                          <span className={`text-sm font-medium ${isSelected ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
-                            {mod.name}
-                          </span>
-                        </div>
-                        {price > 0 && (
-                          <span className="text-sm text-pp-fg-muted">
-                            +{currencyCode} {displayMoney(price, currencyCode)}
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-4 border-t flex-shrink-0">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={
+        <span className="block">
+          <span className="block font-bold text-lg">Customize</span>
+          <span className="block text-sm text-pp-fg-muted">{itemName}</span>
+        </span>
+      }
+      size="md"
+      footer={
+        <>
           {totalModPrice > 0 && (
             <p className="text-sm text-pp-fg-muted mb-2 text-center">
               Modifier total: +{currencyCode} {displayMoney(totalModPrice, currencyCode)}
             </p>
           )}
-          <button
+          <Button
+            type="button"
+            variant="default"
             onClick={handleConfirm}
             disabled={!!validationError}
-            className="w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Add to Cart
-          </button>
-        </div>
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        {loading && (
+          <div className="flex items-center justify-center py-8">
+            <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
+            <span className="text-pp-fg-muted">Loading modifiers...</span>
+          </div>
+        )}
+
+        {!loading && groups.length === 0 && (
+          <p className="text-center text-pp-fg-muted py-8">No modifier groups for this item</p>
+        )}
+
+        {groups.map(group => {
+          const selected = selections[group.id]?.size || 0
+          const isValid = !group.isRequired || selected >= group.minSelections
+
+          return (
+            <div key={group.id}>
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h4 className="font-semibold text-sm text-pp-fg">{group.name}</h4>
+                  <p className="text-xs text-pp-fg-muted">
+                    {group.isRequired ? 'Required' : 'Optional'}
+                    {group.minSelections > 0 && ` · Min ${group.minSelections}`}
+                    {group.maxSelections && ` · Max ${group.maxSelections}`}
+                  </p>
+                </div>
+                {!isValid && (
+                  <span className="text-xs text-pp-danger font-medium">Select {group.minSelections - selected} more</span>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                {group.modifiers.map(mod => {
+                  const isSelected = selections[group.id]?.has(mod.id) || false
+                  const price = parseFloat(mod.price) || 0
+
+                  return (
+                    <Button
+                      key={mod.id}
+                      type="button"
+                      variant="outline"
+                      onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
+                      className={`min-h-[44px] xl:min-h-0 w-full p-3 rounded-md border-2 transition-all ${
+                        isSelected
+                          ? 'border-pp-primary bg-pp-info-soft'
+                          : 'border-pp-border hover:border-pp-border bg-pp-surface-2'
+                      }`}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span className="flex items-center gap-2">
+                          <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                            isSelected ? 'border-pp-primary bg-pp-primary' : 'border-pp-border'
+                          }`}>
+                            {isSelected && <Check size={12} className="text-pp-primary-fg" aria-hidden="true" />}
+                          </span>
+                          <span className={`text-sm font-medium ${isSelected ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
+                            {mod.name}
+                          </span>
+                        </span>
+                        {price > 0 && (
+                          <span className="text-sm text-pp-fg-muted">
+                            +{currencyCode} {displayMoney(price, currencyCode)}
+                          </span>
+                        )}
+                      </span>
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
       </div>
-    </div>
+    </Modal>
   )
 }

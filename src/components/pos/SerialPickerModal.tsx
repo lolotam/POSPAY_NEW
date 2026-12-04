@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { X, Hash, Loader2, Check } from 'lucide-react'
+import { Hash, Loader2, Check } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import type { Item } from './types'
 
 interface SerialNumber {
@@ -52,7 +54,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
     }
   }
 
-  if (!isOpen || !item) return null
+  if (!item) return null
 
   function toggleSerial(id: string) {
     setSelected(prev => {
@@ -72,34 +74,52 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--pp-overlay)]">
-      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-sm mx-4 max-h-[80dvh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b shrink-0">
-          <div className="flex items-center gap-2">
-            <Hash size={20} className="text-pp-primary" />
-            <h3 className="font-bold text-lg">Select Serial Numbers</h3>
-          </div>
-          <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
-            <X size={20} />
-          </button>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          <Hash size={20} className="text-pp-primary" aria-hidden="true" />
+          <span className="font-bold text-lg">Select Serial Numbers</span>
+        </span>
+      }
+      size="sm"
+      footer={
+        <div className="flex gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            onClick={handleConfirm}
+            disabled={selected.size !== quantity}
+            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
+          >
+            Add to Cart
+          </Button>
         </div>
-
+      }
+    >
+      <div className="space-y-3">
         {/* Item info */}
-        <div className="px-5 pt-4 shrink-0">
-          <div className="bg-pp-surface-2 rounded-md p-3">
-            <p className="font-semibold text-pp-fg">{item.name}</p>
-            <p className="text-sm text-pp-fg-muted mt-1">
-              Selected {selected.size} of {quantity} required
-            </p>
-          </div>
+        <div className="bg-pp-surface-2 rounded-md p-3">
+          <p className="font-semibold text-pp-fg">{item.name}</p>
+          <p className="text-sm text-pp-fg-muted mt-1">
+            Selected {selected.size} of {quantity} required
+          </p>
         </div>
 
         {/* Serial list */}
-        <div className="px-5 py-3 flex-1 overflow-y-auto min-h-0">
+        <div>
           {loading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
+              <Loader2 size={24} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
             </div>
           ) : error ? (
             <p className="text-center text-pp-danger py-4 text-sm">{error}</p>
@@ -111,11 +131,13 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                 const isSelected = selected.has(serial.id)
                 const isDisabled = !isSelected && selected.size >= quantity
                 return (
-                  <button
+                  <Button
                     key={serial.id}
+                    type="button"
+                    variant="outline"
                     onClick={() => toggleSerial(serial.id)}
                     disabled={isDisabled}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-start transition-colors ${
+                    className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 rounded-lg text-start transition-colors ${
                       isSelected
                         ? 'bg-pp-info-soft border border-pp-primary'
                         : isDisabled
@@ -123,38 +145,21 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                           : 'hover:bg-pp-surface-2 border border-transparent'
                     }`}
                   >
-                    <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
-                      isSelected ? 'bg-pp-primary border-pp-primary' : 'border-pp-border'
-                    }`}>
-                      {isSelected && <Check size={14} className="text-pp-primary-fg" />}
-                    </div>
-                    <span className="font-mono text-sm">{serial.serialNumber}</span>
-                  </button>
+                    <span className="flex w-full items-center gap-3">
+                      <span className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
+                        isSelected ? 'bg-pp-primary border-pp-primary' : 'border-pp-border'
+                      }`}>
+                        {isSelected && <Check size={14} className="text-pp-primary-fg" aria-hidden="true" />}
+                      </span>
+                      <span className="font-mono text-sm">{serial.serialNumber}</span>
+                    </span>
+                  </Button>
                 )
               })}
             </div>
           )}
         </div>
-
-        {/* Actions */}
-        <div className="px-5 pb-5 pt-2 flex gap-3 shrink-0 border-t">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={selected.size !== quantity}
-            className="flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
-          >
-            Add to Cart
-          </button>
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }
