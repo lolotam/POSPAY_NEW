@@ -22,8 +22,8 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.retailsmarterp.com'),
   title: {
-    default: 'RetailSmart ERP - AI-Powered POS & Business Management',
-    template: '%s | RetailSmart ERP',
+    default: 'PosPay System - AI-Powered POS & Business Management',
+    template: '%s | PosPay System',
   },
   description: 'AI-powered cloud POS and ERP for retail, restaurants, supermarkets, and auto service. Unlimited users, unlimited transactions. Free to start.',
   keywords: ['POS system', 'point of sale', 'ERP software', 'retail management', 'restaurant POS', 'supermarket POS', 'auto service management', 'inventory management', 'AI business', 'cloud POS', 'free POS'],
@@ -36,13 +36,13 @@ export const metadata: Metadata = {
     locale: 'en_US',
     url: 'https://www.retailsmarterp.com',
     siteName: 'RetailSmart ERP',
-    title: 'RetailSmart ERP - AI-Powered POS & Business Management',
+    title: 'PosPay System - AI-Powered POS & Business Management',
     description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions. All features on every plan. Free to start.',
-    images: [{ url: '/og/home', width: 1200, height: 630, alt: 'RetailSmart ERP - AI-Powered POS & Business Management' }],
+    images: [{ url: '/og/home', width: 1200, height: 630, alt: 'PosPay System - AI-Powered POS & Business Management' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'RetailSmart ERP - AI-Powered POS & Business Management',
+    title: 'PosPay System - AI-Powered POS & Business Management',
     description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions.',
     images: ['/og/home'],
   },
