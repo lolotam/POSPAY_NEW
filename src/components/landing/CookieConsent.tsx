@@ -9,7 +9,8 @@ import { localizedHref } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 
 const STORAGE_KEY = 'cookie-consent'
-const PREFS_KEY = 'cookie-preferences'
+/** What the browser stores once the notice has been dismissed. */
+const ACKNOWLEDGED = 'acknowledged'
 
 /**
  * The cookie notice of the landing site.
@@ -17,27 +18,44 @@ const PREFS_KEY = 'cookie-preferences'
  * The words come from the dictionary of the language of the page, and the
  * privacy link is resolved through the language helper, so a visitor on
  * `/en/contact` reads the notice in English and lands on the English privacy
- * page. The notice is an acknowledgement only: it records that it was seen so
- * it is not shown again.
+ * page. The notice is an acknowledgement only: dismissing it records that it
+ * was seen, so it is not shown again. It stores no preference, and it stays
+ * usable when the browser blocks site storage.
  */
 export default function CookieConsent({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale).cookieBanner
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
-    const consent = localStorage.getItem(STORAGE_KEY)
-    if (!consent) {
-      const timer = setTimeout(() => setVisible(true), 1500)
-      return () => clearTimeout(timer)
+    // A browser that blocks site storage throws here. The notice still has to
+    // appear and still has to be dismissible, so the read never escapes.
+    let stored: string | null = null
+    try {
+      stored = localStorage.getItem(STORAGE_KEY)
+    } catch {
+      stored = null
     }
+
+    if (stored) return
+
+    const timer = setTimeout(() => setVisible(true), 1500)
+    return () => clearTimeout(timer)
   }, [])
 
-  function handleAccept() {
-    const prefs = { essential: true, analytics: true, marketing: true }
-    localStorage.setItem(STORAGE_KEY, 'accepted')
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
-    window.dispatchEvent(new CustomEvent('cookie-consent-change', { detail: { state: 'accepted', preferences: prefs } }))
+  function handleAcknowledge() {
+    // A browser that blocks site storage, or a full quota, throws on write.
+    // The notice closes either way, so the visitor is never stuck with it.
     setVisible(false)
+
+    try {
+      localStorage.setItem(STORAGE_KEY, ACKNOWLEDGED)
+    } catch {
+      // Nothing to do: the notice was dismissed for this visit.
+    }
+
+    window.dispatchEvent(
+      new CustomEvent('cookie-consent-change', { detail: { state: ACKNOWLEDGED } }),
+    )
   }
 
   return (
@@ -75,7 +93,7 @@ export default function CookieConsent({ locale }: { locale: LandingLocale }) {
               <div className="mt-5">
                 <button
                   type="button"
-                  onClick={handleAccept}
+                  onClick={handleAcknowledge}
                   className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 rounded-md transition-all shadow-lg shadow-emerald-600/25 hover:shadow-emerald-600/40"
                 >
                   {dictionary.accept}

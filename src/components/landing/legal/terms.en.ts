@@ -65,7 +65,7 @@ export const termsEn: LegalDocument = {
       ],
       bullets: [
         'You may not resell the service or give others access to it for a fee.',
-        'You may not reverse engineer the service or take it apart to learn how it is built.',
+        'Except as permitted by law or an applicable open-source licence, you may not reverse engineer the hosted service or take it apart to learn how it is built.',
         'You may not use the service to build a competing service.',
       ],
     },
@@ -109,7 +109,7 @@ export const termsEn: LegalDocument = {
       id: 'intellectual-property',
       heading: 'Intellectual property',
       paragraphs: [
-        'The service, its name, its design and its code belong to us. The company gets the licence described above and nothing more.',
+        'Our name, our brand, and the original design and content we publish belong to us, and as between us and the company we reserve all rights in the hosted service not expressly granted in these terms. Open-source software used in or distributed with the service remains under its applicable open-source licences, and nothing in these terms limits any rights you have under those licences.',
       ],
     },
     {

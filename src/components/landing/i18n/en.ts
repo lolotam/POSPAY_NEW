@@ -56,13 +56,17 @@ export const en: LandingDictionary = {
   hero: {
     eyebrow: 'POS and ERP for the Gulf',
     headline: 'One system. Every company you run.',
-    lead: 'Sell, stock, account and pay staff from one place. Built for retail, restaurants, supermarkets, auto service and dealerships, with money exact to the fils in Arabic and English.',
+    lead: 'Sell, stock, account and pay staff from one place. Built for retail, restaurants, supermarkets, auto service and dealerships, with money exact to the fils and this site in Arabic and English.',
     primaryCta: 'Start free month',
     secondaryCta: 'See the features',
     trustLine: 'First month free · No card',
     receiptTitle: 'Sale',
     receiptTotalLabel: 'Total',
     companySwitchLabel: 'Current company',
+    /** The accessible name of the button that pauses the scrolling facts. */
+    marqueePause: 'Pause scrolling list',
+    /** The accessible name of the button that resumes them. */
+    marqueePlay: 'Resume scrolling list',
     marquee: [
       'Point of sale',
       'Inventory',
@@ -310,7 +314,7 @@ export const en: LandingDictionary = {
       },
       {
         title: 'Start selling',
-        body: 'Open the till, ring up the first sale, and the stock, the accounts and the payroll follow on their own.',
+        body: 'Open the till and ring up the first sale; stock and accounts update from the sale, and HR and payroll stay ready in the same workspace.',
       },
     ],
   },
@@ -396,7 +400,7 @@ export const en: LandingDictionary = {
     home: {
       title: 'PosPay — POS and ERP for the Gulf',
       description:
-        'Sell, stock, account and pay staff from one place. Built for retail, restaurants, supermarkets, auto service and dealerships, with money exact to the fils in Arabic and English.',
+        'Sell, stock, account and pay staff from one place. Built for retail, restaurants, supermarkets, auto service and dealerships, with money exact to the fils and this site in Arabic and English.',
     },
     features: {
       title: 'Features — the modules of PosPay',
@@ -718,7 +722,7 @@ export const en: LandingDictionary = {
             'Split & partial payments',
             'Returns & exchanges',
             'Receipt printing & email',
-            'Multi-currency checkout',
+            'Checkout in your company currency',
             'Daily close & summary',
           ],
         },
@@ -1157,8 +1161,8 @@ export const en: LandingDictionary = {
   },
 
   cookieBanner: {
-    title: 'We use cookies',
-    body: 'This website uses cookies to enhance your browsing experience and analyze site traffic. By continuing to use this site, you agree to our use of cookies.',
+    title: 'Cookie notice',
+    body: 'This site uses essential cookies needed for sign-in and may use analytics to measure visits. Dismissing this notice saves your acknowledgement in this browser.',
     privacyLabel: 'Privacy Policy',
     accept: 'Got it',
   },

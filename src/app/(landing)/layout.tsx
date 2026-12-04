@@ -1,57 +1,35 @@
 import type { Metadata } from 'next'
 import '@/components/landing/landing.css'
 import { getDictionary } from '@/components/landing/i18n'
+import { resolveLandingOrigin } from '@/components/landing/i18n/metadata'
 import { DEFAULT_LOCALE } from '@/components/landing/i18n/types'
 import { LandingShell } from '@/components/landing/shell/LandingShell'
-import { PLATFORM_DOMAIN } from '@/lib/config/contact'
 
-/** The hosts that are reached over http, not https. */
-const LOCAL_HOSTS: readonly string[] = ['localhost', '127.0.0.1']
-
-/** The host of a value that may carry a scheme, a path and a port. */
-function hostOf(value: string): string {
-  return value
-    .replace(/^https?:\/\//i, '')
-    .split('/')[0]
-    .split(':')[0]
-    .toLowerCase()
-}
-
-/**
- * The origin of the landing site, for canonical and social addresses.
- *
- * `NEXT_PUBLIC_LANDING_DOMAIN` is a bare hostname in this deployment, so a
- * scheme is added when it is missing and a local host gets `http`. A value
- * that cannot be parsed falls back to a neutral origin rather than throwing
- * during the build.
- */
-function landingOrigin(): URL {
-  const platform = PLATFORM_DOMAIN.trim()
-  const configured = process.env.NEXT_PUBLIC_LANDING_DOMAIN?.trim() ?? ''
-  const host =
-    configured || (LOCAL_HOSTS.includes(hostOf(platform)) ? platform : `www.${platform}`)
-  const scheme = LOCAL_HOSTS.includes(hostOf(host)) ? 'http' : 'https'
-  const candidate = /^https?:\/\//i.test(host) ? host : `${scheme}://${host}`
-
-  try {
-    return new URL(candidate)
-  } catch {
-    return new URL('https://www.example.com')
-  }
-}
+/** The picture the social cards of the landing site show. */
+const SOCIAL_IMAGE = '/landing/hero-counter-1600.webp'
 
 const home = getDictionary(DEFAULT_LOCALE).pages.home
 
 /**
+ * The public origin of the landing site, or `null` when the deployment names
+ * none.
+ *
+ * `null` is written out on purpose: it stops the base of the root layout from
+ * reaching a landing page, so no page of this site advertises a host it does
+ * not serve.
+ */
+const origin = resolveLandingOrigin()
+
+/**
  * The metadata every landing route starts from.
  *
- * The root layout carries the upstream product and company name in its title
+ * The root layout carries another product and company name in its title
  * template, its authors, its publisher and its social cards. A landing route
  * overrides all of it here, so no page of this site ever names another
  * product.
  */
 export const metadata: Metadata = {
-  metadataBase: landingOrigin(),
+  metadataBase: origin,
   title: { default: 'PosPay', template: '%s' },
   description: home.description,
   applicationName: 'PosPay',
@@ -63,13 +41,13 @@ export const metadata: Metadata = {
     siteName: 'PosPay',
     title: 'PosPay',
     description: home.description,
-    images: ['/landing/hero-counter-1600.webp'],
+    ...(origin ? { images: [SOCIAL_IMAGE] } : {}),
   },
   twitter: {
-    card: 'summary_large_image',
+    card: origin ? 'summary_large_image' : 'summary',
     title: 'PosPay',
     description: home.description,
-    images: ['/landing/hero-counter-1600.webp'],
+    ...(origin ? { images: [SOCIAL_IMAGE] } : {}),
   },
   other: { 'application-name': 'PosPay' },
 }

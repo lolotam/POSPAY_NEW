@@ -101,6 +101,10 @@ export interface LandingDictionary {
     receiptTotalLabel: string
     /** The label of the company switch chip. */
     companySwitchLabel: string
+    /** The accessible name of the button that pauses the scrolling facts. */
+    marqueePause: string
+    /** The accessible name of the button that resumes them. */
+    marqueePlay: string
     /** The facts the marquee under the picture repeats. */
     marquee: string[]
   }

@@ -9,6 +9,7 @@ import {
   buildThemeBootScript,
   isLandingPath,
   isPospayThemeRoute,
+  normalizeLandingHost,
   resolveBaseDomain,
   resolveLandingHost,
 } from '@/lib/navigation/product-theme'
@@ -696,6 +697,100 @@ describe('resolveLandingHost', () => {
     process.env.NEXT_PUBLIC_LANDING_DOMAIN = configured
     expect(resolveLandingHost()).toBe(expected)
   })
+})
+
+describe('normalizeLandingHost', () => {
+  it.each([
+    [null, null],
+    [undefined, null],
+    ['', null],
+    ['   ', null],
+    ['marketing.pospay.systems', 'marketing.pospay.systems'],
+    [' Marketing.Pospay.Systems ', 'marketing.pospay.systems'],
+    ['marketing.pospay.systems:3000', 'marketing.pospay.systems'],
+    ['https://marketing.pospay.systems', 'marketing.pospay.systems'],
+    ['http://marketing.pospay.systems/en', 'marketing.pospay.systems'],
+    ['MARKETING.POSPAY.SYSTEMS', 'marketing.pospay.systems'],
+  ])('reads %p as %p', (value, expected) => {
+    expect(normalizeLandingHost(value)).toBe(expected)
+  })
+})
+
+/**
+ * An override that reaches either entry point unnormalised would make the two
+ * disagree: the boot script lowercases it and applies the scope, while the
+ * function compares the raw value and treats the host as a tenant.
+ */
+const LANDING_HOST_OVERRIDES: readonly string[] = [
+  'Marketing.PosPay.Test',
+  '  Marketing.PosPay.Test  ',
+  'https://Marketing.PosPay.Test',
+  'Marketing.PosPay.Test:3000',
+  'https://Marketing.PosPay.Test:3000/en',
+]
+
+describe('an explicit landing-host override', () => {
+  it.each(LANDING_HOST_OVERRIDES)(
+    'the function and the boot script agree on %p',
+    (override) => {
+      const expected = isPospayThemeRoute({
+        host: 'marketing.pospay.test',
+        pathname: '/en',
+        enabled: false,
+        baseDomain: 'pospay.test',
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: override,
+      })
+
+      // The host is the configured landing host, so it is never a tenant and
+      // the landing path carries the scope even with the flag off.
+      expect(expected).toBe(true)
+
+      const script = buildThemeBootScript({
+        enabled: false,
+        baseDomain: 'pospay.test',
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: override,
+      })
+
+      const { dataset } = runBootScript(script, {
+        hostname: 'marketing.pospay.test',
+        pathname: '/en',
+      })
+
+      expect(dataset.theme === 'pospay').toBe(expected)
+    },
+  )
+
+  it.each(LANDING_HOST_OVERRIDES)(
+    'a path that is not a landing path stays unscoped with the flag off for %p',
+    (override) => {
+      const expected = isPospayThemeRoute({
+        host: 'marketing.pospay.test',
+        pathname: '/pos',
+        enabled: false,
+        baseDomain: 'pospay.test',
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: override,
+      })
+
+      expect(expected).toBe(false)
+
+      const script = buildThemeBootScript({
+        enabled: false,
+        baseDomain: 'pospay.test',
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: override,
+      })
+
+      const { dataset } = runBootScript(script, {
+        hostname: 'marketing.pospay.test',
+        pathname: '/pos',
+      })
+
+      expect(dataset.theme === 'pospay').toBe(expected)
+    },
+  )
 })
 
 describe('isLandingPath', () => {

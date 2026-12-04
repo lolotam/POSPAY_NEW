@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useSyncExternalStore,
   type CSSProperties,
@@ -30,10 +31,13 @@ interface PinnedScenesProps {
  * The query the scenes pin on.
  *
  * The stylesheet pins on the very same query, so the geometry is in place
- * before the first paint and the script only has to follow it.
+ * before the first paint and the script only has to follow it. A viewport
+ * that is too short for a scene to fit under the navigation stacks instead,
+ * so no part of the active scene ever sits under the nav or below the fold
+ * while it pins.
  */
-const PINNED_QUERY =
-  '(min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
+export const PINNED_QUERY =
+  '(min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
 
 /**
  * The stacked layout, for a browser that runs no script at all.
@@ -49,21 +53,27 @@ const NO_SCRIPT_STYLE = `<style>
 .lp-root .lp-scenes__scene { position: static; inset: auto; display: block; opacity: 1; transform: none; pointer-events: auto; }
 </style>`
 
+/** `useLayoutEffect` on the client, `useEffect` on the server. */
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
 /**
  * A sequence of scenes that pins on a desktop and stacks on a phone.
  *
  * The pinned stage sticks while the track scrolls and the active scene changes
- * with the scroll progress. On a phone, on a coarse pointer and when the
- * visitor asked for less motion, the scenes stack instead.
+ * with the scroll progress. On a phone, on a coarse pointer, on a short
+ * viewport and when the visitor asked for less motion, the scenes stack
+ * instead.
  *
  * A scene that is not active is hidden from assistive technology and from the
  * keyboard, so focus is carried to the scene that takes over rather than left
  * on a link nobody can see.
+ *
+ * The steps are fragment links to the scenes, so they work with no script at
+ * all; the click is only taken over while the scenes are pinned.
  */
 export function PinnedScenes({ scenes, stepsLabel, className }: PinnedScenesProps) {
   const trackRef = useRef<HTMLDivElement>(null)
   const sceneRefs = useRef<(HTMLDivElement | null)[]>([])
-  const lastFocused = useRef<HTMLElement | null>(null)
   const previousActive = useRef(0)
   const pinned = useMediaQuery(PINNED_QUERY)
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
@@ -88,40 +98,34 @@ export function PinnedScenes({ scenes, stepsLabel, className }: PinnedScenesProp
   const getServerSnapshot = useCallback(() => 0, [])
   const active = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 
-  // The element that had focus is remembered here: by the time the scene that
-  // holds it turns inert, the browser has already dropped the focus, so the
-  // live value can no longer be read.
-  useEffect(() => {
-    const track = trackRef.current
-    if (!track) return
-
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target
-      lastFocused.current = target instanceof HTMLElement ? target : null
-    }
-
-    track.addEventListener('focusin', onFocusIn)
-    return () => track.removeEventListener('focusin', onFocusIn)
-  }, [])
-
-  useEffect(() => {
+  // The scene that is losing the stage is made inert here rather than through
+  // props: React commits a declarative `inert` before this effect runs, and
+  // the browser drops the focus to the body by then, so the element that held
+  // it could no longer be read.
+  useIsomorphicLayoutEffect(() => {
     const previous = previousActive.current
     previousActive.current = active
-    if (previous === active || !pinned) return
-
     const from = sceneRefs.current[previous]
-    const focused = lastFocused.current
-    if (!from || !focused || !from.contains(focused)) return
+    const activeElement = document.activeElement
+    const shouldTransfer =
+      pinned && previous !== active && Boolean(from && activeElement && from.contains(activeElement))
 
-    const link = sceneRefs.current[active]?.querySelector<HTMLElement>('.lp-scene__link')
-    if (link) {
-      link.focus()
-      return
-    }
+    sceneRefs.current.forEach((node, index) => {
+      if (!node) return
+      const hidden = pinned && index !== active
+      node.inert = hidden
+      node.toggleAttribute('inert', hidden)
+      if (hidden) node.setAttribute('aria-hidden', 'true')
+      else node.removeAttribute('aria-hidden')
+    })
 
-    const steps = trackRef.current?.querySelectorAll<HTMLElement>('.lp-scenes__step')
-    steps?.[active]?.focus()
-  }, [active, pinned])
+    if (!shouldTransfer) return
+
+    const target =
+      sceneRefs.current[active]?.querySelector<HTMLElement>('.lp-scene__link') ??
+      trackRef.current?.querySelectorAll<HTMLElement>('.lp-scenes__step')[active]
+    target?.focus({ preventScroll: true })
+  }, [active, pinned, scenes.length])
 
   function goTo(position: number) {
     const behavior: ScrollBehavior = reduced ? 'auto' : 'smooth'
@@ -159,15 +163,28 @@ export function PinnedScenes({ scenes, stepsLabel, className }: PinnedScenesProp
             />
             <div className="lp-scenes__list">
               {scenes.map((scene, position) => (
-                <button
+                <a
                   key={scene.id}
-                  type="button"
+                  href={`#${scene.id}`}
                   className="lp-scenes__step"
                   aria-current={pinned && position === active ? 'true' : undefined}
-                  onClick={() => goTo(position)}
+                  onClick={(event) => {
+                    if (
+                      !pinned ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    ) {
+                      return
+                    }
+                    event.preventDefault()
+                    goTo(position)
+                  }}
                 >
                   <span>{scene.label}</span>
-                </button>
+                </a>
               ))}
             </div>
           </nav>
@@ -176,13 +193,12 @@ export function PinnedScenes({ scenes, stepsLabel, className }: PinnedScenesProp
             {scenes.map((scene, position) => (
               <div
                 key={scene.id}
+                id={scene.id}
                 ref={(node) => {
                   sceneRefs.current[position] = node
                 }}
                 className="lp-scenes__scene"
                 data-active={position === active ? 'true' : 'false'}
-                aria-hidden={pinned && position !== active ? true : undefined}
-                inert={pinned && position !== active ? true : undefined}
               >
                 {scene.node}
               </div>

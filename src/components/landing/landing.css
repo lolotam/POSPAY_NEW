@@ -160,10 +160,16 @@
   transition-delay: calc(var(--lp-i, 0) * 80ms);
 }
 
-/* Armed by the observer, and only for a block below the fold. */
-.lp-root [data-lp-reveal][data-armed]:not([data-shown]) {
+/* Armed by the observer, and only for a block below the fold. A block that
+   holds focus is never hidden: the visitor reached it with the keyboard
+   before the observer revealed it. */
+.lp-root [data-lp-reveal][data-armed]:not([data-shown]):not(:focus-within) {
   opacity: 0;
   transform: translateY(40px);
+}
+
+.lp-root [data-lp-reveal]:focus-within {
+  transition: none;
 }
 
 .lp-root [data-lp-reveal][data-shown] {
@@ -172,7 +178,7 @@
 }
 
 @media (max-width: 767px) {
-  .lp-root [data-lp-reveal][data-armed]:not([data-shown]) {
+  .lp-root [data-lp-reveal][data-armed]:not([data-shown]):not(:focus-within) {
     transform: translateY(24px);
   }
 }
@@ -258,9 +264,31 @@
   padding-inline-end: 10px;
 }
 
-.lp-marquee:hover .lp-marquee__track,
+.lp-marquee__track:hover,
+.lp-marquee__track:focus-within,
 .lp-marquee[data-paused] .lp-marquee__track {
   animation-play-state: paused;
+}
+
+/* The pause control sits beside the row, not inside it, so pressing it never
+   leaves the pointer or the focus on the moving track. */
+.lp-marquee-wrap {
+  position: relative;
+}
+
+.lp-root .lp-marquee__toggle[data-slot='button'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-block-start: 8px;
+  margin-inline-start: auto;
+  padding: 0;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-md);
+  background-color: var(--lp-paper);
+  color: var(--pp-fg-soft);
 }
 
 /* Less motion: the facts wrap onto as many rows as they need, once. */
@@ -284,6 +312,11 @@
   }
 
   .lp-marquee__group[aria-hidden='true'] {
+    display: none;
+  }
+
+  /* Nothing moves, so there is nothing to pause. */
+  .lp-root .lp-marquee__toggle[data-slot='button'] {
     display: none;
   }
 }
@@ -866,8 +899,10 @@
   stroke-dashoffset: 100;
 }
 
-.lp-root [data-lp-reveal][data-shown] .lp-company-line {
-  animation: lp-line-draw 1.1s var(--pp-ease-out) forwards;
+@media (prefers-reduced-motion: no-preference) {
+  .lp-root [data-lp-reveal][data-shown] .lp-company-line {
+    animation: lp-line-draw 1.1s var(--pp-ease-out) forwards;
+  }
 }
 
 .lp-companies__grid {
@@ -974,6 +1009,7 @@
   font-size: var(--pp-text-lg);
   font-weight: 500;
   color: var(--pp-fg-soft);
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -1134,7 +1170,7 @@
  * paint and a restored scroll position lands on the scene it left. The stage
  * sticks below the fixed navigation.
  */
-@media (min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 1024px) and (min-height: 720px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .lp-scenes__track {
     height: calc(var(--scenes) * 100svh);
   }
@@ -1170,6 +1206,11 @@
     transform: none;
     pointer-events: auto;
     z-index: 1;
+  }
+
+  /* The mock never grows past what the stage can hold under the navigation. */
+  .lp-scenes__stage .lp-scene__mock {
+    height: min(300px, calc(100svh - 460px));
   }
 }
 

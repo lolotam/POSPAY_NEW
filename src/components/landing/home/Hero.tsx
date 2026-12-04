@@ -106,6 +106,8 @@ export function Hero({ locale }: { locale: LandingLocale }) {
 
         <Marquee
           className="lp-hero__marquee"
+          pauseLabel={dictionary.hero.marqueePause}
+          playLabel={dictionary.hero.marqueePlay}
           items={dictionary.hero.marquee.map((fact) => (
             <span key={fact} className="lp-chip">
               {fact}

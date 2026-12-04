@@ -56,21 +56,37 @@ export function Reveal({ children, className, style, as = 'div' }: RevealProps) 
 
     element.setAttribute('data-armed', '')
 
+    // `show` is hoisted, so it reads a name that is never null rather than the
+    // narrowed one.
+    const node: HTMLElement = element
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue
-          element.setAttribute('data-shown', '')
-          observer.disconnect()
+          show()
           break
         }
       },
       { rootMargin: '0 0 -18% 0' },
     )
 
+    // A control the visitor reaches with the keyboard before the observer
+    // reveals the block shows the block at once, and the observer stops: the
+    // stylesheet alone cannot keep a revealed block revealed once the focus
+    // leaves it.
+    function show() {
+      node.setAttribute('data-shown', '')
+      observer.disconnect()
+      node.removeEventListener('focusin', show)
+    }
+
+    element.addEventListener('focusin', show)
     observer.observe(element)
+
     return () => {
       observer.disconnect()
+      element.removeEventListener('focusin', show)
       element.removeAttribute('data-armed')
     }
   }, [])

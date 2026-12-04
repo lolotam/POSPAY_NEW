@@ -51,24 +51,36 @@ export function resolveBaseDomain(): string {
 }
 
 /**
- * The landing hostname, resolved from `NEXT_PUBLIC_LANDING_DOMAIN`.
+ * The hostname a configured landing host names.
  *
- * The variable is a bare hostname in this deployment and may carry a scheme, a
- * path or a port in another, so all three are dropped and the result is
- * lowercased. `null` when the variable is unset, which leaves every host
- * exactly as it was.
+ * A value may carry a scheme, a path, a port and capitals in any deployment,
+ * so all of them are dropped and the result is lowercased. `null` when the
+ * value names no host at all.
+ *
+ * Both entry points — the function and the boot script — go through this
+ * helper, so an explicit override is read the same way on both sides.
  */
-export function resolveLandingHost(): string | null {
-  const configured = process.env.NEXT_PUBLIC_LANDING_DOMAIN?.trim()
-  if (!configured) return null
+export function normalizeLandingHost(value: string | null | undefined): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
 
-  const host = configured
+  const host = trimmed
     .replace(/^https?:\/\//i, '')
     .split('/')[0]
     .split(':')[0]
     .toLowerCase()
 
   return host || null
+}
+
+/**
+ * The landing hostname, resolved from `NEXT_PUBLIC_LANDING_DOMAIN`.
+ *
+ * `null` when the variable is unset, which leaves every host exactly as it
+ * was.
+ */
+export function resolveLandingHost(): string | null {
+  return normalizeLandingHost(process.env.NEXT_PUBLIC_LANDING_DOMAIN)
 }
 
 /** Whether a host is the configured landing host, port and case aside. */
@@ -203,7 +215,8 @@ export function isPospayThemeRoute(input: {
 
   if (isPreviewPath(pathname)) return true
 
-  const landingHost = input.landingHost === undefined ? resolveLandingHost() : input.landingHost
+  const landingHost =
+    input.landingHost === undefined ? resolveLandingHost() : normalizeLandingHost(input.landingHost)
   const tenantHost =
     !isLandingHost(input.host, landingHost) &&
     isTenantHost(input.host, input.baseDomain, input.reservedSubdomains)
@@ -235,7 +248,7 @@ export function buildThemeBootScript(config: {
   landingHost?: string | null
 }): string {
   const landingHost =
-    config.landingHost === undefined ? resolveLandingHost() : config.landingHost
+    config.landingHost === undefined ? resolveLandingHost() : normalizeLandingHost(config.landingHost)
 
   const bootConfig = JSON.stringify({
     enabled: config.enabled,
