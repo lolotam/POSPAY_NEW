@@ -292,6 +292,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Discount cannot be negative' }, { status: 400 })
     }
 
+    // A return with no original sale would be stored with a negative total and post negative
+    // ledger rows from client amounts, so it is refused until that path is designed.
+    if (isReturn && !returnAgainst && (subtotal < 0 || total < 0)) {
+      return NextResponse.json(
+        { error: 'Load the original invoice to process a return' },
+        { status: 400 }
+      )
+    }
+
     // Pre-validate accounting config before starting transaction
     const acctError = await requireAccountingConfig(rawDb, session.user.tenantId, 'sale')
     if (acctError) return acctError
@@ -727,7 +736,8 @@ export async function POST(request: NextRequest) {
       const cashCardAmount = paymentMethod === 'credit' ? 0 : moneyNumber(amountPaid || 0, currency)
       const creditUsed = moneyNumber(creditAmount || 0, currency)
       const totalPaid = moneyNumber(addMoney(cashCardAmount, creditUsed, currency), currency)
-      const overpayment = compareMoney(totalPaid, totalAmount, currency) > 0
+      // A return never produces a customer overpayment.
+      const overpayment = !isReturn && compareMoney(totalPaid, totalAmount, currency) > 0
         ? moneyNumber(subMoney(totalPaid, totalAmount, currency), currency)
         : 0
       const actualPaidAmount = compareMoney(totalPaid, totalAmount, currency) < 0 ? totalPaid : totalAmount
