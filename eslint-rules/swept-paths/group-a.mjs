@@ -4,6 +4,9 @@
 const sweptPaths = [
   // P2.16 My Portal (own salary slips, advances, commissions)
   'src/app/c/\\[slug\\]/my/**',
+  // P2.10 HR (employees, payroll, salary slips, advances)
+  'src/app/c/\\[slug\\]/hr/**',
+  'src/components/modals/StaffFormModal.tsx',
 ]
 
 export default sweptPaths
