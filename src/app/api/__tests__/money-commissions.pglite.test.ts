@@ -92,12 +92,6 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-// The commission calculation posts nothing to the ledger; this mock only keeps the
-// accounting module out of the test if this path ever calls it.
-jest.mock('@/lib/accounting/auto-post', () => ({
-  postCommissionPayoutToGL: jest.fn(async () => null),
-}))
-
 import { sumMoney } from '@/lib/money'
 import { authWithCompany } from '@/lib/auth'
 import { POST as calculateCommission } from '@/app/api/commissions/calculate/route'
@@ -349,11 +343,12 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       expectedCommission: '50.000',
     },
     {
-      scenario: 'a line of 10.999 KWD at 5 %',
-      lineTotal: '10.999',
-      expectedAmount: '10.999',
+      // 5 % of 1.235 is 0.06175: three decimals keep 0.062, two would give 0.06.
+      scenario: 'a line of 1.235 KWD at 5 %',
+      lineTotal: '1.235',
+      expectedAmount: '1.235',
       expectedRate: '5.000',
-      expectedCommission: '0.550',
+      expectedCommission: '0.062',
     },
   ])(
     'stores the commission of $scenario as $expectedCommission',
@@ -402,8 +397,8 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       {
         itemId: SAR_ITEM_ID,
         itemName: 'SAR Item 1',
-        unitPrice: '10.999',
-        total: '10.999',
+        unitPrice: '1.235',
+        total: '1.235',
       },
     ])
     await seedUserRate(SAR_TENANT_ID, SAR_USER_ID, '5', 'percentage')
@@ -422,10 +417,11 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       .from(schema.commissions)
       .where(eq(schema.commissions.saleId, sale.id))
 
-    // The value has the two decimals of the riyal, the column always holds three.
-    expect(stored.commissionAmount).toBe('0.550')
-    // The base is read at the two decimals of the riyal: 10.999 is 11.00 there.
-    expect(stored.amount).toBe('11.000')
+    // The value has the two decimals of the riyal, the column always holds three:
+    // 5 % of 1.24 is 0.062, which the riyal holds as 0.06. A KWD tenant keeps 0.062.
+    expect(stored.commissionAmount).toBe('0.060')
+    // The base is read at the two decimals of the riyal: 1.235 is 1.24 there.
+    expect(stored.amount).toBe('1.240')
   })
 
   it('adds the commissions of the lines of a sale up to the total of the response', async () => {
@@ -460,7 +456,10 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       .from(schema.commissions)
       .where(eq(schema.commissions.saleId, sale.id))
 
-    expect(stored.map((row) => row.commissionAmount).sort()).toEqual(['0.062', '0.550'])
+    const byItem = stored
+      .map((row) => `${row.itemName} ${row.commissionAmount}`)
+      .sort()
+    expect(byItem).toEqual(['KWD Item 1 0.550', 'KWD Item 2 0.062'])
     expect(sumMoney(stored.map((row) => row.commissionAmount), 'KWD')).toBe('0.612')
     expect(body.totalCommission).toBe(0.612)
   })

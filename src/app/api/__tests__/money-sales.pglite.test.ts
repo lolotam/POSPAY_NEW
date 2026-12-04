@@ -14,7 +14,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -47,6 +47,43 @@ const SAR_ITEM_IDS = [
   '77777777-7777-4777-8777-777777777779',
 ]
 const CUSTOMER_ID = '88888888-8888-4888-8888-888888888888'
+
+/** The ledger of one tenant: a fiscal year, its accounts and the settings that post to them. */
+interface LedgerFixture {
+  tenantId: string
+  currency: 'KWD' | 'SAR'
+  settingsId: string
+  fiscalYearId: string
+  accounts: Record<'receivable' | 'income' | 'cash' | 'payable' | 'advance', string>
+}
+
+const KWD_LEDGER: LedgerFixture = {
+  tenantId: KWD_TENANT_ID,
+  currency: 'KWD',
+  settingsId: '99999999-9999-4999-8999-999999999990',
+  fiscalYearId: '99999999-9999-4999-8999-999999999991',
+  accounts: {
+    receivable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',
+    income: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+    cash: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+    payable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+    advance: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+  },
+}
+
+const SAR_LEDGER: LedgerFixture = {
+  tenantId: SAR_TENANT_ID,
+  currency: 'SAR',
+  settingsId: '99999999-9999-4999-8999-999999999992',
+  fiscalYearId: '99999999-9999-4999-8999-999999999993',
+  accounts: {
+    receivable: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+    income: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+    cash: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+    payable: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
+    advance: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5',
+  },
+}
 
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
@@ -89,17 +126,6 @@ jest.mock('@/lib/auth', () => ({
 
 jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
-}))
-
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
-jest.mock('@/lib/accounting/auto-post', () => ({
-  postSaleToGL: jest.fn(async () => null),
-  postGiftCardSaleToGL: jest.fn(async () => null),
-  postPaymentToGL: jest.fn(async () => null),
-  postCreditPaymentToGL: jest.fn(async () => null),
 }))
 
 jest.mock('@/lib/ai/anomaly-detector', () => ({
@@ -149,6 +175,69 @@ function buildSession(tenantId: string) {
       mode: 'company' as const,
     },
   }
+}
+
+/**
+ * Seeds the ledger of a tenant, so the route posts every sale and payment with the
+ * real posting code. No mode of payment is seeded, so cash goes to the cash account.
+ */
+async function seedLedger(ledger: LedgerFixture) {
+  await testDb.insert(schema.fiscalYears).values({
+    id: ledger.fiscalYearId,
+    tenantId: ledger.tenantId,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+
+  const { receivable, income, cash, payable, advance } = ledger.accounts
+  const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
+    { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+    { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+    { id: cash, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+    { id: payable, name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
+    { id: advance, name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+  ]
+  await testDb
+    .insert(schema.chartOfAccounts)
+    .values(accounts.map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
+
+  await testDb.insert(schema.accountingSettings).values({
+    id: ledger.settingsId,
+    tenantId: ledger.tenantId,
+    defaultReceivableAccountId: receivable,
+    defaultIncomeAccountId: income,
+    defaultCashAccountId: cash,
+    defaultPayableAccountId: payable,
+    defaultAdvanceReceivedAccountId: advance,
+    currentFiscalYearId: ledger.fiscalYearId,
+    autoPostSales: true,
+  })
+}
+
+/**
+ * The ledger rows one voucher wrote, as "account debit/credit" with the stored text
+ * of both columns. Sorted, so the order the rows come back in never decides the outcome.
+ */
+async function ledgerRowsOf(
+  ledger: LedgerFixture,
+  voucherType: 'sale' | 'payment',
+  voucherId: string,
+) {
+  const accountNames = new Map(
+    Object.entries(ledger.accounts).map(([name, id]) => [id, name] as const),
+  )
+  const rows = await testDb
+    .select()
+    .from(schema.glEntries)
+    .where(
+      and(
+        eq(schema.glEntries.voucherType, voucherType),
+        eq(schema.glEntries.voucherId, voucherId),
+      ),
+    )
+  return rows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
 }
 
 function saleRequest(body: Record<string, unknown>): NextRequest {
@@ -289,6 +378,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       name: 'Credit Customer',
       balance: '5.000',
     })
+
+    await seedLedger(KWD_LEDGER)
+    await seedLedger(SAR_LEDGER)
   }, 240_000)
 
   afterAll(async () => {
@@ -302,6 +394,8 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(KWD_TENANT_ID))
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
+    await testDb.delete(schema.glEntries)
+    await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
     await testDb.delete(schema.saleItems)
@@ -312,16 +406,21 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .where(eq(schema.customers.id, CUSTOMER_ID))
   })
 
-  it('stores the lines of a KWD sale and a total that is their exact sum', async () => {
+  // The server stores the total the client sends; it does not sum the lines yet
+  // (follow-up F1 in docs/pospay/specs/money-3dp/follow-ups.md). This test checks that
+  // each stored line keeps its fils and that the client total is stored and posted as sent.
+  it('stores every fil of the KWD lines and the client-sent total as sent (F1)', async () => {
     const response = await createSale(
       saleRequest({
         warehouseId: KWD_WAREHOUSE_ID,
         cartItems: filCart(KWD_ITEM_IDS),
         paymentMethod: 'cash',
-        subtotal: 12.239,
+        // The lines add up to 12.239; the client sends 12.240 so a server that
+        // summed the lines would store a different total than this test expects.
+        subtotal: 12.24,
         tax: 0,
-        total: 12.239,
-        amountPaid: 12.239,
+        total: 12.24,
+        amountPaid: 12.24,
       })
     )
 
@@ -332,38 +431,49 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .from(schema.sales)
       .where(eq(schema.sales.tenantId, KWD_TENANT_ID))
 
-    expect(storedSale.subtotal).toBe('12.239')
-    expect(storedSale.total).toBe('12.239')
-    expect(storedSale.paidAmount).toBe('12.239')
+    expect(storedSale.subtotal).toBe('12.240')
+    expect(storedSale.total).toBe('12.240')
+    expect(storedSale.paidAmount).toBe('12.240')
     expect(storedSale.status).toBe('completed')
 
     const storedLines = await testDb
       .select()
       .from(schema.saleItems)
       .where(eq(schema.saleItems.saleId, storedSale.id))
+      .orderBy(schema.saleItems.itemId)
 
-    // 0.005 + 1.235 + 10.999 is 12.239, to the fil.
+    // The item ids are in the order of the cart, so the lines come back in that order.
     expect(storedLines.map((line) => line.total)).toEqual(['0.005', '1.235', '10.999'])
     expect(storedLines.map((line) => line.unitPrice)).toEqual(['0.005', '1.235', '10.999'])
+
+    // The real posting code writes the client total to the ledger to the fil: the
+    // receivable is raised and settled by the cash that was paid.
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', storedSale.id)).toEqual([
+      'cash 12.240/0.000',
+      'income 0.000/12.240',
+      'receivable 0.000/12.240',
+      'receivable 12.240/0.000',
+    ])
   })
 
-  it('stores a two-decimal currency with a zero third decimal on every amount', async () => {
+  it('rounds a two-decimal line half-up and stores a zero third decimal on every amount', async () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(SAR_TENANT_ID))
 
-    // A two-decimal company cannot enter 0.005: it enters the same three amounts at
-    // its own decimals, 0.01, 1.24 and 11.00.
+    // A two-decimal company cannot enter 0.005. Half a unit of 1.23 is 0.615, which
+    // the server must round half-up to 0.62; a float would give 0.61.
     const response = await createSale(
       saleRequest({
         warehouseId: SAR_WAREHOUSE_ID,
-        cartItems: filCart(SAR_ITEM_IDS).map((line, index) => ({
-          ...line,
-          unitPrice: [0.01, 1.24, 11][index],
-        })),
+        cartItems: [
+          { itemId: SAR_ITEM_IDS[0], name: 'Line 1', quantity: 0.5, unitPrice: 1.23 },
+          { itemId: SAR_ITEM_IDS[1], name: 'Line 2', quantity: 1, unitPrice: 1.24 },
+          { itemId: SAR_ITEM_IDS[2], name: 'Line 3', quantity: 1, unitPrice: 11 },
+        ],
         paymentMethod: 'cash',
-        subtotal: 12.25,
+        subtotal: 12.86,
         tax: 0,
-        total: 12.25,
-        amountPaid: 12.25,
+        total: 12.86,
+        amountPaid: 12.86,
       })
     )
 
@@ -377,20 +487,20 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .select()
       .from(schema.saleItems)
       .where(eq(schema.saleItems.saleId, storedSale.id))
+      .orderBy(schema.saleItems.itemId)
 
-    // 0.005 becomes 0.01, 1.235 becomes 1.24 and 10.999 becomes 11.00.
-    expect(storedSale.subtotal).toBe('12.250')
-    expect(storedSale.total).toBe('12.250')
-    expect(storedLines.map((line) => line.total)).toEqual(['0.010', '1.240', '11.000'])
+    // 0.5 x 1.23 is 0.615, rounded once at two decimals: 0.62, never 0.61.
+    expect(storedLines.map((line) => line.total)).toEqual(['0.620', '1.240', '11.000'])
+    expect(storedSale.subtotal).toBe('12.860')
+    expect(storedSale.total).toBe('12.860')
 
-    for (const amount of [
-      storedSale.subtotal,
-      storedSale.total,
-      ...storedLines.map((line) => line.total),
-    ]) {
-      // The column holds three decimals, so the last character is the third decimal.
-      expect(amount.slice(-1)).toBe('0')
-    }
+    // The ledger of a two-decimal company is posted at its own decimals too.
+    expect(await ledgerRowsOf(SAR_LEDGER, 'sale', storedSale.id)).toEqual([
+      'cash 12.860/0.000',
+      'income 0.000/12.860',
+      'receivable 0.000/12.860',
+      'receivable 12.860/0.000',
+    ])
   })
 
   it('refuses a third decimal for a two-decimal currency and writes nothing', async () => {
@@ -475,9 +585,23 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .select()
       .from(schema.payments)
       .where(eq(schema.payments.saleId, saleId))
+      .orderBy(schema.payments.amount)
 
     // 4.000 + 6.999 is 10.999, the total of the sale.
     expect(paymentRows.map((payment) => payment.amount)).toEqual(['4.000', '6.999'])
+
+    // The sale posts the first part and the second part is posted as a payment of its
+    // own, each to the fil.
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'cash 4.000/0.000',
+      'income 0.000/10.999',
+      'receivable 0.000/4.000',
+      'receivable 10.999/0.000',
+    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', saleId)).toEqual([
+      'cash 6.999/0.000',
+      'receivable 0.000/6.999',
+    ])
 
     const [paidSale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
     expect(paidSale.total).toBe('10.999')
@@ -560,6 +684,15 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
     expect(customer.balance).toBe('3.765')
+
+    // The ledger settles the receivable from the advance of the customer, to the fil.
+    const saleId = ((await response.json()) as { id: string }).id
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'advance 1.235/0.000',
+      'income 0.000/1.235',
+      'receivable 0.000/1.235',
+      'receivable 1.235/0.000',
+    ])
   })
 
   it('turns an overpayment into the credit of the customer, to the fil', async () => {
@@ -598,5 +731,15 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
     expect(customer.balance).toBe('6.236')
+
+    // The whole 12.235 is posted as cash; the 1.236 above the total stays on the
+    // receivable as a credit of the customer.
+    const saleId = ((await response.json()) as { id: string }).id
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'cash 12.235/0.000',
+      'income 0.000/10.999',
+      'receivable 0.000/12.235',
+      'receivable 10.999/0.000',
+    ])
   })
 })

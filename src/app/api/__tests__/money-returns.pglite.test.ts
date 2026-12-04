@@ -14,7 +14,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -71,6 +71,39 @@ const SAR_STORE: StoreFixture = {
   currency: 'SAR',
 }
 
+/** The ledger of one store: a fiscal year, its accounts and the settings that post to them. */
+interface LedgerFixture {
+  tenantId: string
+  currency: 'KWD' | 'SAR'
+  settingsId: string
+  fiscalYearId: string
+  accounts: Record<'receivable' | 'income' | 'cash', string>
+}
+
+const KWD_LEDGER: LedgerFixture = {
+  tenantId: TENANT_ID,
+  currency: 'KWD',
+  settingsId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc0',
+  fiscalYearId: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+  accounts: {
+    receivable: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2',
+    income: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3',
+    cash: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc4',
+  },
+}
+
+const SAR_LEDGER: LedgerFixture = {
+  tenantId: SAR_TENANT_ID,
+  currency: 'SAR',
+  settingsId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd0',
+  fiscalYearId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+  accounts: {
+    receivable: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+    income: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3',
+    cash: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4',
+  },
+}
+
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 
@@ -112,15 +145,6 @@ jest.mock('@/lib/auth', () => ({
 
 jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
-}))
-
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
-jest.mock('@/lib/accounting/auto-post', () => ({
-  postSaleToGL: jest.fn(async () => null),
-  postGiftCardSaleToGL: jest.fn(async () => null),
 }))
 
 jest.mock('@/lib/ai/anomaly-detector', () => ({
@@ -265,6 +289,62 @@ async function returnOneUnit(
   })
 
   return createSale(request)
+}
+
+/**
+ * Seeds the ledger of a store, so the route posts every return with the real posting
+ * code. No mode of payment is seeded, so a cash refund leaves the cash account and a
+ * credit refund the receivable.
+ */
+async function seedLedger(ledger: LedgerFixture) {
+  await testDb.insert(schema.fiscalYears).values({
+    id: ledger.fiscalYearId,
+    tenantId: ledger.tenantId,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+    isClosed: false,
+  })
+
+  const { receivable, income, cash } = ledger.accounts
+  const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
+    { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+    { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+    { id: cash, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+  ]
+  await testDb
+    .insert(schema.chartOfAccounts)
+    .values(accounts.map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
+
+  await testDb.insert(schema.accountingSettings).values({
+    id: ledger.settingsId,
+    tenantId: ledger.tenantId,
+    defaultReceivableAccountId: receivable,
+    defaultIncomeAccountId: income,
+    defaultCashAccountId: cash,
+    currentFiscalYearId: ledger.fiscalYearId,
+    autoPostSales: true,
+  })
+}
+
+/**
+ * The ledger rows the refund of one return wrote, as "account debit/credit" with the
+ * stored text of both columns. Sorted, so the order of the rows never decides the outcome.
+ */
+async function refundLedgerRowsOf(ledger: LedgerFixture, returnSaleId: string) {
+  const accountNames = new Map(
+    Object.entries(ledger.accounts).map(([name, id]) => [id, name] as const),
+  )
+  const rows = await testDb
+    .select()
+    .from(schema.glEntries)
+    .where(
+      and(
+        eq(schema.glEntries.voucherType, 'refund'),
+        eq(schema.glEntries.voucherId, returnSaleId),
+      ),
+    )
+  return rows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
 }
 
 /** The refund of one return, read back by the id of the return it belongs to. */
@@ -432,6 +512,9 @@ describe('a return of a stored line (PGlite)', () => {
         minStock: '0',
       },
     ])
+
+    await seedLedger(KWD_LEDGER)
+    await seedLedger(SAR_LEDGER)
   }, 240_000)
 
   afterAll(async () => {
@@ -445,6 +528,8 @@ describe('a return of a stored line (PGlite)', () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(KWD_STORE))
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
+    await testDb.delete(schema.glEntries)
+    await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
     await testDb.delete(schema.refunds)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
@@ -499,6 +584,12 @@ describe('a return of a stored line (PGlite)', () => {
       .from(schema.saleItems)
       .where(eq(schema.saleItems.saleId, returnSale.id))
     expect(returnLines[0].total).toBe('-1.235')
+
+    // The real posting code reverses the revenue and credits the receivable, to the fil.
+    expect(await refundLedgerRowsOf(KWD_LEDGER, returnSale.id)).toEqual([
+      'income 1.235/0.000',
+      'receivable 0.000/1.235',
+    ])
   })
 
   it('gives a cash refund the exact negative mirror of the payment it reverses', async () => {
@@ -526,95 +617,85 @@ describe('a return of a stored line (PGlite)', () => {
 
     expect(salePayments.map((payment) => payment.amount)).toEqual(['1.235'])
     expect(refundPayments.map((payment) => payment.amount)).toEqual(['-1.235'])
+
+    // A cash refund leaves the cash account with the same 1.235.
+    const returnSaleId = ((await response.json()) as { id: string }).id
+    expect(await refundLedgerRowsOf(KWD_LEDGER, returnSaleId)).toEqual([
+      'cash 0.000/1.235',
+      'income 1.235/0.000',
+    ])
   })
 
-  it('splits a line of 1.000 into three returns that add up to it exactly', async () => {
-    // Three units of 0.334 with a 0.002 line discount: the stored line is 1.000.
-    const originalSale = await seedSale(KWD_STORE, {
+  // Three units with a line discount: the stored line is 1.000 in both stores. A
+  // three-decimal store refunds 0.333, 0.333 and the 0.334 that is left. A two-decimal
+  // store refunds at its own decimals: 0.33, 0.33 and the 0.34 that is left; at three
+  // decimals it would have been 0.333, 0.333 and 0.334.
+  it.each([
+    {
+      currency: 'KWD',
+      store: KWD_STORE,
+      ledger: KWD_LEDGER,
       invoiceNo: 'INV-000003',
-      quantity: '3.000',
       unitPrice: '0.334',
       discount: '0.002',
-      lineTotal: '1.000',
-      subtotal: '1.000',
-      discountAmount: '0.000',
-      total: '1.000',
-    })
-
-    const returnIds: string[] = []
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.334)
-      expect(response.status).toBe(200)
-      returnIds.push(((await response.json()) as { id: string }).id)
-    }
-
-    // Every refund is read back by the return it belongs to, so the order the rows
-    // come back in never decides the outcome.
-    expect((await refundOf(returnIds[0])).amount).toBe('0.333')
-    expect((await refundOf(returnIds[1])).amount).toBe('0.333')
-    // The last return takes what is left of the stored line.
-    expect((await refundOf(returnIds[2])).amount).toBe('0.334')
-
-    // 0.333 + 0.333 + 0.334 is the stored line, 1.000.
-    const refundRows = await testDb
-      .select()
-      .from(schema.refunds)
-      .where(eq(schema.refunds.originalSaleId, originalSale.id))
-    expect(refundRows.map((row) => row.amount).sort()).toEqual(['0.333', '0.333', '0.334'])
-    expect(
-      sumMoney(refundRows.map((row) => row.amount), 'KWD'),
-    ).toBe('1.000')
-
-    const [customer] = await testDb
-      .select()
-      .from(schema.customers)
-      .where(eq(schema.customers.id, CUSTOMER_ID))
-    expect(customer.balance).toBe('6.000')
-  })
-
-  it('splits a line of a two-decimal store into three returns at its own decimals', async () => {
-    mockAuthWithCompany.mockResolvedValue(buildSession(SAR_STORE))
-    mockResolveUserIdRequired.mockResolvedValue(SAR_USER_ID)
-
-    // Three units of 0.340 with a 0.020 line discount: the stored line is 1.000.
-    const originalSale = await seedSale(SAR_STORE, {
+      returnPrice: 0.334,
+      refunds: ['0.333', '0.333', '0.334'],
+      refundSum: '1.000',
+    },
+    {
+      currency: 'SAR',
+      store: SAR_STORE,
+      ledger: SAR_LEDGER,
       invoiceNo: 'INV-SAR-000001',
-      quantity: '3.000',
       unitPrice: '0.340',
       discount: '0.020',
-      lineTotal: '1.000',
-      subtotal: '1.000',
-      discountAmount: '0.000',
-      total: '1.000',
-    })
+      returnPrice: 0.34,
+      refunds: ['0.330', '0.330', '0.340'],
+      refundSum: '1.00',
+    },
+  ] as const)(
+    'splits a $currency line of 1.000 into three returns at its own decimals that add up to it',
+    async ({ store, ledger, invoiceNo, unitPrice, discount, returnPrice, refunds, refundSum }) => {
+      mockAuthWithCompany.mockResolvedValue(buildSession(store))
+      mockResolveUserIdRequired.mockResolvedValue(store.userId)
 
-    const returnIds: string[] = []
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await returnOneUnit(SAR_STORE, originalSale.id, 'credit', 0.34)
-      expect(response.status).toBe(200)
-      returnIds.push(((await response.json()) as { id: string }).id)
-    }
+      const originalSale = await seedSale(store, {
+        invoiceNo,
+        quantity: '3.000',
+        unitPrice,
+        discount,
+        lineTotal: '1.000',
+        subtotal: '1.000',
+        discountAmount: '0.000',
+        total: '1.000',
+      })
 
-    // A two-decimal store refunds at its own decimals: 0.33 and 0.33, and the last
-    // return takes the 0.34 that is left of the stored line. At three decimals the
-    // refunds would have been 0.333, 0.333 and 0.334.
-    expect((await refundOf(returnIds[0])).amount).toBe('0.330')
-    expect((await refundOf(returnIds[1])).amount).toBe('0.330')
-    expect((await refundOf(returnIds[2])).amount).toBe('0.340')
+      const returnIds: string[] = []
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const response = await returnOneUnit(store, originalSale.id, 'credit', returnPrice)
+        expect(response.status).toBe(200)
+        returnIds.push(((await response.json()) as { id: string }).id)
+      }
 
-    expect(
-      sumMoney(
-        (await Promise.all(returnIds.map((id) => refundOf(id)))).map((refund) => refund.amount),
-        'SAR',
-      ),
-    ).toBe('1.00')
+      // Every refund is read back by the return it belongs to, so the order the rows
+      // come back in never decides the outcome. The last return takes what is left.
+      const storedRefunds = await Promise.all(returnIds.map((id) => refundOf(id)))
+      expect(storedRefunds.map((refund) => refund.amount)).toEqual(refunds)
+      expect(sumMoney(storedRefunds.map((refund) => refund.amount), store.currency)).toBe(refundSum)
 
-    const [customer] = await testDb
-      .select()
-      .from(schema.customers)
-      .where(eq(schema.customers.id, SAR_CUSTOMER_ID))
-    expect(customer.balance).toBe('6.000')
-  })
+      // Each return is posted to the ledger with the amount of its own refund.
+      const ledgerRows = await Promise.all(returnIds.map((id) => refundLedgerRowsOf(ledger, id)))
+      expect(ledgerRows).toEqual(
+        refunds.map((amount) => [`income ${amount}/0.000`, `receivable 0.000/${amount}`]),
+      )
+
+      const [customer] = await testDb
+        .select()
+        .from(schema.customers)
+        .where(eq(schema.customers.id, store.customerId))
+      expect(customer.balance).toBe('6.000')
+    },
+  )
 
   it('rounds a tie away from zero and still adds up to the stored line', async () => {
     // Two units that are worth 0.003 together: half a fil each, and the half rounds

@@ -98,6 +98,33 @@ const NEW_COMPONENT_IDS = [
   COMP_DEDUCTION_TWO_ID,
 ]
 
+/**
+ * Leaves the tenant the way the next test expects it: the second employee, the
+ * second structure and the components a test added to the shared structure are
+ * removed. The slips go first because a slip references the employee profile it was
+ * written for. Every delete matches nothing when a test added none of them.
+ */
+async function removeAddedPayrollFixtures() {
+  await testDb.delete(schema.salarySlipComponents)
+  await testDb.delete(schema.salarySlips)
+  await testDb.delete(schema.payrollRuns)
+  await testDb
+    .delete(schema.employeeProfiles)
+    .where(eq(schema.employeeProfiles.id, PROFILE_TWO_ID))
+  await testDb.delete(schema.users).where(eq(schema.users.id, USER_TWO_ID))
+  for (const componentId of NEW_COMPONENT_IDS) {
+    await testDb
+      .delete(schema.salaryStructureComponents)
+      .where(eq(schema.salaryStructureComponents.componentId, componentId))
+    await testDb
+      .delete(schema.salaryComponents)
+      .where(eq(schema.salaryComponents.id, componentId))
+  }
+  await testDb
+    .delete(schema.salaryStructures)
+    .where(eq(schema.salaryStructures.id, STRUCTURE_TWO_ID))
+}
+
 describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
@@ -231,6 +258,10 @@ describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
   afterAll(async () => {
     if (pglite) await pglite.close()
   })
+
+  // Runs after every test, even one that fails, because a test may add components to
+  // the shared structure that every other test computes its slips from.
+  afterEach(removeAddedPayrollFixtures)
 
   beforeEach(async () => {
     jest.clearAllMocks()
@@ -458,26 +489,5 @@ describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
     expect(run.totalGrossPay).toBe('150.009')
     expect(run.totalDeductions).toBe('0.013')
     expect(run.totalNetPay).toBe('149.996')
-
-    // Leave the tenant the way the other tests found it. The slips go first because
-    // a slip references the employee profile it was written for.
-    await testDb.delete(schema.salarySlipComponents)
-    await testDb.delete(schema.salarySlips)
-    await testDb.delete(schema.payrollRuns)
-    await testDb
-      .delete(schema.employeeProfiles)
-      .where(eq(schema.employeeProfiles.id, PROFILE_TWO_ID))
-    await testDb.delete(schema.users).where(eq(schema.users.id, USER_TWO_ID))
-    for (const componentId of NEW_COMPONENT_IDS) {
-      await testDb
-        .delete(schema.salaryStructureComponents)
-        .where(eq(schema.salaryStructureComponents.componentId, componentId))
-      await testDb
-        .delete(schema.salaryComponents)
-        .where(eq(schema.salaryComponents.id, componentId))
-    }
-    await testDb
-      .delete(schema.salaryStructures)
-      .where(eq(schema.salaryStructures.id, STRUCTURE_TWO_ID))
   })
 })

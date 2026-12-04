@@ -100,10 +100,6 @@ jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
@@ -707,46 +703,7 @@ describe('the money inside a JSONB column (PGlite)', () => {
     expect(modifiers[0].name).toBe('Extra cheese')
   })
 
-  it('stores the snapshot amounts of an insurance estimate revision as decimal text', async () => {
-    const response = await reviseEstimate(
-      jsonRequest(`http://localhost/api/insurance-estimates/${ESTIMATE_ID}/revise`, {
-        changeReason: 'Price corrected',
-      }),
-      { params: Promise.resolve({ id: ESTIMATE_ID }) }
-    )
-
-    expect(response.status).toBe(200)
-
-    const [revision] = await testDb
-      .select()
-      .from(schema.insuranceEstimateRevisions)
-      .where(eq(schema.insuranceEstimateRevisions.estimateId, ESTIMATE_ID))
-
-    const snapshot = revision.estimateSnapshot as {
-      originalSubtotal: string
-      originalTaxAmount: string
-      originalTotal: string
-      approvedSubtotal: string
-      approvedTaxAmount: string
-      approvedTotal: string
-    }
-
-    // Every amount of the snapshot is decimal text with the same digits.
-    expect(typeof snapshot.originalSubtotal).toBe('string')
-    expect(snapshot.originalSubtotal).toBe('1.235')
-    expect(snapshot.originalTaxAmount).toBe('0.185')
-    expect(snapshot.originalTotal).toBe('1.420')
-    expect(snapshot.approvedSubtotal).toBe('1.235')
-    expect(snapshot.approvedTaxAmount).toBe('0.185')
-    expect(snapshot.approvedTotal).toBe('1.420')
-
-    const itemsSnapshot = revision.itemsSnapshot as Array<{ rate: string; originalAmount: string }>
-    expect(typeof itemsSnapshot[0].originalAmount).toBe('string')
-    expect(itemsSnapshot[0].originalAmount).toBe('1.235')
-    expect(itemsSnapshot[0].rate).toBe('1.235')
-  })
-
-  it('reads the revisions of an estimate back with the same amounts', async () => {
+  it('stores the snapshot amounts of an estimate revision as decimal text and reads them back unchanged', async () => {
     const response = await reviseEstimate(
       jsonRequest(`http://localhost/api/insurance-estimates/${ESTIMATE_ID}/revise`, {
         changeReason: 'Price corrected',
@@ -756,7 +713,27 @@ describe('the money inside a JSONB column (PGlite)', () => {
 
     expect(response.status).toBe(200)
 
-    // The revisions are read back through the endpoint that shows them.
+    // Every amount of the snapshot is decimal text with the digits of the estimate.
+    // A string is never equal to the number 1.235, so a number would fail here.
+    const expectedSnapshot = {
+      originalSubtotal: '1.235',
+      originalTaxAmount: '0.185',
+      originalTotal: '1.420',
+      approvedSubtotal: '1.235',
+      approvedTaxAmount: '0.185',
+      approvedTotal: '1.420',
+    }
+    const expectedItem = { rate: '1.235', originalAmount: '1.235' }
+
+    const [revision] = await testDb
+      .select()
+      .from(schema.insuranceEstimateRevisions)
+      .where(eq(schema.insuranceEstimateRevisions.estimateId, ESTIMATE_ID))
+
+    expect(revision.estimateSnapshot).toMatchObject(expectedSnapshot)
+    expect((revision.itemsSnapshot as unknown[])[0]).toMatchObject(expectedItem)
+
+    // The endpoint that shows the revisions returns the same digits.
     const revisionsResponse = await getEstimateRevisions(
       new NextRequest(`http://localhost/api/insurance-estimates/${ESTIMATE_ID}/revisions`),
       { params: Promise.resolve({ id: ESTIMATE_ID }) },
@@ -764,30 +741,12 @@ describe('the money inside a JSONB column (PGlite)', () => {
     expect(revisionsResponse.status).toBe(200)
 
     const revisions = (await revisionsResponse.json()) as Array<{
-      estimateSnapshot: {
-        originalSubtotal: string
-        originalTaxAmount: string
-        originalTotal: string
-        approvedSubtotal: string
-        approvedTaxAmount: string
-        approvedTotal: string
-      }
-      itemsSnapshot: Array<{ rate: string; originalAmount: string }>
+      estimateSnapshot: unknown
+      itemsSnapshot: unknown[]
     }>
 
     expect(revisions).toHaveLength(1)
-
-    // Every amount of the snapshot comes back with the digits it was written with.
-    const snapshot = revisions[0].estimateSnapshot
-    expect(snapshot.originalSubtotal).toBe('1.235')
-    expect(snapshot.originalTaxAmount).toBe('0.185')
-    expect(snapshot.originalTotal).toBe('1.420')
-    expect(snapshot.approvedSubtotal).toBe('1.235')
-    expect(snapshot.approvedTaxAmount).toBe('0.185')
-    expect(snapshot.approvedTotal).toBe('1.420')
-
-    const itemsSnapshot = revisions[0].itemsSnapshot
-    expect(itemsSnapshot[0].rate).toBe('1.235')
-    expect(itemsSnapshot[0].originalAmount).toBe('1.235')
+    expect(revisions[0].estimateSnapshot).toMatchObject(expectedSnapshot)
+    expect(revisions[0].itemsSnapshot[0]).toMatchObject(expectedItem)
   })
 })
