@@ -1,9 +1,9 @@
 /**
- * Retail Smart ERP Logo Component
+ * PosPay Logo Component
  *
  * Usage:
  *   <Logo />                        — Icon only, default 32px
- *   <Logo variant="full" />         — Icon + "Retail Smart ERP" text
+ *   <Logo variant="full" />         — Icon + "PosPay" wordmark
  *   <Logo size={48} />              — Custom size
  *   <Logo onDark />                 — White text for dark backgrounds
  *   <Logo variant="full" subtitle="Point of Sale System" />
@@ -23,7 +23,10 @@ interface LogoProps {
   className?: string
 }
 
-/** The SVG icon mark — a stylized storefront with a smart pulse */
+/**
+ * The PosPay mark: an ink tile holding a receipt, with a vermilion tear line.
+ * Fixed brand colours, so the mark reads the same on light, dark and ink backgrounds.
+ */
 function LogoMark({ size = 32 }: { size?: number }) {
   return (
     <svg
@@ -34,49 +37,18 @@ function LogoMark({ size = 32 }: { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      {/* Rounded square background */}
-      <rect width="64" height="64" rx="16" fill="url(#logo-grad)" />
-
-      {/* Storefront awning */}
+      <rect width="64" height="64" rx="16" fill="#182033" />
+      <rect x="0.5" y="0.5" width="63" height="63" rx="15.5" stroke="#ffffff" strokeOpacity="0.14" />
+      {/* Receipt */}
       <path
-        d="M14 28c0-2 1-4 4-4h28c3 0 4 2 4 4v1c0 3-2.5 5-5.5 5S40 32 40 29c0 3-2.5 5-5.5 5S30 31 30 29c0 3-3 5-6 5s-6-2-6-5v-1z"
-        fill="rgba(255,255,255,0.95)"
+        d="M20 14h24a2 2 0 0 1 2 2v34l-4-3-4 3-4-3-4 3-4-3-4 3-4-3V16a2 2 0 0 1 2-2z"
+        fill="#ffffff"
       />
-
-      {/* Store body */}
-      <rect x="18" y="33" width="28" height="16" rx="2" fill="rgba(255,255,255,0.85)" />
-
-      {/* Door */}
-      <rect x="27" y="38" width="10" height="11" rx="1.5" fill="url(#logo-grad)" opacity="0.7" />
-
-      {/* Window left */}
-      <rect x="20.5" y="36" width="5" height="5" rx="1" fill="url(#logo-grad)" opacity="0.35" />
-
-      {/* Smart pulse / signal arcs (top-right) — represents "smart" */}
-      <path
-        d="M44 18a8 8 0 0 1 0 8"
-        stroke="rgba(255,255,255,0.9)"
-        strokeWidth="2"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <path
-        d="M48 15a13 13 0 0 1 0 14"
-        stroke="rgba(255,255,255,0.55)"
-        strokeWidth="2"
-        strokeLinecap="round"
-        fill="none"
-      />
-
-      {/* Dot for signal origin */}
-      <circle cx="43" cy="22" r="2" fill="rgba(255,255,255,0.95)" />
-
-      <defs>
-        <linearGradient id="logo-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#2563eb" />
-          <stop offset="1" stopColor="#4f46e5" />
-        </linearGradient>
-      </defs>
+      {/* Lines on the receipt */}
+      <rect x="24" y="21" width="16" height="3" rx="1.5" fill="#182033" opacity="0.85" />
+      <rect x="24" y="28" width="11" height="3" rx="1.5" fill="#182033" opacity="0.45" />
+      {/* Vermilion total */}
+      <rect x="24" y="36" width="16" height="4" rx="2" fill="#d64020" />
     </svg>
   )
 }
@@ -104,8 +76,12 @@ export function Logo({
     <span className={cn('inline-flex items-center gap-2.5', onDark && 'dark', className)}>
       <LogoMark size={size} />
       <span className="flex flex-col leading-tight">
-        <span className={cn('font-bold tracking-tight text-pp-fg', textSize)}>
-          Retail Smart ERP
+        <span
+          data-slot="logo-wordmark"
+          dir="ltr"
+          className={cn('font-bold tracking-tight text-pp-fg', textSize)}
+        >
+          Pos<span className="text-pp-accent">Pay</span>
         </span>
         {subtitle && (
           <span className={cn('text-pp-fg-muted', subSize)}>

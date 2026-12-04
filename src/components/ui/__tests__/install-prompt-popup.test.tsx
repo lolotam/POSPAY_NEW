@@ -45,7 +45,7 @@ describe('InstallPromptPopup', () => {
     keepFocusBtn.focus()
     expect(document.activeElement).toBe(keepFocusBtn)
 
-    const title = screen.getByText('Install RetailSmart')
+    const title = screen.getByText('Install PosPay')
     const wrapper = title.closest('.fixed') as HTMLElement
     expect(wrapper).toHaveClass('end-6', 'opacity-0', 'pointer-events-none')
 
@@ -71,7 +71,7 @@ describe('InstallPromptPopup', () => {
     })
 
     render(<InstallPromptPopup />)
-    expect(screen.queryByText('Install RetailSmart')).toBeNull()
+    expect(screen.queryByText('Install PosPay')).toBeNull()
   })
 
   it('renders iOS Safari and non-Safari instructions', () => {
@@ -107,7 +107,7 @@ describe('InstallPromptPopup', () => {
       jest.advanceTimersByTime(2000)
     })
 
-    const wrapper = screen.getByText('Install RetailSmart').closest('.fixed') as HTMLElement
+    const wrapper = screen.getByText('Install PosPay').closest('.fixed') as HTMLElement
     const installBtn = screen.getByRole('button', { name: 'Install App' })
 
     // Declined install keeps prompt visible
@@ -140,7 +140,7 @@ describe('InstallPromptPopup', () => {
     expect(screen.getByText('Bookmark')).toBeInTheDocument()
     expect(screen.getByText('Create a shortcut')).toBeInTheDocument()
 
-    const wrapper = screen.getByText('Install RetailSmart').closest('.fixed') as HTMLElement
+    const wrapper = screen.getByText('Install PosPay').closest('.fixed') as HTMLElement
     await user.click(screen.getByRole('button', { name: 'Dismiss install prompt' }))
     expect(wrapper).toHaveClass('opacity-0', 'pointer-events-none')
   })
