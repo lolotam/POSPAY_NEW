@@ -84,6 +84,19 @@ const PROFILE_ID = '44444444-4444-4444-8444-444444444441'
 const STRUCTURE_ID = '55555555-5555-4555-8555-555555555555'
 const COMP_BASE_ID = '66666666-6666-4666-8666-666666666661'
 const COMP_EXCLUDED_ID = '66666666-6666-4666-8666-666666666662'
+const USER_TWO_ID = '33333333-3333-4333-8333-333333333332'
+const PROFILE_TWO_ID = '44444444-4444-4444-8444-444444444442'
+const STRUCTURE_TWO_ID = '55555555-5555-4555-8555-555555555556'
+const COMP_ALLOWANCE_ID = '66666666-6666-4666-8666-666666666663'
+const COMP_DEDUCTION_ID = '66666666-6666-4666-8666-666666666664'
+const COMP_BASE_TWO_ID = '66666666-6666-4666-8666-666666666665'
+const COMP_DEDUCTION_TWO_ID = '66666666-6666-4666-8666-666666666666'
+const NEW_COMPONENT_IDS = [
+  COMP_ALLOWANCE_ID,
+  COMP_DEDUCTION_ID,
+  COMP_BASE_TWO_ID,
+  COMP_DEDUCTION_TWO_ID,
+]
 
 describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
   beforeAll(async () => {
@@ -295,5 +308,176 @@ describe('POST /api/payroll-runs storage guard atomicity (PGlite)', () => {
     expect(runs).toHaveLength(0)
     expect(slips).toHaveLength(0)
     expect(slipComponents).toHaveLength(0)
+  })
+
+  it('stores the totals of the run as the sum of the slips it wrote', async () => {
+    // A second employee with a structure of their own, so the run holds two slips
+    // that differ and both carry a fil. Their gross adds up to 150.009, which a
+    // float sum gets wrong (100.004 + 50.005 is 150.00900000000001), so the run
+    // totals are only right when the slips are added exactly.
+    await testDb.insert(schema.salaryComponents).values([
+      {
+        id: COMP_ALLOWANCE_ID,
+        tenantId: TENANT_ID,
+        name: 'Fils Allowance',
+        abbreviation: 'FA',
+        componentType: 'earning',
+        formulaExpression: '0.004',
+        defaultAmount: '0',
+        dependsOnPaymentDays: false,
+        doNotIncludeInTotal: false,
+        isActive: true,
+      },
+      {
+        id: COMP_DEDUCTION_ID,
+        tenantId: TENANT_ID,
+        name: 'Fils Deduction',
+        abbreviation: 'FD',
+        componentType: 'deduction',
+        formulaExpression: '0.006',
+        defaultAmount: '0',
+        dependsOnPaymentDays: false,
+        doNotIncludeInTotal: false,
+        isActive: true,
+      },
+      {
+        id: COMP_BASE_TWO_ID,
+        tenantId: TENANT_ID,
+        name: 'Second Basic Pay',
+        abbreviation: 'SB',
+        componentType: 'earning',
+        formulaExpression: 'base',
+        defaultAmount: '0',
+        dependsOnPaymentDays: false,
+        doNotIncludeInTotal: false,
+        isActive: true,
+      },
+      {
+        id: COMP_DEDUCTION_TWO_ID,
+        tenantId: TENANT_ID,
+        name: 'Second Deduction',
+        abbreviation: 'SD',
+        componentType: 'deduction',
+        formulaExpression: '0.007',
+        defaultAmount: '0',
+        dependsOnPaymentDays: false,
+        doNotIncludeInTotal: false,
+        isActive: true,
+      },
+    ])
+
+    await testDb.insert(schema.salaryStructures).values({
+      id: STRUCTURE_TWO_ID,
+      tenantId: TENANT_ID,
+      name: 'Second Structure',
+      isActive: true,
+    })
+
+    await testDb.insert(schema.salaryStructureComponents).values([
+      {
+        tenantId: TENANT_ID,
+        structureId: STRUCTURE_ID,
+        componentId: COMP_ALLOWANCE_ID,
+        sortOrder: 2,
+        isActive: true,
+      },
+      {
+        tenantId: TENANT_ID,
+        structureId: STRUCTURE_ID,
+        componentId: COMP_DEDUCTION_ID,
+        sortOrder: 3,
+        isActive: true,
+      },
+      {
+        tenantId: TENANT_ID,
+        structureId: STRUCTURE_TWO_ID,
+        componentId: COMP_BASE_TWO_ID,
+        sortOrder: 0,
+        isActive: true,
+      },
+      {
+        tenantId: TENANT_ID,
+        structureId: STRUCTURE_TWO_ID,
+        componentId: COMP_DEDUCTION_TWO_ID,
+        sortOrder: 1,
+        isActive: true,
+      },
+    ])
+
+    await testDb.insert(schema.users).values({
+      id: USER_TWO_ID,
+      tenantId: TENANT_ID,
+      email: 'emp-kwd-two@example.com',
+      passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+      fullName: 'KWD Employee Two',
+      role: 'hr_manager',
+    })
+
+    await testDb.insert(schema.employeeProfiles).values({
+      id: PROFILE_TWO_ID,
+      tenantId: TENANT_ID,
+      userId: USER_TWO_ID,
+      employmentStatus: 'active',
+      baseSalary: '50.005',
+      salaryStructureId: STRUCTURE_TWO_ID,
+    })
+
+    const req = new NextRequest('http://localhost/api/payroll-runs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        payrollMonth: 7,
+        payrollYear: 2026,
+        totalWorkingDays: 30,
+      }),
+    })
+
+    const res = await createPayrollRun(req)
+    expect(res.status).toBe(200)
+
+    const runs = await testDb.select().from(schema.payrollRuns)
+    const slips = await testDb.select().from(schema.salarySlips)
+
+    expect(runs).toHaveLength(1)
+    expect(slips).toHaveLength(2)
+
+    const firstSlip = slips.find((slip) => slip.employeeProfileId === PROFILE_ID)
+    const secondSlip = slips.find((slip) => slip.employeeProfileId === PROFILE_TWO_ID)
+
+    // Each slip keeps its own fil: 100.004 - 0.006 = 99.998 and 50.005 - 0.007 = 49.998.
+    expect(firstSlip?.grossPay).toBe('100.004')
+    expect(firstSlip?.totalDeductions).toBe('0.006')
+    expect(firstSlip?.netPay).toBe('99.998')
+    expect(secondSlip?.grossPay).toBe('50.005')
+    expect(secondSlip?.totalDeductions).toBe('0.007')
+    expect(secondSlip?.netPay).toBe('49.998')
+
+    // The run totals are the sum of the two slips it wrote, to the fil.
+    const run = runs[0]
+    expect(run.totalEmployees).toBe(2)
+    expect(run.totalGrossPay).toBe('150.009')
+    expect(run.totalDeductions).toBe('0.013')
+    expect(run.totalNetPay).toBe('149.996')
+
+    // Leave the tenant the way the other tests found it. The slips go first because
+    // a slip references the employee profile it was written for.
+    await testDb.delete(schema.salarySlipComponents)
+    await testDb.delete(schema.salarySlips)
+    await testDb.delete(schema.payrollRuns)
+    await testDb
+      .delete(schema.employeeProfiles)
+      .where(eq(schema.employeeProfiles.id, PROFILE_TWO_ID))
+    await testDb.delete(schema.users).where(eq(schema.users.id, USER_TWO_ID))
+    for (const componentId of NEW_COMPONENT_IDS) {
+      await testDb
+        .delete(schema.salaryStructureComponents)
+        .where(eq(schema.salaryStructureComponents.componentId, componentId))
+      await testDb
+        .delete(schema.salaryComponents)
+        .where(eq(schema.salaryComponents.id, componentId))
+    }
+    await testDb
+      .delete(schema.salaryStructures)
+      .where(eq(schema.salaryStructures.id, STRUCTURE_TWO_ID))
   })
 })

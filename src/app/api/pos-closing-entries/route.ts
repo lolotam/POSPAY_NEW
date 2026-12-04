@@ -7,6 +7,8 @@ import { eq, desc, and, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
 import { posClosingListSchema } from '@/lib/validation/schemas/pos'
+import { subMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET list of closing entries
 export async function GET(request: NextRequest) {
@@ -24,6 +26,8 @@ export async function GET(request: NextRequest) {
     const { status, userId, page, pageSize } = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       // Build where clause
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let where: any = undefined
@@ -53,15 +57,19 @@ export async function GET(request: NextRequest) {
         offset: (page - 1) * pageSize,
       })
 
-      // Add variance calculations
+      // Add variance calculations. The difference is exact: the counted cash and the
+      // expected cash are compared at the currency's decimals, not as floats.
       const entriesWithVariance = entries.map(entry => ({
         ...entry,
         reconciliation: entry.reconciliation.map(rec => ({
           ...rec,
-          difference: parseFloat(rec.actualAmount) - parseFloat(rec.expectedAmount),
+          difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
         })),
-        totalVariance: entry.reconciliation.reduce((sum, rec) =>
-          sum + (parseFloat(rec.actualAmount) - parseFloat(rec.expectedAmount)), 0
+        totalVariance: Number(
+          sumMoney(
+            entry.reconciliation.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+            currency
+          )
         ),
       }))
 

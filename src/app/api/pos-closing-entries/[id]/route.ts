@@ -10,6 +10,8 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePosClosingEntrySchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { subMoney, sumMoney } from '@/lib/money'
+import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET a single closing entry
 export async function GET(
@@ -27,6 +29,8 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+
       const entry = await db.query.posClosingEntries.findFirst({
         where: eq(posClosingEntries.id, id),
         with: {
@@ -58,13 +62,19 @@ export async function GET(
         return NextResponse.json({ error: 'Closing entry not found' }, { status: 404 })
       }
 
-      // Add variance calculations
+      // Add variance calculations. The difference is exact: the counted cash and the
+      // expected cash are compared at the currency's decimals, not as floats.
       const reconciliationWithVariance = entry.reconciliation.map(rec => ({
         ...rec,
-        difference: parseFloat(rec.actualAmount) - parseFloat(rec.expectedAmount),
+        difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
       }))
 
-      const totalVariance = reconciliationWithVariance.reduce((sum, rec) => sum + rec.difference, 0)
+      const totalVariance = Number(
+        sumMoney(
+          reconciliationWithVariance.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+          currency
+        )
+      )
 
       return NextResponse.json({
         ...entry,

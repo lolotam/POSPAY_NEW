@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posClosingEntries } from '@/lib/db/schema'
-import { and, gte, lte } from 'drizzle-orm'
+import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
+import { and, gte, inArray, lte } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation/helpers'
 import { posDailySummarySchema } from '@/lib/validation/schemas/pos'
-import { addMoney, subMoney } from '@/lib/money'
+import { addMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // GET daily summary - aggregate all shifts for a given date
@@ -38,75 +38,88 @@ export async function GET(request: NextRequest) {
           lte(posClosingEntries.closingTime, dayEnd),
         ),
         with: {
-          openingEntry: {
-            with: {
-              balances: true,
-            },
-          },
           posProfile: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
-          reconciliation: true,
         },
         orderBy: posClosingEntries.openingTime,
       })
 
-      // Aggregate totals across all shifts
-      let totalSales = 0
-      let totalReturns = 0
-      let netSales = 0
+      // The reconciliation rows are read on their own.
+      //
+      // A relation of a relational query travels through a JSON aggregate, and a JSON
+      // number cannot hold a `numeric(16,3)` amount of thirteen whole digits and
+      // three decimals: 9999999999999.999 would come back as 9999999999999.998, a
+      // fil less. The rows are read straight from the table, where the amount keeps
+      // every digit.
+      const reconciliationRows = closingEntries.length > 0
+        ? await db
+            .select()
+            .from(posClosingReconciliation)
+            .where(
+              inArray(
+                posClosingReconciliation.closingEntryId,
+                closingEntries.map((entry) => entry.id),
+              ),
+            )
+        : []
+
+      const reconciliationByEntry = new Map<
+        string,
+        Array<typeof posClosingReconciliation.$inferSelect>
+      >()
+      for (const row of reconciliationRows) {
+        const rows = reconciliationByEntry.get(row.closingEntryId) ?? []
+        rows.push(row)
+        reconciliationByEntry.set(row.closingEntryId, rows)
+      }
+
+      // Every amount stays decimal text from the database to the response.
+      //
+      // The aggregation is exact: the shifts and the payment methods are added at the
+      // currency's decimals, so no fil is lost and a wide amount is never turned into
+      // a float that the money module would refuse.
+      let totalSales = '0'
+      let totalReturns = '0'
+      let netSales = '0'
       let totalTransactions = 0
 
       // Payment method breakdown
       const paymentMethodTotals: Record<string, {
-        openingAmount: number
-        expectedAmount: number
-        actualAmount: number
-        variance: number
+        openingAmount: string
+        expectedAmount: string
+        actualAmount: string
+        variance: string
       }> = {}
 
       const shifts = closingEntries.map(entry => {
-        const shiftSales = parseFloat(entry.totalSales)
-        const shiftReturns = parseFloat(entry.totalReturns)
-        const shiftNet = parseFloat(entry.netSales)
-
-        totalSales += shiftSales
-        totalReturns += shiftReturns
-        netSales += shiftNet
+        totalSales = addMoney(totalSales, entry.totalSales, currency)
+        totalReturns = addMoney(totalReturns, entry.totalReturns, currency)
+        netSales = addMoney(netSales, entry.netSales, currency)
         totalTransactions += entry.totalTransactions
 
         // Aggregate reconciliation per payment method
-        const shiftReconciliation = entry.reconciliation.map(rec => {
-          const opening = parseFloat(rec.openingAmount)
-          const expected = parseFloat(rec.expectedAmount)
-          const actual = parseFloat(rec.actualAmount)
-          const variance = Number(subMoney(rec.actualAmount, rec.expectedAmount, currency))
+        const shiftReconciliation = (reconciliationByEntry.get(entry.id) ?? []).map((rec) => {
+          const variance = subMoney(rec.actualAmount, rec.expectedAmount, currency)
 
-          if (!paymentMethodTotals[rec.paymentMethod]) {
-            paymentMethodTotals[rec.paymentMethod] = {
-              openingAmount: 0,
-              expectedAmount: 0,
-              actualAmount: 0,
-              variance: 0,
-            }
+          const totals = paymentMethodTotals[rec.paymentMethod] ?? {
+            openingAmount: '0',
+            expectedAmount: '0',
+            actualAmount: '0',
+            variance: '0',
           }
-          paymentMethodTotals[rec.paymentMethod].openingAmount = Number(
-            addMoney(paymentMethodTotals[rec.paymentMethod].openingAmount, rec.openingAmount, currency),
-          )
-          paymentMethodTotals[rec.paymentMethod].expectedAmount = Number(
-            addMoney(paymentMethodTotals[rec.paymentMethod].expectedAmount, rec.expectedAmount, currency),
-          )
-          paymentMethodTotals[rec.paymentMethod].actualAmount = Number(
-            addMoney(paymentMethodTotals[rec.paymentMethod].actualAmount, rec.actualAmount, currency),
-          )
-          paymentMethodTotals[rec.paymentMethod].variance = Number(
-            addMoney(paymentMethodTotals[rec.paymentMethod].variance, variance, currency),
-          )
+
+          paymentMethodTotals[rec.paymentMethod] = {
+            openingAmount: addMoney(totals.openingAmount, rec.openingAmount, currency),
+            expectedAmount: addMoney(totals.expectedAmount, rec.expectedAmount, currency),
+            actualAmount: addMoney(totals.actualAmount, rec.actualAmount, currency),
+            variance: addMoney(totals.variance, variance, currency),
+          }
 
           return {
             paymentMethod: rec.paymentMethod,
-            openingAmount: opening,
-            expectedAmount: expected,
-            actualAmount: actual,
+            openingAmount: rec.openingAmount,
+            expectedAmount: rec.expectedAmount,
+            actualAmount: rec.actualAmount,
             variance,
           }
         })
@@ -118,18 +131,20 @@ export async function GET(request: NextRequest) {
           user: entry.user ? { id: entry.user.id, name: entry.user.fullName } : null,
           openingTime: entry.openingTime,
           closingTime: entry.closingTime,
-          totalSales: shiftSales,
-          totalReturns: shiftReturns,
-          netSales: shiftNet,
+          totalSales: entry.totalSales,
+          totalReturns: entry.totalReturns,
+          netSales: entry.netSales,
           totalTransactions: entry.totalTransactions,
           status: entry.status,
           reconciliation: shiftReconciliation,
         }
       })
 
-      // Calculate total variance
-      const totalVariance = Object.values(paymentMethodTotals).reduce(
-        (sum, pm) => sum + pm.variance, 0
+      // Calculate total variance. The sum is exact: the variances are added at the
+      // currency's decimals, not as floats.
+      const totalVariance = sumMoney(
+        Object.values(paymentMethodTotals).map((totals) => totals.variance),
+        currency
       )
 
       return NextResponse.json({

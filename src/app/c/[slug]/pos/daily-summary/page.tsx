@@ -2,17 +2,20 @@
 
 import { useState, useCallback } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { compareMoney, isZeroMoney, sumMoney } from '@/lib/money'
 import { CalendarDays, TrendingUp, TrendingDown, DollarSign, Receipt, AlertTriangle, Printer, ChevronDown, ChevronRight } from 'lucide-react'
 import { useRealtimeData, useCurrency } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 
+// The summary route answers with decimal text at the currency's decimals, so an
+// amount is never a float on the way to the screen.
 interface ReconciliationItem {
   paymentMethod: string
-  openingAmount: number
-  expectedAmount: number
-  actualAmount: number
-  variance: number
+  openingAmount: string
+  expectedAmount: string
+  actualAmount: string
+  variance: string
 }
 
 interface ShiftSummary {
@@ -22,9 +25,9 @@ interface ShiftSummary {
   user: { id: string; name: string } | null
   openingTime: string
   closingTime: string
-  totalSales: number
-  totalReturns: number
-  netSales: number
+  totalSales: string
+  totalReturns: string
+  netSales: string
   totalTransactions: number
   status: string
   reconciliation: ReconciliationItem[]
@@ -34,11 +37,11 @@ interface DailySummaryData {
   date: string
   totalShifts: number
   summary: {
-    totalSales: number
-    totalReturns: number
-    netSales: number
+    totalSales: string
+    totalReturns: string
+    netSales: string
     totalTransactions: number
-    totalVariance: number
+    totalVariance: string
   }
   paymentMethodBreakdown: ReconciliationItem[]
   shifts: ShiftSummary[]
@@ -105,6 +108,12 @@ export default function DailySummaryPage() {
   }
 
   const summary = data?.summary
+
+  // The amounts are decimal text, so a comparison against zero goes through the
+  // money module instead of a float comparison.
+  const totalVariance = summary?.totalVariance ?? '0'
+  const totalVarianceIsZero = isZeroMoney(totalVariance, currency)
+  const totalVarianceIsPositive = compareMoney(totalVariance, '0', currency) > 0
 
   return (
     <ListPageLayout
@@ -173,10 +182,10 @@ export default function DailySummaryPage() {
                 <AlertTriangle size={14} /> Variance
               </div>
               <p className={`text-xl font-bold ${
-                summary.totalVariance === 0 ? 'text-gray-900 dark:text-white' :
-                summary.totalVariance > 0 ? 'text-green-600' : 'text-red-600'
+                totalVarianceIsZero ? 'text-gray-900 dark:text-white' :
+                totalVarianceIsPositive ? 'text-green-600' : 'text-red-600'
               }`}>
-                {summary.totalVariance >= 0 ? '+' : ''}{displayMoney(summary.totalVariance, currency, { symbol: true })}
+                {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: true })}
               </p>
             </div>
           </div>
@@ -215,10 +224,10 @@ export default function DailySummaryPage() {
                         {displayMoney(pm.actualAmount, currency, { symbol: true })}
                       </td>
                       <td className={`p-3 text-right font-medium ${
-                        pm.variance === 0 ? 'text-gray-600 dark:text-gray-400' :
-                        pm.variance > 0 ? 'text-green-600' : 'text-red-600'
+                        isZeroMoney(pm.variance, currency) ? 'text-gray-600 dark:text-gray-400' :
+                        compareMoney(pm.variance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
                       }`}>
-                        {pm.variance >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true })}
+                        {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true })}
                       </td>
                     </tr>
                   ))}
@@ -244,8 +253,10 @@ export default function DailySummaryPage() {
             <div className="divide-y dark:divide-gray-700">
               {data.shifts.map(shift => {
                 const isExpanded = expandedShifts.has(shift.id)
-                const shiftVariance = shift.reconciliation.reduce(
-                  (sum, r) => sum + r.variance, 0
+                // The variance of the shift is the exact sum of its payment methods.
+                const shiftVariance = sumMoney(
+                  shift.reconciliation.map((r) => r.variance),
+                  currency
                 )
 
                 return (
@@ -286,10 +297,10 @@ export default function DailySummaryPage() {
                         <div className="text-right">
                           <div className="text-gray-500 text-xs">Variance</div>
                           <div className={`font-medium ${
-                            shiftVariance === 0 ? 'text-gray-600' :
-                            shiftVariance > 0 ? 'text-green-600' : 'text-red-600'
+                            isZeroMoney(shiftVariance, currency) ? 'text-gray-600' :
+                            compareMoney(shiftVariance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
                           }`}>
-                            {shiftVariance >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true })}
+                            {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true })}
                           </div>
                         </div>
                       </div>
@@ -318,10 +329,10 @@ export default function DailySummaryPage() {
                                 <td className="py-2 text-right text-gray-500">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>
                                 <td className="py-2 text-right text-gray-900 dark:text-white">{displayMoney(rec.actualAmount, currency, { symbol: true })}</td>
                                 <td className={`py-2 text-right font-medium ${
-                                  rec.variance === 0 ? 'text-gray-500' :
-                                  rec.variance > 0 ? 'text-green-600' : 'text-red-600'
+                                  isZeroMoney(rec.variance, currency) ? 'text-gray-500' :
+                                  compareMoney(rec.variance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
                                 }`}>
-                                  {rec.variance >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true })}
+                                  {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true })}
                                 </td>
                               </tr>
                             ))}

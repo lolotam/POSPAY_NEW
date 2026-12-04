@@ -26,6 +26,25 @@ const ONE_EXCLUSIVE_TAX: ResolvedTaxTemplate = {
   ],
 }
 
+const MIXED_TEMPLATE: ResolvedTaxTemplate = {
+  id: 'template-3',
+  name: 'VAT 5% included and 5% added',
+  items: [
+    { taxName: 'VAT', rate: 5, accountId: 'account-1', includedInPrice: true },
+    { taxName: 'Surcharge', rate: 5, accountId: 'account-2', includedInPrice: false },
+  ],
+}
+
+const THREE_TAXES: ResolvedTaxTemplate = {
+  id: 'template-4',
+  name: 'Two included taxes and one added tax',
+  items: [
+    { taxName: 'VAT', rate: 5, accountId: 'account-1', includedInPrice: true },
+    { taxName: 'VAT2', rate: 5, accountId: 'account-2', includedInPrice: true },
+    { taxName: 'Municipal', rate: 2, accountId: 'account-3', includedInPrice: false },
+  ],
+}
+
 describe('the inclusive taxes of a line', () => {
   it('shares the tax of two components instead of rounding them apart', () => {
     // 0.011 gross with two 5% inclusive taxes: the tax is one fil in total, not two.
@@ -67,6 +86,43 @@ describe('the exclusive taxes of a line', () => {
     expect(result.baseAmount).toBe(10.999)
     expect(result.totalTax).toBe(0)
     expect(result.breakdown).toEqual([])
+  })
+})
+
+describe('a template that mixes an included tax and an added tax', () => {
+  it('takes the included tax out of the price and adds the other one on top', () => {
+    const result = calculateItemTaxForCurrency('10.999', 'KWD', MIXED_TEMPLATE)
+
+    // The included 5 % is taken out of 10.999: the net is 10.475 and the tax 0.524.
+    expect(result.baseAmount).toBe(10.475)
+    // The added 5 % is 5 % of the net: 0.524.
+    expect(result.totalTax).toBe(1.048)
+    expect(result.totalAmount).toBe(11.523)
+    expect(result.breakdown.map((item) => item.amount)).toEqual([0.524, 0.524])
+    expect(result.breakdown.map((item) => item.includedInPrice)).toEqual([true, false])
+  })
+
+  it('rounds a mixed template at the decimals of a two-decimal currency', () => {
+    const result = calculateItemTaxForCurrency('1.235', 'SAR', MIXED_TEMPLATE)
+
+    // 1.235 is 1.24 in a two-decimal currency: the included 5 % leaves 1.18 and the
+    // added 5 % is 0.06.
+    expect(result.baseAmount).toBe(1.18)
+    expect(result.totalTax).toBe(0.12)
+    expect(result.totalAmount).toBe(1.3)
+  })
+})
+
+describe('several taxes on one line', () => {
+  it('shares the included taxes and adds the other one once', () => {
+    const result = calculateItemTaxForCurrency('10.999', 'KWD', THREE_TAXES)
+
+    // The two included 5 % taxes share one total: the net is 9.999 and the tax 1.000.
+    expect(result.baseAmount).toBe(9.999)
+    expect(result.breakdown.map((item) => item.amount)).toEqual([0.5, 0.5, 0.2])
+    // The added 2 % is 2 % of the net: 0.200.
+    expect(result.totalTax).toBe(1.2)
+    expect(result.totalAmount).toBe(11.199)
   })
 })
 
