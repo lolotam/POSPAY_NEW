@@ -173,58 +173,58 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     >
       {loadingDetails ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : !shiftDetails ? (
         <div className="text-center py-8">
-          <p className="text-gray-500 dark:text-gray-400">Failed to load shift details</p>
+          <p className="text-pp-fg-muted">Failed to load shift details</p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           {/* Shift Summary */}
-          <div className="bg-gray-50 dark:bg-gray-800 rounded p-4">
-            <h3 className="font-medium mb-3 dark:text-white">Shift Summary</h3>
+          <div className="bg-pp-surface-2 rounded p-4">
+            <h3 className="font-medium mb-3">Shift Summary</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <p className="text-gray-500 dark:text-gray-400">Shift #</p>
-                <p className="font-medium dark:text-white">{shiftDetails.entryNumber}</p>
+                <p className="text-pp-fg-muted">Shift #</p>
+                <p className="font-medium">{shiftDetails.entryNumber}</p>
               </div>
               <div>
-                <p className="text-gray-500 dark:text-gray-400">Opened</p>
-                <p className="font-medium dark:text-white">
+                <p className="text-pp-fg-muted">Opened</p>
+                <p className="font-medium">
                   {new Date(shiftDetails.openingTime).toLocaleTimeString()}
                 </p>
               </div>
               <div>
-                <p className="text-gray-500 dark:text-gray-400">Total Sales</p>
-                <p className="font-medium text-green-600 dark:text-green-400">
+                <p className="text-pp-fg-muted">Total Sales</p>
+                <p className="font-medium text-pp-success">
                   {displayMoney(shiftDetails.calculatedTotals?.totalSales || 0, currency)}
                 </p>
               </div>
               <div>
-                <p className="text-gray-500 dark:text-gray-400">Transactions</p>
-                <p className="font-medium dark:text-white">
+                <p className="text-pp-fg-muted">Transactions</p>
+                <p className="font-medium">
                   {shiftDetails.calculatedTotals?.totalTransactions || 0}
                 </p>
               </div>
             </div>
             {shiftDetails.calculatedTotals && shiftDetails.calculatedTotals.totalReturns > 0 && (
-              <div className="mt-3 pt-3 border-t dark:border-gray-700">
+              <div className="mt-3 pt-3 border-t">
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-500 dark:text-gray-400">Returns</span>
-                  <span className="text-red-600 dark:text-red-400">
+                  <span className="text-pp-fg-muted">Returns</span>
+                  <span className="text-pp-danger">
                     -{displayMoney(shiftDetails.calculatedTotals.totalReturns, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm font-medium mt-1">
-                  <span className="dark:text-gray-300">Net Sales</span>
-                  <span className="dark:text-white">
+                  <span className="">Net Sales</span>
+                  <span className="">
                     {displayMoney(shiftDetails.calculatedTotals.netSales, currency)}
                   </span>
                 </div>
@@ -234,8 +234,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
 
           {/* Payment Method Reconciliation Table */}
           <div>
-            <h3 className="font-medium mb-2 dark:text-white">Payment Reconciliation</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
+            <h3 className="font-medium mb-2">Payment Reconciliation</h3>
+            <p className="text-sm text-pp-fg-muted mb-3">
               Count the actual amounts for each payment method and enter them below
             </p>
             {shiftDetails.paymentMethodBreakdown ? (
@@ -246,8 +246,8 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
                 readOnly={false}
               />
             ) : (
-              <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded">
-                <p className="text-sm text-yellow-600 dark:text-yellow-400">
+              <div className="p-4 bg-pp-warning-soft rounded">
+                <p className="text-sm text-pp-warning">
                   Payment method breakdown not available. Using simplified reconciliation.
                 </p>
               </div>
@@ -255,28 +255,28 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Notes (optional)</label>
+            <label className="block text-sm font-medium mb-1">Notes (optional)</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               rows={2}
               placeholder="Any notes about this shift closing..."
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+          <div className="flex justify-end gap-2 pt-4 border-t">
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading || !hasActualAmounts}
-              className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50 flex items-center gap-2"
+              className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               Close Shift

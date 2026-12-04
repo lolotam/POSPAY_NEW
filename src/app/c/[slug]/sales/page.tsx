@@ -275,14 +275,14 @@ export default function SalesPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={() => router.push(`/c/${tenantSlug}/sales/new`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             {t.newSale}
@@ -298,14 +298,14 @@ export default function SalesPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'completed')}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="all">All Statuses</option>
             <option value="pending">Pending{pendingCount > 0 ? ` (${pendingCount})` : ''}</option>
             <option value="completed">Completed</option>
           </select>
           {hasFilters && (
-            <button onClick={() => setStatusFilter('all')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={() => setStatusFilter('all')} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -313,9 +313,9 @@ export default function SalesPage() {
       }
     >
       <SalesDashboard />
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 flex-1 overflow-auto">
+      <div className="bg-pp-surface rounded border flex-1 overflow-auto">
         {sales.length === 0 ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-pp-fg-muted">
             {search ? 'No sales match your search' : 'No sales yet'}
           </div>
         ) : (
@@ -323,27 +323,27 @@ export default function SalesPage() {
             {sales.map((sale) => (
               <div key={sale.id}>
                 <div
-                  className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                  className="p-4 hover:bg-pp-surface-2 cursor-pointer"
                   onClick={() => setExpandedId(expandedId === sale.id ? null : sale.id)}
                 >
                   <div className="flex justify-between items-start">
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`font-medium ${sale.isReturn ? 'text-red-600' : 'text-blue-600'}`}>{sale.invoiceNo}</span>
+                        <span className={`font-medium ${sale.isReturn ? 'text-pp-danger' : 'text-pp-primary'}`}>{sale.invoiceNo}</span>
                         {/* Return indicator for return invoices */}
                         {sale.isReturn && (
-                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">
                             Return
                           </span>
                         )}
                         {/* Return status for original sales */}
                         {!sale.isReturn && sale.returnStatus === 'full' && (
-                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-accent-soft text-pp-accent">
                             Returned
                           </span>
                         )}
                         {!sale.isReturn && sale.returnStatus === 'partial' && (
-                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-warning-soft text-pp-warning">
                             Partial Return
                           </span>
                         )}
@@ -351,62 +351,62 @@ export default function SalesPage() {
                         {sale.status !== 'void' && (
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                             sale.status === 'completed'
-                              ? 'bg-green-100 text-green-700'
-                              : 'bg-orange-100 text-orange-700'
+                              ? 'bg-pp-success-soft text-pp-success'
+                              : 'bg-pp-warning-soft text-pp-warning'
                           }`}>
                             {sale.status === 'completed' ? 'Paid' : 'Pending'}
                           </span>
                         )}
                         {sale.status === 'void' && (
-                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                             Void
                           </span>
                         )}
                       </div>
-                      <div className="text-sm text-gray-500 dark:text-gray-400">
+                      <div className="text-sm text-pp-fg-muted">
                         {sale.customer?.name || 'Walk-in Customer'} | {sale.user.fullName}
                       </div>
-                      <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                      <div className="text-xs text-pp-fg-muted mt-1">
                         {fDateTime(sale.createdAt)}
                       </div>
                       {/* Show linked original sale for returns */}
                       {sale.isReturn && sale.originalSale && (
-                        <div className="text-xs text-gray-500 mt-1">
-                          Return for: <span className="font-medium text-blue-600">{sale.originalSale.invoiceNo}</span>
+                        <div className="text-xs text-pp-fg-muted mt-1">
+                          Return for: <span className="font-medium text-pp-primary">{sale.originalSale.invoiceNo}</span>
                         </div>
                       )}
                       {/* Show linked returns for original sales */}
                       {!sale.isReturn && sale.linkedReturns && sale.linkedReturns.length > 0 && (
-                        <div className="text-xs text-gray-500 mt-1">
+                        <div className="text-xs text-pp-fg-muted mt-1">
                           Returns: {sale.linkedReturns.map((r, idx) => (
                             <span key={r.id}>
                               {idx > 0 && ', '}
-                              <span className="font-medium text-red-600">{r.invoiceNo}</span>
+                              <span className="font-medium text-pp-danger">{r.invoiceNo}</span>
                             </span>
                           ))}
                         </div>
                       )}
                     </div>
-                    <div className="text-right flex items-center gap-3">
+                    <div className="text-end flex items-center gap-3">
                       <div>
-                        <div className={`font-bold text-lg ${sale.isReturn ? 'text-red-600' : ''}`}>
+                        <div className={`font-bold text-lg ${sale.isReturn ? 'text-pp-danger' : ''}`}>
                           {sale.isReturn ? '-' : ''}{currencyCode} {displayMoney(Math.abs(parseFloat(sale.total)), currencyCode)}
                         </div>
                         {!sale.isReturn && sale.status === 'pending' && (
-                          <div className="text-sm text-orange-600 font-medium">
+                          <div className="text-sm text-pp-warning font-medium">
                             Due: {currencyCode} {displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}
                           </div>
                         )}
                         {sale.isReturn && (
-                          <div className="text-xs text-red-500">Refund</div>
+                          <div className="text-xs text-pp-danger">Refund</div>
                         )}
                         <div className="text-sm mt-1">
                           <span className={`px-2 py-0.5 rounded-full text-xs ${
                             sale.paymentMethod === 'cash'
-                              ? 'bg-green-100 text-green-700'
+                              ? 'bg-pp-success-soft text-pp-success'
                               : sale.paymentMethod === 'credit'
-                                ? 'bg-purple-100 text-purple-700'
-                                : 'bg-blue-100 text-blue-700'
+                                ? 'bg-pp-accent-soft text-pp-accent'
+                                : 'bg-pp-info-soft text-pp-primary'
                           }`}>
                             {paymentMethodLabels[sale.paymentMethod] || sale.paymentMethod}
                           </span>
@@ -420,7 +420,7 @@ export default function SalesPage() {
                               openPaymentModal(sale)
                             }}
                             aria-label={`Add payment to sale ${sale.invoiceNo}`}
-                            className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 flex items-center gap-1"
+                            className="px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm rounded hover:bg-pp-primary-hover flex items-center gap-1"
                           >
                             <Plus size={16} />
                             Add Payment
@@ -435,7 +435,7 @@ export default function SalesPage() {
                               setShowVoidModal(true)
                             }}
                             aria-label={`Void sale ${sale.invoiceNo}`}
-                            className="px-3 py-1.5 bg-red-50 text-red-600 text-sm rounded hover:bg-red-100 flex items-center gap-1 border border-red-200"
+                            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
                           >
                             <Ban size={14} />
                             Void
@@ -448,56 +448,56 @@ export default function SalesPage() {
                 </div>
 
                 {expandedId === sale.id && (
-                  <div className="px-4 pb-4 bg-gray-50 dark:bg-gray-700/50">
+                  <div className="px-4 pb-4 bg-pp-surface-2">
                     <table className="w-full text-sm">
                       <caption className="sr-only">Items in sale {sale.invoiceNo}</caption>
                       <thead>
-                        <tr className="text-gray-500 dark:text-gray-400">
-                          <th scope="col" className="text-left py-2">Item</th>
-                          <th scope="col" className="text-right py-2">Qty</th>
-                          <th scope="col" className="text-right py-2">Price</th>
-                          <th scope="col" className="text-right py-2">Total</th>
+                        <tr className="text-pp-fg-muted">
+                          <th scope="col" className="text-start py-2">Item</th>
+                          <th scope="col" className="text-end py-2">Qty</th>
+                          <th scope="col" className="text-end py-2">Price</th>
+                          <th scope="col" className="text-end py-2">Total</th>
                         </tr>
                       </thead>
                       <tbody>
                         {sale.items.map((item) => (
                           <tr key={item.id}>
                             <td className="py-1">{item.item ? formatItemLabel(item.item, businessType) : (item.itemName || 'Unknown Item')}</td>
-                            <td className="text-right">{parseFloat(item.quantity).toFixed(0)}</td>
-                            <td className="text-right">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
-                            <td className="text-right">{displayMoney(parseFloat(item.total), currencyCode)}</td>
+                            <td className="text-end">{parseFloat(item.quantity).toFixed(0)}</td>
+                            <td className="text-end">{displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
+                            <td className="text-end">{displayMoney(parseFloat(item.total), currencyCode)}</td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot className="border-t">
                         <tr>
-                          <td colSpan={3} className="py-2 text-right font-medium">Subtotal:</td>
-                          <td className="text-right">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
+                          <td colSpan={3} className="py-2 text-end font-medium">Subtotal:</td>
+                          <td className="text-end">{displayMoney(parseFloat(sale.subtotal), currencyCode)}</td>
                         </tr>
                         {parseFloat(sale.discountAmount) > 0 && (
                           <tr>
-                            <td colSpan={3} className="text-right text-red-600">Discount:</td>
-                            <td className="text-right text-red-600">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
+                            <td colSpan={3} className="text-end text-pp-danger">Discount:</td>
+                            <td className="text-end text-pp-danger">-{displayMoney(parseFloat(sale.discountAmount), currencyCode)}</td>
                           </tr>
                         )}
                         {parseFloat(sale.taxAmount) > 0 && (
                           <tr>
-                            <td colSpan={3} className="text-right">Tax:</td>
-                            <td className="text-right">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
+                            <td colSpan={3} className="text-end">Tax:</td>
+                            <td className="text-end">{displayMoney(parseFloat(sale.taxAmount), currencyCode)}</td>
                           </tr>
                         )}
                         <tr className="font-bold">
-                          <td colSpan={3} className="py-2 text-right">Total:</td>
-                          <td className="text-right">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
+                          <td colSpan={3} className="py-2 text-end">Total:</td>
+                          <td className="text-end">{displayMoney(parseFloat(sale.total), currencyCode)}</td>
                         </tr>
-                        <tr className="text-green-600">
-                          <td colSpan={3} className="text-right">Paid:</td>
-                          <td className="text-right">{displayMoney(parseFloat(sale.paidAmount), currencyCode)}</td>
+                        <tr className="text-pp-success">
+                          <td colSpan={3} className="text-end">Paid:</td>
+                          <td className="text-end">{displayMoney(parseFloat(sale.paidAmount), currencyCode)}</td>
                         </tr>
                         {sale.status === 'pending' && (
-                          <tr className="text-orange-600 font-medium">
-                            <td colSpan={3} className="text-right">Balance Due:</td>
-                            <td className="text-right">{displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}</td>
+                          <tr className="text-pp-warning font-medium">
+                            <td colSpan={3} className="text-end">Balance Due:</td>
+                            <td className="text-end">{displayMoney((parseFloat(sale.total) - parseFloat(sale.paidAmount)), currencyCode)}</td>
                           </tr>
                         )}
                       </tfoot>
@@ -535,63 +535,63 @@ export default function SalesPage() {
         const remainingAfterPayment = Math.max(0, balanceDue - totalPayment)
 
         return (
-          <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50">
-            <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto">
-              <div className="flex justify-between items-center p-4 border-b dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800">
-                <h2 className="text-lg font-semibold dark:text-white">Add Payment</h2>
+          <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+            <div className="bg-pp-surface rounded shadow-pp-lg w-full max-w-md mx-4 max-h-[90dvh] overflow-y-auto">
+              <div className="flex justify-between items-center p-4 border-b sticky top-0 bg-pp-surface">
+                <h2 className="text-lg font-semibold">Add Payment</h2>
                 <button
                   onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })}
                   disabled={processing}
-                  className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="p-1 hover:bg-pp-surface-2 rounded disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <X size={20} />
                 </button>
               </div>
               <div className="p-4 space-y-4">
                 {/* Sale Info */}
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
-                  <div className="flex justify-between text-sm dark:text-gray-300">
+                <div className="bg-pp-surface-2 rounded p-3">
+                  <div className="flex justify-between text-sm">
                     <span>Invoice:</span>
-                    <span className="font-medium dark:text-white">{paymentModal.sale.invoiceNo}</span>
+                    <span className="font-medium">{paymentModal.sale.invoiceNo}</span>
                   </div>
-                  <div className="flex justify-between text-sm dark:text-gray-300">
+                  <div className="flex justify-between text-sm">
                     <span>Customer:</span>
-                    <span className="font-medium dark:text-white">{paymentModal.sale.customer?.name || 'Walk-in Customer'}</span>
+                    <span className="font-medium">{paymentModal.sale.customer?.name || 'Walk-in Customer'}</span>
                   </div>
-                  <div className="flex justify-between text-sm dark:text-gray-300">
+                  <div className="flex justify-between text-sm">
                     <span>Total:</span>
-                    <span className="font-medium dark:text-white">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
+                    <span className="font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.sale.total), currencyCode)}</span>
                   </div>
-                  <div className="flex justify-between text-sm dark:text-gray-300">
+                  <div className="flex justify-between text-sm">
                     <span>Paid:</span>
-                    <span className="text-green-600 font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
+                    <span className="text-pp-success font-medium">{currencyCode} {displayMoney(parseFloat(paymentModal.totalPaid), currencyCode)}</span>
                   </div>
-                  <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t dark:border-gray-600 dark:text-white">
+                  <div className="flex justify-between text-lg font-bold mt-2 pt-2 border-t">
                     <span>Balance Due:</span>
-                    <span className="text-orange-600">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
+                    <span className="text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span>
                   </div>
                 </div>
 
                 {/* Payment History */}
                 {paymentModal.payments.length > 0 && (
                   <div>
-                    <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">Payment History</h3>
-                    <div className="bg-gray-50 dark:bg-gray-700/50 rounded divide-y dark:divide-gray-600">
+                    <h3 className="text-sm font-medium text-pp-fg-soft mb-2">Payment History</h3>
+                    <div className="bg-pp-surface-2 rounded divide-y">
                       {paymentModal.payments.map((payment) => (
                         <div key={payment.id} className="p-3 flex justify-between items-center">
                           <div>
                             <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                              payment.method === 'cash' ? 'bg-green-100 text-green-700' :
-                              payment.method === 'credit' ? 'bg-purple-100 text-purple-700' :
-                              'bg-blue-100 text-blue-700'
+                              payment.method === 'cash' ? 'bg-pp-success-soft text-pp-success' :
+                              payment.method === 'credit' ? 'bg-pp-accent-soft text-pp-accent' :
+                              'bg-pp-info-soft text-pp-primary'
                             }`}>
                               {paymentMethodLabels[payment.method] || payment.method}
                             </span>
-                            <span className="text-xs text-gray-500 dark:text-gray-400 ml-2">
+                            <span className="text-xs text-pp-fg-muted ms-2">
                               {fDateTime(payment.createdAt)}
                             </span>
                           </div>
-                          <span className="font-medium dark:text-white">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
+                          <span className="font-medium">{currencyCode} {displayMoney(parseFloat(payment.amount), currencyCode)}</span>
                         </div>
                       ))}
                     </div>
@@ -600,23 +600,23 @@ export default function SalesPage() {
 
                 {/* Customer Credit */}
                 {paymentModal.sale.customer && customerCredit > 0 && (
-                  <div className="bg-green-50 border border-green-200 rounded p-3">
+                  <div className="bg-pp-success-soft border border-pp-success rounded p-3">
                     <div className="flex justify-between items-center">
                       <div>
-                        <div className="text-sm font-medium text-green-800">Customer Credit Available</div>
-                        <div className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
+                        <div className="text-sm font-medium text-pp-success">Customer Credit Available</div>
+                        <div className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</div>
                       </div>
                       <div className="flex flex-col gap-1">
                         <button
                           onClick={useCredit}
-                          className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+                          className="px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
                         >
                           Use Credit
                         </button>
                         {creditUsed > 0 && (
                           <button
                             onClick={() => setPaymentData(prev => ({ ...prev, creditAmount: '', amount: paymentModal.balanceDue }))}
-                            className="px-3 py-1 text-xs bg-gray-200 text-gray-700 rounded hover:bg-gray-300"
+                            className="px-3 py-1 text-xs bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-3"
                           >
                             Clear
                           </button>
@@ -624,8 +624,8 @@ export default function SalesPage() {
                       </div>
                     </div>
                     {creditUsed > 0 && (
-                      <div className="mt-2 pt-2 border-t border-green-200">
-                        <label className="block text-sm font-medium text-green-800 mb-1">Credit Amount to Use</label>
+                      <div className="mt-2 pt-2 border-t border-pp-success">
+                        <label className="block text-sm font-medium text-pp-success mb-1">Credit Amount to Use</label>
                         <input
                           type="number"
                           step={moneyInputStep(currencyCode)}
@@ -636,7 +636,7 @@ export default function SalesPage() {
                             const val = Math.min(parseFloat(e.target.value) || 0, customerCredit)
                             setPaymentData(prev => ({ ...prev, creditAmount: val > 0 ? String(val) : '' }))
                           }}
-                          className="w-full px-3 py-2 border border-green-300 rounded focus:outline-none focus:ring-2 focus:ring-green-500"
+                          className="w-full px-3 py-2 border border-pp-success rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                         />
                       </div>
                     )}
@@ -645,15 +645,15 @@ export default function SalesPage() {
 
                 {/* Payment Method */}
                 <div>
-                  <label className="block text-sm font-medium dark:text-white mb-2">Payment Method</label>
+                  <label className="block text-sm font-medium mb-2">Payment Method</label>
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, method: 'cash' }))}
                       className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
                         paymentData.method === 'cash'
-                          ? 'border-green-500 bg-green-50 text-green-700'
-                          : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 dark:text-gray-300'
+                          ? 'border-pp-success bg-pp-success-soft text-pp-success'
+                          : 'border-pp-border hover:border-pp-border'
                       }`}
                     >
                       <Banknote size={24} />
@@ -672,8 +672,8 @@ export default function SalesPage() {
                       }}
                       className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
                         paymentData.method === 'card'
-                          ? 'border-blue-500 bg-blue-50 text-blue-700'
-                          : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 dark:text-gray-300'
+                          ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                          : 'border-pp-border hover:border-pp-border'
                       }`}
                     >
                       <CreditCard size={24} />
@@ -692,8 +692,8 @@ export default function SalesPage() {
                       }}
                       className={`flex flex-col items-center gap-1 p-3 rounded border-2 transition-colors ${
                         paymentData.method === 'bank_transfer'
-                          ? 'border-purple-500 bg-purple-50 text-purple-700'
-                          : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 dark:text-gray-300'
+                          ? 'border-pp-accent bg-pp-accent-soft text-pp-accent'
+                          : 'border-pp-border hover:border-pp-border'
                       }`}
                     >
                       <Building2 size={24} />
@@ -704,9 +704,9 @@ export default function SalesPage() {
 
                 {/* Amount */}
                 <div>
-                  <label className="block text-sm font-medium dark:text-white mb-1">
+                  <label className="block text-sm font-medium mb-1">
                     {paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'} Amount
-                    {paymentData.method !== 'cash' && <span className="text-gray-500 dark:text-gray-400 font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
+                    {paymentData.method !== 'cash' && <span className="text-pp-fg-muted font-normal"> (max: {currencyCode} {displayMoney(remainingAfterCredit, currencyCode)})</span>}
                   </label>
                   <input
                     type="number"
@@ -720,14 +720,14 @@ export default function SalesPage() {
                       }
                       setPaymentData(prev => ({ ...prev, amount: val }))
                     }}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 text-lg dark:bg-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring text-lg"
                     step={moneyInputStep(currencyCode)}
                   />
                   <div className="flex gap-2 mt-2">
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: String(remainingAfterCredit) }))}
-                      className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                     >
                       Exact
                     </button>
@@ -736,14 +736,14 @@ export default function SalesPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 100) * 100) }))}
-                          className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                         >
                           Round 100
                         </button>
                         <button
                           type="button"
                           onClick={() => setPaymentData(prev => ({ ...prev, amount: String(Math.ceil(balanceDue / 500) * 500) }))}
-                          className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                          className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                         >
                           Round 500
                         </button>
@@ -752,7 +752,7 @@ export default function SalesPage() {
                     <button
                       type="button"
                       onClick={() => setPaymentData(prev => ({ ...prev, amount: '0' }))}
-                      className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                      className="px-3 py-1 text-sm bg-pp-surface-2 rounded hover:bg-pp-surface-3"
                     >
                       Zero
                     </button>
@@ -762,7 +762,7 @@ export default function SalesPage() {
                 {/* Reference */}
                 {paymentData.method !== 'cash' && (
                   <div>
-                    <label className="block text-sm font-medium dark:text-white mb-1">
+                    <label className="block text-sm font-medium mb-1">
                       Reference {paymentData.method === 'card' ? '(Last 4 digits)' : '(Transaction ID)'}
                     </label>
                     <input
@@ -770,27 +770,27 @@ export default function SalesPage() {
                       value={paymentData.reference}
                       onChange={(e) => setPaymentData(prev => ({ ...prev, reference: e.target.value }))}
                       placeholder={paymentData.method === 'card' ? 'XXXX' : 'Transaction reference'}
-                      className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     />
                   </div>
                 )}
 
                 {/* Payment Summary */}
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3 space-y-1">
-                  <div className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-2">Payment Summary</div>
+                <div className="bg-pp-surface-2 rounded p-3 space-y-1">
+                  <div className="text-sm font-medium text-pp-fg-soft mb-2">Payment Summary</div>
                   {creditUsed > 0 && (
-                    <div className="flex justify-between text-sm dark:text-gray-300">
+                    <div className="flex justify-between text-sm">
                       <span>Credit Used:</span>
-                      <span className="text-green-600">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
+                      <span className="text-pp-success">{currencyCode} {displayMoney(creditUsed, currencyCode)}</span>
                     </div>
                   )}
                   {effectiveCashAmount > 0 && (
-                    <div className="flex justify-between text-sm dark:text-gray-300">
+                    <div className="flex justify-between text-sm">
                       <span>{paymentData.method === 'cash' ? 'Cash' : paymentData.method === 'card' ? 'Card' : 'Transfer'}:</span>
                       <span>{currencyCode} {displayMoney(effectiveCashAmount, currencyCode)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-medium border-t dark:border-gray-600 pt-1 mt-1 dark:text-white">
+                  <div className="flex justify-between font-medium border-t pt-1 mt-1">
                     <span>Total Payment:</span>
                     <span>{currencyCode} {displayMoney(totalPayment, currencyCode)}</span>
                   </div>
@@ -798,8 +798,8 @@ export default function SalesPage() {
 
                 {/* Overpayment handling (cash only) */}
                 {overpayment > 0 && paymentData.method === 'cash' && (
-                  <div className="bg-blue-50 border border-blue-200 rounded p-3">
-                    <div className="text-sm text-blue-800 mb-2">
+                  <div className="bg-pp-info-soft border border-pp-primary rounded p-3">
+                    <div className="text-sm text-pp-info mb-2">
                       Overpayment: <strong>{currencyCode} {displayMoney(overpayment, currencyCode)}</strong>
                     </div>
                     <div className="flex gap-2">
@@ -808,8 +808,8 @@ export default function SalesPage() {
                         onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'return' }))}
                         className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
                           paymentData.overpaymentAction === 'return'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-white border border-blue-300 text-blue-700 hover:bg-blue-50'
+                            ? 'bg-pp-primary text-pp-primary-fg'
+                            : 'bg-pp-surface border border-pp-primary text-pp-primary hover:bg-pp-info-soft'
                         }`}
                       >
                         Return as Change
@@ -820,8 +820,8 @@ export default function SalesPage() {
                           onClick={() => setPaymentData(prev => ({ ...prev, overpaymentAction: 'credit' }))}
                           className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-colors ${
                             paymentData.overpaymentAction === 'credit'
-                              ? 'bg-green-600 text-white'
-                              : 'bg-white border border-green-300 text-green-700 hover:bg-green-50'
+                              ? 'bg-pp-success text-pp-primary-fg'
+                              : 'bg-pp-surface border border-pp-success text-pp-success hover:bg-pp-success-soft'
                           }`}
                         >
                           Add to Credit
@@ -833,26 +833,26 @@ export default function SalesPage() {
 
                 {/* Remaining balance warning */}
                 {remainingAfterPayment > 0 && totalPayment > 0 && (
-                  <div className="bg-yellow-50 border border-yellow-200 rounded p-3 text-sm">
-                    <span className="text-yellow-800">
+                  <div className="bg-pp-warning-soft border border-pp-warning rounded p-3 text-sm">
+                    <span className="text-pp-warning">
                       Remaining balance after payment: <strong>{currencyCode} {displayMoney(remainingAfterPayment, currencyCode)}</strong>
                     </span>
                   </div>
                 )}
               </div>
-              <div className="flex gap-2 p-4 border-t dark:border-gray-700 bg-gray-50 dark:bg-gray-800 sticky bottom-0">
+              <div className="flex gap-2 p-4 border-t bg-pp-surface-2 sticky bottom-0">
                 <button
                   onClick={() => setPaymentModal({ open: false, sale: null, payments: [], totalPaid: '0', balanceDue: '0' })}
                   disabled={processing}
-                  className="flex-1 px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={addPayment}
                   disabled={processing || totalPayment <= 0}
-                  className={`flex-1 px-4 py-3 text-white rounded font-medium disabled:opacity-50 ${
-                    remainingAfterPayment > 0 ? 'bg-orange-600 hover:bg-orange-700' : 'bg-green-600 hover:bg-green-700'
+                  className={`flex-1 px-4 py-3 text-pp-primary-fg rounded font-medium disabled:opacity-50 ${
+                    remainingAfterPayment > 0 ? 'bg-pp-warning hover:bg-pp-warning' : 'bg-pp-success hover:bg-pp-success'
                   }`}
                 >
                   {processing ? 'Processing...' : `Add Payment - ${currencyCode} ${displayMoney(totalPayment, currencyCode)}`}

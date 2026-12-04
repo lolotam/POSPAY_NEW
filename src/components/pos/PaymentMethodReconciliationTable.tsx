@@ -101,56 +101,56 @@ export function PaymentMethodReconciliationTable({
 
   return (
     <div className="space-y-4">
-      <div className="overflow-x-auto rounded border border-gray-200 dark:border-gray-700">
+      <div className="overflow-x-auto rounded border border-pp-border">
         <table className="w-full">
-          <thead className="bg-gray-50 dark:bg-gray-800">
+          <thead className="bg-pp-surface-2">
             <tr>
-              <th className="text-left p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-start p-3 text-sm font-medium text-pp-fg-muted">
                 Payment Method
               </th>
-              <th className="text-right p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
                 Opening Balance
               </th>
-              <th className="text-right p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
                 Net Sales
               </th>
-              <th className="text-right p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
                 Expected
               </th>
-              <th className="text-right p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
                 Actual
               </th>
-              <th className="text-right p-3 text-sm font-medium text-gray-500 dark:text-gray-400">
+              <th className="text-end p-3 text-sm font-medium text-pp-fg-muted">
                 Variance
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {rows.map((row) => (
-              <tr key={row.paymentMethod} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+              <tr key={row.paymentMethod} className="hover:bg-pp-surface-2">
                 <td className="p-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-gray-500 dark:text-gray-400">{row.icon}</span>
-                    <span className="text-sm font-medium dark:text-gray-300">{row.label}</span>
+                    <span className="text-pp-fg-muted">{row.icon}</span>
+                    <span className="text-sm font-medium">{row.label}</span>
                   </div>
                 </td>
-                <td className="p-3 text-right text-sm dark:text-gray-300">
+                <td className="p-3 text-end text-sm">
                   {displayMoney(row.openingBalance, currency)}
                 </td>
-                <td className="p-3 text-right text-sm dark:text-gray-300">
+                <td className="p-3 text-end text-sm">
                   {displayMoney(row.netSales, currency)}
                 </td>
-                <td className="p-3 text-right text-sm font-medium dark:text-white">
+                <td className="p-3 text-end text-sm font-medium">
                   {displayMoney(row.expectedAmount, currency)}
                 </td>
-                <td className="p-3 text-right">
+                <td className="p-3 text-end">
                   {readOnly ? (
-                    <div className="text-sm font-medium dark:text-white">
+                    <div className="text-sm font-medium">
                       {displayMoney(row.actualAmount, currency)}
                     </div>
                   ) : (
                     <div className="relative">
-                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400 text-sm">
+                      <span className="absolute start-2 top-1/2 -translate-y-1/2 text-pp-fg-muted text-sm">
                         $
                       </span>
                       <input
@@ -162,7 +162,7 @@ export function PaymentMethodReconciliationTable({
                             parseFloat(e.target.value) || 0
                           )
                         }
-                        className="w-32 pl-6 pr-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                        className="w-32 ps-6 pe-2 py-1.5 border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                         placeholder={moneyText(0, currency)}
                         min="0"
                         step={moneyInputStep(currency)}
@@ -170,14 +170,14 @@ export function PaymentMethodReconciliationTable({
                     </div>
                   )}
                 </td>
-                <td className="p-3 text-right">
+                <td className="p-3 text-end">
                   <div
                     className={`text-sm font-medium ${
                       Math.abs(row.variance) < 0.01
-                        ? 'text-green-600 dark:text-green-400'
+                        ? 'text-pp-success'
                         : row.variance > 0
-                        ? 'text-blue-600 dark:text-blue-400'
-                        : 'text-red-600 dark:text-red-400'
+                        ? 'text-pp-primary'
+                        : 'text-pp-danger'
                     }`}
                   >
                     {row.variance > 0 ? '+' : ''}
@@ -187,29 +187,29 @@ export function PaymentMethodReconciliationTable({
               </tr>
             ))}
           </tbody>
-          <tfoot className="bg-gray-50 dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700">
+          <tfoot className="bg-pp-surface-2 border-t border-pp-border">
             <tr>
-              <td className="p-3 text-sm font-medium dark:text-gray-300">Total</td>
-              <td className="p-3 text-right text-sm font-medium dark:text-white">
+              <td className="p-3 text-sm font-medium">Total</td>
+              <td className="p-3 text-end text-sm font-medium">
                 {displayMoney(totals.openingBalance, currency)}
               </td>
-              <td className="p-3 text-right text-sm font-medium dark:text-white">
+              <td className="p-3 text-end text-sm font-medium">
                 {displayMoney(totals.netSales, currency)}
               </td>
-              <td className="p-3 text-right text-sm font-medium dark:text-white">
+              <td className="p-3 text-end text-sm font-medium">
                 {displayMoney(totals.expectedAmount, currency)}
               </td>
-              <td className="p-3 text-right text-sm font-medium dark:text-white">
+              <td className="p-3 text-end text-sm font-medium">
                 {displayMoney(totals.actualAmount, currency)}
               </td>
-              <td className="p-3 text-right">
+              <td className="p-3 text-end">
                 <div
                   className={`text-sm font-medium ${
                     Math.abs(totals.variance) < 0.01
-                      ? 'text-green-600 dark:text-green-400'
+                      ? 'text-pp-success'
                       : totals.variance > 0
-                      ? 'text-blue-600 dark:text-blue-400'
-                      : 'text-red-600 dark:text-red-400'
+                      ? 'text-pp-primary'
+                      : 'text-pp-danger'
                   }`}
                 >
                   {totals.variance > 0 ? '+' : ''}
@@ -223,38 +223,38 @@ export function PaymentMethodReconciliationTable({
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-4">
-          <div className="text-sm text-blue-600 dark:text-blue-400 mb-1">Opening Balance</div>
-          <div className="text-xl font-bold dark:text-white">
+        <div className="bg-pp-info-soft rounded p-4">
+          <div className="text-sm text-pp-primary mb-1">Opening Balance</div>
+          <div className="text-xl font-bold">
             {displayMoney(totals.openingBalance, currency)}
           </div>
         </div>
-        <div className="bg-green-50 dark:bg-green-900/20 rounded p-4">
-          <div className="text-sm text-green-600 dark:text-green-400 mb-1">Net Sales</div>
-          <div className="text-xl font-bold dark:text-white">
+        <div className="bg-pp-success-soft rounded p-4">
+          <div className="text-sm text-pp-success mb-1">Net Sales</div>
+          <div className="text-xl font-bold">
             {displayMoney(totals.netSales, currency)}
           </div>
         </div>
         <div className={`p-4 rounded ${
           Math.abs(totals.variance) < 0.01
-            ? 'bg-green-50 dark:bg-green-900/20'
+            ? 'bg-pp-success-soft'
             : totals.variance > 0
-            ? 'bg-blue-50 dark:bg-blue-900/20'
-            : 'bg-red-50 dark:bg-red-900/20'
+            ? 'bg-pp-info-soft'
+            : 'bg-pp-danger-soft'
         }`}>
-          <div className="text-sm text-gray-600 dark:text-gray-400 mb-1">Total Variance</div>
+          <div className="text-sm text-pp-fg-soft mb-1">Total Variance</div>
           <div className={`text-xl font-bold ${
             Math.abs(totals.variance) < 0.01
-              ? 'text-green-600 dark:text-green-400'
+              ? 'text-pp-success'
               : totals.variance > 0
-              ? 'text-blue-600 dark:text-blue-400'
-              : 'text-red-600 dark:text-red-400'
+              ? 'text-pp-primary'
+              : 'text-pp-danger'
           }`}>
             {totals.variance > 0 ? '+' : ''}
             {displayMoney(totals.variance, currency)}
           </div>
           {Math.abs(totals.variance) > 0.01 && (
-            <div className="text-xs mt-1 text-gray-600 dark:text-gray-400">
+            <div className="text-xs mt-1 text-pp-fg-soft">
               {totals.variance > 0 ? 'Overage' : 'Shortage'} detected
             </div>
           )}

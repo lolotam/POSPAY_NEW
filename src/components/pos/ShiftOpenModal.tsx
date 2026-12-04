@@ -190,28 +190,28 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
     >
       {loadingProfiles ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : profiles.length === 0 ? (
         <div className="text-center py-8">
-          <p className="text-gray-500 dark:text-gray-400 mb-2">
+          <p className="text-pp-fg-muted mb-2">
             {isAdmin ? 'No POS profiles available' : 'You are not assigned to any POS profile'}
           </p>
           {isAdmin ? (
             <div>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mb-4">
+              <p className="text-sm text-pp-fg-muted mb-4">
                 You need to create a POS profile and assign yourself before opening a shift
               </p>
               <Link
                 href={`${basePath}/settings/pos-profiles`}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors text-sm font-medium"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors text-sm font-medium"
               >
                 <Settings size={16} />
                 Set Up POS Profile
               </Link>
             </div>
           ) : (
-            <p className="text-sm text-gray-400 dark:text-gray-500">
+            <p className="text-sm text-pp-fg-muted">
               Ask an administrator to assign you to a POS profile
             </p>
           )}
@@ -219,17 +219,17 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">POS Profile *</label>
+            <label className="block text-sm font-medium mb-1">POS Profile *</label>
             <select
               value={selectedProfileId}
               onChange={(e) => setSelectedProfileId(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
               <option value="">Select profile...</option>
@@ -244,31 +244,31 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
           {selectedProfile && (
             <>
               <div>
-                <label className="block text-sm font-medium mb-2 dark:text-gray-300">Opening Balances</label>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
+                <label className="block text-sm font-medium mb-2">Opening Balances</label>
+                <p className="text-sm text-pp-fg-muted mb-3">
                   Enter the cash and other payment method amounts in the drawer
                 </p>
                 <div className="space-y-2">
                   {openingBalances.map((balance, index) => (
                     <div
                       key={balance.paymentMethod}
-                      className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded"
+                      className="flex items-center gap-3 p-3 bg-pp-surface-2 rounded"
                     >
                       <div className="flex items-center gap-2 w-40">
-                        <span className="text-gray-500 dark:text-gray-400">
+                        <span className="text-pp-fg-muted">
                           {PAYMENT_METHOD_ICONS[balance.paymentMethod] || <DollarSign size={18} />}
                         </span>
-                        <span className="text-sm font-medium dark:text-gray-300">
+                        <span className="text-sm font-medium">
                           {PAYMENT_METHOD_LABELS[balance.paymentMethod] || balance.paymentMethod}
                         </span>
                       </div>
                       <div className="flex-1 relative">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
+                        <span className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted">$</span>
                         <input
                           type="number"
                           value={balance.amount || ''}
                           onChange={(e) => updateBalance(index, parseFloat(e.target.value) || 0)}
-                          className="w-full pl-7 pr-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                          className="w-full ps-7 pe-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                           placeholder={moneyText(0, currency)}
                           min="0"
                           step={moneyInputStep(currency)}
@@ -280,11 +280,11 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-300">Notes (optional)</label>
+                <label className="block text-sm font-medium mb-1">Notes (optional)</label>
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   rows={2}
                   placeholder="Any notes for this shift..."
                 />
@@ -292,18 +292,18 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
             </>
           )}
 
-          <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+          <div className="flex justify-end gap-2 pt-4 border-t">
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading || !selectedProfileId}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
               Open Shift

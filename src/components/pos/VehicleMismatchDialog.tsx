@@ -1,6 +1,9 @@
 'use client'
 
+import { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import type { Vehicle } from './types'
 
 interface VehicleMismatchDialogProps {
@@ -20,41 +23,63 @@ export function VehicleMismatchDialog({
   onUseVehicleOwner,
   onCancel,
 }: VehicleMismatchDialogProps) {
-  if (!isOpen || !mismatchInfo || !pendingVehicle) return null
+  // Keep the last values while the parent clears them, so the Modal can play
+  // its exit animation instead of unmounting abruptly.
+  const [lastMismatchInfo, setLastMismatchInfo] = useState(mismatchInfo)
+  if (mismatchInfo && mismatchInfo !== lastMismatchInfo) {
+    setLastMismatchInfo(mismatchInfo)
+  }
+  const shownMismatchInfo = mismatchInfo ?? lastMismatchInfo
+  const [lastPendingVehicle, setLastPendingVehicle] = useState(pendingVehicle)
+  if (pendingVehicle && pendingVehicle !== lastPendingVehicle) {
+    setLastPendingVehicle(pendingVehicle)
+  }
+  const shownPendingVehicle = pendingVehicle ?? lastPendingVehicle
+
+  if (!shownMismatchInfo || !shownPendingVehicle) return null
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-12 h-12 bg-amber-100 rounded-md flex items-center justify-center">
-            <AlertCircle className="text-amber-600" size={24} />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900">Vehicle Ownership</h3>
-        </div>
-        <p className="text-gray-600 mb-6">
-          This vehicle belongs to <strong>{mismatchInfo.vehicleOwnerName}</strong>, not the selected customer.
-        </p>
-        <div className="space-y-2">
-          <button
-            onClick={onKeepCustomer}
-            className="w-full py-3 bg-amber-500 text-white rounded-md font-medium hover:bg-amber-600"
-          >
-            Keep Selected Customer
-          </button>
-          <button
-            onClick={onUseVehicleOwner}
-            className="w-full py-3 bg-blue-600 text-white rounded-md font-medium hover:bg-blue-700"
-          >
-            Use Vehicle Owner
-          </button>
-          <button
-            onClick={onCancel}
-            className="w-full py-3 border-2 border-gray-200 rounded-md font-medium hover:bg-gray-50"
-          >
-            Cancel
-          </button>
-        </div>
+    <Modal
+      isOpen={isOpen && !!mismatchInfo && !!pendingVehicle}
+      onClose={onCancel}
+      title={
+        <span className="flex items-center gap-3">
+          <span className="w-12 h-12 bg-pp-warning-soft rounded-md flex items-center justify-center">
+            <AlertCircle className="text-pp-warning" size={24} aria-hidden="true" />
+          </span>
+          <span className="text-lg font-bold text-pp-fg">Vehicle Ownership</span>
+        </span>
+      }
+      size="sm"
+    >
+      <p className="text-pp-fg-soft mb-6">
+        This vehicle belongs to <strong>{shownMismatchInfo.vehicleOwnerName}</strong>, not the selected customer.
+      </p>
+      <div className="space-y-2">
+        <button
+          type="button"
+          onClick={onKeepCustomer}
+          className="min-h-[44px] w-full py-3 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning"
+        >
+          Keep Selected Customer
+        </button>
+        <Button
+          type="button"
+          variant="default"
+          onClick={onUseVehicleOwner}
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+        >
+          Use Vehicle Owner
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+        >
+          Cancel
+        </Button>
       </div>
-    </div>
+    </Modal>
   )
 }

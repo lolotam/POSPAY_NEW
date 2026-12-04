@@ -109,10 +109,10 @@ interface WarehouseData {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  pending: { label: 'Pending', color: 'text-orange-600', bgColor: 'bg-orange-50 border-orange-200', dotColor: 'bg-orange-500' },
-  partial: { label: 'Partial', color: 'text-yellow-600', bgColor: 'bg-yellow-50 border-yellow-200', dotColor: 'bg-yellow-500' },
-  completed: { label: 'Paid', color: 'text-green-600', bgColor: 'bg-green-50 border-green-200', dotColor: 'bg-green-500' },
-  void: { label: 'Void', color: 'text-gray-600', bgColor: 'bg-gray-100 border-gray-300', dotColor: 'bg-gray-500' },
+  pending: { label: 'Pending', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+  partial: { label: 'Partial', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
+  completed: { label: 'Paid', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+  void: { label: 'Void', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
 }
 
 export default function SalesInvoiceDetailPage() {
@@ -508,40 +508,40 @@ export default function SalesInvoiceDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
-        <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+          <div className="flex items-center gap-2 text-pp-fg-muted">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
-            <ChevronRight size={14} />
-            <span className="text-gray-400">Selling</span>
-            <ChevronRight size={14} />
-            <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-blue-600 dark:hover:text-blue-400">
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+            <span className="text-pp-fg-muted">Selling</span>
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+            <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
               Sales Invoice
             </Link>
-            <ChevronRight size={14} />
-            <span className="text-gray-900 dark:text-white font-medium">New</span>
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+            <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
 
         {/* Header */}
-        <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">New Sales Invoice</h1>
+        <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
+          <h1 className="text-xl font-semibold text-pp-fg">New Sales Invoice</h1>
         </div>
 
         {/* Form */}
         <div className="p-6 max-w-4xl">
           {/* Customer & Warehouse */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
-            <div className="px-4 py-3 font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
               Customer and Warehouse
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Customer <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Customer <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchCustomers}
@@ -554,13 +554,13 @@ export default function SalesInvoiceDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Warehouse <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Warehouse <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -568,13 +568,13 @@ export default function SalesInvoiceDetailPage() {
               </div>
               {costCenters.length > 0 && (
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                    Cost Center <span className="text-red-500">*</span>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                    Cost Center <span className="text-pp-danger">*</span>
                   </label>
                   <select
                     value={createFormData.costCenterId}
                     onChange={(e) => setCreateFormData({ ...createFormData, costCenterId: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                    className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   >
                     <option value="">Select Cost Center</option>
                     {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
@@ -582,13 +582,13 @@ export default function SalesInvoiceDetailPage() {
                 </div>
               )}
               <div className={costCenters.length > 0 ? '' : 'md:col-span-2'}>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
                   Notes
                 </label>
                 <textarea
                   value={createFormData.notes}
                   onChange={(e) => setCreateFormData({ ...createFormData, notes: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   rows={2}
                   placeholder="Add notes..."
                 />
@@ -597,27 +597,27 @@ export default function SalesInvoiceDetailPage() {
           </div>
 
           {/* Items */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
-            <div className="px-4 py-3 font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700 flex items-center gap-2">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border flex items-center gap-2">
               <Package size={16} /> Items ({editingItems.length})
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-700">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-8">#</th>
-                    <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Item</th>
-                    <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-24">Qty</th>
-                    <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Rate</th>
-                    <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-24">Disc</th>
-                    <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Amount</th>
+                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Disc</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
                     <th className="w-10"></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {editingItems.map((item, index) => (
-                    <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                      <td className="px-4 py-2 text-gray-500">{index + 1}</td>
+                    <tr key={item.id} className="hover:bg-pp-surface-2">
+                      <td className="px-4 py-2 text-pp-fg-muted">{index + 1}</td>
                       <td className="px-4 py-2">
                         <LinkField
                           fetchOptions={searchItems}
@@ -629,43 +629,43 @@ export default function SalesInvoiceDetailPage() {
                           displayValue={formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                         />
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-4 py-2 text-end">
                         <input
                           type="number"
                           value={item.quantity}
                           onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                          className="w-20 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                          className="w-20 px-2 py-1 text-end border border-pp-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring"
                           min="0"
                           step="any"
                         />
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-4 py-2 text-end">
                         <input
                           type="number"
                           value={item.unitPrice}
                           onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
-                          className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                          className="w-24 px-2 py-1 text-end border border-pp-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring"
                           min="0"
                           step={moneyInputStep(currency)}
                         />
                       </td>
-                      <td className="px-4 py-2 text-right">
+                      <td className="px-4 py-2 text-end">
                         <input
                           type="number"
                           value={item.discount}
                           onChange={(e) => handleItemChange(index, 'discount', e.target.value)}
-                          className="w-20 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                          className="w-20 px-2 py-1 text-end border border-pp-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring"
                           min="0"
                           step={moneyInputStep(currency)}
                         />
                       </td>
-                      <td className="px-4 py-2 text-right font-medium">
+                      <td className="px-4 py-2 text-end font-medium">
                         {displayMoney(item.quantity * item.unitPrice - item.discount + item.taxAmount, currency)}
                       </td>
                       <td className="px-4 py-2 text-center">
                         <button
                           onClick={() => handleDeleteRow(index)}
-                          className="text-gray-400 hover:text-red-500 transition-colors"
+                          className="text-pp-fg-muted hover:text-pp-danger transition-colors"
                         >
                           <X size={16} />
                         </button>
@@ -675,10 +675,10 @@ export default function SalesInvoiceDetailPage() {
                 </tbody>
               </table>
 
-              <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-700">
+              <div className="px-4 py-3 border-t border-pp-border">
                 <button
                   onClick={handleAddRow}
-                  className="flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700"
+                  className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
                 >
                   <Plus size={14} />
                   Add Row
@@ -686,30 +686,30 @@ export default function SalesInvoiceDetailPage() {
               </div>
 
               {/* Totals */}
-              <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50">
+              <div className="px-4 py-3 border-t border-pp-border bg-pp-surface-2">
                 <div className="flex justify-end">
                   <div className="w-64 space-y-1">
                     <div className="flex justify-between text-sm">
-                      <span className="text-gray-500">Total Qty</span>
+                      <span className="text-pp-fg-muted">Total Qty</span>
                       <span className="font-medium">{totalQty}</span>
                     </div>
                     <div className="flex justify-between text-sm">
-                      <span className="text-gray-500">Subtotal</span>
+                      <span className="text-pp-fg-muted">Subtotal</span>
                       <span>{displayMoney(subtotal, currency)}</span>
                     </div>
                     {totalDiscount > 0 && (
-                      <div className="flex justify-between text-sm text-red-600">
+                      <div className="flex justify-between text-sm text-pp-danger">
                         <span>Discount</span>
                         <span>-{displayMoney(totalDiscount, currency)}</span>
                       </div>
                     )}
                     {totalTax > 0 && (
                       <div className="flex justify-between text-sm">
-                        <span className="text-gray-500">Tax</span>
+                        <span className="text-pp-fg-muted">Tax</span>
                         <span>{displayMoney(totalTax, currency)}</span>
                       </div>
                     )}
-                    <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
+                    <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
                       <span>Grand Total</span>
                       <span>{displayMoney(grandTotal, currency)}</span>
                     </div>
@@ -738,13 +738,13 @@ export default function SalesInvoiceDetailPage() {
                 setShowCreateConfirm(true)
               }}
               disabled={saving || editingItems.length === 0}
-              className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? 'Creating...' : 'Create Invoice'}
             </button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              className="px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </Link>
@@ -786,7 +786,7 @@ export default function SalesInvoiceDetailPage() {
 
   // ==================== VIEW MODE ====================
   if (!sale) {
-    return <div className="text-center py-8 text-gray-500">Sales invoice not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">Sales invoice not found</div>
   }
 
   const status = statusConfig[sale.status] || statusConfig.pending
@@ -809,40 +809,40 @@ export default function SalesInvoiceDetailPage() {
   const canVoid = !isVoid && !sale.isReturn
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-gray-400">Selling</span>
-          <ChevronRight size={14} />
-          <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+          <span className="text-pp-fg-muted">Selling</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+          <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
             Sales Invoice
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">{sale.invoiceNo}</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+          <span className="text-pp-fg font-medium">{sale.invoiceNo}</span>
         </div>
       </div>
 
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+      <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{sale.invoiceNo}</h1>
+            <h1 className="text-xl font-semibold text-pp-fg">{sale.invoiceNo}</h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
             </span>
             {sale.isReturn && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-700">Return</span>
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">Return</span>
             )}
             {sale.salesOrderId && linkedOrderNo && (
               <Link
                 href={tenantSlug ? `/c/${tenantSlug}/sales-orders/${sale.salesOrderId}` : `/sales-orders/${sale.salesOrderId}`}
-                className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-xs font-medium hover:bg-blue-100"
+                className="px-2 py-0.5 rounded bg-pp-info-soft text-pp-primary text-xs font-medium hover:bg-pp-info-soft"
               >
                 {linkedOrderNo}
               </Link>
@@ -855,14 +855,14 @@ export default function SalesInvoiceDetailPage() {
           {canPay && sale.customerId && (
             <button
               onClick={() => router.push(getPaymentEntryUrl())}
-              className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors flex items-center gap-1.5"
+              className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors flex items-center gap-1.5"
             >
               <Plus size={14} />
               Add Payment
             </button>
           )}
           {canPay && !sale.customerId && (
-            <div className="flex items-center gap-1.5 px-4 py-1.5 bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400 text-sm rounded cursor-not-allowed" title="Assign a customer to record payment">
+            <div className="flex items-center gap-1.5 px-4 py-1.5 bg-pp-surface-2 text-pp-fg-muted text-sm rounded cursor-not-allowed" title="Assign a customer to record payment">
               <Info size={14} />
               Assign customer to add payment
             </div>
@@ -870,27 +870,27 @@ export default function SalesInvoiceDetailPage() {
           {canVoid && (
             <button
               onClick={() => setShowVoidModal(true)}
-              className="px-4 py-1.5 border border-red-300 text-red-600 text-sm font-medium rounded hover:bg-red-50 transition-colors flex items-center gap-1.5"
+              className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft transition-colors flex items-center gap-1.5"
             >
               <Ban size={14} />
               Void
             </button>
           )}
           {isVoid && (
-            <span className="text-sm text-gray-500">This invoice is voided and read-only.</span>
+            <span className="text-sm text-pp-fg-muted">This invoice is voided and read-only.</span>
           )}
         </div>
       </div>
 
       {/* Main Content */}
-      <div className="flex gap-6 p-6">
+      <div className="flex flex-col lg:flex-row gap-6 p-4 md:p-6">
         {/* Left Column */}
-        <div className="flex-1 space-y-4">
+        <div className="flex-1 min-w-0 space-y-4">
           {/* Items Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><Package size={16} /> Items ({sale.items.length})</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -898,62 +898,62 @@ export default function SalesInvoiceDetailPage() {
             {sectionsOpen.items && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-700">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-8">#</th>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Item</th>
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-24">Qty</th>
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Rate</th>
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Amount</th>
+                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {sale.items.map((item, index) => (
-                      <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-2 text-gray-500">{index + 1}</td>
+                      <tr key={item.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-2 text-pp-fg-muted">{index + 1}</td>
                         <td className="px-4 py-2">
-                          <span className="font-medium text-gray-900 dark:text-white">
+                          <span className="font-medium text-pp-fg">
                             {item.item ? formatItemLabel(item.item, businessType) : item.itemName}
                           </span>
                         </td>
-                        <td className="px-4 py-2 text-right">{parseFloat(item.quantity)}</td>
-                        <td className="px-4 py-2 text-right">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
-                        <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
+                        <td className="px-4 py-2 text-end">{parseFloat(item.quantity)}</td>
+                        <td className="px-4 py-2 text-end">{displayMoney(parseFloat(item.unitPrice), currency)}</td>
+                        <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(item.total), currency)}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
 
                 {/* Totals */}
-                <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50">
+                <div className="px-4 py-3 border-t border-pp-border bg-pp-surface-2">
                   <div className="flex justify-end">
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
-                        <span className="text-gray-500">Subtotal</span>
+                        <span className="text-pp-fg-muted">Subtotal</span>
                         <span>{displayMoney(parseFloat(sale.subtotal), currency)}</span>
                       </div>
                       {parseFloat(sale.discountAmount) > 0 && (
-                        <div className="flex justify-between text-sm text-red-600">
+                        <div className="flex justify-between text-sm text-pp-danger">
                           <span>Discount</span>
                           <span>-{displayMoney(parseFloat(sale.discountAmount), currency)}</span>
                         </div>
                       )}
                       {parseFloat(sale.taxAmount) > 0 && (
                         <div className="flex justify-between text-sm">
-                          <span className="text-gray-500">Tax</span>
+                          <span className="text-pp-fg-muted">Tax</span>
                           <span>{displayMoney(parseFloat(sale.taxAmount), currency)}</span>
                         </div>
                       )}
-                      <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
+                      <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
                         <span>Total</span>
                         <span>{displayMoney(parseFloat(sale.total), currency)}</span>
                       </div>
-                      <div className="flex justify-between text-sm text-green-600">
+                      <div className="flex justify-between text-sm text-pp-success">
                         <span>Paid</span>
                         <span>{displayMoney(computedTotalPaid, currency)}</span>
                       </div>
                       {balanceDue > 0.01 && (
-                        <div className="flex justify-between text-sm font-medium text-orange-600">
+                        <div className="flex justify-between text-sm font-medium text-pp-warning">
                           <span>Balance Due</span>
                           <span>{displayMoney(balanceDue, currency)}</span>
                         </div>
@@ -967,30 +967,30 @@ export default function SalesInvoiceDetailPage() {
 
           {/* Payments Section */}
           {(sale.payments.length > 0 || paymentEntriesData.length > 0 || jeAllocationsData.length > 0) && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('payments')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><CreditCard size={16} /> Payments ({sale.payments.filter(p => !p.voidedAt).length + paymentEntriesData.length + jeAllocationsData.length})</span>
                 {sectionsOpen.payments ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {sectionsOpen.payments && (
-                <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                <div className="divide-y divide-pp-border">
                   {/* Legacy inline payments */}
                   {sale.payments.map((payment) => (
                     <div key={payment.id} className={`px-4 py-3 flex justify-between items-center ${payment.voidedAt ? 'opacity-50' : ''}`}>
                       <div className="flex items-center gap-2">
                         <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                          payment.method === 'cash' ? 'bg-green-100 text-green-700' :
-                          payment.method === 'credit' ? 'bg-purple-100 text-purple-700' :
-                          'bg-blue-100 text-blue-700'
+                          payment.method === 'cash' ? 'bg-pp-success-soft text-pp-success' :
+                          payment.method === 'credit' ? 'bg-pp-accent-soft text-pp-accent' :
+                          'bg-pp-info-soft text-pp-primary'
                         }`}>
                           {paymentMethodLabels[payment.method] || payment.method}
                         </span>
-                        <span className="text-xs text-gray-500">{formatDate(payment.createdAt)}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatDate(payment.createdAt)}</span>
                         {payment.voidedAt && (
-                          <span className="px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-500">Voided</span>
+                          <span className="px-1.5 py-0.5 rounded text-xs bg-pp-surface-2 text-pp-fg-muted">Voided</span>
                         )}
                       </div>
                       <span className="font-medium">{displayMoney(parseFloat(payment.amount), currency)}</span>
@@ -1000,16 +1000,16 @@ export default function SalesInvoiceDetailPage() {
                   {paymentEntriesData.map((pe) => (
                     <div key={pe.id} className="px-4 py-3 flex justify-between items-center">
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-primary">
                           Payment Entry
                         </span>
                         <Link
                           href={`/c/${tenantSlug}/accounting/payment-entries/${pe.paymentEntryId}`}
-                          className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                          className="text-xs text-pp-primary hover:underline flex items-center gap-1"
                         >
                           {pe.entryNumber} <ExternalLink size={10} />
                         </Link>
-                        <span className="text-xs text-gray-500">{formatDate(pe.postingDate)}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatDate(pe.postingDate)}</span>
                       </div>
                       <span className="font-medium">{displayMoney(parseFloat(pe.allocatedAmount), currency)}</span>
                     </div>
@@ -1018,11 +1018,11 @@ export default function SalesInvoiceDetailPage() {
                   {jeAllocationsData.map((je) => (
                     <div key={je.id} className="px-4 py-3 flex justify-between items-center">
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
+                        <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent">
                           Journal Entry
                         </span>
-                        <span className="text-xs text-purple-600 dark:text-purple-400">{je.entryNumber}</span>
-                        <span className="text-xs text-gray-500">{formatDate(je.postingDate)}</span>
+                        <span className="text-xs text-pp-accent">{je.entryNumber}</span>
+                        <span className="text-xs text-pp-fg-muted">{formatDate(je.postingDate)}</span>
                       </div>
                       <span className="font-medium">{displayMoney(parseFloat(je.allocatedAmount), currency)}</span>
                     </div>
@@ -1034,10 +1034,10 @@ export default function SalesInvoiceDetailPage() {
 
           {/* Refunds Section */}
           {refundsData.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('refunds')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><RotateCcw size={16} /> Refunds ({refundsData.length})</span>
                 {sectionsOpen.refunds ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1046,37 +1046,37 @@ export default function SalesInvoiceDetailPage() {
                 <div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-gray-50 dark:bg-gray-700">
+                      <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Date</th>
-                          <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Amount</th>
-                          <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Method</th>
-                          <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Reason</th>
-                          <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Processed By</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Date</th>
+                          <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Method</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Reason</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Processed By</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                      <tbody className="divide-y divide-pp-border">
                         {refundsData.map((refund) => (
-                          <tr key={refund.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                            <td className="px-4 py-2 text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                          <tr key={refund.id} className="hover:bg-pp-surface-2">
+                            <td className="px-4 py-2 text-pp-fg-soft whitespace-nowrap">
                               {formatDate(refund.createdAt)}
                             </td>
-                            <td className="px-4 py-2 text-right font-medium text-red-600 dark:text-red-400">
+                            <td className="px-4 py-2 text-end font-medium text-pp-danger">
                               -{displayMoney(parseFloat(refund.amount), currency)}
                             </td>
                             <td className="px-4 py-2">
                               <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                                refund.method === 'cash' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                                refund.method === 'credit' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' :
-                                'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
+                                refund.method === 'cash' ? 'bg-pp-success-soft text-pp-success' :
+                                refund.method === 'credit' ? 'bg-pp-accent-soft text-pp-accent' :
+                                'bg-pp-info-soft text-pp-primary'
                               }`}>
                                 {refund.method}
                               </span>
                             </td>
-                            <td className="px-4 py-2 text-gray-600 dark:text-gray-400 text-xs max-w-[200px] truncate">
+                            <td className="px-4 py-2 text-pp-fg-soft text-xs max-w-[200px] truncate">
                               {refund.reason || '-'}
                             </td>
-                            <td className="px-4 py-2 text-gray-600 dark:text-gray-400 text-xs">
+                            <td className="px-4 py-2 text-pp-fg-soft text-xs">
                               {refund.processedByName || '-'}
                             </td>
                           </tr>
@@ -1086,11 +1086,11 @@ export default function SalesInvoiceDetailPage() {
                   </div>
 
                   {/* Total Refunded */}
-                  <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-600 bg-red-50 dark:bg-red-900/10">
+                  <div className="px-4 py-3 border-t border-pp-border bg-pp-danger-soft">
                     <div className="flex justify-end">
                       <div className="flex justify-between w-64 text-sm font-semibold">
-                        <span className="text-red-700 dark:text-red-400">Total Refunded</span>
-                        <span className="text-red-700 dark:text-red-400">
+                        <span className="text-pp-danger">Total Refunded</span>
+                        <span className="text-pp-danger">
                           -{displayMoney(refundsData.reduce((sum, r) => sum + parseFloat(r.amount), 0), currency)}
                         </span>
                       </div>
@@ -1103,63 +1103,63 @@ export default function SalesInvoiceDetailPage() {
 
           {/* Void Info */}
           {isVoid && sale.voidReason && (
-            <div className="bg-red-50 dark:bg-red-900/20 rounded border border-red-200 dark:border-red-700 px-4 py-3">
-              <p className="text-sm font-medium text-red-800 dark:text-red-300">Void Reason</p>
-              <p className="text-sm text-red-700 dark:text-red-400 mt-1">{sale.voidReason}</p>
-              {sale.voidedAt && <p className="text-xs text-red-500 mt-1">Voided on {formatDate(sale.voidedAt)}</p>}
+            <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
+              <p className="text-sm font-medium text-pp-danger">Void Reason</p>
+              <p className="text-sm text-pp-danger mt-1">{sale.voidReason}</p>
+              {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">Voided on {formatDate(sale.voidedAt)}</p>}
             </div>
           )}
 
           {/* Notes */}
           {sale.notes && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 px-4 py-3">
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Notes</p>
-              <p className="text-sm text-gray-900 dark:text-white">{sale.notes}</p>
+            <div className="bg-pp-surface rounded border border-pp-border px-4 py-3">
+              <p className="text-xs font-medium text-pp-fg-muted uppercase mb-1">Notes</p>
+              <p className="text-sm text-pp-fg">{sale.notes}</p>
             </div>
           )}
         </div>
 
         {/* Right Column - Summary */}
-        <div className="w-72 space-y-4 flex-shrink-0">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+        <div className="w-full lg:w-72 space-y-4 flex-shrink-0">
+          <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Customer</span>
-              <span className="text-gray-900 dark:text-white">{sale.customerName || sale.customer?.name || 'Walk-in'}</span>
+              <span className="text-pp-fg-muted">Customer</span>
+              <span className="text-pp-fg">{sale.customerName || sale.customer?.name || 'Walk-in'}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Created by</span>
-              <span className="text-gray-900 dark:text-white">{sale.user?.fullName || 'Unknown'}</span>
+              <span className="text-pp-fg-muted">Created by</span>
+              <span className="text-pp-fg">{sale.user?.fullName || 'Unknown'}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Created on</span>
-              <span className="text-gray-900 dark:text-white">{formatDate(sale.createdAt)}</span>
+              <span className="text-pp-fg-muted">Created on</span>
+              <span className="text-pp-fg">{formatDate(sale.createdAt)}</span>
             </div>
             {sale.costCenterId && costCenters.length > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Cost Center</span>
-                <span className="text-gray-900 dark:text-white">
+                <span className="text-pp-fg-muted">Cost Center</span>
+                <span className="text-pp-fg">
                   {costCenters.find(cc => cc.id === sale.costCenterId)?.name || '-'}
                 </span>
               </div>
             )}
             {sale.salesOrderId && linkedOrderNo && (
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Sales Order</span>
+                <span className="text-pp-fg-muted">Sales Order</span>
                 <Link
                   href={tenantSlug ? `/c/${tenantSlug}/sales-orders/${sale.salesOrderId}` : `/sales-orders/${sale.salesOrderId}`}
-                  className="text-blue-600 hover:underline"
+                  className="text-pp-primary hover:underline"
                 >
                   {linkedOrderNo}
                 </Link>
               </div>
             )}
-            <hr className="border-gray-200 dark:border-gray-700" />
+            <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
-              <span className="text-gray-900 dark:text-white">Total</span>
-              <span className="text-gray-900 dark:text-white">{displayMoney(parseFloat(sale.total), currency)}</span>
+              <span className="text-pp-fg">Total</span>
+              <span className="text-pp-fg">{displayMoney(parseFloat(sale.total), currency)}</span>
             </div>
             {balanceDue > 0.01 && (
-              <div className="flex justify-between text-sm font-semibold text-orange-600">
+              <div className="flex justify-between text-sm font-semibold text-pp-warning">
                 <span>Balance Due</span>
                 <span>{displayMoney(balanceDue, currency)}</span>
               </div>

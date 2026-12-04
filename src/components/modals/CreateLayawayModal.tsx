@@ -338,16 +338,10 @@ export function CreateLayawayModal({
           return (
             <div key={s.key} className="flex items-center">
               {index > 0 && (
-                <div className={`w-8 h-0.5 ${isPast ? 'bg-blue-500' : 'bg-gray-300'}`} />
+                <div className={`w-8 h-0.5 ${isPast ? 'bg-pp-info' : 'bg-pp-surface-3'}`} />
               )}
               <div
-                className={`flex items-center gap-1 px-3 py-1 rounded-full text-sm ${
-                  isActive
-                    ? 'bg-blue-100 text-blue-700 font-medium'
-                    : isPast
-                      ? 'bg-green-100 text-green-700'
-                      : 'bg-gray-100 text-gray-500'
-                }`}
+                className={`flex items-center gap-1 px-3 py-1 rounded-full text-sm ${ isActive ? 'bg-pp-info-soft text-pp-info font-medium' : isPast ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-surface-2 text-pp-fg-muted' }`}
               >
                 <Icon size={16} />
                 {s.label}
@@ -373,22 +367,22 @@ export function CreateLayawayModal({
         {step === 'customer' && (
           <div className="space-y-4">
             {selectedCustomer ? (
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-4">
+              <div className="bg-pp-info-soft border border-pp-info rounded-pp-sm p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-blue-100 dark:bg-blue-800 rounded-full flex items-center justify-center">
-                      <User size={20} className="text-blue-600 dark:text-blue-300" />
+                    <div className="w-10 h-10 bg-pp-info-soft rounded-full flex items-center justify-center">
+                      <User size={20} className="text-pp-primary" />
                     </div>
                     <div>
-                      <p className="font-medium dark:text-white">{selectedCustomer.name}</p>
+                      <p className="font-medium text-pp-fg">{selectedCustomer.name}</p>
                       {selectedCustomer.phone && (
-                        <p className="text-sm text-gray-500 dark:text-gray-400">{selectedCustomer.phone}</p>
+                        <p className="text-sm text-pp-fg-muted">{selectedCustomer.phone}</p>
                       )}
                     </div>
                   </div>
                   <button
                     onClick={() => setSelectedCustomer(null)}
-                    className="text-sm text-blue-600 hover:underline"
+                    className="text-sm text-pp-primary hover:underline"
                   >
                     Change
                   </button>
@@ -397,31 +391,31 @@ export function CreateLayawayModal({
             ) : (
               <>
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+                  <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={20} />
                   <input
                     type="text"
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="w-full ps-10 pe-4 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
                     placeholder="Search customers by name or phone..."
                   />
                 </div>
 
                 {loadingCustomers && (
-                  <div className="text-center py-4 text-gray-500">Searching...</div>
+                  <div className="text-center py-4 text-pp-fg-muted">Searching...</div>
                 )}
 
                 {customers.length > 0 && (
-                  <div className="border dark:border-gray-600 rounded divide-y dark:divide-gray-600 max-h-60 overflow-y-auto">
+                  <div className="border border-pp-border rounded-pp-sm divide-y divide-pp-border max-h-60 overflow-y-auto">
                     {customers.map((customer) => (
                       <button
                         key={customer.id}
                         onClick={() => selectCustomer(customer)}
-                        className="w-full px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-700"
+                        className="w-full px-4 py-3 text-start hover:bg-pp-surface-2"
                       >
-                        <p className="font-medium dark:text-white">{customer.name}</p>
+                        <p className="font-medium text-pp-fg">{customer.name}</p>
                         {customer.phone && (
-                          <p className="text-sm text-gray-500 dark:text-gray-400">{customer.phone}</p>
+                          <p className="text-sm text-pp-fg-muted">{customer.phone}</p>
                         )}
                       </button>
                     ))}
@@ -429,7 +423,7 @@ export function CreateLayawayModal({
                 )}
 
                 {customerSearch.length >= 2 && !loadingCustomers && customers.length === 0 && (
-                  <div className="text-center py-4 text-gray-500">
+                  <div className="text-center py-4 text-pp-fg-muted">
                     No customers found. Try a different search.
                   </div>
                 )}
@@ -440,7 +434,7 @@ export function CreateLayawayModal({
               <button
                 onClick={() => setStep('items')}
                 disabled={!selectedCustomer}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Next: Add Items
               </button>
@@ -453,36 +447,36 @@ export function CreateLayawayModal({
           <div className="space-y-4">
             {/* Item Search */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+              <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={20} />
               <input
                 type="text"
                 value={itemSearch}
                 onChange={(e) => setItemSearch(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="w-full ps-10 pe-4 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
                 placeholder="Search items by name, SKU, or barcode..."
               />
             </div>
 
             {loadingItems && (
-              <div className="text-center py-2 text-gray-500 text-sm">Searching...</div>
+              <div className="text-center py-2 text-pp-fg-muted text-sm">Searching...</div>
             )}
 
             {items.length > 0 && (
-              <div className="border dark:border-gray-600 rounded divide-y dark:divide-gray-600 max-h-40 overflow-y-auto">
+              <div className="border border-pp-border rounded-pp-sm divide-y divide-pp-border max-h-40 overflow-y-auto">
                 {items.map((item) => (
                   <button
                     key={item.id}
                     onClick={() => addToCart(item)}
-                    className="w-full px-4 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-700 flex justify-between items-center"
+                    className="w-full px-4 py-2 text-start hover:bg-pp-surface-2 flex justify-between items-center"
                   >
                     <div>
-                      <p className="font-medium dark:text-white">{formatItemLabel(item, businessType)}</p>
+                      <p className="font-medium text-pp-fg">{formatItemLabel(item, businessType)}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="font-medium dark:text-white">
+                    <div className="text-end">
+                      <p className="font-medium text-pp-fg">
                         {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                       </p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-pp-fg-muted">
                         Stock: {parseFloat(item.availableStock || item.currentStock).toFixed(0)}
                       </p>
                     </div>
@@ -492,20 +486,20 @@ export function CreateLayawayModal({
             )}
 
             {/* Cart */}
-            <div className="border dark:border-gray-600 rounded">
-              <div className="px-4 py-2 bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
-                <h3 className="font-medium dark:text-white">Cart ({cart.length} items)</h3>
+            <div className="border border-pp-border rounded-pp-sm">
+              <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border">
+                <h3 className="font-medium text-pp-fg">Cart ({cart.length} items)</h3>
               </div>
               {cart.length === 0 ? (
-                <div className="p-4 text-center text-gray-500">
+                <div className="p-4 text-center text-pp-fg-muted">
                   Search and add items to the layaway
                 </div>
               ) : (
-                <div className="divide-y dark:divide-gray-600 max-h-48 overflow-y-auto">
+                <div className="divide-y divide-pp-border max-h-48 overflow-y-auto">
                   {cart.map((item, index) => (
                     <div key={index} className="px-4 py-2 flex items-center gap-4">
                       <div className="flex-1 min-w-0">
-                        <p className="font-medium dark:text-white truncate">{formatItemLabel(item, businessType)}</p>
+                        <p className="font-medium text-pp-fg truncate">{formatItemLabel(item, businessType)}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <input
@@ -513,23 +507,23 @@ export function CreateLayawayModal({
                           min="1"
                           value={item.quantity}
                           onChange={(e) => updateCartQuantity(index, parseInt(e.target.value) || 1)}
-                          className="w-16 px-2 py-1 text-center border dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                          className="w-16 px-2 py-1 text-center border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
                         />
-                        <span className="text-gray-500">x</span>
+                        <span className="text-pp-fg-muted">x</span>
                         <input
                           type="number"
                           step={moneyInputStep(currencyCode)}
                           value={item.unitPrice}
                           onChange={(e) => updateCartPrice(index, parseFloat(e.target.value) || 0)}
-                          className="w-24 px-2 py-1 text-right border dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                          className="w-24 px-2 py-1 text-end border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
                         />
                       </div>
-                      <div className="w-24 text-right font-medium dark:text-white">
+                      <div className="w-24 text-end font-medium text-pp-fg">
                         {currencyCode} {displayMoney((item.quantity * item.unitPrice), currencyCode)}
                       </div>
                       <button
                         onClick={() => removeFromCart(index)}
-                        className="p-1 text-red-500 hover:bg-red-50 rounded"
+                        className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded-pp-sm"
                         aria-label="Remove item"
                       >
                         <Trash2 size={18} />
@@ -539,10 +533,10 @@ export function CreateLayawayModal({
                 </div>
               )}
               {cart.length > 0 && (
-                <div className="px-4 py-3 bg-gray-50 dark:bg-gray-700 border-t dark:border-gray-600">
+                <div className="px-4 py-3 bg-pp-surface-2 border-t border-pp-border">
                   <div className="flex justify-between font-medium text-lg">
-                    <span className="dark:text-white">Total:</span>
-                    <span className="dark:text-white">{currencyCode} {displayMoney(total, currencyCode)}</span>
+                    <span className="text-pp-fg">Total:</span>
+                    <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
                   </div>
                 </div>
               )}
@@ -551,14 +545,14 @@ export function CreateLayawayModal({
             <div className="flex justify-between pt-4">
               <button
                 onClick={() => setStep('customer')}
-                className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-white"
+                className="px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg"
               >
                 Back
               </button>
               <button
                 onClick={() => setStep('payment')}
                 disabled={cart.length === 0}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Next: Payment Details
               </button>
@@ -570,18 +564,18 @@ export function CreateLayawayModal({
         {step === 'payment' && (
           <div className="space-y-4">
             {/* Summary */}
-            <div className="bg-gray-50 dark:bg-gray-700 rounded p-4">
+            <div className="bg-pp-surface-2 rounded-pp-sm p-4">
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-gray-500 dark:text-gray-400">Customer:</span>
-                <span className="font-medium dark:text-white">{selectedCustomer?.name}</span>
+                <span className="text-pp-fg-muted">Customer:</span>
+                <span className="font-medium text-pp-fg">{selectedCustomer?.name}</span>
               </div>
               <div className="flex justify-between text-sm mb-2">
-                <span className="text-gray-500 dark:text-gray-400">Items:</span>
-                <span className="font-medium dark:text-white">{cart.length}</span>
+                <span className="text-pp-fg-muted">Items:</span>
+                <span className="font-medium text-pp-fg">{cart.length}</span>
               </div>
-              <div className="flex justify-between text-lg font-bold border-t dark:border-gray-600 pt-2 mt-2">
-                <span className="dark:text-white">Total:</span>
-                <span className="dark:text-white">{currencyCode} {displayMoney(total, currencyCode)}</span>
+              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-2 mt-2">
+                <span className="text-pp-fg">Total:</span>
+                <span className="text-pp-fg">{currencyCode} {displayMoney(total, currencyCode)}</span>
               </div>
             </div>
 
@@ -599,21 +593,21 @@ export function CreateLayawayModal({
                 <button
                   type="button"
                   onClick={() => setDepositAmount(moneyText(minDeposit, currencyCode))}
-                  className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
+                  className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3"
                 >
                   10%
                 </button>
                 <button
                   type="button"
                   onClick={() => setDepositAmount(moneyText((total * 0.25), currencyCode))}
-                  className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
+                  className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3"
                 >
                   25%
                 </button>
                 <button
                   type="button"
                   onClick={() => setDepositAmount(moneyText((total * 0.5), currencyCode))}
-                  className="px-3 py-1 text-sm bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200"
+                  className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3"
                 >
                   50%
                 </button>
@@ -644,14 +638,14 @@ export function CreateLayawayModal({
 
             {/* Balance Preview */}
             {depositAmount && parseFloat(depositAmount) >= minDeposit && (
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-3">
+              <div className="bg-pp-info-soft border border-pp-info rounded-pp-sm p-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-600 dark:text-gray-300">Deposit:</span>
-                  <span className="font-medium text-green-600">{currencyCode} {displayMoney(parseFloat(depositAmount), currencyCode)}</span>
+                  <span className="text-pp-fg-soft">Deposit:</span>
+                  <span className="font-medium text-pp-success">{currencyCode} {displayMoney(parseFloat(depositAmount), currencyCode)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-600 dark:text-gray-300">Remaining Balance:</span>
-                  <span className="font-medium text-orange-600">
+                  <span className="text-pp-fg-soft">Remaining Balance:</span>
+                  <span className="font-medium text-pp-warning">
                     {currencyCode} {displayMoney((total - parseFloat(depositAmount)), currencyCode)}
                   </span>
                 </div>
@@ -661,14 +655,14 @@ export function CreateLayawayModal({
             <div className="flex justify-between pt-4">
               <button
                 onClick={() => setStep('items')}
-                className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-100 dark:hover:bg-gray-700 dark:text-white"
+                className="px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg"
               >
                 Back
               </button>
               <button
                 onClick={handleSubmit}
                 disabled={saving || !depositAmount || parseFloat(depositAmount) < minDeposit}
-                className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-4 py-2 bg-pp-success text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? 'Creating...' : 'Create Layaway'}
               </button>

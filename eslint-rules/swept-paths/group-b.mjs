@@ -10,6 +10,22 @@ const sweptPaths = [
   'src/components/ui/document-viewer-context.tsx',
   'src/components/ui/modal.tsx',
   'src/components/pospay/PageTabs.tsx',
+  // P2.6 selling (POS, sales, customers, layaways)
+  'src/app/c/\\[slug\\]/pos/**',
+  'src/app/c/\\[slug\\]/sales/**',
+  'src/app/c/\\[slug\\]/sales-orders/**',
+  'src/app/c/\\[slug\\]/selling/**',
+  'src/app/c/\\[slug\\]/customers/**',
+  'src/app/c/\\[slug\\]/layaways/**',
+  'src/app/\\(dashboard\\)/sales/\\[id\\]/**',
+  'src/app/\\(dashboard\\)/sales-orders/**',
+  'src/components/pos/**',
+  'src/components/modals/CreateLayawayModal.tsx',
+  'src/components/modals/CreateSalesInvoiceModal.tsx',
+  'src/components/modals/CustomerFormModal.tsx',
+  'src/components/modals/POSProfileFormModal.tsx',
+  'src/components/modals/CancellationReasonModal.tsx',
+  'src/components/modals/ContactModal.tsx',
 ]
 
 export default sweptPaths

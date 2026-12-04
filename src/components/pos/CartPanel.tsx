@@ -118,22 +118,22 @@ export function CartPanel({
   const { currency: currencyCode } = useCurrency()
 
   return (
-    <div className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-white md:border-s shadow-xl overflow-y-auto md:overflow-visible">
+    <div className="w-full min-w-0 md:w-[420px] flex-shrink-0 flex flex-col bg-pp-surface md:border-s shadow-pp-lg overflow-y-auto md:overflow-visible">
       {/* Cart Header */}
-      <div className={`px-5 py-4 border-b ${isReturnMode ? 'bg-red-50' : 'bg-white'}`}>
+      <div className={`px-5 py-4 border-b ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className={`text-xl font-bold ${isReturnMode ? 'text-red-700' : 'text-gray-900'}`}>
+            <h2 className={`text-xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
               {isReturnMode ? 'Return' : terms.currentSale}
             </h2>
             {isReturnMode && returnAgainstSale && (
-              <p className="text-sm text-red-600">Invoice: {returnAgainstSale.invoiceNo}</p>
+              <p className="text-sm text-pp-danger">Invoice: {returnAgainstSale.invoiceNo}</p>
             )}
           </div>
           {isReturnMode && (
             <button
               onClick={onCancelReturnMode}
-              className="px-3 py-1.5 bg-gray-200 text-gray-700 rounded text-sm font-medium hover:bg-gray-300"
+              className="px-3 py-1.5 bg-pp-surface-3 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
             >
               Cancel
             </button>
@@ -143,8 +143,8 @@ export function CartPanel({
         {/* Customer & Vehicle Selection */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-blue-100 rounded flex items-center justify-center">
-              <User size={16} className="text-blue-600" />
+            <div className="w-8 h-8 bg-pp-info-soft rounded flex items-center justify-center">
+              <User size={16} className="text-pp-primary" />
             </div>
             <div className="flex-1">
               <CreatableSelect
@@ -160,8 +160,8 @@ export function CartPanel({
 
           {config.showVehicleSelector && (
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-purple-100 rounded flex items-center justify-center">
-                <Car size={16} className="text-purple-600" />
+              <div className="w-8 h-8 bg-pp-accent-soft rounded flex items-center justify-center">
+                <Car size={16} className="text-pp-accent" />
               </div>
               <div className="flex-1">
                 <CreatableSelect
@@ -201,13 +201,13 @@ export function CartPanel({
 
         {/* Loyalty Points Badge */}
         {selectedCustomer && loyaltyProgram && (selectedCustomer.loyaltyPoints || 0) > 0 && !isReturnMode && (
-          <div className="flex items-center gap-2 mt-2 px-2 py-1.5 bg-purple-50 border border-purple-200 rounded">
-            <Star size={14} className="text-purple-600" />
-            <span className="text-sm font-medium text-purple-700">
+          <div className="flex items-center gap-2 mt-2 px-2 py-1.5 bg-pp-accent-soft border border-pp-accent rounded">
+            <Star size={14} className="text-pp-accent" />
+            <span className="text-sm font-medium text-pp-accent">
               {selectedCustomer.loyaltyPoints} points
             </span>
             {selectedCustomer.loyaltyTier && (
-              <span className="text-xs px-2 py-0.5 bg-purple-100 text-purple-600 rounded-full capitalize">
+              <span className="text-xs px-2 py-0.5 bg-pp-accent-soft text-pp-accent rounded-full capitalize">
                 {selectedCustomer.loyaltyTier}
               </span>
             )}
@@ -219,11 +219,11 @@ export function CartPanel({
       <div className="flex-none overflow-visible md:flex-1 md:overflow-y-auto">
         {cart.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center px-6">
-            <div className="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
-              <ShoppingBag className="w-10 h-10 text-gray-300" />
+            <div className="w-20 h-20 bg-pp-surface-2 rounded-2xl flex items-center justify-center mb-4">
+              <ShoppingBag className="w-10 h-10 text-pp-fg-muted" />
             </div>
-            <p className="text-gray-500 font-medium">Cart is empty</p>
-            <p className="text-gray-400 text-sm mt-1">Add items to get started</p>
+            <p className="text-pp-fg-muted font-medium">Cart is empty</p>
+            <p className="text-pp-fg-muted text-sm mt-1">Add items to get started</p>
           </div>
         ) : (
           <div className="p-4 space-y-3">
@@ -231,36 +231,37 @@ export function CartPanel({
               <div
                 key={item.cartLineId}
                 className={`rounded-md border-2 p-4 ${
-                  isReturnMode ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-100'
+                  isReturnMode ? 'bg-pp-danger-soft border-pp-danger' : 'bg-pp-surface-2 border-pp-border'
                 }`}
               >
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1 min-w-0">
-                    <h4 className="font-semibold text-gray-900 truncate">{item.name}</h4>
+                    <h4 className="font-semibold text-pp-fg truncate">{item.name}</h4>
                     {isReturnMode && (
-                      <span className="inline-block px-2 py-0.5 bg-red-100 text-red-700 text-xs font-medium rounded mt-1">
+                      <span className="inline-block px-2 py-0.5 bg-pp-danger-soft text-pp-danger text-xs font-medium rounded mt-1">
                         Return Item
                       </span>
                     )}
                     {item.weight && item.isWeighable && (
-                      <p className="text-xs text-orange-600 mt-0.5">
+                      <p className="text-xs text-pp-warning mt-0.5">
                         {item.weight.toFixed(3)} kg @ {currencyCode} {displayMoney(item.unitPrice, currencyCode)}/kg
                       </p>
                     )}
                     {item.modifiers && item.modifiers.length > 0 && (
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-pp-fg-muted mt-0.5">
                         {item.modifiers.map(m => m.price > 0 ? `${m.name} (+${displayMoney(m.price, currencyCode)})` : m.name).join(', ')}
                       </p>
                     )}
                     {item.coreCharge && item.coreCharge > 0 && (
-                      <p className="text-xs text-purple-600 mt-0.5">
+                      <p className="text-xs text-pp-accent mt-0.5">
                         Core charge: {currencyCode} {displayMoney((item.coreCharge * Math.abs(item.quantity)), currencyCode)}
                       </p>
                     )}
                   </div>
                   <button
                     onClick={() => onRemoveFromCart(item.cartLineId)}
-                    className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
+                    aria-label="Remove item"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                   >
                     <Trash2 size={18} />
                   </button>
@@ -268,10 +269,11 @@ export function CartPanel({
 
                 <div className="flex items-center justify-between">
                   {/* Quantity Controls */}
-                  <div className="flex items-center gap-1 bg-white rounded border p-1">
+                  <div className="flex items-center gap-1 bg-pp-surface rounded border p-1">
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, -1)}
-                      className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-gray-100 transition-colors"
+                      aria-label="Decrease quantity"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Minus size={16} />
                     </button>
@@ -289,18 +291,19 @@ export function CartPanel({
                     />
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, 1)}
-                      className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-gray-100 transition-colors"
+                      aria-label="Increase quantity"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Plus size={16} />
                     </button>
                   </div>
 
                   {/* Price */}
-                  <div className="text-right">
-                    <div className={`text-lg font-bold ${item.total < 0 ? 'text-red-600' : 'text-gray-900'}`}>
+                  <div className="text-end">
+                    <div className={`text-lg font-bold ${item.total < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                       {currencyCode} {displayMoney(Math.abs(item.total), currencyCode)}
                     </div>
-                    <div className="flex items-center gap-1 text-xs text-gray-500 justify-end">
+                    <div className="flex items-center gap-1 text-xs text-pp-fg-muted justify-end">
                       <span>@</span>
                       <FormInput
                         type="number"
@@ -314,7 +317,7 @@ export function CartPanel({
                           if (newPrice !== item.unitPrice) onUpdatePrice(item.cartLineId, newPrice)
                         }}
                         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                        className="w-20 text-right !px-1 !py-0.5 !h-6 text-xs"
+                        className="w-20 text-end !px-1 !py-0.5 !h-6 text-xs"
                       />
                     </div>
                   </div>
@@ -326,24 +329,24 @@ export function CartPanel({
       </div>
 
       {/* Cart Footer */}
-      <div className={`border-t ${isReturnMode ? 'bg-red-50' : 'bg-white'}`}>
+      <div className={`border-t ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}>
         {/* Held Sales Indicator */}
         {!isReturnMode && heldSales.length > 0 && (
           <button
             onClick={onShowHeldSales}
-            className="w-full px-5 py-3 bg-amber-50 border-b border-amber-200 flex items-center justify-between hover:bg-amber-100 transition-colors"
+            className="w-full px-5 py-3 bg-pp-warning-soft border-b border-pp-warning flex items-center justify-between hover:bg-pp-warning-soft transition-colors"
           >
-            <div className="flex items-center gap-2 text-amber-700">
+            <div className="flex items-center gap-2 text-pp-warning">
               <Clock size={18} />
               <span className="font-medium">{heldSales.length} Held Sale{heldSales.length !== 1 ? 's' : ''}</span>
             </div>
-            <ChevronRight size={18} className="text-amber-600" />
+            <ChevronRight size={18} className="text-pp-warning rtl:-scale-x-100" aria-hidden="true" />
           </button>
         )}
 
         {/* Totals */}
         <div className="px-5 py-4 space-y-2">
-          <div className="flex justify-between text-gray-600">
+          <div className="flex justify-between text-pp-fg-soft">
             <span>Items ({itemCount})</span>
             <span>{currencyCode} {displayMoney(Math.abs(subtotal), currencyCode)}</span>
           </div>
@@ -351,8 +354,8 @@ export function CartPanel({
           {!isReturnMode && (
             <button
               onClick={() => allowDiscount && onShowDiscount()}
-              className={`flex justify-between w-full text-left ${
-                discountAmount > 0 ? 'text-green-600' : 'text-gray-400 hover:text-gray-600'
+              className={`flex justify-between w-full text-start ${
+                discountAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted hover:text-pp-fg-soft'
               } ${!allowDiscount ? 'cursor-default' : 'cursor-pointer'}`}
               disabled={!allowDiscount}
             >
@@ -372,17 +375,17 @@ export function CartPanel({
           )}
           {/* Tax Row */}
           {(tax > 0 || !isTaxExempt) && (
-            <div className="flex justify-between text-gray-600">
+            <div className="flex justify-between text-pp-fg-soft">
               <span>
                 Tax
-                {isTaxExempt && <span className="text-xs text-amber-600 ml-1">Exempt</span>}
+                {isTaxExempt && <span className="text-xs text-pp-warning ms-1">Exempt</span>}
               </span>
               <span>{currencyCode} {displayMoney(tax, currencyCode)}</span>
             </div>
           )}
           {/* Tip Row (Restaurant) */}
           {config.enableTips && !isReturnMode && onTipChange && (
-            <div className="flex justify-between items-center text-gray-600">
+            <div className="flex justify-between items-center text-pp-fg-soft">
               <span className="flex items-center gap-1">
                 <Heart size={14} />
                 Tip
@@ -399,13 +402,13 @@ export function CartPanel({
                   onTipChange(Math.max(0, val))
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-                className="w-24 text-right !px-2 !py-1 !h-7 text-sm"
+                className="w-24 text-end !px-2 !py-1 !h-7 text-sm"
               />
             </div>
           )}
           {/* Loyalty Redemption Row */}
           {loyaltyRedeemValue > 0 && !isReturnMode && (
-            <div className="flex justify-between text-purple-600">
+            <div className="flex justify-between text-pp-accent">
               <span className="flex items-center gap-1">
                 <Star size={14} />
                 Points ({loyaltyRedeemPoints} pts)
@@ -413,7 +416,7 @@ export function CartPanel({
               <span>-{currencyCode} {displayMoney(loyaltyRedeemValue, currencyCode)}</span>
             </div>
           )}
-          <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-red-700' : 'text-gray-900'}`}>
+          <div className={`flex justify-between text-2xl font-bold pt-2 border-t ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             <span>{isReturnMode ? 'Refund' : 'Total'}</span>
             <span>{currencyCode} {displayMoney(Math.abs(isReturnMode ? total : Math.max(0, total - loyaltyRedeemValue + (config.enableTips ? (tipAmount || 0) : 0))), currencyCode)}</span>
           </div>
@@ -425,7 +428,7 @@ export function CartPanel({
             <button
               onClick={onSendToKitchen}
               disabled={cart.length === 0 || !restaurantOrderId}
-              className="w-full py-2.5 bg-orange-50 text-orange-700 rounded-md font-medium hover:bg-orange-100 transition-colors flex items-center justify-center gap-2 border border-orange-200 disabled:opacity-50"
+              className="w-full py-2.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors flex items-center justify-center gap-2 border border-pp-warning disabled:opacity-50"
             >
               Send to Kitchen
             </button>
@@ -437,7 +440,7 @@ export function CartPanel({
           <button
             onClick={onClearCart}
             disabled={cart.length === 0}
-            className="py-3.5 bg-gray-100 text-gray-700 rounded-md font-medium hover:bg-gray-200 transition-colors disabled:opacity-50"
+            className="py-3.5 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
             Clear
           </button>
@@ -445,7 +448,7 @@ export function CartPanel({
             <button
               onClick={onHoldSale}
               disabled={cart.length === 0 || holdingInProgress}
-              className="py-3.5 bg-amber-100 text-amber-700 rounded-md font-medium hover:bg-amber-200 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+              className="py-3.5 bg-pp-warning-soft text-pp-warning rounded-md font-medium hover:bg-pp-warning-soft transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
             >
               <Pause size={18} />
               Hold
@@ -454,10 +457,10 @@ export function CartPanel({
           <button
             onClick={onOpenPayment}
             disabled={cart.length === 0}
-            className={`py-3.5 text-white rounded-md font-bold shadow-lg hover:shadow-xl transition-all disabled:opacity-50 ${
+            className={`py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg hover:shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
-                ? 'bg-gradient-to-r from-red-600 to-red-500 col-span-2'
-                : 'bg-gradient-to-r from-blue-600 to-blue-500'
+                ? 'bg-gradient-to-r from-pp-danger to-pp-danger col-span-2'
+                : 'bg-gradient-to-r from-pp-primary to-pp-primary'
             }`}
           >
             {isReturnMode ? 'Process Refund' : terms.payNow}

@@ -361,18 +361,18 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
     >
       {loadingData ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : (
         <form onSubmit={handleSubmit}>
           {error && (
-            <div className="mb-4 p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="mb-4 p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           {/* Tabs */}
-          <div className="flex border-b dark:border-gray-700 mb-4 -mx-6 px-6">
+          <div className="flex border-b mb-4 -mx-6 px-6">
             {tabs.map(tab => (
               <button
                 key={tab.id}
@@ -380,8 +380,8 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 onClick={() => setActiveTab(tab.id)}
                 className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
                   activeTab === tab.id
-                    ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+                    ? 'border-pp-primary text-pp-primary'
+                    : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
                 }`}
               >
                 {tab.label}
@@ -389,29 +389,29 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
             ))}
           </div>
 
-          <div className="max-h-[60vh] overflow-y-auto -mx-6 px-6">
+          <div className="max-h-[60dvh] overflow-y-auto -mx-6 px-6">
             {/* General Tab */}
             {activeTab === 'general' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium mb-1 dark:text-gray-300">Name *</label>
+                    <label className="block text-sm font-medium mb-1">Name *</label>
                     <input
                       type="text"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                       placeholder="e.g., Main Counter"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium mb-1 dark:text-gray-300">Code</label>
+                    <label className="block text-sm font-medium mb-1">Code</label>
                     <input
                       type="text"
                       value={formData.code}
                       onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring font-mono"
                       placeholder="e.g., POS1"
                       maxLength={20}
                     />
@@ -419,11 +419,11 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Warehouse *</label>
+                  <label className="block text-sm font-medium mb-1">Warehouse *</label>
                   <select
                     value={formData.warehouseId}
                     onChange={(e) => setFormData({ ...formData, warehouseId: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     required
                   >
                     <option value="">Select warehouse...</option>
@@ -436,11 +436,11 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Cost Center *</label>
+                  <label className="block text-sm font-medium mb-1">Cost Center *</label>
                   <select
                     value={formData.costCenterId}
                     onChange={(e) => setFormData({ ...formData, costCenterId: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     required
                   >
                     <option value="">Select cost center...</option>
@@ -453,11 +453,11 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Apply Discount On</label>
+                  <label className="block text-sm font-medium mb-1">Apply Discount On</label>
                   <select
                     value={formData.applyDiscountOn}
                     onChange={(e) => setFormData({ ...formData, applyDiscountOn: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
                     <option value="grand_total">Grand Total</option>
                     <option value="net_total">Net Total</option>
@@ -469,9 +469,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                     type="checkbox"
                     checked={formData.isDefault}
                     onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
-                    className="rounded border-gray-300 dark:border-gray-600"
+                    className="rounded border-pp-border"
                   />
-                  <span className="text-sm dark:text-gray-300">Set as default profile</span>
+                  <span className="text-sm">Set as default profile</span>
                 </label>
               </div>
             )}
@@ -480,12 +480,12 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
             {activeTab === 'permissions' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Max Discount (%)</label>
+                  <label className="block text-sm font-medium mb-1">Max Discount (%)</label>
                   <input
                     type="number"
                     value={formData.maxDiscountPercent}
                     onChange={(e) => setFormData({ ...formData, maxDiscountPercent: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     min="0"
                     max="100"
                   />
@@ -497,9 +497,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.allowRateChange}
                       onChange={(e) => setFormData({ ...formData, allowRateChange: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Allow price changes</span>
+                    <span className="text-sm">Allow price changes</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -507,9 +507,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.allowDiscountChange}
                       onChange={(e) => setFormData({ ...formData, allowDiscountChange: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Allow discounts</span>
+                    <span className="text-sm">Allow discounts</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -517,9 +517,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.allowNegativeStock}
                       onChange={(e) => setFormData({ ...formData, allowNegativeStock: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Allow negative stock (sell without stock)</span>
+                    <span className="text-sm">Allow negative stock (sell without stock)</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -527,9 +527,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.validateStockOnSave}
                       onChange={(e) => setFormData({ ...formData, validateStockOnSave: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Validate stock when completing sale</span>
+                    <span className="text-sm">Validate stock when completing sale</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -537,9 +537,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.allowCreditSale}
                       onChange={(e) => setFormData({ ...formData, allowCreditSale: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Allow credit sales</span>
+                    <span className="text-sm">Allow credit sales</span>
                   </label>
                 </div>
               </div>
@@ -554,9 +554,9 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.hideUnavailableItems}
                       onChange={(e) => setFormData({ ...formData, hideUnavailableItems: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Hide items with zero stock</span>
+                    <span className="text-sm">Hide items with zero stock</span>
                   </label>
 
                   <label className="flex items-center gap-2">
@@ -564,22 +564,22 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.autoAddItemToCart}
                       onChange={(e) => setFormData({ ...formData, autoAddItemToCart: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Auto-add item to cart on scan/search</span>
+                    <span className="text-sm">Auto-add item to cart on scan/search</span>
                   </label>
                 </div>
 
-                <hr className="dark:border-gray-700" />
+                <hr className="" />
 
-                <h3 className="font-medium dark:text-white">Receipt Settings</h3>
+                <h3 className="font-medium">Receipt Settings</h3>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Receipt Format</label>
+                  <label className="block text-sm font-medium mb-1">Receipt Format</label>
                   <select
                     value={formData.receiptPrintFormat}
                     onChange={(e) => setFormData({ ...formData, receiptPrintFormat: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
                     {RECEIPT_FORMATS.map((format) => (
                       <option key={format.value} value={format.value}>
@@ -595,23 +595,23 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.printReceiptOnComplete}
                       onChange={(e) => setFormData({ ...formData, printReceiptOnComplete: e.target.checked, ...(!e.target.checked ? { skipPrintPreview: false } : {}) })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Print receipt automatically on sale completion</span>
+                    <span className="text-sm">Print receipt automatically on sale completion</span>
                   </label>
 
                   {formData.printReceiptOnComplete && (
-                    <div className="ml-6">
+                    <div className="ms-6">
                       <label className="flex items-center gap-2">
                         <input
                           type="checkbox"
                           checked={formData.skipPrintPreview}
                           onChange={(e) => setFormData({ ...formData, skipPrintPreview: e.target.checked })}
-                          className="rounded border-gray-300 dark:border-gray-600"
+                          className="rounded border-pp-border"
                         />
-                        <span className="text-sm dark:text-gray-300">Skip print preview (send directly to printer)</span>
+                        <span className="text-sm">Skip print preview (send directly to printer)</span>
                       </label>
-                      <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 ml-6">
+                      <p className="text-xs text-pp-fg-muted mt-1 ms-6">
                         For fully silent printing without dialog, use Chrome with --kiosk-printing flag.
                       </p>
                     </div>
@@ -622,29 +622,29 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                       type="checkbox"
                       checked={formData.showLogoOnReceipt}
                       onChange={(e) => setFormData({ ...formData, showLogoOnReceipt: e.target.checked })}
-                      className="rounded border-gray-300 dark:border-gray-600"
+                      className="rounded border-pp-border"
                     />
-                    <span className="text-sm dark:text-gray-300">Show logo on receipt</span>
+                    <span className="text-sm">Show logo on receipt</span>
                   </label>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Receipt Header</label>
+                  <label className="block text-sm font-medium mb-1">Receipt Header</label>
                   <textarea
                     value={formData.receiptHeader}
                     onChange={(e) => setFormData({ ...formData, receiptHeader: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     rows={2}
                     placeholder="Custom header text..."
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Receipt Footer</label>
+                  <label className="block text-sm font-medium mb-1">Receipt Footer</label>
                   <textarea
                     value={formData.receiptFooter}
                     onChange={(e) => setFormData({ ...formData, receiptFooter: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     rows={2}
                     placeholder="e.g., Thank you for your purchase!"
                   />
@@ -656,11 +656,11 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
             {activeTab === 'payments' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Default Payment Method</label>
+                  <label className="block text-sm font-medium mb-1">Default Payment Method</label>
                   <select
                     value={formData.defaultPaymentMethod}
                     onChange={(e) => setFormData({ ...formData, defaultPaymentMethod: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
                     {PAYMENT_METHOD_OPTIONS.map((method) => (
                       <option key={method.value} value={method.value}>
@@ -671,12 +671,12 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 <div className="flex items-center justify-between">
-                  <h3 className="font-medium dark:text-white">Enabled Payment Methods</h3>
+                  <h3 className="font-medium">Enabled Payment Methods</h3>
                   <button
                     type="button"
                     onClick={addPaymentMethod}
                     disabled={paymentMethods.length >= PAYMENT_METHOD_OPTIONS.length}
-                    className="flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex items-center gap-1 text-sm text-pp-primary hover:text-pp-primary disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Plus size={16} />
                     Add
@@ -684,7 +684,7 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 {paymentMethods.length === 0 ? (
-                  <div className="text-sm text-gray-500 dark:text-gray-400 text-center py-4 border border-dashed rounded dark:border-gray-700">
+                  <div className="text-sm text-pp-fg-muted text-center py-4 border border-dashed rounded">
                     No payment methods configured
                   </div>
                 ) : (
@@ -692,14 +692,14 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                     {paymentMethods.map((pm, index) => (
                       <div
                         key={index}
-                        className="p-3 bg-gray-50 dark:bg-gray-800 rounded space-y-2"
+                        className="p-3 bg-pp-surface-2 rounded space-y-2"
                       >
                         <div className="flex items-center gap-3">
-                          <GripVertical size={16} className="text-gray-400 cursor-move" />
+                          <GripVertical size={16} className="text-pp-fg-muted cursor-move" />
                           <select
                             value={pm.paymentMethod}
                             onChange={(e) => updatePaymentMethod(index, { paymentMethod: e.target.value })}
-                            className="flex-1 px-2 py-1 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                            className="flex-1 px-2 py-1 border rounded"
                           >
                             {PAYMENT_METHOD_OPTIONS.map((opt) => (
                               <option
@@ -716,15 +716,15 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                               type="checkbox"
                               checked={pm.allowInReturns}
                               onChange={(e) => updatePaymentMethod(index, { allowInReturns: e.target.checked })}
-                              className="rounded border-gray-300 dark:border-gray-600"
+                              className="rounded border-pp-border"
                             />
-                            <span className="dark:text-gray-300">Returns</span>
+                            <span className="">Returns</span>
                           </label>
                           <button
                             type="button"
                             onClick={() => removePaymentMethod(index)}
                             disabled={paymentMethods.length === 1}
-                            className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded disabled:opacity-50"
+                            className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded disabled:opacity-50"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -741,8 +741,8 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="font-medium dark:text-white">Assigned Users *</h3>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                    <h3 className="font-medium">Assigned Users *</h3>
+                    <p className="text-sm text-pp-fg-muted">
                       Only assigned users can open shifts with this profile
                     </p>
                   </div>
@@ -750,7 +750,7 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                     type="button"
                     onClick={addUserAssignment}
                     disabled={userAssignments.length >= users.length}
-                    className="flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex items-center gap-1 text-sm text-pp-primary hover:text-pp-primary disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Plus size={16} />
                     Add User
@@ -758,7 +758,7 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                 </div>
 
                 {userAssignments.length === 0 ? (
-                  <div className="text-sm text-amber-600 dark:text-amber-400 text-center py-4 border border-dashed border-amber-300 dark:border-amber-700 rounded bg-amber-50 dark:bg-amber-900/20">
+                  <div className="text-sm text-pp-warning text-center py-4 border border-dashed border-pp-warning rounded bg-pp-warning-soft">
                     At least one user must be assigned *
                   </div>
                 ) : (
@@ -766,12 +766,12 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                     {userAssignments.map((ua, index) => (
                       <div
                         key={index}
-                        className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded"
+                        className="flex items-center gap-3 p-3 bg-pp-surface-2 rounded"
                       >
                         <select
                           value={ua.userId}
                           onChange={(e) => updateUserAssignment(index, { userId: e.target.value })}
-                          className="flex-1 px-2 py-1 border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+                          className="flex-1 px-2 py-1 border rounded"
                         >
                           {users.map((user) => (
                             <option
@@ -788,14 +788,14 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
                             type="checkbox"
                             checked={ua.isDefault}
                             onChange={(e) => updateUserAssignment(index, { isDefault: e.target.checked })}
-                            className="rounded border-gray-300 dark:border-gray-600"
+                            className="rounded border-pp-border"
                           />
-                          <span className="dark:text-gray-300">Default</span>
+                          <span className="">Default</span>
                         </label>
                         <button
                           type="button"
                           onClick={() => removeUserAssignment(index)}
-                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                          className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -807,18 +807,18 @@ export function POSProfileFormModal({ isOpen, onClose, onSaved, editProfile }: P
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
+          <div className="flex justify-end gap-2 pt-4 mt-4 border-t">
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {saving && <Loader2 size={16} className="animate-spin" />}
               {editProfile ? 'Update' : 'Create'}

@@ -41,14 +41,16 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
   allLabel: string
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [showLeftArrow, setShowLeftArrow] = useState(false)
-  const [showRightArrow, setShowRightArrow] = useState(false)
+  const [showStartArrow, setShowStartArrow] = useState(false)
+  const [showEndArrow, setShowEndArrow] = useState(false)
 
   const checkScroll = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
-    setShowLeftArrow(el.scrollLeft > 0)
-    setShowRightArrow(el.scrollLeft < el.scrollWidth - el.clientWidth - 1)
+    // scrollLeft is negative in RTL, so measure the distance from the start edge.
+    const fromStart = Math.abs(el.scrollLeft)
+    setShowStartArrow(fromStart > 1)
+    setShowEndArrow(fromStart < el.scrollWidth - el.clientWidth - 1)
   }, [])
 
   useEffect(() => {
@@ -61,23 +63,29 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
     }
   }, [checkScroll, categories.length])
 
-  const scroll = (dir: 'left' | 'right') => {
-    scrollRef.current?.scrollBy({ left: dir === 'left' ? -200 : 200, behavior: 'smooth' })
+  const scroll = (towards: 'start' | 'end') => {
+    const el = scrollRef.current
+    if (!el) return
+    const rtl = getComputedStyle(el).direction === 'rtl'
+    const step = towards === 'end' ? 200 : -200
+    el.scrollBy({ left: rtl ? -step : step, behavior: 'smooth' })
   }
 
   const pillClasses = (active: boolean) =>
-    `px-4 py-2 rounded text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
-      active ? 'bg-blue-600 text-white shadow-md' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+    `min-h-[44px] xl:min-h-0 px-4 py-2 rounded text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
+      active ? 'bg-pp-primary text-pp-primary-fg shadow-pp-md' : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3'
     }`
 
   return (
-    <div className="relative bg-white border-b">
-      {showLeftArrow && (
+    <div className="relative bg-pp-surface border-b">
+      {showStartArrow && (
         <button
-          onClick={() => scroll('left')}
-          className="absolute left-0 top-0 z-10 h-full px-1 bg-gradient-to-r from-white via-white/90 to-transparent"
+          type="button"
+          aria-label="Scroll categories back"
+          onClick={() => scroll('start')}
+          className="absolute start-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-start px-1 bg-gradient-to-r rtl:bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
         >
-          <ChevronLeft size={16} className="text-gray-500" />
+          <ChevronLeft size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>
       )}
       <div
@@ -94,12 +102,14 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
           </button>
         ))}
       </div>
-      {showRightArrow && (
+      {showEndArrow && (
         <button
-          onClick={() => scroll('right')}
-          className="absolute right-0 top-0 z-10 h-full px-1 bg-gradient-to-l from-white via-white/90 to-transparent"
+          type="button"
+          aria-label="Scroll categories forward"
+          onClick={() => scroll('end')}
+          className="absolute end-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-end px-1 bg-gradient-to-l rtl:bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
         >
-          <ChevronRight size={16} className="text-gray-500" />
+          <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -147,7 +157,7 @@ export function ProductGrid({
   return (
     <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
       {/* Search Header */}
-      <div className="bg-white border-b px-4 py-3">
+      <div className="bg-pp-surface border-b px-4 py-3">
         <div className="flex flex-wrap items-center gap-3 md:flex-nowrap">
           {/* Shift Status */}
           {activeShift && (
@@ -162,7 +172,7 @@ export function ProductGrid({
 
           {/* Warehouse Badge */}
           {posWarehouseName && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-blue-50 text-blue-700 rounded-md text-sm font-medium flex-shrink-0">
+            <div className="flex items-center gap-2 px-3 py-2 bg-pp-info-soft text-pp-primary rounded-md text-sm font-medium flex-shrink-0">
               <Warehouse size={16} />
               <span>{posWarehouseName}</span>
             </div>
@@ -186,7 +196,7 @@ export function ProductGrid({
           {!isReturnMode && (
             <button
               onClick={() => cartHasItems ? onReturnModeConfirm() : onOpenReturnLookup()}
-              className="flex items-center gap-2 px-4 py-3 bg-red-50 text-red-700 rounded-md font-medium hover:bg-red-100 transition-colors flex-shrink-0"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
             >
               <RotateCcw size={18} />
               Return
@@ -207,8 +217,8 @@ export function ProductGrid({
       <div className="flex-1 overflow-y-auto p-4">
         {searchingItems && (
           <div className="flex items-center justify-center py-4">
-            <Loader2 size={20} className="animate-spin text-blue-500 mr-2" />
-            <span className="text-gray-500">Searching...</span>
+            <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
+            <span className="text-pp-fg-muted">Searching...</span>
           </div>
         )}
 
@@ -223,54 +233,54 @@ export function ProductGrid({
                 key={item.id}
                 onClick={() => onAddToCart(item)}
                 disabled={isOutOfStock && !isReturnMode}
-                className={`bg-white rounded-2xl border-2 p-4 text-left transition-all hover:shadow-lg hover:-translate-y-0.5 ${
+                className={`bg-pp-surface rounded-2xl border-2 p-4 text-start transition-all hover:shadow-pp-lg hover:-translate-y-0.5 ${
                   isOutOfStock && !isReturnMode
-                    ? 'opacity-50 cursor-not-allowed border-gray-200'
-                    : 'border-gray-100 hover:border-blue-400'
+                    ? 'opacity-50 cursor-not-allowed border-pp-border'
+                    : 'border-pp-border hover:border-pp-primary'
                 }`}
               >
                 {/* Product placeholder with letter */}
-                <div className="w-full aspect-square bg-gradient-to-br from-blue-50 to-blue-100 rounded-md flex items-center justify-center mb-3">
-                  <span className="text-2xl font-bold text-blue-300">
+                <div className="w-full aspect-square bg-gradient-to-br from-pp-info-soft to-pp-info-soft rounded-md flex items-center justify-center mb-3">
+                  <span className="text-2xl font-bold text-pp-primary">
                     {item.name.charAt(0).toUpperCase()}
                   </span>
                 </div>
 
                 {item.barcode && (
-                  <p className="text-xs text-gray-400 mb-0.5 truncate">{item.barcode}</p>
+                  <p className="text-xs text-pp-fg-muted mb-0.5 truncate">{item.barcode}</p>
                 )}
 
-                <h3 className="font-semibold text-gray-900 text-sm leading-tight line-clamp-2 mb-1">
+                <h3 className="font-semibold text-pp-fg text-sm leading-tight line-clamp-2 mb-1">
                   {item.name}
                 </h3>
 
                 {(() => {
                   const partNum = getItemPartNumber(item, businessType)
-                  return partNum ? <p className="text-xs text-gray-400 mb-1">{partNum}</p> : null
+                  return partNum ? <p className="text-xs text-pp-fg-muted mb-1">{partNum}</p> : null
                 })()}
 
                 {item.categoryName && (
-                  <p className="text-xs text-gray-400 truncate mb-2">{item.categoryName}</p>
+                  <p className="text-xs text-pp-fg-muted truncate mb-2">{item.categoryName}</p>
                 )}
 
                 {/* Weighable / Core charge indicators */}
                 {(config.enableWeighableItems && item.isWeighable) && (
                   <div className="flex items-center gap-1 mb-1">
-                    <Scale size={12} className="text-orange-500" />
-                    <span className="text-xs text-orange-600 font-medium">Weighable</span>
+                    <Scale size={12} className="text-pp-warning" />
+                    <span className="text-xs text-pp-warning font-medium">Weighable</span>
                   </div>
                 )}
                 {(config.enableCoreChargeDisplay && item.coreCharge && parseFloat(item.coreCharge) > 0) && (
-                  <div className="text-xs text-purple-600 font-medium mb-1">
+                  <div className="text-xs text-pp-accent font-medium mb-1">
                     +Core: {currencyCode} {displayMoney(parseFloat(item.coreCharge), currencyCode)}
                   </div>
                 )}
 
                 <div className="flex items-end justify-between">
-                  <span className="text-lg font-bold text-blue-600">
+                  <span className="text-lg font-bold text-pp-primary">
                     {currencyCode} {displayMoney(parseFloat(item.sellingPrice), currencyCode)}
                     {config.enableWeighableItems && item.isWeighable && (
-                      <span className="text-xs font-normal text-gray-400">/kg</span>
+                      <span className="text-xs font-normal text-pp-fg-muted">/kg</span>
                     )}
                   </span>
                   {item.trackStock && (
@@ -289,14 +299,14 @@ export function ProductGrid({
 
         {filteredItems.length === 0 && !searchingItems && (
           <div className="text-center py-16">
-            <Package className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 font-medium">No {terms.items.toLowerCase()} found</p>
-            <p className="text-gray-400 text-sm mt-1">Try a different search term</p>
+            <Package className="w-16 h-16 text-pp-fg-muted mx-auto mb-4" />
+            <p className="text-pp-fg-muted font-medium">No {terms.items.toLowerCase()} found</p>
+            <p className="text-pp-fg-muted text-sm mt-1">Try a different search term</p>
           </div>
         )}
 
         {hasMoreItems && !search && (
-          <div className="text-center py-4 text-sm text-gray-500">
+          <div className="text-center py-4 text-sm text-pp-fg-muted">
             Showing first {POS_ITEMS_LIMIT} items. Use search to find more.
           </div>
         )}
