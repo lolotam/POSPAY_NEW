@@ -1,4 +1,5 @@
 import * as React from 'react'
+import vm from 'vm'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
@@ -608,6 +609,66 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       expect(onSaveChanges).toHaveBeenCalledWith([], [expect.objectContaining({ id: 'r2' })])
     })
 
-    it.todo('retains dirty state when onSaveChanges rejects (button onClick invokes async handleSaveChanges without a catch handler, causing an unhandled rejection in jsdom/Jest)')
+    it('retains edits, pending deletions and the Save/Discard bar when onSaveChanges rejects', async () => {
+      const user = userEvent.setup({ delay: null })
+      // Jest's sandbox `process` is a deep copy that never receives Node's
+      // unhandledRejection, so the listener has to go on the host process.
+      const hostProcess = vm.runInThisContext('process') as NodeJS.Process
+      const onUnhandled = (_e: unknown, p: Promise<unknown>) => {
+        p.catch(() => {})
+      }
+      hostProcess.on('unhandledRejection', onUnhandled)
+
+      try {
+        const onSaveChanges = jest.fn().mockRejectedValue(new Error('save failed'))
+        const columns: ColumnDef<TestRow>[] = [
+          { key: 'name', label: 'Name', type: 'text' },
+          { key: 'price', label: 'Price', type: 'currency', precision: 2 },
+        ]
+
+        function Wrapper() {
+          const [data, setData] = React.useState<TestRow[]>([
+            { id: 'r1', name: 'Saved1', price: 10 },
+            { id: 'r2', name: 'Saved2', price: 25 },
+          ])
+          return (
+            <EditableGrid
+              columns={columns}
+              data={data}
+              onChange={setData}
+              manualSave
+              onSaveChanges={onSaveChanges}
+            />
+          )
+        }
+
+        render(<Wrapper />)
+
+        // Edit r1 -> dirty
+        await user.click(screen.getByText('Saved1'))
+        const input = screen.getByRole('textbox')
+        await user.clear(input)
+        await user.type(input, 'Saved1-dirty{Enter}')
+        expect(screen.getByText('1 unsaved change')).toBeInTheDocument()
+
+        // Delete the clean r2 -> pending deletion
+        await user.click(screen.getAllByRole('button', { name: 'Delete row' })[1])
+        expect(screen.getByText('1 pending deletion')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+        expect(onSaveChanges).toHaveBeenCalledTimes(1)
+
+        await new Promise((r) => setTimeout(r, 0))
+
+        // Nothing is cleared: the edit, the pending deletion and the bar all survive.
+        expect(screen.getByText('Saved1-dirty')).toBeInTheDocument()
+        expect(screen.getByText(/1 unsaved change/)).toBeInTheDocument()
+        expect(screen.getByText('1 pending deletion')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+      } finally {
+        hostProcess.off('unhandledRejection', onUnhandled)
+      }
+    })
   })
 })

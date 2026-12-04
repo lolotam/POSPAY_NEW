@@ -215,9 +215,9 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
         onKeyDown={handleDialogKeyDown}
         className="fixed inset-0 z-50 m-0 p-0 gap-0 border-0 rounded-none w-[100dvw] h-[100dvh] max-w-none max-h-none flex flex-col bg-pp-surface text-pp-fg overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 p-4 bg-pp-surface-2 text-pp-fg flex-shrink-0">
-          <div className="flex items-center gap-4 min-w-0">
+        {/* Header — below md: title + close share row one, the toolbar wraps onto row two */}
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 bg-pp-surface-2 text-pp-fg flex-shrink-0">
+          <div className="order-1 flex items-center gap-4 min-w-0 flex-1">
             {getHeaderIcon(viewerType)}
             <div className="min-w-0">
               <DialogTitle className="m-0 font-medium truncate text-pp-fg">
@@ -231,7 +231,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+          <div className="order-3 md:order-2 w-full md:w-auto flex items-center gap-2 flex-wrap justify-end">
             {/* Zoom controls (for images only) */}
             {viewerType === 'image' && (
               <>
@@ -285,18 +285,19 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               <Download size={20} aria-hidden="true" />
             </Button>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              aria-label="Close"
-              title="Close (Esc)"
-              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 ms-2 text-pp-fg hover:bg-pp-surface-3"
-            >
-              <X size={24} aria-hidden="true" />
-            </Button>
           </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => onClose()}
+            aria-label="Close"
+            title="Close (Esc)"
+            className="order-2 md:order-3 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 ms-2 text-pp-fg hover:bg-pp-surface-3"
+          >
+            <X size={24} aria-hidden="true" />
+          </Button>
         </div>
 
         {/* Content area */}
@@ -313,7 +314,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                 aria-label="Previous attachment"
                 className="absolute start-4 top-1/2 -translate-y-1/2 p-3 h-auto w-auto rounded-full bg-pp-surface-3 text-pp-fg hover:bg-pp-surface-2 transition z-20"
               >
-                <ChevronLeft size={32} aria-hidden="true" />
+                <ChevronLeft size={32} aria-hidden="true" className="rtl:-scale-x-100" />
               </Button>
               <Button
                 type="button"
@@ -324,7 +325,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                 aria-label="Next attachment"
                 className="absolute end-4 top-1/2 -translate-y-1/2 p-3 h-auto w-auto rounded-full bg-pp-surface-3 text-pp-fg hover:bg-pp-surface-2 transition z-20"
               >
-                <ChevronRight size={32} aria-hidden="true" />
+                <ChevronRight size={32} aria-hidden="true" className="rtl:-scale-x-100" />
               </Button>
             </>
           )}
@@ -446,8 +447,8 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
 
         {/* Footer - thumbnails */}
         {attachments.length > 1 && (
-          <div className="p-4 bg-pp-surface-2 flex-shrink-0">
-            <div className="flex items-center justify-center gap-2 overflow-x-auto">
+          <div className="p-4 bg-pp-surface-2 flex-shrink-0 overflow-x-auto">
+            <div className="flex items-center gap-2 w-max mx-auto">
               {attachments.map((attachment, index) => {
                 const isImg = attachment.fileType.startsWith('image/')
                 return (

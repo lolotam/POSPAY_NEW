@@ -453,18 +453,27 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         />,
       )
 
-      const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
-      expect(checkboxes[0].checked).toBe(false)
-      expect(checkboxes[1].checked).toBe(true)
+      const checkboxes = screen.getAllByRole('checkbox')
+      expect(checkboxes[0]).not.toBeChecked()
+      expect(checkboxes[1]).toBeChecked()
       expect(checkboxes[1]).toBeDisabled()
 
       await user.click(checkboxes[0])
       expect(onDataChange).toHaveBeenCalledTimes(1)
       expect(onDataChange.mock.calls[0][0][0].active).toBe(true)
+      expect(checkboxes[0]).toBeChecked()
 
       await user.click(checkboxes[0])
       expect(onDataChange).toHaveBeenCalledTimes(2)
       expect(onDataChange.mock.calls[1][0][0].active).toBe(false)
+      expect(checkboxes[0]).not.toBeChecked()
+
+      // Space on the focused box activates it the same way a click does
+      checkboxes[0].focus()
+      await user.keyboard(' ')
+      expect(onDataChange).toHaveBeenCalledTimes(3)
+      expect(onDataChange.mock.calls[2][0][0].active).toBe(true)
+      expect(checkboxes[0]).toBeChecked()
     })
 
     it('native select commits option string or "" immediately and blur does not emit again', async () => {

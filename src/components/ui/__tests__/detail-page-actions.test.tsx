@@ -1,4 +1,5 @@
 import * as React from 'react'
+import vm from 'vm'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -221,6 +222,44 @@ describe('DetailPageActions', () => {
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes the confirmation when a confirmed action rejects', async () => {
+    const user = userEvent.setup({ delay: null })
+    // Jest's sandbox `process` is a deep copy that never receives Node's
+    // unhandledRejection, so the listener has to go on the host process.
+    const hostProcess = vm.runInThisContext('process') as NodeJS.Process
+    const onUnhandled = (_e: unknown, p: Promise<unknown>) => {
+      p.catch(() => {})
+    }
+    hostProcess.on('unhandledRejection', onUnhandled)
+
+    try {
+      const onClick = jest.fn(() => Promise.reject(new Error('action failed')))
+      render(
+        <DetailPageActions
+          actions={[
+            {
+              key: 'del',
+              label: 'Delete',
+              onClick,
+              confirmation: { title: 'Delete it?', message: 'This cannot be undone.' },
+            },
+          ]}
+        />,
+      )
+
+      await user.click(screen.getByRole('button', { name: 'Delete' }))
+      const dialog = await screen.findByRole('dialog')
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+      await new Promise((r) => setTimeout(r, 0))
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(onClick.mock.calls).toEqual([[]])
+    } finally {
+      hostProcess.off('unhandledRejection', onUnhandled)
+    }
   })
 
   it('closes the confirmation once the action settles', async () => {

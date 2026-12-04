@@ -166,13 +166,13 @@ function fullImage() {
   return document.querySelector('img[src="/files/photo.png"]') as HTMLImageElement
 }
 
-function Harness({ onClose, initialIndex }: { onClose: () => void; initialIndex?: number }) {
+function Harness({ onClose, initialIndex }: { onClose: (...args: unknown[]) => void; initialIndex?: number }) {
   const [open, setOpen] = React.useState(true)
   return (
     <DocumentViewer
       isOpen={open}
-      onClose={() => {
-        onClose()
+      onClose={(...args: unknown[]) => {
+        onClose(...args)
         setOpen(false)
       }}
       attachments={attachments}
@@ -428,15 +428,51 @@ describe('DocumentViewer', () => {
     render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} initialIndex={2} />)
     await screen.findByTestId('excel-viewer')
 
-    expect(screen.queryByRole('button', { name: 'Zoom in' })).not.toBeInTheDocument()
-    pressKeyOnPopup('+')
-    pressKeyOnPopup('f', { ctrlKey: true })
-    expect(screen.getByRole('heading', { name: 'sheet.xlsx' })).toBeInTheDocument()
+    // The key must reach document unhandled, otherwise the sub-viewer never sees Ctrl+F.
+    const seen: { key: string; defaultPrevented: boolean }[] = []
+    const onDocumentKeyDown = (event: KeyboardEvent) => {
+      seen.push({ key: event.key, defaultPrevented: event.defaultPrevented })
+    }
+    document.addEventListener('keydown', onDocumentKeyDown)
 
-    pressKeyOnPopup('ArrowLeft')
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'report.pdf' })).toBeInTheDocument(),
-    )
+    try {
+      expect(screen.queryByRole('button', { name: 'Zoom in' })).not.toBeInTheDocument()
+      pressKeyOnPopup('+')
+      pressKeyOnPopup('f', { ctrlKey: true })
+      expect(screen.getByRole('heading', { name: 'sheet.xlsx' })).toBeInTheDocument()
+      expect(seen).toContainEqual({ key: 'f', defaultPrevented: false })
+      expect(seen).toContainEqual({ key: '+', defaultPrevented: false })
+
+      pressKeyOnPopup('ArrowLeft')
+      await waitFor(() =>
+        expect(screen.getByRole('heading', { name: 'report.pdf' })).toBeInTheDocument(),
+      )
+    } finally {
+      document.removeEventListener('keydown', onDocumentKeyDown)
+    }
+  })
+
+  it('wraps Tab and Shift+Tab inside the dialog', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onClose = jest.fn()
+    render(<DocumentViewer isOpen onClose={onClose} attachments={attachments} />)
+    const dialog = await screen.findByRole('dialog')
+
+    const focusables = within(dialog)
+      .getAllByRole('button')
+      .filter((button) => !(button as HTMLButtonElement).disabled)
+    expect(focusables.length).toBeGreaterThan(1)
+
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+
+    last.focus()
+    await user.tab()
+    expect(document.activeElement).toBe(first)
+
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(last)
+    expect(dialog.contains(document.activeElement)).toBe(true)
   })
 
   it('downloads an unsupported file with its path and filename', async () => {

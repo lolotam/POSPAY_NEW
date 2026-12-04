@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useRef, useCallback, useEffect, KeyboardEvent } from 'react'
-import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw } from 'lucide-react'
-import { Checkbox } from '@ui-sdk/react/checkbox'
+import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw, Check } from 'lucide-react'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Input } from './input'
@@ -183,8 +183,8 @@ function EditableCell<T extends Record<string, unknown>>({
     )
   }
 
-  // Checkbox — ui-sdk owns the checked state and the change contract; its root
-  // renders a native checkbox so the grid keeps a real form control.
+  // Checkbox — ui-sdk owns the checked state and the change contract. The box stays
+  // 16px; the pseudo-element grows the hit area to 44x44 below xl without changing layout.
   if (column.type === 'checkbox') {
     return (
       <div className="flex justify-center items-center min-h-[44px] xl:min-h-0">
@@ -193,16 +193,12 @@ function EditableCell<T extends Record<string, unknown>>({
           disabled={disabled || column.editable === false}
           onCheckedChange={(next) => onChange(next === true)}
           aria-label={column.label}
-          render={(props, state) => (
-            <input
-              {...(props as Record<string, unknown>)}
-              type="checkbox"
-              checked={state.checked}
-              onChange={() => {}}
-              className="size-4 rounded border-pp-border-strong accent-pp-accent"
-            />
-          )}
-        />
+          className="size-4 relative after:content-[''] after:absolute after:-inset-[14px] xl:after:hidden"
+        >
+          <CheckboxIndicator>
+            <Check aria-hidden="true" className="size-3" />
+          </CheckboxIndicator>
+        </Checkbox>
       </div>
     )
   }
@@ -706,7 +702,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             className="min-h-[44px] xl:min-h-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
                           >
                             {isGroupCollapsible && (
-                              isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />
+                              isCollapsed ? <ChevronRight size={16} aria-hidden="true" className="rtl:-scale-x-100" /> : <ChevronDown size={16} aria-hidden="true" />
                             )}
                             {groupHeader ? groupHeader(groupValue, rows.map(r => r.row)) : groupValue}
                             <span className="text-xs text-pp-fg-muted">

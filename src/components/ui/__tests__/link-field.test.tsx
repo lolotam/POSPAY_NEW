@@ -485,6 +485,58 @@ describe('LinkField on ui-sdk Combobox', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
   })
 
+  it('restores the ORIGINAL option object on Escape when the search returns a new object with the same value', async () => {
+    const user = userEvent.setup({ delay: null })
+    const opt1: LinkFieldOption = { value: 'item-1', label: 'Brake Pad', sublabel: 'SKU-100' }
+    const refetched: LinkFieldOption = { value: 'item-1', label: 'Brake Pad (refetched)' }
+    const fetchOptions = jest
+      .fn<Promise<LinkFieldOption[]>, [string]>()
+      .mockImplementation(async (query: string) => (query === '' ? [opt1] : [refetched]))
+    const onChange = jest.fn()
+
+    function Controlled() {
+      const [value, setValue] = React.useState('')
+      return (
+        <LinkField
+          value={value}
+          onChange={(nextValue, option) => {
+            onChange(nextValue, option)
+            setValue(nextValue)
+          }}
+          fetchOptions={fetchOptions}
+        />
+      )
+    }
+
+    render(<Controlled />)
+    const input = screen.getByRole('combobox') as HTMLInputElement
+
+    await user.click(screen.getByRole('button', { name: 'Toggle options' }))
+    await user.click(await screen.findByRole('option', { name: /Brake Pad/ }))
+    expect(onChange.mock.calls[0][1]).toBe(opt1)
+    await waitFor(() => {
+      expect(input.value).toBe('Brake Pad')
+    })
+
+    await user.clear(input)
+    expect(onChange.mock.calls[1][0]).toBe('')
+
+    // A search that resolves to a brand new object carrying the same value
+    await user.type(input, 'Brake')
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /refetched/ })).toBeInTheDocument()
+    })
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(input.value).toBe('Brake Pad')
+    })
+    expect(onChange.mock.calls).toHaveLength(3)
+    expect(onChange.mock.calls[2][0]).toBe('item-1')
+    expect(onChange.mock.calls[2][1]).toBe(opt1)
+    expect(onChange.mock.calls[2][1]).not.toBe(refetched)
+  })
+
   it('does not call onChange on Escape when the value was never cleared', async () => {
     const user = userEvent.setup({ delay: null })
     const opt1: LinkFieldOption = { value: 'item-1', label: 'Brake Pad' }
