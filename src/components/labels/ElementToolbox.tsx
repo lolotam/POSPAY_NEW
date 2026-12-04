@@ -118,9 +118,9 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
   }, {})
 
   return (
-    <div className="w-[200px] border-r bg-gray-50 p-3 flex flex-col gap-4 overflow-y-auto">
+    <div className="w-[200px] border-e bg-pp-surface-2 p-3 flex flex-col gap-4 overflow-y-auto">
       <div>
-        <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Elements</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Elements</h3>
         <div className="flex flex-col gap-1">
           <ToolButton icon={<Barcode size={16} />} label="Barcode" onClick={() => addBarcode('code128')} />
           <ToolButton icon={<QrCode size={16} />} label="QR Code" onClick={() => addBarcode('qrcode')} />
@@ -134,14 +134,14 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
       </div>
 
       <div>
-        <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Label Size</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Label Size</h3>
         <select
           value={matchingPreset ? matchingPreset.name : 'custom'}
           onChange={(e) => {
             const preset = PRESET_LABEL_SIZES.find(p => p.name === e.target.value)
             handlePresetChange(preset || null)
           }}
-          className="w-full px-2 py-1.5 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="w-full px-2 py-1.5 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
           {Object.entries(groups).map(([group, presets]) => (
             <optgroup key={group} label={group}>
@@ -154,23 +154,23 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
         </select>
         <div className="flex gap-2 mt-2">
           <div>
-            <label className="text-[10px] text-gray-500">W (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">W (mm)</label>
             <input
               type="number"
               value={widthMm}
               onChange={(e) => onWidthChange(Math.max(10, Math.min(300, Number(e.target.value))))}
-              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
               min={10}
               max={300}
             />
           </div>
           <div>
-            <label className="text-[10px] text-gray-500">H (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">H (mm)</label>
             <input
               type="number"
               value={heightMm}
               onChange={(e) => onHeightChange(Math.max(10, Math.min(300, Number(e.target.value))))}
-              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
               min={10}
               max={300}
             />
@@ -179,7 +179,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
       </div>
 
       <div>
-        <h3 className="text-xs font-semibold text-gray-500 uppercase mb-2">Label Shape</h3>
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Label Shape</h3>
         <select
           value={labelShape}
           onChange={(e) => {
@@ -192,7 +192,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               onHeightChange(size)
             }
           }}
-          className="w-full px-2 py-1.5 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="w-full px-2 py-1.5 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
           <option value="rectangle">Rectangle</option>
           <option value="rounded-rectangle">Rounded Rectangle</option>
@@ -201,12 +201,12 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
         </select>
         {labelShape === 'rounded-rectangle' && (
           <div className="mt-2">
-            <label className="text-[10px] text-gray-500">Corner Radius (mm)</label>
+            <label className="text-[10px] text-pp-fg-muted">Corner Radius (mm)</label>
             <input
               type="number"
               value={cornerRadius ?? 5}
               onChange={(e) => onCornerRadiusChange(Math.max(1, Math.min(50, Number(e.target.value))))}
-              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
               min={1}
               max={50}
             />
@@ -221,7 +221,7 @@ function ToolButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
   return (
     <button
       onClick={onClick}
-      className="flex items-center gap-2 px-2 py-1.5 text-sm text-gray-700 bg-white border rounded hover:bg-blue-50 hover:border-blue-300 transition-colors w-full text-left"
+      className="flex items-center gap-2 px-2 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border rounded hover:bg-pp-info-soft hover:border-pp-primary transition-colors w-full text-start"
     >
       {icon}
       {label}

@@ -160,13 +160,13 @@ export default function BarcodePrintPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900">Print Barcode Labels</h1>
-          <p className="text-sm text-gray-500 mt-0.5">Search items, configure labels, and print</p>
+          <h1 className="text-xl font-semibold text-pp-fg">Print Barcode Labels</h1>
+          <p className="text-sm text-pp-fg-muted mt-0.5">Search items, configure labels, and print</p>
         </div>
         <button
           onClick={handlePrint}
           disabled={!selectedTemplate || items.length === 0}
-          className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-green-600 rounded hover:bg-green-700 disabled:opacity-50 font-medium"
+          className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success disabled:opacity-50 font-medium"
         >
           <Printer size={16} />
           Print Labels
@@ -177,9 +177,9 @@ export default function BarcodePrintPage() {
         {/* Left: Items List */}
         <div className="lg:col-span-2 space-y-3">
           {/* Item search */}
-          <div className="bg-white rounded-lg border p-4">
-            <label className="text-sm font-medium text-gray-700 mb-2 block">
-              <Search size={14} className="inline mr-1" />
+          <div className="bg-pp-surface rounded-lg border p-4">
+            <label className="text-sm font-medium text-pp-fg-soft mb-2 block">
+              <Search size={14} className="inline me-1" />
               Search & Add Items
             </label>
             <AsyncCreatableSelect
@@ -191,22 +191,22 @@ export default function BarcodePrintPage() {
           </div>
 
           {/* Items table */}
-          <div className="bg-white rounded-lg border list-container-xl">
+          <div className="bg-pp-surface rounded-lg border list-container-xl">
             <table className="w-full">
               <caption className="sr-only">Items to print barcode labels for</caption>
-              <thead className="bg-gray-50 table-sticky-header">
+              <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Item</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Barcode</th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Price</th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 w-36">Quantity</th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 w-12"></th>
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Item</th>
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Barcode</th>
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Price</th>
+                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-36">Quantity</th>
+                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-12"></th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="px-4 py-12 text-center text-gray-400">
+                    <td colSpan={5} className="px-4 py-12 text-center text-pp-fg-muted">
                       <Tag size={32} className="mx-auto mb-2 opacity-40" />
                       <div>No items added yet</div>
                       <div className="text-xs mt-1">Search for items above to add them to the print list</div>
@@ -214,22 +214,22 @@ export default function BarcodePrintPage() {
                   </tr>
                 ) : (
                   items.map((row, idx) => (
-                    <tr key={row.item.id} className="border-t hover:bg-gray-50">
+                    <tr key={row.item.id} className="border-t hover:bg-pp-surface-2">
                       <td className="px-4 py-2.5">
                         <div className="font-medium text-sm">{row.item.name}</div>
-                        {row.item.sku && <div className="text-xs text-gray-500">SKU: {row.item.sku}</div>}
+                        {row.item.sku && <div className="text-xs text-pp-fg-muted">SKU: {row.item.sku}</div>}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-gray-600 font-mono">
-                        {row.item.barcode || <span className="text-gray-400">-</span>}
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
+                        {row.item.barcode || <span className="text-pp-fg-muted">-</span>}
                       </td>
-                      <td className="px-4 py-2.5 text-right text-sm font-medium">
+                      <td className="px-4 py-2.5 text-end text-sm font-medium">
                         {currencySymbol}{displayMoney(parseFloat(row.item.sellingPrice), currency)}
                       </td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center justify-center gap-1">
                           <button
                             onClick={() => updateQuantity(idx, row.quantity - 1)}
-                            className="p-1 text-gray-500 hover:text-gray-700 border rounded"
+                            className="p-1 text-pp-fg-muted hover:text-pp-fg-soft border rounded"
                             disabled={row.quantity <= 1}
                           >
                             <Minus size={12} />
@@ -238,13 +238,13 @@ export default function BarcodePrintPage() {
                             type="number"
                             value={row.quantity}
                             onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                            className="w-14 px-2 py-1 text-sm text-center border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            className="w-14 px-2 py-1 text-sm text-center border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                             min={1}
                             max={999}
                           />
                           <button
                             onClick={() => updateQuantity(idx, row.quantity + 1)}
-                            className="p-1 text-gray-500 hover:text-gray-700 border rounded"
+                            className="p-1 text-pp-fg-muted hover:text-pp-fg-soft border rounded"
                           >
                             <Plus size={12} />
                           </button>
@@ -253,7 +253,7 @@ export default function BarcodePrintPage() {
                       <td className="px-4 py-2.5 text-center">
                         <button
                           onClick={() => removeItem(idx)}
-                          className="p-1 text-gray-400 hover:text-red-600 rounded"
+                          className="p-1 text-pp-fg-muted hover:text-pp-danger rounded"
                           title="Remove item"
                         >
                           <X size={16} />
@@ -265,7 +265,7 @@ export default function BarcodePrintPage() {
               </tbody>
             </table>
             {items.length > 0 && (
-              <div className="px-4 py-2 border-t bg-gray-50 text-sm text-gray-600">
+              <div className="px-4 py-2 border-t bg-pp-surface-2 text-sm text-pp-fg-soft">
                 {items.length} item{items.length !== 1 ? 's' : ''} &middot; {totalLabels} label{totalLabels !== 1 ? 's' : ''} total
               </div>
             )}
@@ -275,13 +275,13 @@ export default function BarcodePrintPage() {
         {/* Right: Template & Preview */}
         <div className="space-y-3">
           {/* Template selector */}
-          <div className="bg-white rounded-lg border p-4 space-y-3">
+          <div className="bg-pp-surface rounded-lg border p-4 space-y-3">
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Template</label>
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Template</label>
               <select
                 value={selectedTemplateId}
                 onChange={(e) => setSelectedTemplateId(e.target.value)}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500 text-sm"
+                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring text-sm"
               >
                 <option value="">Select a template</option>
                 {templates.map(t => (
@@ -293,11 +293,11 @@ export default function BarcodePrintPage() {
               </select>
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Page Size</label>
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Page Size</label>
               <select
                 value={config.pageSize}
                 onChange={(e) => setConfig({ ...config, pageSize: e.target.value as 'Label' | 'A4' | 'Letter' })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500 text-sm"
+                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring text-sm"
               >
                 <option value="Label">
                   Label{selectedTemplate ? ` (${parseFloat(String(selectedTemplate.widthMm))} x ${parseFloat(String(selectedTemplate.heightMm))} mm)` : ''}
@@ -308,12 +308,12 @@ export default function BarcodePrintPage() {
             </div>
             {config.pageSize !== 'Label' && (
               <div>
-                <label className="text-sm font-medium text-gray-700 mb-1 block">Gap (mm)</label>
+                <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Gap (mm)</label>
                 <input
                   type="number"
                   value={config.gapMm}
                   onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500 text-sm"
+                  className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring text-sm"
                   min={0}
                   max={20}
                 />
@@ -322,8 +322,8 @@ export default function BarcodePrintPage() {
           </div>
 
           {/* Preview */}
-          <div className="bg-white rounded-lg border p-4">
-            <h3 className="text-sm font-medium text-gray-700 mb-3">Preview</h3>
+          <div className="bg-pp-surface rounded-lg border p-4">
+            <h3 className="text-sm font-medium text-pp-fg-soft mb-3">Preview</h3>
             {selectedTemplate && items.length > 0 ? (
               <LabelPreview
                 template={selectedTemplate}
@@ -334,7 +334,7 @@ export default function BarcodePrintPage() {
                 maxWidth={350}
               />
             ) : (
-              <div className="text-center py-8 text-gray-400 text-sm">
+              <div className="text-center py-8 text-pp-fg-muted text-sm">
                 {!selectedTemplate
                   ? 'Select a template to see preview'
                   : 'Add items to see preview'}

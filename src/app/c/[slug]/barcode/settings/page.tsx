@@ -68,7 +68,7 @@ export default function BarcodeLabelSettingsPage() {
           icon={<Tag size={16} />}
           actions={
             saving ? (
-              <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <span className="flex items-center gap-1.5 text-xs text-pp-fg-muted">
                 <Loader2 size={12} className="animate-spin" />
                 Saving...
               </span>
@@ -76,10 +76,10 @@ export default function BarcodeLabelSettingsPage() {
           }
         >
           {loading ? (
-            <p className="text-sm text-gray-400">Loading...</p>
+            <p className="text-sm text-pp-fg-muted">Loading...</p>
           ) : (
             <>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
+              <p className="text-sm text-pp-fg-soft mb-3">
                 Used to encode cost and selling prices on barcode labels so only staff who know the code word can read them.
               </p>
               <FormField label="Code Word (10 unique letters)">
@@ -92,21 +92,21 @@ export default function BarcodeLabelSettingsPage() {
                   inputSize="sm"
                   className={`w-64 uppercase ${
                     codeWord.length > 0 && new Set(codeWord).size < codeWord.length
-                      ? 'border-red-400 focus:ring-red-400'
+                      ? 'border-pp-danger focus:ring-pp-ring'
                       : ''
                   }`}
                 />
               </FormField>
               {codeWord.length > 0 && new Set(codeWord).size < codeWord.length && (
-                <p className="text-xs text-red-500 mt-1">Each letter must be unique</p>
+                <p className="text-xs text-pp-danger mt-1">Each letter must be unique</p>
               )}
               {codeWord.length === 10 && new Set(codeWord).size === 10 && (
-                <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-700/50 rounded text-xs text-gray-600 dark:text-gray-300 font-mono">
+                <div className="mt-2 p-2 bg-pp-surface-2 rounded text-xs text-pp-fg-soft font-mono">
                   {[1,2,3,4,5,6,7,8,9,0].map((d, i) => `${codeWord[i]}=${d}`).join('  ')}
                 </div>
               )}
               {!codeWord && (
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   Enter a 10-letter word where each letter maps to a digit (1-9, 0). Example: MAKEPROFIT
                 </p>
               )}

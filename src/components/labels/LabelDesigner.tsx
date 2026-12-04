@@ -186,7 +186,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)]">
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b bg-white">
+      <div className="flex items-center justify-between px-4 py-2 border-b bg-pp-surface">
         <div className="flex items-center gap-3">
           <input
             type="text"
@@ -199,7 +199,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             type="text"
             value={description}
             onChange={(e) => { setDescription(e.target.value); setIsDirty(true) }}
-            className="text-sm text-gray-500 border-none focus:outline-none focus:ring-0 bg-transparent w-48"
+            className="text-sm text-pp-fg-muted border-none focus:outline-none focus:ring-0 bg-transparent w-48"
             placeholder="Description (optional)"
           />
         </div>
@@ -207,7 +207,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           <button
             onClick={undo}
             disabled={history.length === 0}
-            className="p-1.5 text-gray-500 hover:text-gray-700 disabled:opacity-30 rounded"
+            className="p-1.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 rounded"
             title="Undo (Ctrl+Z)"
           >
             <Undo2 size={16} />
@@ -216,29 +216,29 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             <button
               onClick={() => { if (zoomIndex > 0) setZoom(ZOOM_LEVELS[zoomIndex - 1]) }}
               disabled={zoomIndex <= 0}
-              className="p-1 text-gray-500 hover:text-gray-700 disabled:opacity-30"
+              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30"
             >
               <ZoomOut size={14} />
             </button>
-            <span className="text-xs text-gray-600 w-10 text-center">{Math.round(zoom * 100)}%</span>
+            <span className="text-xs text-pp-fg-soft w-10 text-center">{Math.round(zoom * 100)}%</span>
             <button
               onClick={() => { if (zoomIndex < ZOOM_LEVELS.length - 1) setZoom(ZOOM_LEVELS[zoomIndex + 1]) }}
               disabled={zoomIndex >= ZOOM_LEVELS.length - 1}
-              className="p-1 text-gray-500 hover:text-gray-700 disabled:opacity-30"
+              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30"
             >
               <ZoomIn size={14} />
             </button>
           </div>
           <button
             onClick={() => setShowGrid(!showGrid)}
-            className={`p-1.5 rounded ${showGrid ? 'text-blue-600 bg-blue-50' : 'text-gray-500 hover:text-gray-700'}`}
+            className={`p-1.5 rounded ${showGrid ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle grid"
           >
             <Grid3x3 size={16} />
           </button>
           <button
             onClick={() => setShowPreview(!showPreview)}
-            className={`p-1.5 rounded ${showPreview ? 'text-blue-600 bg-blue-50' : 'text-gray-500 hover:text-gray-700'}`}
+            className={`p-1.5 rounded ${showPreview ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle preview"
           >
             <Eye size={16} />
@@ -246,7 +246,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             <Save size={14} />
             {saving ? 'Saving...' : 'Save'}
@@ -285,8 +285,8 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
 
           {/* Preview panel */}
           {showPreview && (
-            <div className="border-t p-4 bg-gray-50">
-              <h4 className="text-xs font-semibold text-gray-500 uppercase mb-2">Preview (sample data)</h4>
+            <div className="border-t p-4 bg-pp-surface-2">
+              <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Preview (sample data)</h4>
               <LabelPreview
                 template={{ widthMm, heightMm, elements, labelShape, cornerRadius }}
                 codeWord={codeWord}

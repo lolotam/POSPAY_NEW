@@ -15,8 +15,8 @@ interface ElementPropertiesProps {
 export function ElementProperties({ element, onChange, onDelete, onDuplicate, codeWord }: ElementPropertiesProps) {
   if (!element) {
     return (
-      <div className="w-[280px] border-l bg-gray-50 p-4 flex items-center justify-center">
-        <p className="text-sm text-gray-400">Select an element to edit its properties</p>
+      <div className="w-[280px] border-s bg-pp-surface-2 p-4 flex items-center justify-center">
+        <p className="text-sm text-pp-fg-muted">Select an element to edit its properties</p>
       </div>
     )
   }
@@ -26,18 +26,18 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
   }
 
   return (
-    <div className="w-[280px] border-l bg-gray-50 p-3 overflow-y-auto">
+    <div className="w-[280px] border-s bg-pp-surface-2 p-3 overflow-y-auto">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-semibold text-gray-500 uppercase">
+        <h3 className="text-xs font-semibold text-pp-fg-muted uppercase">
           {element.type === 'barcode' ? 'Barcode' :
            element.type === 'text' ? 'Text' :
            element.type === 'image' ? 'Image' : 'Shape'}
         </h3>
         <div className="flex gap-1">
-          <button onClick={onDuplicate} className="p-1 text-gray-500 hover:text-blue-600 rounded" title="Duplicate">
+          <button onClick={onDuplicate} className="p-1 text-pp-fg-muted hover:text-pp-primary rounded" title="Duplicate">
             <Copy size={14} />
           </button>
-          <button onClick={onDelete} className="p-1 text-gray-500 hover:text-red-600 rounded" title="Delete">
+          <button onClick={onDelete} className="p-1 text-pp-fg-muted hover:text-pp-danger rounded" title="Delete">
             <Trash2 size={14} />
           </button>
         </div>
@@ -84,12 +84,12 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
           <CheckboxField label="Format as currency" checked={element.isCurrency || false} onChange={(v) => update({ isCurrency: v })} />
           {(element.dataField === 'item.priceCode' || element.dataField === 'item.discountCode') && (
             codeWord?.length === 10 ? (
-              <p className="text-[10px] text-green-600 flex items-center gap-1">
-                <span className="inline-block w-1.5 h-1.5 bg-green-500 rounded-full" />
+              <p className="text-[10px] text-pp-success flex items-center gap-1">
+                <span className="inline-block w-1.5 h-1.5 bg-pp-success rounded-full" />
                 Code Word configured in Settings
               </p>
             ) : (
-              <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[10px] text-amber-700">
+              <div className="p-2 bg-pp-warning-soft border border-pp-warning rounded text-[10px] text-pp-warning">
                 Code Word not configured. Set it up in{' '}
                 <span className="font-medium">Barcode &amp; Labels &rarr; Label Settings</span>
               </div>
@@ -133,7 +133,7 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-4">
-      <h4 className="text-[10px] font-semibold text-gray-400 uppercase mb-2">{title}</h4>
+      <h4 className="text-[10px] font-semibold text-pp-fg-muted uppercase mb-2">{title}</h4>
       <div className="flex flex-col gap-2">{children}</div>
     </div>
   )
@@ -145,13 +145,13 @@ function NumField({ label, value, onChange, min, max, step }: {
 }) {
   return (
     <div>
-      <label className="text-[10px] text-gray-500">{label}</label>
+      <label className="text-[10px] text-pp-fg-muted">{label}</label>
       <input
         type="number"
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         min={min} max={max} step={step}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
       />
     </div>
   )
@@ -162,13 +162,13 @@ function TextField({ label, value, onChange, placeholder }: {
 }) {
   return (
     <div>
-      <label className="text-[10px] text-gray-500">{label}</label>
+      <label className="text-[10px] text-pp-fg-muted">{label}</label>
       <input
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
       />
     </div>
   )
@@ -179,11 +179,11 @@ function SelectField({ label, value, options, onChange }: {
 }) {
   return (
     <div>
-      <label className="text-[10px] text-gray-500">{label}</label>
+      <label className="text-[10px] text-pp-fg-muted">{label}</label>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
       >
         {options.map(o => (
           <option key={o.value} value={o.value}>{o.label}</option>
@@ -197,7 +197,7 @@ function CheckboxField({ label, checked, onChange }: {
   label: string; checked: boolean; onChange: (v: boolean) => void
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+    <label className="flex items-center gap-2 text-sm text-pp-fg-soft cursor-pointer">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="rounded" />
       {label}
     </label>
@@ -209,7 +209,7 @@ function ColorField({ label, value, onChange }: {
 }) {
   return (
     <div>
-      <label className="text-[10px] text-gray-500">{label}</label>
+      <label className="text-[10px] text-pp-fg-muted">{label}</label>
       <div className="flex items-center gap-2">
         <input
           type="color"
@@ -222,7 +222,7 @@ function ColorField({ label, value, onChange }: {
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="#000000"
-          className="flex-1 px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+          className="flex-1 px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         />
       </div>
     </div>

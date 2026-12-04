@@ -50,14 +50,14 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
   return (
     <div className="max-w-3xl mx-auto py-8">
       <div className="text-center mb-6">
-        <h2 className="text-xl font-semibold text-gray-900">Start from a Preset</h2>
-        <p className="text-sm text-gray-500 mt-1">Choose a pre-configured label template or start blank</p>
+        <h2 className="text-xl font-semibold text-pp-fg">Start from a Preset</h2>
+        <p className="text-sm text-pp-fg-muted mt-1">Choose a pre-configured label template or start blank</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
         {Object.entries(grouped).map(([group, presets]) => (
           <div key={group}>
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 uppercase mb-2 px-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-pp-fg-muted uppercase mb-2 px-1">
               {CATEGORY_ICONS[group] || <Layout size={14} />}
               {groupLabels[group] || group}
             </div>
@@ -65,14 +65,14 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
               <button
                 key={preset.id}
                 onClick={() => setSelectedId(preset.id === selectedId ? null : preset.id)}
-                className={`w-full text-left p-3 rounded border mb-2 transition-colors ${
+                className={`w-full text-start p-3 rounded border mb-2 transition-colors ${
                   selectedId === preset.id
-                    ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500'
-                    : 'border-gray-200 hover:border-gray-300 bg-white'
+                    ? 'border-pp-primary bg-pp-info-soft ring-1 ring-pp-ring'
+                    : 'border-pp-border hover:border-pp-border bg-pp-surface'
                 }`}
               >
-                <div className="font-medium text-sm text-gray-900">{preset.name}</div>
-                <div className="text-xs text-gray-500 mt-0.5">{preset.description}</div>
+                <div className="font-medium text-sm text-pp-fg">{preset.name}</div>
+                <div className="text-xs text-pp-fg-muted mt-0.5">{preset.description}</div>
               </button>
             ))}
           </div>
@@ -81,8 +81,8 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
 
       {/* Preview of selected preset */}
       {selectedPreset && (
-        <div className="border rounded-lg p-4 bg-gray-50 mb-6">
-          <h4 className="text-sm font-medium text-gray-700 mb-3">Preview: {selectedPreset.name}</h4>
+        <div className="border rounded-lg p-4 bg-pp-surface-2 mb-6">
+          <h4 className="text-sm font-medium text-pp-fg-soft mb-3">Preview: {selectedPreset.name}</h4>
           <div className="flex justify-center">
             <LabelPreview
               template={{
@@ -101,14 +101,14 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
       <div className="flex justify-center gap-3">
         <button
           onClick={onSkip}
-          className="px-4 py-2 text-sm text-gray-700 bg-white border rounded hover:bg-gray-50"
+          className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border rounded hover:bg-pp-surface-2"
         >
           Start Blank
         </button>
         <button
           onClick={() => selectedPreset && onSelect(selectedPreset)}
           disabled={!selectedPreset}
-          className="px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 font-medium"
+          className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 font-medium"
         >
           Use This Preset
         </button>

@@ -178,7 +178,7 @@ export function LabelCanvas({
     undefined
 
   return (
-    <div className="flex-1 overflow-auto bg-gray-200 p-8 flex items-start justify-center">
+    <div className="flex-1 overflow-auto bg-pp-surface-3 p-8 flex items-start justify-center">
       <div
         ref={canvasRef}
         style={{
