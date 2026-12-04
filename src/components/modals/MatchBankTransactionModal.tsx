@@ -244,7 +244,7 @@ export function MatchBankTransactionModal({
                           key={`${c.voucherType}:${c.voucherId}`}
                           type="button"
                           onClick={() => setSelectedCandidate(isSelected ? null : c)}
-                          className={`min-h-[44px] xl:min-h-0 inline-flex items-center w-full text-start px-4 py-3 hover:bg-pp-surface-2 transition-colors ${
+                          className={`min-h-[44px] xl:min-h-0 w-full text-start px-4 py-3 hover:bg-pp-surface-2 transition-colors ${
                             isSelected
                               ? 'bg-pp-info-soft ring-1 ring-inset ring-pp-ring'
                               : ''

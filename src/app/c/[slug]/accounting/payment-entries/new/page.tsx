@@ -474,7 +474,7 @@ export default function NewPaymentEntryPage() {
                   key={opt.value}
                   type="button"
                   onClick={() => handleTypeChange(opt.value)}
-                  className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center flex items-center gap-2 px-4 py-3 rounded border-2 text-sm font-medium transition-all ${
+                  className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 rounded border-2 text-sm font-medium transition-all ${
                     form.paymentType === opt.value
                       ? opt.selected
                       : 'border-pp-border text-pp-fg-soft hover:border-pp-border'

@@ -551,7 +551,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
             <button
               key={bt.type}
               onClick={() => setSelectedType(bt.type)}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center p-3 border border-pp-border rounded text-start hover:border-pp-info hover:bg-pp-info-soft/50 transition-colors"
+              className="min-h-[44px] xl:min-h-0 p-3 border border-pp-border rounded text-start hover:border-pp-info hover:bg-pp-info-soft/50 transition-colors"
             >
               <p className="text-sm font-medium">{bt.label}</p>
               <p className="text-xs text-pp-fg-muted mt-0.5">{bt.description}</p>

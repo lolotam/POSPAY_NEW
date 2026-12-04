@@ -77,7 +77,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
             <button
               type="button"
               onClick={onAddShortcut}
-              className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center flex items-center gap-2 px-3 py-2 rounded border-2 border-dashed ${scheme.border} hover:border-pp-border transition-all duration-150 group`}
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2 rounded border-2 border-dashed ${scheme.border} hover:border-pp-border transition-all duration-150 group`}
             >
               <div className="w-7 h-7 rounded-md bg-pp-surface-2 flex items-center justify-center flex-shrink-0 group-hover:bg-pp-surface-3 transition-colors">
                 <Plus className="w-3.5 h-3.5 text-pp-fg-muted" strokeWidth={2} />
