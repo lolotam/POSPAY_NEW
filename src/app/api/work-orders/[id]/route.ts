@@ -423,13 +423,16 @@ export async function PUT(
       if (status === 'cancelled') {
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
         if (currentWorkOrder.status === 'invoiced') {
-          // Find the associated sale
-          const sale = await tx.query.sales.findFirst({
-            where: and(
+          // Find the associated sale and lock it, so a concurrent payment (which locks the
+          // same row) cannot be added between collecting the payments and reversing them.
+          const [sale] = await tx
+            .select()
+            .from(sales)
+            .where(and(
               eq(sales.workOrderId, id),
               eq(sales.tenantId, session.user.tenantId)
-            ),
-          })
+            ))
+            .for('update')
 
           if (sale) {
             // Issue 12: Void all associated payments
