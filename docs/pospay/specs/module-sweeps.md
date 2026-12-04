@@ -54,6 +54,10 @@ Routes are under `src/app/c/[slug]/`; components under `src/components/`.
   `VehicleInventoryFormModal`, `VehicleMakeModal`, `VehicleModal`, `VehicleModelModal`,
   `VehicleTypeFormModal`.
 
+A `src/app/(dashboard)/...` page belongs to the group whose `c/[slug]` route re-exports it, and its path goes in
+that group's swept list (PM decision, 2026-12-04): B owns the `sales`, `sales-orders`, `purchases` and
+`purchase-orders` ones, C the `appointments` one. `(dashboard)` copies that no `c/[slug]` route uses are not swept.
+
 A component not listed here belongs to the group whose screens import it most; check with
 `git grep` and tell the design session before editing it. Nobody edits a file another group owns:
 ask its owner instead.
