@@ -117,13 +117,13 @@ export default function AccountsPayablePage() {
         <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRightIcon size={14} />
+        <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
         <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
-        <ChevronRightIcon size={14} />
+        <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
         <span className="text-pp-fg-muted">Reports</span>
-        <ChevronRightIcon size={14} />
+        <ChevronRightIcon size={14} className="rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium">Accounts Payable</span>
       </div>
 
@@ -230,7 +230,7 @@ export default function AccountsPayablePage() {
                         <td className="w-8 px-2 py-2.5 text-center">
                           {isExpanded
                             ? <ChevronDown size={14} className="inline text-pp-fg-muted" />
-                            : <ChevronRightIcon size={14} className="inline text-pp-fg-muted" />
+                            : <ChevronRightIcon size={14} className="inline text-pp-fg-muted rtl:-scale-x-100" />
                           }
                         </td>
                         <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">
