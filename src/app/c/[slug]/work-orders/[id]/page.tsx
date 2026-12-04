@@ -1129,7 +1129,6 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     }
 
-    minValidSeqRef.current = ++requestSeqRef.current
     savingRef.current = true
     setSaving(true)
 
@@ -1528,7 +1527,6 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // Bulk technician assignment
   async function handleAssignTechnicianToAll() {
     if (!workOrder || !bulkTechnicianId) return
-    minValidSeqRef.current = ++requestSeqRef.current
     assigningToAllRef.current = true
     setAssigningToAll(true)
     try {
