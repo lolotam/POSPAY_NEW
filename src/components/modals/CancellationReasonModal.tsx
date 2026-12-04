@@ -104,26 +104,26 @@ export function CancellationReasonModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-start gap-3 p-4 bg-red-50 border border-red-200 rounded">
-          <AlertTriangle className="text-red-600 shrink-0 mt-0.5" size={24} />
+        <div className="flex items-start gap-3 p-4 bg-pp-danger-soft border border-pp-danger rounded-pp-sm">
+          <AlertTriangle className="text-pp-danger shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-red-800 font-semibold text-lg">Confirm Cancellation</p>
+            <p className="text-pp-danger font-semibold text-lg">Confirm Cancellation</p>
             {itemName && (
-              <p className="text-red-700 font-medium mt-1">{itemName}</p>
+              <p className="text-pp-danger font-medium mt-1">{itemName}</p>
             )}
-            <p className="text-red-600 text-sm mt-2">This action cannot be undone. The document will be permanently marked as cancelled.</p>
+            <p className="text-pp-danger text-sm mt-2">This action cannot be undone. The document will be permanently marked as cancelled.</p>
           </div>
         </div>
 
         {warningMessage && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded">
-            <p className="text-amber-800 text-sm font-medium">{warningMessage}</p>
+          <div className="p-3 bg-pp-warning-soft border border-pp-warning rounded-pp-sm">
+            <p className="text-pp-warning text-sm font-medium">{warningMessage}</p>
           </div>
         )}
 
         {infoMessage && (
-          <div className="p-3 bg-blue-50 border border-blue-200 rounded">
-            <p className="text-blue-700 text-sm">{infoMessage}</p>
+          <div className="p-3 bg-pp-info-soft border border-pp-info rounded-pp-sm">
+            <p className="text-pp-primary text-sm">{infoMessage}</p>
           </div>
         )}
 
@@ -136,7 +136,7 @@ export function CancellationReasonModal({
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-10 rounded border border-gray-200 bg-gray-50 animate-pulse"
+                  className="h-10 rounded-pp-sm border border-pp-border bg-pp-surface-2 animate-pulse"
                 />
               ))}
             </div>
@@ -147,11 +147,7 @@ export function CancellationReasonModal({
                   key={preset}
                   type="button"
                   onClick={() => setSelectedPreset(preset)}
-                  className={`px-3 py-2 text-sm rounded border text-left transition-colors ${
-                    selectedPreset === preset
-                      ? 'border-red-500 bg-red-50 text-red-700'
-                      : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
-                  }`}
+                  className={`px-3 py-2 text-sm rounded-pp-sm border text-start transition-colors ${ selectedPreset === preset ? 'border-pp-danger bg-pp-danger-soft text-pp-danger' : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2' }`}
                 >
                   {preset}
                 </button>
@@ -165,7 +161,7 @@ export function CancellationReasonModal({
               <textarea
                 value={customReason}
                 onChange={(e) => setCustomReason(e.target.value)}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-red-500"
+                className="w-full px-3 py-2 border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 placeholder="Enter the reason..."
                 rows={3}
                 autoFocus
@@ -180,14 +176,14 @@ export function CancellationReasonModal({
             type="button"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             No, Keep Active
           </button>
           <button
             type="submit"
             disabled={!reason.trim() || processing || confirmDisabled}
-            className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-pp-danger text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {processing ? 'Cancelling...' : 'Yes, Cancel Document'}
           </button>

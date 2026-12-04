@@ -57,7 +57,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
     <Modal isOpen={isOpen} onClose={handleClose} title="Let's Talk" size="md" closeOnBackdrop>
       <div className="space-y-6">
         {/* Subtitle */}
-        <p className="text-gray-500 dark:text-gray-400">
+        <p className="text-pp-fg-muted">
           Get in touch to discuss Enterprise solutions tailored for your business.
         </p>
 
@@ -65,14 +65,14 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <a
             href={`tel:${PHONE_NUMBER}`}
-            className="flex items-center gap-3 p-4 rounded-md border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
           >
-            <div className="w-10 h-10 rounded bg-blue-100 dark:bg-blue-500/20 flex items-center justify-center flex-shrink-0">
-              <Phone className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <div className="w-10 h-10 rounded-pp-sm bg-pp-info-soft flex items-center justify-center flex-shrink-0">
+              <Phone className="w-5 h-5 text-pp-primary" />
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-900 dark:text-white">Call Us</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">077 840 7616</p>
+              <p className="text-sm font-medium text-pp-fg">Call Us</p>
+              <p className="text-xs text-pp-fg-muted">077 840 7616</p>
             </div>
           </a>
 
@@ -80,14 +80,14 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
             href={`https://wa.me/${WHATSAPP_NUMBER}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-3 p-4 rounded-md border border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            className="flex items-center gap-3 p-4 rounded-pp-md border border-pp-border hover:bg-pp-surface-2 transition-colors"
           >
-            <div className="w-10 h-10 rounded bg-green-100 dark:bg-green-500/20 flex items-center justify-center flex-shrink-0">
-              <MessageSquare className="w-5 h-5 text-green-600 dark:text-green-400" />
+            <div className="w-10 h-10 rounded-pp-sm bg-pp-success-soft flex items-center justify-center flex-shrink-0">
+              <MessageSquare className="w-5 h-5 text-pp-success" />
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-900 dark:text-white">WhatsApp</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Chat with us</p>
+              <p className="text-sm font-medium text-pp-fg">WhatsApp</p>
+              <p className="text-xs text-pp-fg-muted">Chat with us</p>
             </div>
           </a>
         </div>
@@ -95,10 +95,10 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
         {/* Divider */}
         <div className="relative">
           <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-200 dark:border-gray-600" />
+            <div className="w-full border-t border-pp-border" />
           </div>
           <div className="relative flex justify-center">
-            <span className="bg-white dark:bg-gray-800 px-3 text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+            <span className="bg-pp-surface px-3 text-xs text-pp-fg-muted uppercase tracking-wider">
               Or send us a message
             </span>
           </div>
@@ -114,7 +114,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
               required
               value={form.name}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
@@ -125,7 +125,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
               required
               value={form.email}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
@@ -135,7 +135,7 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
               placeholder="Phone number"
               value={form.phone}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
           </div>
           <div>
@@ -146,13 +146,13 @@ export function ContactModal({ isOpen, onClose }: ContactModalProps) {
               required
               value={form.message}
               onChange={handleChange}
-              className="w-full px-3 py-2 text-sm rounded border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+              className="w-full px-3 py-2 text-sm rounded-pp-sm border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent resize-none"
             />
           </div>
           <button
             type="submit"
             disabled={sending || sent}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             {sent ? (
               'Message sent!'

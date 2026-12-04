@@ -32,10 +32,10 @@ interface Layaway {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  forfeited: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
+  active: 'bg-pp-info-soft text-pp-info',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {
@@ -123,7 +123,7 @@ export default function LayawaysPage() {
           <select
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
           >
             <option value="">All Statuses</option>
             {statusOptions.map(([value, label]) => (
@@ -131,31 +131,31 @@ export default function LayawaysPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-hidden">
+      <div className="bg-pp-surface rounded-pp-sm border border-pp-border overflow-hidden">
         <table className="w-full">
-          <thead className="bg-gray-50 dark:bg-gray-700">
+          <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Layaway #</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Customer</th>
-              <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Total</th>
-              <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Paid</th>
-              <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Balance</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300 hidden md:table-cell">Due Date</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300 hidden lg:table-cell">Created</th>
+              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Layaway #</th>
+              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
+              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Total</th>
+              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Paid</th>
+              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Balance</th>
+              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Status</th>
+              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft hidden md:table-cell">Due Date</th>
+              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft hidden lg:table-cell">Created</th>
             </tr>
           </thead>
           <tbody>
             {layaways.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || hasFilters
                     ? 'No layaways match your filters'
                     : 'No layaways yet. Create your first layaway!'}
@@ -166,32 +166,32 @@ export default function LayawaysPage() {
                 <tr
                   key={layaway.id}
                   onClick={() => handleRowClick(layaway.id)}
-                  className="border-t dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <CreditCard size={16} className="text-gray-400" />
-                      <span className="font-medium text-blue-600 dark:text-blue-400">
+                      <CreditCard size={16} className="text-pp-fg-muted" />
+                      <span className="font-medium text-pp-primary">
                         {layaway.layawayNo}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {layaway.customerName || 'Unknown Customer'}
                   </td>
-                  <td className="px-4 py-3 text-right font-medium dark:text-white">
+                  <td className="px-4 py-3 text-end font-medium text-pp-fg">
                     {currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-right text-green-600 dark:text-green-400">
+                  <td className="px-4 py-3 text-end text-pp-success">
                     {currencyCode} {displayMoney(parseFloat(layaway.paidAmount), currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     {parseFloat(layaway.balanceDue) > 0 ? (
-                      <span className="text-orange-600 dark:text-orange-400 font-medium">
+                      <span className="text-pp-warning font-medium">
                         {currencyCode} {displayMoney(parseFloat(layaway.balanceDue), currencyCode)}
                       </span>
                     ) : (
-                      <span className="text-gray-400">-</span>
+                      <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -202,23 +202,17 @@ export default function LayawaysPage() {
                   <td className="px-4 py-3 hidden md:table-cell">
                     {layaway.dueDate ? (
                       <div className="flex items-center gap-1">
-                        <Calendar size={14} className="text-gray-400" />
-                        <span className={`text-sm ${
-                          layaway.status === 'active' && isOverdue(layaway.dueDate)
-                            ? 'text-red-600 dark:text-red-400 font-medium'
-                            : layaway.status === 'active' && isDueSoon(layaway.dueDate)
-                              ? 'text-orange-600 dark:text-orange-400'
-                              : 'text-gray-600 dark:text-gray-400'
-                        }`}>
+                        <Calendar size={14} className="text-pp-fg-muted" />
+                        <span className={`text-sm ${ layaway.status === 'active' && isOverdue(layaway.dueDate) ? 'text-pp-danger font-medium' : layaway.status === 'active' && isDueSoon(layaway.dueDate) ? 'text-pp-warning' : 'text-pp-fg-soft' }`}>
                           {fDate(layaway.dueDate)}
                           {layaway.status === 'active' && isOverdue(layaway.dueDate) && ' (Overdue)'}
                         </span>
                       </div>
                     ) : (
-                      <span className="text-gray-400">-</span>
+                      <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-500 dark:text-gray-400 text-sm hidden lg:table-cell">
+                  <td className="px-4 py-3 text-pp-fg-muted text-sm hidden lg:table-cell">
                     {fDateTime(layaway.createdAt)}
                   </td>
                 </tr>
@@ -234,7 +228,7 @@ export default function LayawaysPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
 

@@ -239,23 +239,19 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
     <Modal isOpen={isOpen} onClose={handleClose} title={editCustomer ? `Edit ${t.customer}` : t.newCustomer} size="2xl">
       <form onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
-          <div className="p-3 mb-4 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded-pp-sm text-sm">
             {error}
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-4 border-b dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 mb-4 border-b border-pp-border overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                activeTab === tab.key
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
-              }`}
+              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${ activeTab === tab.key ? 'border-pp-primary text-pp-primary' : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft' }`}
             >
               {tab.icon}
               {tab.label}
@@ -264,7 +260,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto min-h-[300px] max-h-[50vh]">
+        <div className="flex-1 overflow-y-auto min-h-[300px] max-h-[50dvh]">
           {/* Basic Info Tab */}
           {activeTab === 'basic' && (
             <div className="space-y-4">
@@ -403,9 +399,9 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     type="checkbox"
                     checked={formData.marketingOptIn}
                     onChange={(e) => setFormData({ ...formData, marketingOptIn: e.target.checked })}
-                    className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm font-medium dark:text-gray-200">Opted in for marketing communications</span>
+                  <span className="text-sm font-medium text-pp-fg-soft">Opted in for marketing communications</span>
                 </label>
               </div>
             </div>
@@ -416,7 +412,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
             <div className="space-y-6">
               {/* Primary Address */}
               <div>
-                <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3 dark:text-gray-400">Primary Address</h3>
+                <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide mb-3">Primary Address</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <FormLabel>Address Line 1</FormLabel>
@@ -472,15 +468,15 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
               {/* Billing Address */}
               <div>
                 <div className="flex items-center gap-3 mb-3">
-                  <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wide dark:text-gray-400">Billing Address</h3>
+                  <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide">Billing Address</h3>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={formData.useSameBillingAddress}
                       onChange={(e) => setFormData({ ...formData, useSameBillingAddress: e.target.checked })}
-                      className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                     />
-                    <span className="text-sm text-gray-600 dark:text-gray-400">Same as primary</span>
+                    <span className="text-sm text-pp-fg-soft">Same as primary</span>
                   </label>
                 </div>
                 {!formData.useSameBillingAddress && (
@@ -599,9 +595,9 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     type="checkbox"
                     checked={formData.taxExempt}
                     onChange={(e) => setFormData({ ...formData, taxExempt: e.target.checked })}
-                    className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm font-medium dark:text-gray-200">Tax Exempt</span>
+                  <span className="text-sm font-medium text-pp-fg-soft">Tax Exempt</span>
                 </label>
               </div>
             </div>
@@ -633,18 +629,18 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-200"
+            className="px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 border-pp-border text-pp-fg-soft"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50"
           >
             {saving ? 'Saving...' : editCustomer ? `Update ${t.customer}` : `Create ${t.customer}`}
           </button>
