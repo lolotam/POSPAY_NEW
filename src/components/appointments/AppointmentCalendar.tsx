@@ -163,8 +163,8 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
             <div
               key={idx}
               className={`min-h-[80px] sm:min-h-[100px] min-w-0 border-b border-e border-pp-border p-1 cursor-pointer transition-colors ${
-                !day.isCurrentMonth ? 'bg-pp-surface-2' : ''
-              } ${isSelected ? 'bg-pp-accent-soft' : isHovered ? 'bg-pp-surface-2' : ''}`}
+                isSelected ? 'bg-pp-accent-soft' : !day.isCurrentMonth || isHovered ? 'bg-pp-surface-2' : ''
+              }`}
               onClick={() => onSelectDate?.(dateKey)}
               onMouseEnter={() => setHoveredDate(dateKey)}
               onMouseLeave={() => setHoveredDate(null)}

@@ -1656,7 +1656,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       <div className="sticky top-0 z-20 bg-pp-surface border-b border-pp-border px-4 sm:px-6 py-3 flex-shrink-0">
         {/* Row 1: Breadcrumb */}
         <nav className="flex items-center flex-wrap gap-1 text-xs text-pp-fg-muted mb-2">
-          <Link href={`/c/${slug}/dashboard`} className="hover:text-pp-fg">
+          <Link href={`/c/${slug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg" aria-label="Dashboard">
             <Home size={14} />
           </Link>
           <ChevronRight size={12} className="rtl:-scale-x-100" />

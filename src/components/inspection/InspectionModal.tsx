@@ -766,7 +766,7 @@ export function InspectionModal({
 
   return (
     <div className="fixed inset-0 bg-[color:var(--pp-overlay)] flex items-center justify-center z-50 p-2 sm:p-4">
-      <div className="bg-pp-surface text-pp-fg rounded-pp-lg shadow-pp-lg border border-pp-border w-full max-w-4xl max-w-[calc(100dvw-1rem)] max-h-[90dvh] flex flex-col overflow-hidden">
+      <div className="bg-pp-surface text-pp-fg rounded-pp-lg shadow-pp-lg border border-pp-border w-full max-w-[min(56rem,calc(100dvw-1rem))] max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 p-4 border-b border-pp-border shrink-0">
           <div className="min-w-0">
@@ -984,7 +984,7 @@ export function InspectionModal({
                             <button
                               onClick={() => handleDeletePhoto(photo.id)}
                               aria-label="Delete photo"
-                              className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                              className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity"
                             >
                               <Trash2 size={14} />
                             </button>
