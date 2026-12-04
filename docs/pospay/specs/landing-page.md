@@ -197,7 +197,7 @@ What this PR builds, in one place (`offer` in the dictionaries) so it can be swa
 - `/pricing` stops calling `/api/public/pricing-tiers` and stops converting currencies. The tier
   cards, the comparison table and `useCurrencyDisplay` leave the landing.
 - "Free Forever" and "first company free forever" are removed (they contradict the model above).
-- Project manager's update, 2026-12-04 (`docs/pospay/specs/landing-research.md`, "Owner direction"):
+- The project manager's note of the owner's decision, 2026-12-04:
   pricing is one yearly offer sold by phone with a call / WhatsApp CTA, no plan table and no checkout.
   The offer card and `/pricing` therefore show "Call us" and "WhatsApp" buttons when
   `NEXT_PUBLIC_SALES_PHONE` / `NEXT_PUBLIC_SALES_WHATSAPP` are set (read in one landing helper, never

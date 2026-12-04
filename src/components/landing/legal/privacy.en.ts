@@ -37,7 +37,7 @@ export const privacyEn: LegalDocument = {
       heading: 'The data we hold',
       paragraphs: ['The data depends on how the service is used. In general it is:'],
       bullets: [
-        'Account data: name, email address, a password stored as a hash, or the identity a sign-in with Google provides when a person chooses that way to sign in.',
+        'Account data: name, email address, a password stored as a hash, or the identity a sign-in with a third-party sign-in provider gives when a person chooses that way to sign in.',
         'Company details: the name of the company, its address, its kind of business and its settings.',
         'Staff: the users a company adds and the role each one holds.',
         'Business records a company enters: customers, suppliers, items, sales, invoices, records of payments, payroll and human resources records, and for workshop and dealership companies the vehicles and the work orders.',
@@ -52,7 +52,7 @@ export const privacyEn: LegalDocument = {
       heading: 'How we collect it',
       paragraphs: [
         'Most of the data is entered by the company and its users while they work. Some of it is recorded by the service as they work, such as the activity logs.',
-        'The browser sends technical data with every request. The contact form sends what a visitor types into it. When a person signs in with Google, the identity provider sends us the name and the email address of that account.',
+        'The browser sends technical data with every request. The contact form sends what a visitor types into it. When a person signs in with a third-party sign-in provider, that provider sends us the name and the email address of the account.',
       ],
     },
     {
@@ -72,7 +72,7 @@ export const privacyEn: LegalDocument = {
       heading: 'Cookies and analytics',
       paragraphs: [
         'The service sets the cookies that signing in needs. They are always on, because the service cannot work without them.',
-        'Analytics cookies are set only after a visitor accepts the cookie banner of this website. Without that acceptance, this website does not measure how it is used.',
+        'This website may use an analytics service to measure visits. It also shows a cookie notice, and the acknowledgement of that notice is stored in the browser so the notice is not shown again.',
       ],
     },
     {
@@ -88,8 +88,8 @@ export const privacyEn: LegalDocument = {
         'Email delivery services, which carry the emails the service sends.',
         'SMS delivery services, when a company turns SMS messages on.',
         'AI model providers, for the optional AI assistant features. The text a user submits to those features is sent to the provider to produce an answer.',
-        'The sign-in with Google, when a person chooses it.',
-        'Analytics services, after a visitor accepts the cookie banner.',
+        'A third-party sign-in provider, when a person chooses to sign in that way.',
+        'An analytics service, which may measure visits to this website.',
         'A lookup service that turns an IP address into an approximate location.',
       ],
     },
@@ -112,7 +112,7 @@ export const privacyEn: LegalDocument = {
       id: 'retention',
       heading: 'Retention',
       paragraphs: [
-        'We keep the data of a company for as long as the company is active. A company without an active subscription after the free month may be paused, and the data of a paused company may be removed after we have notified the account. Activating the subscription before then keeps everything in place.',
+        'We keep the data of a company for as long as the company is active. A company without an active subscription after the free month may be paused, and we aim to notify the account before the data of a paused company is removed. Activating the subscription before then keeps everything in place.',
         'A company can ask for its data to be deleted by writing to the address at the end of this page. We delete it, apart from the records the law requires us to keep.',
         'Backups age out on their own cycle.',
       ],

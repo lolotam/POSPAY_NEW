@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
@@ -45,6 +45,11 @@ export function ContactForm({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
   const [message, setMessage] = useState(EMPTY_MESSAGE)
   const [state, setState] = useState<SendState>('idle')
+  const [hydrated, setHydrated] = useState(false)
+
+  // The submit button stays off until the client has taken over, so an Enter
+  // pressed before hydration can never send the fields as a native submission.
+  useEffect(() => setHydrated(true), [])
 
   function setField(field: keyof ContactMessage, value: string) {
     setMessage((current) => ({ ...current, [field]: value }))
@@ -79,7 +84,7 @@ export function ContactForm({ locale }: { locale: LandingLocale }) {
   }
 
   return (
-    <form className="lp-form" onSubmit={send}>
+    <form className="lp-form" method="post" onSubmit={send}>
       <div className="lp-form__row">
         <Field>
           <FieldLabel>{dictionary.contact.fields.name}</FieldLabel>
@@ -160,7 +165,12 @@ export function ContactForm({ locale }: { locale: LandingLocale }) {
         </p>
       ) : null}
 
-      <Button type="submit" data-variant="accent" data-size="lg" disabled={state === 'sending'}>
+      <Button
+        type="submit"
+        data-variant="accent"
+        data-size="lg"
+        disabled={!hydrated || state === 'sending'}
+      >
         {state === 'sending' ? dictionary.contact.submitting : dictionary.contact.submit}
       </Button>
     </form>

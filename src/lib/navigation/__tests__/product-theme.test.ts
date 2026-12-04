@@ -10,6 +10,7 @@ import {
   isLandingPath,
   isPospayThemeRoute,
   resolveBaseDomain,
+  resolveLandingHost,
 } from '@/lib/navigation/product-theme'
 
 interface RouteCase {
@@ -521,10 +522,180 @@ describe('isPospayThemeRoute', () => {
           enabled,
           baseDomain,
           reservedSubdomains: RESERVED_SUBDOMAINS,
+          // The table describes every host, so it never reads the environment.
+          landingHost: null,
         }),
       ).toBe(expected)
     },
   )
+})
+
+/** A landing host whose label in front of the base domain is not reserved. */
+const CONFIGURED_LANDING_HOST = 'marketing.pospay.systems'
+
+interface LandingHostCase {
+  label: string
+  /** The host as the browser reports it, without a port. */
+  host: string
+  pathname: string
+  enabled: boolean
+  baseDomain: string
+  expected: boolean
+}
+
+const LANDING_HOST_CASES: LandingHostCase[] = [
+  {
+    label: 'the landing host on a landing path with the flag off',
+    host: CONFIGURED_LANDING_HOST,
+    pathname: '/en',
+    enabled: false,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'the landing host on a landing path with the flag on',
+    host: CONFIGURED_LANDING_HOST,
+    pathname: '/en',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'the landing host on a path that is not a landing path',
+    host: CONFIGURED_LANDING_HOST,
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: false,
+  },
+  {
+    label: 'the landing host on a tenant workspace path',
+    host: CONFIGURED_LANDING_HOST,
+    pathname: '/c/acme',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'the landing host on the super admin path',
+    host: CONFIGURED_LANDING_HOST,
+    pathname: '/sys-control',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'a real tenant host on a landing path is still a tenant',
+    host: 'acme.pospay.systems',
+    pathname: '/',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'a real tenant host on a product path is still scoped',
+    host: 'acme.pospay.systems',
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'a real tenant host is still unscoped with the flag off',
+    host: 'acme.pospay.systems',
+    pathname: '/pos',
+    enabled: false,
+    baseDomain: 'pospay.systems',
+    expected: false,
+  },
+  {
+    label: 'a host below the landing host is still a tenant',
+    host: `x.${CONFIGURED_LANDING_HOST}`,
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: true,
+  },
+]
+
+describe('the configured landing host', () => {
+  it.each(LANDING_HOST_CASES)(
+    'the function reads $label -> $expected',
+    ({ host, pathname, enabled, baseDomain, expected }) => {
+      expect(
+        isPospayThemeRoute({
+          host,
+          pathname,
+          enabled,
+          baseDomain,
+          reservedSubdomains: RESERVED_SUBDOMAINS,
+          landingHost: CONFIGURED_LANDING_HOST,
+        }),
+      ).toBe(expected)
+    },
+  )
+
+  it('reads the landing host with a port and in capitals as the landing host', () => {
+    expect(
+      isPospayThemeRoute({
+        host: 'MARKETING.Pospay.Systems:3000',
+        pathname: '/en',
+        enabled: false,
+        baseDomain: 'pospay.systems',
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: CONFIGURED_LANDING_HOST,
+      }),
+    ).toBe(true)
+  })
+
+  it.each(LANDING_HOST_CASES)(
+    'the boot script reads $label -> $expected',
+    ({ host, pathname, enabled, baseDomain, expected }) => {
+      const script = buildThemeBootScript({
+        enabled,
+        baseDomain,
+        reservedSubdomains: RESERVED_SUBDOMAINS,
+        landingHost: CONFIGURED_LANDING_HOST,
+      })
+
+      const { dataset } = runBootScript(script, { hostname: host, pathname })
+
+      expect(dataset.theme === 'pospay').toBe(expected)
+    },
+  )
+})
+
+describe('resolveLandingHost', () => {
+  const originalLandingDomain = process.env.NEXT_PUBLIC_LANDING_DOMAIN
+
+  afterEach(() => {
+    if (originalLandingDomain === undefined) {
+      delete process.env.NEXT_PUBLIC_LANDING_DOMAIN
+    } else {
+      process.env.NEXT_PUBLIC_LANDING_DOMAIN = originalLandingDomain
+    }
+  })
+
+  it('returns null when NEXT_PUBLIC_LANDING_DOMAIN is unset', () => {
+    delete process.env.NEXT_PUBLIC_LANDING_DOMAIN
+    expect(resolveLandingHost()).toBeNull()
+  })
+
+  it('returns null when NEXT_PUBLIC_LANDING_DOMAIN is blank', () => {
+    process.env.NEXT_PUBLIC_LANDING_DOMAIN = '   '
+    expect(resolveLandingHost()).toBeNull()
+  })
+
+  it.each([
+    ['marketing.pospay.systems', 'marketing.pospay.systems'],
+    [' Marketing.Pospay.Systems ', 'marketing.pospay.systems'],
+    ['marketing.pospay.systems:3000', 'marketing.pospay.systems'],
+    ['https://marketing.pospay.systems', 'marketing.pospay.systems'],
+    ['http://marketing.pospay.systems/en', 'marketing.pospay.systems'],
+  ])('reads %p as %p', (configured, expected) => {
+    process.env.NEXT_PUBLIC_LANDING_DOMAIN = configured
+    expect(resolveLandingHost()).toBe(expected)
+  })
 })
 
 describe('isLandingPath', () => {

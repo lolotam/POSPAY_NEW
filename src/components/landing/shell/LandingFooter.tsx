@@ -15,14 +15,15 @@ import { Wordmark } from './Wordmark'
  * The footer of the landing site.
  *
  * The pages, the solutions, the way to write to us and the language switch.
+ * The year comes from the server layout, so a page built in one year and
+ * hydrated in the next shows the same copyright line in both renders.
  * The addresses of the operator live in `src/lib/config/contact.ts`, so they
  * are never written twice.
  */
-export function LandingFooter() {
+export function LandingFooter({ year }: { year: number }) {
   const pathname = usePathname() ?? '/'
   const locale = localeFromPathname(pathname)
   const dictionary = getDictionary(locale)
-  const year = new Date().getFullYear()
 
   const solutions = dictionary.nav.solutions_items.map((item) => ({
     ...item,

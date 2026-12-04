@@ -7,12 +7,13 @@ import { Button } from '@ui-sdk/react/button'
 import {
   Dialog,
   DialogBackdrop,
+  DialogClose,
   DialogContent,
   DialogTitle,
   DialogTrigger,
 } from '@ui-sdk/react/dialog'
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu'
-import { Menu as MenuIcon } from 'lucide-react'
+import { Menu as MenuIcon, X } from 'lucide-react'
 import { getDictionary } from '@/components/landing/i18n'
 import {
   localeFromPathname,
@@ -35,6 +36,21 @@ export function LandingNav() {
   const dictionary = getDictionary(locale)
   const [scrolled, setScrolled] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+
+  // A sheet left open across the breakpoint would keep the page behind it
+  // locked while its own trigger is hidden, so it closes as soon as the
+  // desktop layout takes over.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+
+    const list = window.matchMedia('(min-width: 1024px)')
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenuOpen(false)
+    }
+
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12)
@@ -116,7 +132,12 @@ export function LandingNav() {
           </DialogTrigger>
           <DialogBackdrop />
           <DialogContent>
-            <DialogTitle className="lp-sheet__title">{dictionary.nav.menuTitle}</DialogTitle>
+            <div className="lp-sheet__head">
+              <DialogTitle className="lp-sheet__title">{dictionary.nav.menuTitle}</DialogTitle>
+              <DialogClose className="lp-sheet__close" aria-label={dictionary.nav.closeMenu}>
+                <X aria-hidden="true" size={20} />
+              </DialogClose>
+            </div>
 
             <nav aria-label={dictionary.nav.solutionsLabel}>
               <p className="lp-sheet__group-title">{dictionary.nav.solutions}</p>

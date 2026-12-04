@@ -79,6 +79,8 @@ export interface LandingDictionary {
     openMenu: string
     /** The title of the menu sheet on a phone. */
     menuTitle: string
+    /** The accessible name of the button that closes the menu sheet. */
+    closeMenu: string
     /** The accessible name of the language switch. */
     languageLabel: string
     /** The name of the other language: what the switch leads to. */
@@ -206,7 +208,6 @@ export interface LandingDictionary {
   }
 
   offer: {
-    title: string
     first: string
     second: string
     primaryCta: string
@@ -305,6 +306,16 @@ export interface LandingDictionary {
   }
 
   businessTypes: Record<BusinessTypeId, BusinessTypeContent>
+
+  /** The cookie notice, in the language of the page. */
+  cookieBanner: {
+    title: string
+    body: string
+    /** The label of the link to the privacy page. */
+    privacyLabel: string
+    /** The label of the button that acknowledges the notice. */
+    accept: string
+  }
 
   /** The words the legal pages add around their own content. */
   legal: {

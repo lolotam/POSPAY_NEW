@@ -10,6 +10,13 @@ import { LEGAL_ENTITY } from '@/lib/config/legal'
 const ARABIC_LETTER = /[\u0600-\u06FF]/
 const PLACEHOLDER_PATTERN = /placeholder|TBD|lorem/i
 
+/**
+ * The names of the providers the legal pages must never write down: they are
+ * described by category, so a vendor name here is a regression.
+ */
+const VENDOR_NAME_PATTERN =
+  /\b(google|facebook|meta|microsoft|apple|amazon|aws|stripe|twilio|sendgrid|cloudflare|vercel|supabase|openai|anthropic)\b/i
+
 const LEGAL_PAIRS: { name: string; ar: LegalDocument; en: LegalDocument }[] = [
   { name: 'privacy', ar: privacyAr, en: privacyEn },
   { name: 'terms', ar: termsAr, en: termsEn },
@@ -99,6 +106,33 @@ describe('legal content parity and completeness', () => {
       expect(hits).toEqual([])
     },
   )
+})
+
+describe('the legal pages name no vendor', () => {
+  it.each(ALL_LEGAL_DOCS)('$name describes its providers by category', ({ name, doc }) => {
+    const hits: string[] = []
+
+    if (VENDOR_NAME_PATTERN.test(doc.title)) hits.push(`${name}:title`)
+    if (VENDOR_NAME_PATTERN.test(doc.intro)) hits.push(`${name}:intro`)
+
+    for (const section of doc.sections) {
+      if (VENDOR_NAME_PATTERN.test(section.heading)) {
+        hits.push(`${name}#${section.id}:heading`)
+      }
+      section.paragraphs.forEach((paragraph, index) => {
+        if (VENDOR_NAME_PATTERN.test(paragraph)) {
+          hits.push(`${name}#${section.id}:paragraph[${index}]`)
+        }
+      })
+      section.bullets?.forEach((bullet, index) => {
+        if (VENDOR_NAME_PATTERN.test(bullet)) {
+          hits.push(`${name}#${section.id}:bullet[${index}]`)
+        }
+      })
+    }
+
+    expect(hits).toEqual([])
+  })
 })
 
 describe('LEGAL_ENTITY', () => {

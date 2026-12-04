@@ -50,6 +50,33 @@ export function resolveBaseDomain(): string {
   return host === 'localhost' ? 'localhost' : host
 }
 
+/**
+ * The landing hostname, resolved from `NEXT_PUBLIC_LANDING_DOMAIN`.
+ *
+ * The variable is a bare hostname in this deployment and may carry a scheme, a
+ * path or a port in another, so all three are dropped and the result is
+ * lowercased. `null` when the variable is unset, which leaves every host
+ * exactly as it was.
+ */
+export function resolveLandingHost(): string | null {
+  const configured = process.env.NEXT_PUBLIC_LANDING_DOMAIN?.trim()
+  if (!configured) return null
+
+  const host = configured
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .toLowerCase()
+
+  return host || null
+}
+
+/** Whether a host is the configured landing host, port and case aside. */
+function isLandingHost(host: string, landingHost: string | null): boolean {
+  if (!landingHost) return false
+  return host.split(':')[0].toLowerCase() === landingHost
+}
+
 /** The preview carries the scope even when the flag is off, so it can be reviewed. */
 function isPreviewPath(pathname: string): boolean {
   return pathname === '/design-system' || pathname.startsWith('/design-system/')
@@ -155,6 +182,11 @@ function isTenantHost(
  * - A tenant subdomain does when the flag is on, whatever the path, so a
  *   cashier can open `tenant.<base-domain>/pos` directly.
  *
+ * The configured landing host is never a tenant host, even when its label in
+ * front of the base domain is not a reserved subdomain: the middleware serves
+ * the landing site there, so the landing paths carry the scope whatever the
+ * flag says and no other path of that host is scoped.
+ *
  * Segment boundaries decide: `/cars` and `/sys-controller` are not product
  * paths, and `www.<base-domain>` is a reserved subdomain, not a tenant.
  */
@@ -164,16 +196,17 @@ export function isPospayThemeRoute(input: {
   enabled: boolean
   baseDomain: string
   reservedSubdomains: readonly string[]
+  /** The configured landing host; resolved from the environment by default. */
+  landingHost?: string | null
 }): boolean {
   const pathname = input.pathname
 
   if (isPreviewPath(pathname)) return true
 
-  const tenantHost = isTenantHost(
-    input.host,
-    input.baseDomain,
-    input.reservedSubdomains,
-  )
+  const landingHost = input.landingHost === undefined ? resolveLandingHost() : input.landingHost
+  const tenantHost =
+    !isLandingHost(input.host, landingHost) &&
+    isTenantHost(input.host, input.baseDomain, input.reservedSubdomains)
 
   if (isLandingPath(pathname) && !tenantHost) return true
   if (!input.enabled) return false
@@ -198,12 +231,18 @@ export function buildThemeBootScript(config: {
   reservedSubdomains: readonly string[]
   /** The landing routes; the shared list by default. */
   landingPaths?: readonly string[]
+  /** The configured landing host; resolved from the environment by default. */
+  landingHost?: string | null
 }): string {
+  const landingHost =
+    config.landingHost === undefined ? resolveLandingHost() : config.landingHost
+
   const bootConfig = JSON.stringify({
     enabled: config.enabled,
     baseDomain: config.baseDomain,
     reservedSubdomains: config.reservedSubdomains,
     landingPaths: config.landingPaths ?? LANDING_PATHS,
+    landingHost,
     // `<` becomes `<`, so a value can never close the surrounding <script> tag.
   }).replace(/</g, '\\u003c')
 
@@ -232,10 +271,14 @@ export function buildThemeBootScript(config: {
       return config.landingPaths.indexOf(normalized) !== -1;
     }
 
+    // The configured landing host is never a tenant, whatever its label.
+    var landingHost = (config.landingHost || '').toLowerCase();
+    var isLandingHost = landingHost.length > 0 && host === landingHost;
+
     // A tenant subdomain is the label in front of the base domain that is not reserved.
     var isTenant = false;
     var suffix = '.' + baseDomain;
-    if (baseDomain && host.length > suffix.length && host.slice(-suffix.length) === suffix) {
+    if (!isLandingHost && baseDomain && host.length > suffix.length && host.slice(-suffix.length) === suffix) {
       var label = host.slice(0, host.length - suffix.length);
       isTenant = label.length > 0 && config.reservedSubdomains.indexOf(label) === -1;
     }

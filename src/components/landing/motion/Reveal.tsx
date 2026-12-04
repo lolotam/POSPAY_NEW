@@ -27,6 +27,10 @@ interface RevealProps {
  * the stylesheet does the rest, so nothing animates that the browser cannot
  * draw. The block keeps its box, so the page never shifts.
  *
+ * The hidden state is armed by the observer itself and only for a block below
+ * the fold, so content that is already on the screen never flashes, and a
+ * script that never loads leaves the whole page visible.
+ *
  * The mark is written on the element itself rather than held in state: the
  * observer is the only thing that decides, and the markup that reaches the
  * browser is the same on the server and on the client.
@@ -43,6 +47,15 @@ export function Reveal({ children, className, style, as = 'div' }: RevealProps) 
       return
     }
 
+    // A block that is already on the screen, or above it, is shown at once:
+    // arming it would make visible content vanish and animate in again.
+    if (element.getBoundingClientRect().top < window.innerHeight) {
+      element.setAttribute('data-shown', '')
+      return
+    }
+
+    element.setAttribute('data-armed', '')
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -56,7 +69,10 @@ export function Reveal({ children, className, style, as = 'div' }: RevealProps) 
     )
 
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      element.removeAttribute('data-armed')
+    }
   }, [])
 
   const Tag = as as 'div'

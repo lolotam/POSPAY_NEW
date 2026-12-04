@@ -21,6 +21,7 @@ export const en: LandingDictionary = {
     startFreeMonth: 'Start free month',
     openMenu: 'Menu',
     menuTitle: 'Menu',
+    closeMenu: 'Close the menu',
     languageLabel: 'Change language',
     otherLanguage: 'العربية',
     solutions_items: [
@@ -315,10 +316,9 @@ export const en: LandingDictionary = {
   },
 
   offer: {
-    title: 'Your first month is free. No card.',
     first: 'Your first month is free. No card.',
     second:
-      'After the first month, continued use needs an active yearly subscription, which our team activates with you. A company without one is paused, and we notify you before the data of a paused company is removed.',
+      'After the first month, continued use needs an active yearly subscription, which our team activates with you. A company without one may be paused.',
     primaryCta: 'Start free month',
     secondaryCta: 'Talk to us',
     call: 'Call us',
@@ -332,12 +332,12 @@ export const en: LandingDictionary = {
       {
         question: 'How does the free month work?',
         answer:
-          'You create your account, add your first company and choose its business type. The first month is free, and no card is asked for. When the month ends, our team contacts you to activate the yearly subscription.',
+          'You create your account, add your first company and choose its business type. The first month is free, and no card is asked for. Contact our team — or speak with us during your first month — to activate your yearly subscription.',
       },
       {
         question: 'What happens after the free month?',
         answer:
-          'Continued use needs an active yearly subscription. Until our team activates it with you the company is paused, and we notify the account before the data of a paused company is removed.',
+          'Continued use needs an active yearly subscription. Until our team activates it with you the company may be paused, and we aim to notify the account before the data of a paused company is removed.',
       },
       {
         question: 'Can one account hold several companies?',
@@ -406,7 +406,7 @@ export const en: LandingDictionary = {
     pricing: {
       title: 'Pricing — your first month is free',
       description:
-        'Your first month is free and no card is asked for. After it, continued use needs an active yearly subscription, which our team activates with you. A company without one is paused, and we notify you before its data is removed.',
+        'Your first month is free and no card is asked for. After it, continued use needs an active yearly subscription, which our team activates with you. A company without one may be paused.',
     },
     about: {
       title: 'About PosPay',
@@ -591,7 +591,7 @@ export const en: LandingDictionary = {
       {
         question: 'What happens after the first month?',
         answer:
-          'Continued use needs an active yearly subscription, which our team activates with you. Until then the company is paused, and we notify you before the data of a paused company is removed.',
+          'Continued use needs an active yearly subscription, which our team activates with you. Until then the company may be paused, and we aim to notify the account before the data of a paused company is removed.',
       },
       {
         question: 'What is included?',
@@ -1154,6 +1154,13 @@ export const en: LandingDictionary = {
         },
       ],
     },
+  },
+
+  cookieBanner: {
+    title: 'We use cookies',
+    body: 'This website uses cookies to enhance your browsing experience and analyze site traffic. By continuing to use this site, you agree to our use of cookies.',
+    privacyLabel: 'Privacy Policy',
+    accept: 'Got it',
   },
 
   legal: {
