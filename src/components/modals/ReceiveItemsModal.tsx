@@ -182,7 +182,7 @@ export function ReceiveItemsModal({
         <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-[350px] overflow-auto">
             <table className="w-full text-xs md:text-sm">
-              <thead className="bg-pp-surface-2 sticky top-0">
+              <thead className="sticky top-0 z-10 bg-pp-surface-2">
                 <tr>
                   <th className="px-3 py-2 text-start font-medium text-pp-fg-soft">Item</th>
                   <th className="px-3 py-2 text-end font-medium text-pp-fg-soft w-20">Ordered</th>

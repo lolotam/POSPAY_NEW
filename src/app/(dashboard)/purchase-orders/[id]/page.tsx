@@ -1349,7 +1349,7 @@ export default function PurchaseOrderDetailPage() {
                     size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
                     aria-label={`Delete ${attachment.fileName}`}
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 pointer-fine:xl:opacity-0 pointer-fine:xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
                   </Button>
@@ -1379,6 +1379,7 @@ export default function PurchaseOrderDetailPage() {
                       inv.status === 'cancelled' ? 'bg-pp-surface-3 text-pp-fg-muted' :
                       inv.status === 'paid' ? 'bg-pp-success-soft text-pp-success' :
                       inv.status === 'draft' ? 'bg-pp-surface-2 text-pp-fg-soft' :
+                      inv.status === 'pending' ? 'bg-pp-danger-soft text-pp-danger' :
                       'bg-pp-warning-soft text-pp-warning'
                     }`}>
                       {inv.status}

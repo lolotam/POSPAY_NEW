@@ -668,7 +668,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
       {/* Reject Modal */}
       <Modal
         isOpen={showRejectModal}
-        onClose={() => { if (!processing) { setShowRejectModal(false); setRejectReason('') } }}
+        onClose={() => { if (!processing) setShowRejectModal(false) }}
         title="Reject Requisition"
         size="sm"
         footer={

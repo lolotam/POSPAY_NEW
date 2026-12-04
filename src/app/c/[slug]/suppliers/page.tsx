@@ -273,7 +273,7 @@ export default function SuppliersPage() {
         {/* Left Column - Supplier List */}
         <div className={`${selectedSupplier ? 'w-full lg:w-1/2' : 'w-full'} min-w-0 flex flex-col transition-all duration-300`}>
           <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-hidden flex flex-col">
-            <div className="overflow-x-auto flex-1">
+            <div className="overflow-auto max-h-[70dvh] flex-1">
               <table className="w-full text-xs md:text-sm">
                 <caption className="sr-only">List of suppliers</caption>
                 <thead className="sticky top-0 z-10 bg-pp-surface-2">

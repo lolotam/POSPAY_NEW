@@ -553,11 +553,14 @@ export default function PurchaseOrdersPage() {
               </div>
             ) : (
               orders.map((order) => {
+                // Receiving statuses have no filter entry or label; colour them like the detail page.
                 const status = statusConfig[order.status] || {
                   label: order.status || 'Unknown',
-                  color: 'text-pp-fg-soft',
-                  bgColor: 'bg-pp-surface-2',
-                  borderColor: 'border-s-pp-border-strong',
+                  ...((order.status as string) === 'partially_received'
+                    ? { color: 'text-pp-accent-soft-fg', bgColor: 'bg-pp-accent-soft', borderColor: 'border-s-pp-accent' }
+                    : (order.status as string) === 'fully_received'
+                      ? { color: 'text-pp-primary', bgColor: 'bg-pp-surface-2', borderColor: 'border-s-pp-primary' }
+                      : { color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2', borderColor: 'border-s-pp-border-strong' }),
                 }
                 const isSelected = selectedIds.has(order.id)
                 const isLiked = likedIds.has(order.id)
