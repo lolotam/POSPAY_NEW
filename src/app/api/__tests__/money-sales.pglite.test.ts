@@ -591,22 +591,90 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(paymentRows.map((payment) => payment.amount)).toEqual(['4.000', '6.999'])
 
     // The sale posts the first part and the second part is posted as a payment of its
-    // own, each to the fil.
+    // own (keyed by the payment row id), each to the fil.
     expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
       'cash 4.000/0.000',
       'income 0.000/10.999',
       'receivable 0.000/4.000',
       'receivable 10.999/0.000',
     ])
-    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', saleId)).toEqual([
+    const secondPayment = paymentRows.find((payment) => payment.amount === '6.999')
+    expect(secondPayment).toBeDefined()
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', secondPayment!.id)).toEqual([
       'cash 6.999/0.000',
       'receivable 0.000/6.999',
     ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', saleId)).toEqual([])
 
     const [paidSale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, saleId))
     expect(paidSale.total).toBe('10.999')
     expect(paidSale.paidAmount).toBe('10.999')
     expect(paidSale.status).toBe('completed')
+  })
+
+  it('gives two later payments on one sale separate payment vouchers in the GL', async () => {
+    const created = await createSale(
+      saleRequest({
+        warehouseId: KWD_WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: KWD_ITEM_IDS[2],
+            name: 'Line 3',
+            quantity: 1,
+            unitPrice: 10.999,
+          },
+        ],
+        paymentMethod: 'cash',
+        subtotal: 10.999,
+        tax: 0,
+        total: 10.999,
+        amountPaid: 1,
+      })
+    )
+
+    expect(created.status).toBe(200)
+    const saleId = ((await created.json()) as { id: string }).id
+
+    const firstLater = await addSalePayment(
+      new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 4, method: 'cash' }),
+      }),
+      { params: Promise.resolve({ id: saleId }) }
+    )
+    expect(firstLater.status).toBe(200)
+
+    const secondLater = await addSalePayment(
+      new NextRequest(`http://localhost/api/sales/${saleId}/payments`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ amount: 5.999, method: 'card' }),
+      }),
+      { params: Promise.resolve({ id: saleId }) }
+    )
+    expect(secondLater.status).toBe(200)
+
+    const paymentRows = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, saleId))
+      .orderBy(schema.payments.amount)
+
+    expect(paymentRows.map((p) => p.amount)).toEqual(['1.000', '4.000', '5.999'])
+    const paymentOne = paymentRows.find((p) => p.amount === '4.000')!
+    const paymentTwo = paymentRows.find((p) => p.amount === '5.999')!
+    expect(paymentOne.id).not.toBe(paymentTwo.id)
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', paymentOne.id)).toEqual([
+      'cash 4.000/0.000',
+      'receivable 0.000/4.000',
+    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', paymentTwo.id)).toEqual([
+      'cash 5.999/0.000',
+      'receivable 0.000/5.999',
+    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', saleId)).toEqual([])
   })
 
   it('leaves one fil outstanding when the payment is one fil short', async () => {
@@ -732,13 +800,14 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .where(eq(schema.customers.id, CUSTOMER_ID))
     expect(customer.balance).toBe('6.236')
 
-    // The whole 12.235 is posted as cash; the 1.236 above the total stays on the
-    // receivable as a credit of the customer.
+    // The whole 12.235 is posted as cash; 10.999 settles the receivable and the 1.236
+    // overpayment goes to Customer Advances.
     const saleId = ((await response.json()) as { id: string }).id
     expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'advance 0.000/1.236',
       'cash 12.235/0.000',
       'income 0.000/10.999',
-      'receivable 0.000/12.235',
+      'receivable 0.000/10.999',
       'receivable 10.999/0.000',
     ])
   })

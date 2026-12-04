@@ -312,4 +312,61 @@ describe('computeSalarySlip money correctness', () => {
     // 12.235 - 10.999 is 1.236 to the fil; a float subtraction gives 1.2359999999999989.
     expect(slip.netPay).toBe(1.236)
   })
+
+  it('adds component deductions and advance recovery without float drift', async () => {
+    const db = createMockDb({
+      currency: 'KWD',
+      baseSalary: '10.000',
+      components: [
+        { ...PRORATED_BASIC_PAY, defaultAmount: '10.000' },
+        { ...FIXED_DEDUCTION, defaultAmount: '1.235' },
+      ],
+      advances: [
+        {
+          balanceAmount: '0.100',
+          recoveryAmountPerInstallment: '0.100',
+        },
+      ],
+    })
+
+    const slip = await computeSalarySlip(db, {
+      ...PAYROLL_PERIOD,
+      totalWorkingDays: 30,
+      paymentDays: 30,
+    })
+
+    expect(slip.advanceDeduction).toBe(0.1)
+    // Raw float 1.235 + 0.100 gives 1.3350000000000002.
+    expect(slip.totalDeductions).toBe(1.335)
+    expect(slip.netPay).toBe(8.665)
+  })
+
+  it('accumulates multiple advances without float drift', async () => {
+    const db = createMockDb({
+      currency: 'KWD',
+      baseSalary: '10.000',
+      components: [{ ...PRORATED_BASIC_PAY, defaultAmount: '10.000' }],
+      advances: [
+        {
+          balanceAmount: '0.100',
+          recoveryAmountPerInstallment: '0.100',
+        },
+        {
+          balanceAmount: '0.200',
+          recoveryAmountPerInstallment: '0.200',
+        },
+      ],
+    })
+
+    const slip = await computeSalarySlip(db, {
+      ...PAYROLL_PERIOD,
+      totalWorkingDays: 30,
+      paymentDays: 30,
+    })
+
+    // Raw float 0.100 + 0.200 gives 0.30000000000000004.
+    expect(slip.advanceDeduction).toBe(0.3)
+    expect(slip.totalDeductions).toBe(0.3)
+    expect(slip.netPay).toBe(9.7)
+  })
 })

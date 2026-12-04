@@ -191,15 +191,37 @@ describe('calculateImportTax money correctness', () => {
     // document: no amount of it is ever labelled with the tenant currency.
     expect(summary).not.toContain(DEFAULT_CURRENCY_CODE)
 
-    // Every computed amount of the sheet is an LKR amount ...
-    // formatTaxSummary groups digits with the host locale, so the expected text is
-    // built the same way; the amounts are the rounded LKR amounts of the breakdown.
-    expect(summary).toContain(`CIF Value: LKR ${(3091602.17).toLocaleString()}`)
-    expect(summary).toContain(`Total Taxes: LKR ${(7114858.66).toLocaleString()}`)
-    expect(summary).toContain(`Total Landed Cost: LKR ${(10206460.83).toLocaleString()}`)
+    // Every computed amount of the sheet is an LKR amount formatted in en-US,
+    // independent of the host locale.
+    expect(summary).toContain('CIF Value: LKR 3,091,602.17')
+    expect(summary).toContain('Total Taxes: LKR 7,114,858.66')
+    expect(summary).toContain('Total Landed Cost: LKR 10,206,460.83')
 
     // ... and the source amounts keep the purchase currency: they are neither
     // converted nor relabelled.
     expect(summary).toContain('Insurance: 100)')
+  })
+
+  it('produces the same en-US summary even when the host default locale differs', () => {
+    const breakdown = calculateImportTax(MAIN_IMPORT)
+    const originalToLocaleString = Number.prototype.toLocaleString
+    const spy = jest
+      .spyOn(Number.prototype, 'toLocaleString')
+      .mockImplementation(function (
+        this: number,
+        locales?: Intl.LocalesArgument,
+        options?: Intl.NumberFormatOptions,
+      ) {
+        return originalToLocaleString.call(this, locales ?? 'de-DE', options)
+      })
+
+    try {
+      const summary = formatTaxSummary(breakdown)
+      expect(summary).toContain('CIF Value: LKR 3,091,602.17')
+      expect(summary).toContain('Total Taxes: LKR 7,114,858.66')
+      expect(summary).toContain('Total Landed Cost: LKR 10,206,460.83')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

@@ -1143,6 +1143,7 @@ export async function POST(request: NextRequest) {
       }
 
         // Handle customer credit transactions (RLS scopes inside transaction)
+        let overpaymentCredited = 0
         if (customerId) {
           // Lock the customer row so concurrent sales cannot both spend the same credit
           const [customer] = await tx
@@ -1175,6 +1176,7 @@ export async function POST(request: NextRequest) {
 
           // Add overpayment as credit (only if customer requested)
           if (overpayment > 0 && addOverpaymentToCredit) {
+            overpaymentCredited = overpayment
             newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
@@ -1595,6 +1597,7 @@ export async function POST(request: NextRequest) {
               total: regularTotal,
               amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
               creditAmount: creditUsed,
+              overpaymentCredit: !isReturn && overpaymentCredited > 0 ? overpaymentCredited : undefined,
               costOfGoodsSold: totalCOGS,
               paymentMethod: paymentMethod || 'cash',
               refundMethod: isReturn ? (refundMethod || 'cash') : undefined,

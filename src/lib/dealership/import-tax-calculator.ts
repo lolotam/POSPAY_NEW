@@ -227,20 +227,21 @@ export function calculateImportTax(input: ImportTaxInput): ImportTaxBreakdown {
  * Format a tax breakdown into a human-readable summary
  */
 export function formatTaxSummary(breakdown: ImportTaxBreakdown): string {
+  const fmt = (value: number) => value.toLocaleString('en-US')
   const lines = [
-    `CIF Value: LKR ${breakdown.cifValueLkr.toLocaleString()}`,
-    `  (FOB: ${breakdown.fobValue.toLocaleString()} x ${breakdown.exchangeRate} + Freight: ${breakdown.freightCost.toLocaleString()} + Insurance: ${breakdown.insuranceCost.toLocaleString()})`,
+    `CIF Value: LKR ${fmt(breakdown.cifValueLkr)}`,
+    `  (FOB: ${fmt(breakdown.fobValue)} x ${breakdown.exchangeRate} + Freight: ${fmt(breakdown.freightCost)} + Insurance: ${fmt(breakdown.insuranceCost)})`,
     ``,
-    `Customs Import Duty (${breakdown.customsImportDutyRate}%): LKR ${breakdown.customsImportDuty.toLocaleString()}`,
-    `Surcharge (${breakdown.surchargeRate}% of CID): LKR ${breakdown.surcharge.toLocaleString()}`,
-    `Excise Duty (${breakdown.exciseDutyRate}%): LKR ${breakdown.exciseDuty.toLocaleString()}`,
-    `Luxury Tax (${breakdown.luxuryTaxRate}%): LKR ${breakdown.luxuryTax.toLocaleString()}`,
-    `PAL (${breakdown.palRate}%): LKR ${breakdown.palCharge.toLocaleString()}`,
-    `CESS (${breakdown.cessRate}%): LKR ${breakdown.cessFee.toLocaleString()}`,
-    `VAT (${breakdown.vatRate}%): LKR ${breakdown.vatAmount.toLocaleString()}`,
+    `Customs Import Duty (${breakdown.customsImportDutyRate}%): LKR ${fmt(breakdown.customsImportDuty)}`,
+    `Surcharge (${breakdown.surchargeRate}% of CID): LKR ${fmt(breakdown.surcharge)}`,
+    `Excise Duty (${breakdown.exciseDutyRate}%): LKR ${fmt(breakdown.exciseDuty)}`,
+    `Luxury Tax (${breakdown.luxuryTaxRate}%): LKR ${fmt(breakdown.luxuryTax)}`,
+    `PAL (${breakdown.palRate}%): LKR ${fmt(breakdown.palCharge)}`,
+    `CESS (${breakdown.cessRate}%): LKR ${fmt(breakdown.cessFee)}`,
+    `VAT (${breakdown.vatRate}%): LKR ${fmt(breakdown.vatAmount)}`,
     ``,
-    `Total Taxes: LKR ${breakdown.totalTaxes.toLocaleString()}`,
-    `Total Landed Cost: LKR ${breakdown.totalLandedCost.toLocaleString()}`,
+    `Total Taxes: LKR ${fmt(breakdown.totalTaxes)}`,
+    `Total Landed Cost: LKR ${fmt(breakdown.totalLandedCost)}`,
   ]
   return lines.join('\n')
 }

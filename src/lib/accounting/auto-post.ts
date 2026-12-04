@@ -4,7 +4,7 @@
 import { createGLEntries, reverseGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
@@ -104,6 +104,7 @@ interface SalePostingData {
   total: number
   amountPaid: number
   creditAmount: number
+  overpaymentCredit?: number
   costOfGoodsSold: number // Total cost of items sold (for COGS entry)
   paymentMethod: string
   customerId?: string | null
@@ -298,6 +299,19 @@ export async function postSaleToGL(
         }
       }
 
+      const amountPaidText = moneyText(data.amountPaid, currency)
+      const requestedAdvanceText =
+        data.overpaymentCredit && data.overpaymentCredit > 0 && config.defaultAdvanceReceivedAccountId
+          ? moneyText(data.overpaymentCredit, currency)
+          : roundMoney('0', currency)
+      const advanceCreditText =
+        compareMoney(requestedAdvanceText, amountPaidText, currency) > 0
+          ? amountPaidText
+          : requestedAdvanceText
+      const receivableCreditText = subMoney(amountPaidText, advanceCreditText, currency)
+      const advanceCredit = moneyNumber(advanceCreditText, currency)
+      const receivableCredit = moneyNumber(receivableCreditText, currency)
+
       // Dr Cash/Bank/Gift Card Liability
       entries.push({
         accountId: resolvedPaymentAccountId,
@@ -307,14 +321,28 @@ export async function postSaleToGL(
       })
 
       // Cr Accounts Receivable
-      entries.push({
-        accountId: config.defaultReceivableAccountId,
-        credit: data.amountPaid,
-        partyType: data.customerId ? 'customer' : null,
-        partyId: data.customerId || null,
-        costCenterId,
-        remarks: 'Payment against sale',
-      })
+      if (receivableCredit > 0) {
+        entries.push({
+          accountId: config.defaultReceivableAccountId,
+          credit: receivableCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Payment against sale',
+        })
+      }
+
+      // Cr Customer Advance (overpayment kept as store credit)
+      if (advanceCredit > 0 && config.defaultAdvanceReceivedAccountId) {
+        entries.push({
+          accountId: config.defaultAdvanceReceivedAccountId,
+          credit: advanceCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Customer overpayment credited to advance',
+        })
+      }
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable

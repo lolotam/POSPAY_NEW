@@ -341,13 +341,14 @@ export async function PUT(
         }
 
         // RC-12: Void all associated payments with full audit trail
-        await tx.update(payments)
+        const voidedPayments = await tx.update(payments)
           .set({
             voidedAt: new Date(),
             voidedBy: userId,
             voidReason: voidReason || 'Parent sale voided',
           })
           .where(eq(payments.saleId, id))
+          .returning({ id: payments.id })
 
         // Restore SO state when voiding an SO-linked invoice
         let restoredSalesOrderId: string | null = null
@@ -447,6 +448,9 @@ export async function PUT(
         await postVoidToGL(tx, session.user.tenantId, 'sale', id)
         await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', id)
         await postVoidToGL(tx, session.user.tenantId, 'payment', id)
+        for (const voidedPayment of voidedPayments) {
+          await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+        }
         await postVoidToGL(tx, session.user.tenantId, 'credit_payment', id)
         // If this sale was from a work order invoice, also reverse WIP-to-COGS entries
         if (sale.workOrderId) {

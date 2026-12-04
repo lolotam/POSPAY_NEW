@@ -281,15 +281,17 @@ export async function POST(
         }
 
         // Create cash/card payment record
+        let cashCardPaymentId: string | null = null
         if (cashCardAmount > 0) {
-          await tx.insert(payments).values({
+          const [insertedPayment] = await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId,
             amount: toDbAmount(cashCardAmount, currency, { integerDigits: 11 }),
             method: method || 'cash',
             reference: reference || null,
             receivedBy: session.user.id,
-          })
+          }).returning({ id: payments.id })
+          cashCardPaymentId = insertedPayment.id
         }
 
         // Create credit payment record
@@ -376,9 +378,9 @@ export async function POST(
           .where(eq(sales.id, saleId))
 
         // Post payment to GL (account resolved from Modes of Payment in auto-post)
-        if (cashCardAmount > 0) {
+        if (cashCardAmount > 0 && cashCardPaymentId) {
           await postPaymentToGL(tx, session.user.tenantId, {
-            paymentId: saleId, // Use sale ID as voucher reference
+            paymentId: cashCardPaymentId,
             paymentDate: new Date().toISOString().split('T')[0],
             amount: cashCardAmount,
             paymentMethod: method || 'cash',

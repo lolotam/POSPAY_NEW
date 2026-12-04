@@ -432,10 +432,19 @@ export async function PUT(
           })
 
           if (sale) {
+            // Issue 12: Void all associated payments
+            const voidedPayments = await tx.update(payments)
+              .set({ voidedAt: new Date() })
+              .where(eq(payments.saleId, sale.id))
+              .returning({ id: payments.id })
+
             // Reverse GL entries for the sale (all voucher types)
             await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
             await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
             await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
+            for (const voidedPayment of voidedPayments) {
+              await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+            }
             await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
 
             // Void the sale
@@ -446,11 +455,6 @@ export async function PUT(
                 voidedAt: new Date(),
               })
               .where(eq(sales.id, sale.id))
-
-            // Issue 12: Void all associated payments
-            await tx.update(payments)
-              .set({ voidedAt: new Date() })
-              .where(eq(payments.saleId, sale.id))
 
             // Reverse customer credit transactions if any
             if (sale.customerId) {

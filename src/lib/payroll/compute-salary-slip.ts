@@ -7,7 +7,7 @@
 import { evaluateFormula, type FormulaContext } from './formula-engine'
 import type { TenantDb } from '@/lib/db'
 import { eq, and, asc, or } from 'drizzle-orm'
-import { mulDivMoney, roundMoney } from '@/lib/money'
+import { addMoney, compareMoney, mulDivMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { toAmountText } from '@/lib/utils/round'
 import {
@@ -289,7 +289,7 @@ export async function computeSalarySlip(
   }
 
   // 7. Calculate advance recovery (optimized database query)
-  let advanceDeduction = 0
+  let advanceDeductionText = roundMoney('0', currency)
   if (includeAdvanceRecovery) {
     // Use proper database filtering - Drizzle enum values should match the enum definition
     const pendingAdvances = await db.query.employeeAdvances.findMany({
@@ -306,34 +306,40 @@ export async function computeSalarySlip(
     for (const advance of pendingAdvances) {
       const balance = Number(advance.balanceAmount) || 0
       if (balance <= 0) continue
-      
+
+      const balanceText = roundMoney(toAmountText(advance.balanceAmount ?? 0), currency)
       // Calculate recovery amount: use installment amount if specified, otherwise use balance
-      const installment = Number(advance.recoveryAmountPerInstallment) || balance
-      const deductAmount = Math.min(installment, balance)
-      advanceDeduction += deductAmount
+      const installmentNum = Number(advance.recoveryAmountPerInstallment)
+      const installmentText = installmentNum > 0
+        ? roundMoney(toAmountText(advance.recoveryAmountPerInstallment!), currency)
+        : balanceText
+      const deductText = compareMoney(installmentText, balanceText, currency) < 0
+        ? installmentText
+        : balanceText
+      advanceDeductionText = addMoney(advanceDeductionText, deductText, currency)
     }
   }
 
-  context.net -= advanceDeduction
+  const advanceDeduction = Number(roundMoney(advanceDeductionText, currency))
+  context.net = Number(subMoney(toAmountText(context.net), advanceDeductionText, currency))
 
   // Calculate totals
   const grossPay = Number(roundMoney(toAmountText(context.gross), currency))
+  const componentDeductionsText = sumMoney(
+    computedComponents
+      .filter((c) => c.componentType === 'deduction' && !c.doNotIncludeInTotal)
+      .map((c) => toAmountText(c.amount)),
+    currency
+  )
   const totalDeductions = Number(
-    roundMoney(
-      toAmountText(
-        computedComponents
-          .filter((c) => c.componentType === 'deduction' && !c.doNotIncludeInTotal)
-          .reduce((sum, c) => sum + c.amount, 0)
-      ),
-      currency
-    )
+    roundMoney(addMoney(componentDeductionsText, advanceDeductionText, currency), currency)
   )
   const netPay = Number(roundMoney(toAmountText(context.net), currency))
 
   return {
     baseSalary,
     grossPay,
-    totalDeductions: totalDeductions + advanceDeduction,
+    totalDeductions,
     totalEmployerContributions: Number(roundMoney(toAmountText(totalEmployerContributions), currency)),
     netPay,
     commissionAmount,
