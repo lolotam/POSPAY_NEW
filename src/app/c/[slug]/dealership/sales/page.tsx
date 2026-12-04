@@ -28,11 +28,11 @@ interface VehicleSale {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  delivered: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
+  draft: 'bg-pp-surface-2 text-pp-fg-soft',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  delivered: 'bg-pp-info-soft text-pp-info',
 }
 
 const statusLabels: Record<string, string> = {
@@ -138,7 +138,7 @@ export default function VehicleSalesPage() {
       actionContent={
         <button
           onClick={() => toast.info('Vehicle sale creation coming soon')}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Sale
@@ -151,7 +151,7 @@ export default function VehicleSalesPage() {
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -159,10 +159,10 @@ export default function VehicleSalesPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -172,66 +172,66 @@ export default function VehicleSalesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Vehicle sales list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Invoice #</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Customer</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Sale Price</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Trade-In</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Finance Amt</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Salesperson</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Invoice #</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Customer</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Sale Price</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Trade-In</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Finance Amt</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Salesperson</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
             {sales.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={10} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No sales match your search' : 'No vehicle sales yet.'}
                 </td>
               </tr>
             ) : (
               sales.map((sale) => (
-                <tr key={sale.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr key={sale.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Receipt size={14} className="text-gray-400 flex-shrink-0" />
-                      <span className="font-medium text-blue-600 dark:text-blue-400">{sale.invoiceNo}</span>
+                      <Receipt size={14} className="text-pp-fg-muted flex-shrink-0" />
+                      <span className="font-medium text-pp-accent"><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-pp-fg-muted">
                     {new Date(sale.saleDate).toLocaleDateString()}
                   </td>
-                  <td className="px-4 py-3 font-medium text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 font-medium text-pp-fg">
                     {sale.customerName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {sale.vehicleName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
-                    {sale.salePrice ? displayMoney(parseFloat(sale.salePrice), currency) : '-'}
+                  <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
+                    {sale.salePrice ? <bdi dir="ltr">{displayMoney(parseFloat(sale.salePrice), currency)}</bdi> : '-'}
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">
-                    {sale.tradeInValue ? displayMoney(parseFloat(sale.tradeInValue), currency) : '-'}
+                  <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
+                    {sale.tradeInValue ? <bdi dir="ltr">{displayMoney(parseFloat(sale.tradeInValue), currency)}</bdi> : '-'}
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">
-                    {sale.financeAmount ? displayMoney(parseFloat(sale.financeAmount), currency) : '-'}
+                  <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
+                    {sale.financeAmount ? <bdi dir="ltr">{displayMoney(parseFloat(sale.financeAmount), currency)}</bdi> : '-'}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-pp-fg-muted">
                     {sale.salesperson || '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sale.status] || 'bg-gray-100 text-gray-700'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sale.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[sale.status] || sale.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       {(sale.status === 'draft' || sale.status === 'pending') && (
                         <button
@@ -240,7 +240,7 @@ export default function VehicleSalesPage() {
                             setShowCancellationModal(true)
                           }}
                           aria-label="Cancel sale"
-                          className="px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                          className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:bg-pp-danger-soft rounded"
                         >
                           Cancel
                         </button>
@@ -248,7 +248,7 @@ export default function VehicleSalesPage() {
                       <button
                         onClick={() => setDeleteId(sale.id)}
                         aria-label={`Delete sale ${sale.invoiceNo}`}
-                        className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -267,7 +267,7 @@ export default function VehicleSalesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
 

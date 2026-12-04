@@ -28,9 +28,9 @@ interface Dealer {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  suspended: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  inactive: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  active: 'bg-pp-success-soft text-pp-success',
+  suspended: 'bg-pp-warning-soft text-pp-warning',
+  inactive: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -99,7 +99,7 @@ export default function DealersPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => router.push(`/c/${tenantSlug}/dealership/dealers/new`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Dealer
@@ -113,7 +113,7 @@ export default function DealersPage() {
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -121,10 +121,10 @@ export default function DealersPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -134,25 +134,25 @@ export default function DealersPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Dealer network list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Code</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Territory</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Commission</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Credit Limit</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Balance</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Code</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Territory</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Commission</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Credit Limit</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Balance</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
             </tr>
           </thead>
           <tbody>
             {dealers.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {loading ? 'Loading...' : search ? 'No dealers match your search' : 'No dealers yet. Add your first dealer!'}
                 </td>
               </tr>
@@ -160,46 +160,46 @@ export default function DealersPage() {
               dealers.map((dealer) => (
                 <tr
                   key={dealer.id}
-                  className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                   onClick={() => handleRowClick(dealer.id)}
                 >
-                  <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400">
-                    {dealer.code}
+                  <td className="px-4 py-3 font-medium text-pp-accent">
+                    <bdi dir="ltr">{dealer.code}</bdi>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Users size={16} className="text-gray-400 flex-shrink-0" />
+                      <Users size={16} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
-                        <div className="font-medium text-gray-900 dark:text-white">{dealer.name}</div>
+                        <div className="font-medium text-pp-fg">{dealer.name}</div>
                         {dealer.contactPerson && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">{dealer.contactPerson}</div>
+                          <div className="text-xs text-pp-fg-muted">{dealer.contactPerson}</div>
                         )}
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {typeLabels[dealer.type] || dealer.type}
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {dealer.territory || '-'}
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300">
-                    {formatPercent(dealer.commissionRate)}
+                  <td className="px-4 py-3 text-end text-pp-fg-soft tabular-nums">
+                    <bdi dir="ltr">{formatPercent(dealer.commissionRate)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-gray-700 dark:text-gray-300">
-                    {formatAmount(dealer.creditLimit, currency)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm text-pp-fg-soft tabular-nums">
+                    <bdi dir="ltr">{formatAmount(dealer.creditLimit, currency)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm">
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm tabular-nums">
                     {dealer.currentBalance ? (
-                      <span className={parseFloat(dealer.currentBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
-                        {formatAmount(dealer.currentBalance, currency)}
+                      <span className={parseFloat(dealer.currentBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
+                        <bdi dir="ltr">{formatAmount(dealer.currentBalance, currency)}</bdi>
                       </span>
                     ) : (
-                      <span className="text-gray-400">0.00</span>
+                      <span className="text-pp-fg-muted"><bdi dir="ltr">0.00</bdi></span>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[dealer.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[dealer.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[dealer.status] || dealer.status}
                     </span>
                   </td>
@@ -216,7 +216,7 @@ export default function DealersPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
     </ListPageLayout>

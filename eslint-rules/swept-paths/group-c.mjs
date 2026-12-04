@@ -33,6 +33,12 @@ const sweptPaths = [
   'src/components/modals/VehicleModal.tsx',
   'src/components/modals/VehicleModelModal.tsx',
   'src/components/modals/VehicleTypeFormModal.tsx',
+  // P2.15 dealership
+  'src/app/c/\\[slug\\]/dealership/**',
+  'src/components/modals/FinancingOptionFormModal.tsx',
+  'src/components/modals/TestDriveFormModal.tsx',
+  'src/components/modals/TradeInFormModal.tsx',
+  'src/components/modals/VehicleInventoryFormModal.tsx',
 ]
 
 export default sweptPaths

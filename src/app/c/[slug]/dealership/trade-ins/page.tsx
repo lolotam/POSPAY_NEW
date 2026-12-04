@@ -29,11 +29,11 @@ interface TradeIn {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  appraised: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  accepted: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  completed: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  appraised: 'bg-pp-info-soft text-pp-info',
+  accepted: 'bg-pp-success-soft text-pp-success',
+  rejected: 'bg-pp-danger-soft text-pp-danger',
+  completed: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -122,7 +122,7 @@ export default function TradeInsPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Valuation
@@ -135,7 +135,7 @@ export default function TradeInsPage() {
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -143,10 +143,10 @@ export default function TradeInsPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -156,71 +156,71 @@ export default function TradeInsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Trade-in valuations list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">VIN</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Mileage</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Condition</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Appraisal Value</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Trade-In Allowance</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">VIN</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Mileage</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Condition</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Appraisal Value</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Trade-In Allowance</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
             {tradeIns.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No trade-ins match your search' : 'No trade-in valuations yet.'}
                 </td>
               </tr>
             ) : (
               tradeIns.map((ti) => (
-                <tr key={ti.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr key={ti.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-white">
+                    <div className="font-medium text-pp-fg">
                       {ti.make} {ti.model}
                     </div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
+                    <div className="text-xs text-pp-fg-muted">
                       {ti.year || '-'}{ti.color ? ` - ${ti.color}` : ''}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400 font-mono text-sm">
-                    {ti.vin ? `...${ti.vin.slice(-6)}` : '-'}
+                  <td className="px-4 py-3 text-pp-fg-muted font-mono text-xs sm:text-sm">
+                    {ti.vin ? <bdi dir="ltr">{`...${ti.vin.slice(-6)}`}</bdi> : '-'}
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-end text-pp-fg-muted tabular-nums">
                     {ti.mileage != null ? ti.mileage.toLocaleString() : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="capitalize text-gray-700 dark:text-gray-300">{ti.condition}</span>
+                    <span className="capitalize text-pp-fg-soft">{ti.condition}</span>
                   </td>
-                  <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
-                    {ti.appraisalValue ? displayMoney(parseFloat(ti.appraisalValue), currency) : '-'}
+                  <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
+                    {ti.appraisalValue ? <bdi dir="ltr">{displayMoney(parseFloat(ti.appraisalValue), currency)}</bdi> : '-'}
                   </td>
-                  <td className="px-4 py-3 text-right font-medium text-green-600 dark:text-green-400">
-                    {ti.tradeInAllowance ? displayMoney(parseFloat(ti.tradeInAllowance), currency) : '-'}
+                  <td className="px-4 py-3 text-end font-medium text-pp-success tabular-nums">
+                    {ti.tradeInAllowance ? <bdi dir="ltr">{displayMoney(parseFloat(ti.tradeInAllowance), currency)}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[ti.status] || 'bg-gray-100 text-gray-700'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[ti.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[ti.status] || ti.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <button
                       onClick={() => handleEdit(ti)}
                       aria-label={`Edit trade-in for ${ti.make} ${ti.model}`}
-                      className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(ti.id)}
                       aria-label={`Delete trade-in for ${ti.make} ${ti.model}`}
-                      className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded ml-2"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />
                     </button>
@@ -238,7 +238,7 @@ export default function TradeInsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
 

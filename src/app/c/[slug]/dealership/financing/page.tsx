@@ -98,7 +98,7 @@ export default function FinancingOptionsPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Lender
@@ -110,59 +110,59 @@ export default function FinancingOptionsPage() {
       searchPlaceholder="Lender name..."
     >
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Financing options list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Lender</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Loan Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Rate Range</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Term Range</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Amount Range</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Lender</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Loan Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Rate Range</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Term Range</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Amount Range</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
             {options.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No financing options match your search' : 'No financing options yet. Add your first lender!'}
                 </td>
               </tr>
             ) : (
               options.map((opt) => (
-                <tr key={opt.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr key={opt.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Building2 size={16} className="text-gray-400 flex-shrink-0" />
+                      <Building2 size={16} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
-                        <div className="font-medium text-gray-900 dark:text-white">{opt.lenderName}</div>
+                        <div className="font-medium text-pp-fg">{opt.lenderName}</div>
                         {opt.contactInfo && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">{opt.contactInfo}</div>
+                          <div className="text-xs text-pp-fg-muted"><bdi>{opt.contactInfo}</bdi></div>
                         )}
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {loanTypeLabels[opt.loanType] || opt.loanType}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minInterestRate && opt.maxInterestRate
                       ? `${parseFloat(opt.minInterestRate).toFixed(1)}% - ${parseFloat(opt.maxInterestRate).toFixed(1)}%`
                       : opt.minInterestRate
                         ? `From ${parseFloat(opt.minInterestRate).toFixed(1)}%`
                         : '-'}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minTermMonths && opt.maxTermMonths
                       ? `${opt.minTermMonths} - ${opt.maxTermMonths} mo`
                       : opt.maxTermMonths
                         ? `Up to ${opt.maxTermMonths} mo`
                         : '-'}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-pp-fg-muted tabular-nums">
                     {opt.minAmount && opt.maxAmount
                       ? `${parseFloat(opt.minAmount).toLocaleString()} - ${parseFloat(opt.maxAmount).toLocaleString()}`
                       : opt.maxAmount
@@ -172,24 +172,24 @@ export default function FinancingOptionsPage() {
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                       opt.isActive
-                        ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-                        : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
+                        ? 'bg-pp-success-soft text-pp-success'
+                        : 'bg-pp-surface-2 text-pp-fg-muted'
                     }`}>
                       {opt.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <button
                       onClick={() => handleEdit(opt)}
                       aria-label={`Edit ${opt.lenderName}`}
-                      className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={18} />
                     </button>
                     <button
                       onClick={() => setDeleteId(opt.id)}
                       aria-label={`Delete ${opt.lenderName}`}
-                      className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded ml-2"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded ms-2"
                     >
                       <Trash2 size={18} />
                     </button>
@@ -207,7 +207,7 @@ export default function FinancingOptionsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
 

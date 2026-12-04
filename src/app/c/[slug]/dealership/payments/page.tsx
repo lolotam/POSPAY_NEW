@@ -32,9 +32,9 @@ interface DealerPayment {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  confirmed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -115,7 +115,7 @@ export default function DealerPaymentsPage() {
         <div className="flex items-center gap-2">
           <Link
             href={`/c/${tenantSlug}/dealership/payments/new`}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             New Payment
@@ -129,7 +129,7 @@ export default function DealerPaymentsPage() {
     >
       {/* Filter Tabs + Extra Filters */}
       <div className="px-4 pb-2 space-y-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -137,10 +137,10 @@ export default function DealerPaymentsPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -154,7 +154,7 @@ export default function DealerPaymentsPage() {
               setTypeFilter(e.target.value)
               setPage(1)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             <option value="advance">Advance</option>
@@ -169,7 +169,7 @@ export default function DealerPaymentsPage() {
               setDirectionFilter(e.target.value)
               setPage(1)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Directions</option>
             <option value="inbound">Inbound (Dealer to Company)</option>
@@ -179,25 +179,25 @@ export default function DealerPaymentsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Dealer payments list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Payment No</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Dealer</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Direction</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Amount</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Method</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Payment No</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Dealer</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Direction</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Amount</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Method</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date</th>
             </tr>
           </thead>
           <tbody>
             {payments.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {loading ? 'Loading...' : search ? 'No payments match your search' : 'No dealer payments yet. Record your first payment!'}
                 </td>
               </tr>
@@ -205,30 +205,30 @@ export default function DealerPaymentsPage() {
               payments.map((payment) => (
                 <tr
                   key={payment.id}
-                  className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
-                  <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400">
+                  <td className="px-4 py-3 font-medium text-pp-accent">
                     <Link href={`/c/${tenantSlug}/dealership/payments/${payment.id}`}>
-                      {payment.paymentNo}
+                      <bdi dir="ltr">{payment.paymentNo}</bdi>
                     </Link>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-white">{payment.dealerName || '-'}</div>
+                    <div className="font-medium text-pp-fg">{payment.dealerName || '-'}</div>
                     {payment.dealerCode && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{payment.dealerCode}</div>
+                      <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{payment.dealerCode}</bdi></div>
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-1 text-sm text-gray-700 dark:text-gray-300">
-                      <CreditCard size={14} className="text-gray-400" />
+                    <span className="inline-flex items-center gap-1 text-sm text-pp-fg-soft">
+                      <CreditCard size={14} className="text-pp-fg-muted" />
                       {typeLabels[payment.type] || payment.type}
                     </span>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex items-center gap-1 text-sm ${
                       payment.direction === 'inbound'
-                        ? 'text-green-700 dark:text-green-400'
-                        : 'text-orange-700 dark:text-orange-400'
+                        ? 'text-pp-success'
+                        : 'text-pp-warning'
                     }`}>
                       {payment.direction === 'inbound' ? (
                         <ArrowDownLeft size={14} />
@@ -238,18 +238,18 @@ export default function DealerPaymentsPage() {
                       {directionLabels[payment.direction] || payment.direction}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatAmount(payment.amount, currency)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm font-medium text-pp-fg tabular-nums">
+                    <bdi dir="ltr">{formatAmount(payment.amount, currency)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
                     {methodLabels[payment.paymentMethod || ''] || payment.paymentMethod || '-'}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[payment.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[payment.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[payment.status] || payment.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-muted">
                     {formatDate(payment.paymentDate || payment.createdAt)}
                   </td>
                 </tr>
@@ -265,7 +265,7 @@ export default function DealerPaymentsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
     </ListPageLayout>

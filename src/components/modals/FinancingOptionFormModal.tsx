@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 
@@ -128,16 +129,42 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title={editItem ? 'Edit Financing Option' : 'Add Financing Option'} size="lg">
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={editItem ? 'Edit Financing Option' : 'Add Financing Option'}
+      size="lg"
+      footer={
+        <div className="flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="default"
+            onClick={handleClose}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="financing-option-form"
+            variant="default"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+          >
+            {saving ? 'Saving...' : editItem ? 'Update' : 'Add Lender'}
+          </Button>
+        </div>
+      }
+    >
+      <form id="financing-option-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
 
         {/* Lender Info */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <FormLabel htmlFor="lenderName">Lender Name *</FormLabel>
             <FormInput
@@ -175,9 +202,9 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
         </div>
 
         {/* Rate Range */}
-        <div className="border-t dark:border-gray-700 pt-4">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Interest Rate</h3>
-          <div className="grid grid-cols-2 gap-4">
+        <div className="border-t border-pp-border pt-4">
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">Interest Rate</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel htmlFor="minInterestRate">Min Rate (%)</FormLabel>
               <FormInput
@@ -208,9 +235,9 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
         </div>
 
         {/* Term Range */}
-        <div className="border-t dark:border-gray-700 pt-4">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Loan Terms</h3>
-          <div className="grid grid-cols-2 gap-4">
+        <div className="border-t border-pp-border pt-4">
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">Loan Terms</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel htmlFor="minTermMonths">Min Term (months)</FormLabel>
               <FormInput
@@ -237,9 +264,9 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
         </div>
 
         {/* Amount Range */}
-        <div className="border-t dark:border-gray-700 pt-4">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Loan Amount</h3>
-          <div className="grid grid-cols-2 gap-4">
+        <div className="border-t border-pp-border pt-4">
+          <h3 className="text-sm font-semibold text-pp-fg mb-3">Loan Amount</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel htmlFor="minAmount">Min Amount</FormLabel>
               <FormInput
@@ -268,14 +295,14 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
         </div>
 
         {/* Status & Notes */}
-        <div className="border-t dark:border-gray-700 pt-4">
+        <div className="border-t border-pp-border pt-4">
           <div className="flex items-center gap-2 mb-4">
             <input
               type="checkbox"
               id="isActive"
               checked={formData.isActive}
               onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
-              className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+              className="w-4 h-4 rounded border-pp-border-strong text-pp-accent focus:ring-pp-ring"
             />
             <FormLabel htmlFor="isActive" className="mb-0">Active</FormLabel>
           </div>
@@ -288,27 +315,9 @@ export function FinancingOptionFormModal({ isOpen, onClose, onSuccess, editItem 
               onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
               placeholder="Additional details about this financing option..."
               rows={3}
-              className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-ring"
             />
           </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t dark:border-gray-700">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? 'Saving...' : editItem ? 'Update' : 'Add Lender'}
-          </button>
         </div>
       </form>
     </Modal>

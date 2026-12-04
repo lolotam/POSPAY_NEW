@@ -113,9 +113,9 @@ interface VehicleDocument {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  suspended: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  inactive: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  active: 'bg-pp-success-soft text-pp-success',
+  suspended: 'bg-pp-warning-soft text-pp-warning',
+  inactive: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const typeLabels: Record<string, string> = {
@@ -126,9 +126,9 @@ const typeLabels: Record<string, string> = {
 }
 
 const paymentStatusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  confirmed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 export default function DealerDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -238,7 +238,7 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
   if (!dealer) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500 dark:text-gray-400">Dealer not found</p>
+        <p className="text-pp-fg-muted">Dealer not found</p>
       </div>
     )
   }
@@ -249,36 +249,36 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="flex items-center gap-2 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-accent">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/dealership/dealers`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/dealership/dealers`} className="hover:text-pp-accent">
           Dealers
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{dealer.name}</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium">{dealer.name}</span>
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <button
             onClick={() => router.push(`/c/${tenantSlug}/dealership/dealers`)}
-            className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{dealer.name}</h1>
-              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[dealer.status || 'active'] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold text-pp-fg">{dealer.name}</h1>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[dealer.status || 'active'] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                 {dealer.status ? dealer.status.charAt(0).toUpperCase() + dealer.status.slice(1) : 'Active'}
               </span>
             </div>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              {dealer.code}
+            <p className="text-sm text-pp-fg-muted mt-1">
+              <bdi dir="ltr">{dealer.code}</bdi>
               {dealer.type ? ` | ${typeLabels[dealer.type] || dealer.type}` : ''}
               {dealer.territory ? ` | ${dealer.territory}` : ''}
             </p>
@@ -287,7 +287,7 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
         <div className="flex items-center gap-2">
           <button
             onClick={() => router.push(`/c/${tenantSlug}/dealership/dealers`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Pencil size={16} />
             Edit
@@ -296,16 +296,16 @@ export default function DealerDetailPage({ params }: { params: Promise<{ slug: s
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex gap-4 -mb-px">
+      <div className="border-b border-pp-border">
+        <nav className="flex gap-4 -mb-px overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`pb-3 px-1 text-sm font-medium border-b-2 transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 pb-3 px-1 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === tab.id
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -339,13 +339,13 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
       {/* Left Column */}
       <div className="space-y-6">
         {/* Dealer Info */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Building2 size={18} className="text-blue-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Dealer Information</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Building2 size={18} className="text-pp-info" />
+            <h2 className="text-base font-semibold text-pp-fg">Dealer Information</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Name" value={dealer.name} />
               <InfoField label="Code" value={dealer.code} mono />
               <InfoField label="Type" value={dealer.type ? typeLabels[dealer.type] || dealer.type : null} />
@@ -357,26 +357,26 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
         </div>
 
         {/* Contact */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Users size={18} className="text-purple-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Contact Details</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Users size={18} className="text-pp-info" />
+            <h2 className="text-base font-semibold text-pp-fg">Contact Details</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Contact Person" value={dealer.contactPerson} />
-              <InfoField label="Email" value={dealer.email} icon={<Mail size={14} />} />
-              <InfoField label="Phone" value={dealer.phone} icon={<Phone size={14} />} />
+              <InfoField label="Email" value={dealer.email} ltr icon={<Mail size={14} />} />
+              <InfoField label="Phone" value={dealer.phone} ltr icon={<Phone size={14} />} />
             </div>
             {dealer.address && (
               <>
-                <hr className="border-gray-200 dark:border-gray-700 my-3" />
+                <hr className="border-pp-border my-3" />
                 <div>
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+                  <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider flex items-center gap-1">
                     <MapPin size={14} />
                     Address
                   </span>
-                  <p className="mt-0.5 text-sm text-gray-900 dark:text-white whitespace-pre-wrap">{dealer.address}</p>
+                  <p className="mt-0.5 text-sm text-pp-fg whitespace-pre-wrap">{dealer.address}</p>
                 </div>
               </>
             )}
@@ -384,13 +384,13 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
         </div>
 
         {/* Contract */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Shield size={18} className="text-orange-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Contract</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Shield size={18} className="text-pp-warning" />
+            <h2 className="text-base font-semibold text-pp-fg">Contract</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Contract Start" value={dealer.contractStartDate} icon={<Calendar size={14} />} />
               <InfoField label="Contract End" value={dealer.contractEndDate} icon={<Calendar size={14} />} />
             </div>
@@ -401,60 +401,60 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
       {/* Right Column */}
       <div className="space-y-6">
         {/* Financial Summary */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <DollarSign size={18} className="text-green-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Financial Summary</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <DollarSign size={18} className="text-pp-success" />
+            <h2 className="text-base font-semibold text-pp-fg">Financial Summary</h2>
           </div>
           <div className="p-4 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3">
-                <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Commission Rate</div>
-                <div className="text-lg font-bold text-blue-600 dark:text-blue-400 mt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-pp-info-soft rounded p-3">
+                <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Commission Rate</div>
+                <div className="text-lg font-bold text-pp-info mt-1 tabular-nums">
                   {commissionRate > 0 ? `${commissionRate}%` : '-'}
                 </div>
               </div>
-              <div className="bg-purple-50 dark:bg-purple-900/20 rounded p-3">
-                <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Credit Limit</div>
-                <div className="text-lg font-bold text-purple-600 dark:text-purple-400 mt-1">
-                  {creditLimit > 0 ? displayMoney(creditLimit, currency) : '-'}
+              <div className="bg-pp-info-soft rounded p-3">
+                <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Credit Limit</div>
+                <div className="text-lg font-bold text-pp-info mt-1 tabular-nums">
+                  {creditLimit > 0 ? <bdi dir="ltr">{displayMoney(creditLimit, currency)}</bdi> : '-'}
                 </div>
               </div>
             </div>
             <div className={`rounded p-4 border ${
               balance > 0
-                ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+                ? 'bg-pp-danger-soft border-pp-danger'
                 : balance < 0
-                  ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-                  : 'bg-gray-50 dark:bg-gray-900 border-gray-200 dark:border-gray-700'
+                  ? 'bg-pp-success-soft border-pp-success'
+                  : 'bg-pp-surface-2 border-pp-border'
             }`}>
-              <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Current Balance</div>
-              <div className={`text-2xl font-bold mt-1 ${
+              <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Current Balance</div>
+              <div className={`text-2xl font-bold mt-1 tabular-nums ${
                 balance > 0
-                  ? 'text-red-600 dark:text-red-400'
+                  ? 'text-pp-danger'
                   : balance < 0
-                    ? 'text-green-600 dark:text-green-400'
-                    : 'text-gray-900 dark:text-white'
+                    ? 'text-pp-success'
+                    : 'text-pp-fg'
               }`}>
-                {displayMoney(balance, currency)}
+                <bdi dir="ltr">{displayMoney(balance, currency)}</bdi>
               </div>
               {balance > 0 && (
-                <p className="text-xs text-red-500 dark:text-red-400 mt-1">Outstanding amount owed</p>
+                <p className="text-xs text-pp-danger mt-1">Outstanding amount owed</p>
               )}
               {balance < 0 && (
-                <p className="text-xs text-green-500 dark:text-green-400 mt-1">Credit / overpayment</p>
+                <p className="text-xs text-pp-success mt-1">Credit / overpayment</p>
               )}
             </div>
             {creditLimit > 0 && (
               <div>
-                <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-1">
+                <div className="flex justify-between text-xs text-pp-fg-muted mb-1">
                   <span>Credit Used</span>
-                  <span>{balance > 0 ? ((balance / creditLimit) * 100).toFixed(1) : '0'}%</span>
+                  <span className="tabular-nums">{balance > 0 ? ((balance / creditLimit) * 100).toFixed(1) : '0'}%</span>
                 </div>
-                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
                     className={`h-2 rounded-full transition-all ${
-                      balance / creditLimit > 0.9 ? 'bg-red-500' : balance / creditLimit > 0.7 ? 'bg-yellow-500' : 'bg-blue-500'
+                      balance / creditLimit > 0.9 ? 'bg-pp-danger' : balance / creditLimit > 0.7 ? 'bg-pp-warning' : 'bg-pp-info'
                     }`}
                     style={{ width: `${Math.min((balance > 0 ? balance : 0) / creditLimit * 100, 100)}%` }}
                   />
@@ -466,24 +466,24 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
 
         {/* Notes */}
         {dealer.notes && (
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">Notes</h2>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h2 className="text-base font-semibold text-pp-fg">Notes</h2>
             </div>
             <div className="p-4">
-              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{dealer.notes}</p>
+              <p className="text-sm text-pp-fg-soft whitespace-pre-wrap">{dealer.notes}</p>
             </div>
           </div>
         )}
 
         {/* Timestamps */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Clock size={18} className="text-gray-500" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Record Info</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Clock size={18} className="text-pp-fg-muted" />
+            <h2 className="text-base font-semibold text-pp-fg">Record Info</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Created" value={new Date(dealer.createdAt).toLocaleString()} />
               <InfoField label="Last Updated" value={new Date(dealer.updatedAt).toLocaleString()} />
             </div>
@@ -497,64 +497,64 @@ function OverviewTab({ dealer, balance, creditLimit, currency }: { dealer: Deale
 // --- Inventory Tab ---
 function InventoryTab({ allocations, tenantSlug, currency }: { allocations: DealerAllocation[]; tenantSlug: string; currency: string }) {
   const allocationStatusColors: Record<string, string> = {
-    allocated: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-    sold: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-    returned: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-    cancelled: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
+    allocated: 'bg-pp-info-soft text-pp-info',
+    sold: 'bg-pp-success-soft text-pp-success',
+    returned: 'bg-pp-warning-soft text-pp-warning',
+    cancelled: 'bg-pp-danger-soft text-pp-danger',
   }
 
   if (allocations.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-        <CreditCard size={36} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">No vehicles allocated to this dealer</p>
+      <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+        <CreditCard size={36} className="mx-auto text-pp-fg-muted mb-3" />
+        <p className="text-sm text-pp-fg-muted">No vehicles allocated to this dealer</p>
       </div>
     )
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-      <table className="w-full">
-        <thead className="table-sticky-header">
-          <tr className="border-b border-gray-200 dark:border-gray-700">
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Vehicle</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Stock No</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-            <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asking Price</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
+    <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+      <table className="w-full text-xs sm:text-sm">
+        <thead className="bg-pp-surface-2 table-sticky-header">
+          <tr className="border-b border-pp-border">
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Vehicle</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Stock No</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+            <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Asking Price</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Date</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+        <tbody className="divide-y divide-pp-border">
           {allocations.map((alloc) => {
             const vehicle = alloc.vehicleInventory
             const askingPrice = parseFloat(alloc.askingPrice || '0')
 
             return (
-              <tr key={alloc.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+              <tr key={alloc.id} className="hover:bg-pp-surface-2">
                 <td className="px-4 py-3">
                   {vehicle ? (
                     <Link
                       href={`/c/${tenantSlug}/dealership/inventory/${vehicle.id}`}
-                      className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-xs sm:text-sm font-medium text-pp-accent hover:underline"
                     >
                       {vehicle.year} {vehicle.make} {vehicle.model}
                     </Link>
                   ) : (
-                    <span className="text-sm text-gray-500 dark:text-gray-400">-</span>
+                    <span className="text-xs sm:text-sm text-pp-fg-muted">-</span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 font-mono">
-                  {vehicle?.stockNo || '-'}
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft font-mono">
+                  {vehicle?.stockNo ? <bdi dir="ltr">{vehicle.stockNo}</bdi> : '-'}
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${allocationStatusColors[alloc.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${allocationStatusColors[alloc.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                     {alloc.status.charAt(0).toUpperCase() + alloc.status.slice(1)}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-sm text-right text-gray-900 dark:text-white font-medium">
-                  {askingPrice > 0 ? displayMoney(askingPrice, currency) : '-'}
+                <td className="px-4 py-3 text-xs sm:text-sm text-end text-pp-fg font-medium tabular-nums">
+                  {askingPrice > 0 ? <bdi dir="ltr">{displayMoney(askingPrice, currency)}</bdi> : '-'}
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
                   {new Date(alloc.createdAt).toLocaleDateString()}
                 </td>
               </tr>
@@ -570,56 +570,56 @@ function InventoryTab({ allocations, tenantSlug, currency }: { allocations: Deal
 function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; currency: string }) {
   if (payments.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-        <CreditCard size={36} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">No payment history for this dealer</p>
+      <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+        <CreditCard size={36} className="mx-auto text-pp-fg-muted mb-3" />
+        <p className="text-sm text-pp-fg-muted">No payment history for this dealer</p>
       </div>
     )
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-      <table className="w-full">
-        <thead className="table-sticky-header">
-          <tr className="border-b border-gray-200 dark:border-gray-700">
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment No</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Direction</th>
-            <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Amount</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Method</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
+    <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+      <table className="w-full text-xs sm:text-sm">
+        <thead className="bg-pp-surface-2 table-sticky-header">
+          <tr className="border-b border-pp-border">
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Payment No</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Direction</th>
+            <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Amount</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Method</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+            <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Date</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+        <tbody className="divide-y divide-pp-border">
           {payments.map((payment) => {
             const amount = parseFloat(payment.amount || '0')
 
             return (
-              <tr key={payment.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                <td className="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">{payment.paymentNo}</td>
-                <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 capitalize">{payment.type.replace(/_/g, ' ')}</td>
+              <tr key={payment.id} className="hover:bg-pp-surface-2">
+                <td className="px-4 py-3 text-xs sm:text-sm font-mono text-pp-fg"><bdi dir="ltr">{payment.paymentNo}</bdi></td>
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">{payment.type.replace(/_/g, ' ')}</td>
                 <td className="px-4 py-3">
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                     payment.direction === 'inbound'
-                      ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                      : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                      ? 'bg-pp-success-soft text-pp-success'
+                      : 'bg-pp-danger-soft text-pp-danger'
                   }`}>
                     {payment.direction === 'inbound' ? 'Inbound' : 'Outbound'}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">
-                  {displayMoney(amount, currency)}
+                <td className="px-4 py-3 text-xs sm:text-sm text-end font-medium text-pp-fg tabular-nums">
+                  <bdi dir="ltr">{displayMoney(amount, currency)}</bdi>
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 capitalize">
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
                   {payment.paymentMethod?.replace(/_/g, ' ') || '-'}
                 </td>
                 <td className="px-4 py-3">
-                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${paymentStatusColors[payment.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                  <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${paymentStatusColors[payment.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                     {payment.status.charAt(0).toUpperCase() + payment.status.slice(1)}
                   </span>
                 </td>
-                <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
                   {payment.paymentDate || new Date(payment.createdAt).toLocaleDateString()}
                 </td>
               </tr>
@@ -635,9 +635,9 @@ function PaymentsTab({ payments, currency }: { payments: DealerPayment[]; curren
 function StatementTab({ statement, currency }: { statement: Statement | null; currency: string }) {
   if (!statement) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-        <FileText size={36} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-        <p className="text-sm text-gray-500 dark:text-gray-400">Loading statement...</p>
+      <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+        <FileText size={36} className="mx-auto text-pp-fg-muted mb-3" />
+        <p className="text-sm text-pp-fg-muted">Loading statement...</p>
       </div>
     )
   }
@@ -648,71 +648,71 @@ function StatementTab({ statement, currency }: { statement: Statement | null; cu
   return (
     <div className="space-y-4">
       {/* Balance Summary */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-          <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Opening Balance</div>
-          <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-            {displayMoney(openingBalance, currency)}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Opening Balance</div>
+          <div className="text-xl font-bold text-pp-fg mt-1 tabular-nums">
+            <bdi dir="ltr">{displayMoney(openingBalance, currency)}</bdi>
           </div>
         </div>
         <div className={`rounded border p-4 ${
           closingBalance > 0
-            ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
-            : 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
+            ? 'bg-pp-danger-soft border-pp-danger'
+            : 'bg-pp-success-soft border-pp-success'
         }`}>
-          <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Closing Balance</div>
-          <div className={`text-xl font-bold mt-1 ${
-            closingBalance > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
+          <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Closing Balance</div>
+          <div className={`text-xl font-bold mt-1 tabular-nums ${
+            closingBalance > 0 ? 'text-pp-danger' : 'text-pp-success'
           }`}>
-            {displayMoney(closingBalance, currency)}
+            <bdi dir="ltr">{displayMoney(closingBalance, currency)}</bdi>
           </div>
         </div>
       </div>
 
       {/* Statement entries */}
       {statement.entries.length === 0 ? (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-          <p className="text-sm text-gray-500 dark:text-gray-400">No transactions found</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+          <p className="text-sm text-pp-fg-muted">No transactions found</p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <table className="w-full">
-            <thead className="table-sticky-header">
-              <tr className="border-b border-gray-200 dark:border-gray-700">
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Payment No</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Description</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Debit</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Credit</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Balance</th>
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-pp-surface-2 table-sticky-header">
+              <tr className="border-b border-pp-border">
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Date</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Payment No</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Description</th>
+                <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Debit</th>
+                <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Credit</th>
+                <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Balance</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {statement.entries.map((entry) => {
                 const amount = parseFloat(entry.amount || '0')
                 const runBal = parseFloat(entry.runningBalance || '0')
                 const isDebit = entry.direction === 'outbound'
 
                 return (
-                  <tr key={entry.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                    <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                  <tr key={entry.id} className="hover:bg-pp-surface-2">
+                    <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
                       {entry.paymentDate || new Date(entry.createdAt).toLocaleDateString()}
                     </td>
-                    <td className="px-4 py-3 text-sm font-mono text-gray-900 dark:text-white">{entry.paymentNo}</td>
-                    <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 capitalize">
+                    <td className="px-4 py-3 text-xs sm:text-sm font-mono text-pp-fg"><bdi dir="ltr">{entry.paymentNo}</bdi></td>
+                    <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
                       {entry.type.replace(/_/g, ' ')} ({entry.direction})
-                      {entry.notes && <span className="text-gray-400 dark:text-gray-500"> - {entry.notes}</span>}
+                      {entry.notes && <span className="text-pp-fg-muted"> - {entry.notes}</span>}
                     </td>
-                    <td className="px-4 py-3 text-sm text-right font-medium text-red-600 dark:text-red-400">
-                      {isDebit ? displayMoney(amount, currency) : ''}
+                    <td className="px-4 py-3 text-xs sm:text-sm text-end font-medium text-pp-danger tabular-nums">
+                      {isDebit ? <bdi dir="ltr">{displayMoney(amount, currency)}</bdi> : ''}
                     </td>
-                    <td className="px-4 py-3 text-sm text-right font-medium text-green-600 dark:text-green-400">
-                      {!isDebit ? displayMoney(amount, currency) : ''}
+                    <td className="px-4 py-3 text-xs sm:text-sm text-end font-medium text-pp-success tabular-nums">
+                      {!isDebit ? <bdi dir="ltr">{displayMoney(amount, currency)}</bdi> : ''}
                     </td>
-                    <td className={`px-4 py-3 text-sm text-right font-bold ${
-                      runBal > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'
+                    <td className={`px-4 py-3 text-xs sm:text-sm text-end font-bold tabular-nums ${
+                      runBal > 0 ? 'text-pp-danger' : 'text-pp-success'
                     }`}>
-                      {displayMoney(runBal, currency)}
+                      <bdi dir="ltr">{displayMoney(runBal, currency)}</bdi>
                     </td>
                   </tr>
                 )
@@ -760,12 +760,12 @@ function DocumentsTab({ documents, dealerId }: { documents: VehicleDocument[]; d
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-pp-fg-soft">
           {documents.length} document{documents.length !== 1 ? 's' : ''} attached
         </h3>
         <label
-          className={`flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded hover:bg-blue-100 dark:hover:bg-blue-900/30 cursor-pointer ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-accent bg-pp-accent-soft border border-pp-accent/30 rounded hover:bg-pp-accent-soft/80 cursor-pointer ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
           <input type="file" multiple className="hidden" onChange={handleDocumentUpload} disabled={uploading} />
           <Upload size={16} />
@@ -774,57 +774,57 @@ function DocumentsTab({ documents, dealerId }: { documents: VehicleDocument[]; d
       </div>
 
       {documents.length === 0 ? (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-          <FileText size={36} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">No documents linked to this dealer</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+          <FileText size={36} className="mx-auto text-pp-fg-muted mb-3" />
+          <p className="text-sm text-pp-fg-muted">No documents linked to this dealer</p>
+          <p className="text-xs text-pp-fg-muted mt-1">
             Upload contracts, licenses, and other dealer-related documents
           </p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <table className="w-full">
-            <thead className="table-sticky-header">
-              <tr className="border-b border-gray-200 dark:border-gray-700">
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Document</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Doc No</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Expiry</th>
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-pp-surface-2 table-sticky-header">
+              <tr className="border-b border-pp-border">
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Document</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Doc No</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Expiry</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {documents.map((doc) => (
-                <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr key={doc.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <FileText size={16} className="text-gray-400" />
+                      <FileText size={16} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{doc.name}</p>
+                        <p className="text-xs sm:text-sm font-medium text-pp-fg">{doc.name}</p>
                         {doc.description && (
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{doc.description}</p>
+                          <p className="text-xs text-pp-fg-muted">{doc.description}</p>
                         )}
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 capitalize">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft capitalize">
                     {doc.documentType.replace(/_/g, ' ')}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300 font-mono">
-                    {doc.documentNo || '-'}
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft font-mono">
+                    {doc.documentNo ? <bdi dir="ltr">{doc.documentNo}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                       doc.isExpired
-                        ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                        ? 'bg-pp-danger-soft text-pp-danger'
                         : doc.status === 'valid'
-                          ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                          : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
+                          ? 'bg-pp-success-soft text-pp-success'
+                          : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}>
                       {doc.isExpired ? 'Expired' : doc.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
                     {doc.expiryDate || '-'}
                   </td>
                 </tr>
@@ -842,21 +842,23 @@ function InfoField({
   label,
   value,
   mono,
+  ltr,
   icon,
 }: {
   label: string
   value: string | null | undefined
   mono?: boolean
+  ltr?: boolean
   icon?: React.ReactNode
 }) {
   return (
     <div>
-      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+      <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider flex items-center gap-1">
         {icon}
         {label}
       </span>
-      <p className={`mt-0.5 text-sm text-gray-900 dark:text-white ${mono ? 'font-mono' : ''}`}>
-        {value || <span className="text-gray-400 dark:text-gray-500">-</span>}
+      <p className={`mt-0.5 text-sm text-pp-fg ${mono ? 'font-mono' : ''}`}>
+        {value ? (mono || ltr ? <bdi dir="ltr">{value}</bdi> : value) : <span className="text-pp-fg-muted">-</span>}
       </p>
     </div>
   )
