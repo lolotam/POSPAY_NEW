@@ -53,7 +53,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('calls onChange(value, originalOptionObject) on select and onChange("", null) on clear', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const opt1: AsyncSelectOption = { value: 'c1', label: 'Acme Corp', data: { tier: 'gold' } }
     const opt2: AsyncSelectOption = { value: 'c2', label: 'Beta LLC' }
     const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
@@ -183,7 +183,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('shows "Type to search..." when empty query returns no options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const fetchOptions = jest.fn().mockResolvedValue([])
 
     render(
@@ -415,7 +415,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('re-picks already-selected row on click and Enter with (value, originalOption), and supports 44px touch target + wrapper click', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const opt1: AsyncSelectOption = { value: 'c1', label: 'Acme Corp', data: { tier: 'gold' } }
     const opt2: AsyncSelectOption = { value: 'c2', label: 'Beta LLC' }
     const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
@@ -466,7 +466,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('restores the original option and label on Escape after the text was deleted and a no-result search was typed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const opt1: AsyncSelectOption = { value: 'c1', label: 'Acme Corp', data: { tier: 'gold' } }
     const fetchOptions = jest
       .fn<Promise<AsyncSelectOption[]>, [string]>()
@@ -528,7 +528,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('does not call onChange on Escape when the value was never cleared', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const opt1: AsyncSelectOption = { value: 'c1', label: 'Acme Corp' }
     const fetchOptions = jest
       .fn<Promise<AsyncSelectOption[]>, [string]>()
@@ -574,7 +574,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('calls fetchOptions with the trimmed query while onCreateNew still gets the raw text', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     const oil: AsyncSelectOption = { value: 'oil', label: 'Oil Change' }
     const fetchOptions = jest
       .fn<Promise<AsyncSelectOption[]>, [string]>()
@@ -660,7 +660,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     })
 
     it('closes on Escape and Tab', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       const fetchOptions = jest.fn().mockResolvedValue([{ value: '1', label: 'Alpha' }])
 
       render(
