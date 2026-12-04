@@ -6,8 +6,8 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { absMoney, compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
-import { moneyText } from '@/lib/utils/money-values'
+import { compareMoney, toDbAmount } from '@/lib/money'
+import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { logError } from '@/lib/ai/error-logger'
@@ -122,6 +122,8 @@ export async function PUT(
           throw new Error('CANNOT_VOID_RETURN')
         }
 
+        const { customer, creditReversal } = await prepareSaleVoid(tx, sale, currency)
+
         // Get sale items to restore stock (RLS scopes the query)
         const saleItemsList = await tx.query.saleItems.findMany({
           where: eq(saleItems.saleId, id),
@@ -223,70 +225,35 @@ export async function PUT(
         }
 
         // Reverse customer credit transactions if any
-        if (sale.customerId) {
-          const creditTransactions = await tx.query.customerCreditTransactions.findMany({
-            where: and(
-              eq(customerCreditTransactions.referenceType, 'sale'),
-              eq(customerCreditTransactions.referenceId, id)
-            ),
-          })
+        if (sale.customerId && creditReversal) {
+          const { newBalance, balanceChange } = creditReversal
 
-          if (creditTransactions.length > 0) {
-            // Lock customer for update
-            const [customer] = await tx
-              .select()
-              .from(customers)
-              .where(eq(customers.id, sale.customerId))
-              .for('update')
+          // Update customer balance
+          await tx.update(customers)
+            .set({
+              balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+              updatedAt: new Date(),
+            })
+            .where(eq(customers.id, sale.customerId))
 
-            if (customer) {
-              const originalBalance = moneyText(customer.balance || '0', currency)
-              let newBalance = originalBalance
-
-              for (const trans of creditTransactions) {
-                if (trans.type === 'use') {
-                  // Credit was used for payment - restore it
-                  newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
-                } else if (trans.type === 'overpayment') {
-                  // Overpayment was added to credit - deduct it back
-                  newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
-                }
-              }
-
-              // Prevent negative balance
-              if (compareMoney(newBalance, '0', currency) < 0) {
-                newBalance = '0'
-              }
-
-              // Update customer balance
-              await tx.update(customers)
-                .set({
-                  balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                  updatedAt: new Date(),
-                })
-                .where(eq(customers.id, sale.customerId))
-
-              // Create reversal credit transaction record
-              const balanceChange = subMoney(newBalance, originalBalance, currency)
-              if (compareMoney(balanceChange, '0', currency) !== 0) {
-                await tx.insert(customerCreditTransactions).values({
-                  tenantId: session.user.tenantId,
-                  customerId: sale.customerId,
-                  type: 'adjustment',
-                  amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
-                  balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                  referenceType: 'sale_void',
-                  referenceId: id,
-                  notes: `Credit adjusted from voided sale ${sale.invoiceNo}`,
-                  createdBy: userId,
-                })
-              }
-            }
+          // Create reversal credit transaction record
+          if (compareMoney(balanceChange, '0', currency) !== 0) {
+            await tx.insert(customerCreditTransactions).values({
+              tenantId: session.user.tenantId,
+              customerId: sale.customerId,
+              type: 'adjustment',
+              amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
+              balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+              referenceType: 'sale_void',
+              referenceId: id,
+              notes: `Credit adjusted from voided sale ${sale.invoiceNo}`,
+              createdBy: userId,
+            })
           }
         }
 
         // Reverse loyalty points earned/redeemed from this sale
-        if (sale.customerId) {
+        if (sale.customerId && customer) {
           const loyaltyTxns = await tx.query.loyaltyTransactions.findMany({
             where: and(
               eq(loyaltyTransactions.saleId, id),
@@ -295,47 +262,38 @@ export async function PUT(
           })
 
           if (loyaltyTxns.length > 0) {
-            // Lock customer for update
-            const [customer] = await tx
-              .select()
-              .from(customers)
-              .where(eq(customers.id, sale.customerId))
-              .for('update')
+            let currentPoints = customer.loyaltyPoints || 0
 
-            if (customer) {
-              let currentPoints = customer.loyaltyPoints || 0
-
-              for (const txn of loyaltyTxns) {
-                if (txn.type === 'earn') {
-                  // Points were earned - deduct them
-                  currentPoints = Math.max(0, currentPoints - txn.points)
-                } else if (txn.type === 'redeem') {
-                  // Points were redeemed (negative value) - restore them
-                  currentPoints += Math.abs(txn.points)
-                }
+            for (const txn of loyaltyTxns) {
+              if (txn.type === 'earn') {
+                // Points were earned - deduct them
+                currentPoints = Math.max(0, currentPoints - txn.points)
+              } else if (txn.type === 'redeem') {
+                // Points were redeemed (negative value) - restore them
+                currentPoints += Math.abs(txn.points)
               }
-
-              // Create reversal loyalty transaction
-              const netPointChange = currentPoints - (customer.loyaltyPoints || 0)
-              if (netPointChange !== 0) {
-                await tx.insert(loyaltyTransactions).values({
-                  tenantId: session.user.tenantId,
-                  customerId: sale.customerId,
-                  type: 'adjustment',
-                  points: netPointChange,
-                  balanceAfter: currentPoints,
-                  saleId: id,
-                  notes: `Loyalty points reversed from voided sale ${sale.invoiceNo}`,
-                })
-              }
-
-              await tx.update(customers)
-                .set({
-                  loyaltyPoints: currentPoints,
-                  updatedAt: new Date(),
-                })
-                .where(eq(customers.id, sale.customerId))
             }
+
+            // Create reversal loyalty transaction
+            const netPointChange = currentPoints - (customer.loyaltyPoints || 0)
+            if (netPointChange !== 0) {
+              await tx.insert(loyaltyTransactions).values({
+                tenantId: session.user.tenantId,
+                customerId: sale.customerId,
+                type: 'adjustment',
+                points: netPointChange,
+                balanceAfter: currentPoints,
+                saleId: id,
+                notes: `Loyalty points reversed from voided sale ${sale.invoiceNo}`,
+              })
+            }
+
+            await tx.update(customers)
+              .set({
+                loyaltyPoints: currentPoints,
+                updatedAt: new Date(),
+              })
+              .where(eq(customers.id, sale.customerId))
           }
         }
 
@@ -495,6 +453,9 @@ export async function PUT(
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    if (error instanceof SpentOverpaymentError) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }

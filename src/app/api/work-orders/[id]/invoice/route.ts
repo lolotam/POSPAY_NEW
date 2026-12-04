@@ -6,14 +6,14 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { auditWorkOrderInvoiceIntegrity } from '@/lib/audit/realtime-hooks'
-import { MoneyRangeError, MoneyScaleError, addMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, addMoney, compareMoney, mulMoney, parseMoneyInput, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logError } from '@/lib/ai/error-logger'
 import { postSaleToGL, postWorkOrderInvoiceWipToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { createWorkOrderInvoiceSchema } from '@/lib/validation/schemas/work-orders'
@@ -266,16 +266,37 @@ export async function POST(
       const result = await db.transaction(async (tx) => {
         // Lock work order row to prevent double invoicing race condition
         const [lockedWO] = await tx
-          .select({ saleId: workOrders.saleId, status: workOrders.status })
+          .select({
+            saleId: workOrders.saleId,
+            status: workOrders.status,
+            total: workOrders.total,
+            customerId: workOrders.customerId,
+            updatedAt: workOrders.updatedAt,
+          })
           .from(workOrders)
           .where(eq(workOrders.id, workOrderId))
           .for('update')
 
-        if (lockedWO?.saleId) {
+        if (!lockedWO) {
+          return NextResponse.json({ error: 'Work order not found' }, { status: 404 })
+        }
+
+        if (
+          lockedWO.total !== workOrder.total ||
+          lockedWO.customerId !== workOrder.customerId ||
+          lockedWO.updatedAt.getTime() !== workOrder.updatedAt.getTime()
+        ) {
+          return NextResponse.json({
+            error: 'Work order changed. Please refresh and try again.',
+            code: 'CONFLICT',
+          }, { status: 409 })
+        }
+
+        if (lockedWO.saleId) {
           throw new Error('ALREADY_INVOICED')
         }
 
-        if (lockedWO && !['draft', 'confirmed', 'in_progress', 'completed'].includes(lockedWO.status)) {
+        if (!['draft', 'confirmed', 'in_progress', 'completed'].includes(lockedWO.status)) {
           throw new Error('INVALID_STATUS')
         }
 
@@ -292,17 +313,42 @@ export async function POST(
 
         // Calculate payment amounts
         // The amounts are money: the total of the work order and the amounts paid.
+        const { customerId } = workOrder
         const totalAmount = moneyText(workOrder.total, currency)
         const cashCardAmount = paidAmountText.value
         const creditUsed = creditAmountText.value
         const totalPaid = addMoney(cashCardAmount, creditUsed, currency)
         const saleStatus = Number(totalPaid) >= Number(totalAmount) ? 'completed' : Number(totalPaid) > 0 ? 'partial' : 'pending'
 
+        const overpayment = subMoney(totalPaid, totalAmount, currency)
+        const keepOverpayment = addOverpaymentToCredit && customerId &&
+          compareMoney(cashCardAmount, '0', currency) > 0 && compareMoney(overpayment, '0', currency) > 0
+        if (keepOverpayment) {
+          const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
+          if (errorResponse) return errorResponse
+        }
+
+        // Lock customer credit before stock, in the same order as a sale void.
+        const usesCredit = compareMoney(creditUsed, '0', currency) > 0
+        const [lockedCustomer] = customerId && (usesCredit || keepOverpayment)
+          ? await tx.select({ balance: customers.balance })
+            .from(customers)
+            .where(eq(customers.id, customerId))
+            .for('update')
+          : []
+        let creditBalance = moneyText(lockedCustomer?.balance || '0', currency)
+        if (usesCredit && customerId) {
+          if (!lockedCustomer) throw new Error('CUSTOMER_NOT_FOUND')
+          if (compareMoney(creditBalance, creditUsed, currency) < 0) {
+            throw new Error('INSUFFICIENT_CREDIT')
+          }
+        }
+
         const saleResult = await tx.insert(sales).values({
           tenantId: session.user.tenantId,
           invoiceNo,
           workOrderId,
-          customerId: workOrder.customerId,
+          customerId,
           warehouseId: workOrder.warehouseId,
           costCenterId: workOrder.costCenterId || null,
           subtotal: toDbAmount(workOrder.subtotal, currency, { integerDigits: 11 }),
@@ -436,32 +482,17 @@ export async function POST(
         }
 
         // Handle customer credit payment
-        if (Number(creditUsed) > 0 && workOrder.customerId) {
-          const [customer] = await tx
-            .select()
-            .from(customers)
-            .where(eq(customers.id, workOrder.customerId))
-            .for('update')
-
-          if (!customer) {
-            throw new Error('CUSTOMER_NOT_FOUND')
-          }
-
-          const currentBalance = moneyText(customer.balance || '0', currency)
-          if (Number(currentBalance) < Number(creditUsed)) {
-            throw new Error('INSUFFICIENT_CREDIT')
-          }
-
-          const newBalance = subMoney(currentBalance, creditUsed, currency)
+        if (usesCredit && customerId) {
+          creditBalance = subMoney(creditBalance, creditUsed, currency)
           await tx.update(customers)
-            .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-            .where(eq(customers.id, workOrder.customerId))
+            .set({ balance: toDbAmount(creditBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
+            .where(eq(customers.id, customerId))
 
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
-            customerId: workOrder.customerId,
+            customerId,
             amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
-            balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+            balanceAfter: toDbAmount(creditBalance, currency, { integerDigits: 11 }),
             type: 'use',
             notes: `Payment for invoice ${invoiceNo}`,
             referenceType: 'sale',
@@ -480,35 +511,25 @@ export async function POST(
         }
 
         // Handle overpayment to credit
-        if (addOverpaymentToCredit && Number(cashCardAmount) > 0 && workOrder.customerId) {
-          const overpayment = subMoney(totalPaid, totalAmount, currency)
-          if (Number(overpayment) > 0) {
-            const [customer] = await tx
-              .select()
-              .from(customers)
-              .where(eq(customers.id, workOrder.customerId))
-              .for('update')
+        let overpaymentCredited = 0
+        if (keepOverpayment && customerId && lockedCustomer) {
+          overpaymentCredited = moneyNumber(overpayment, currency)
+          const newBalance = addMoney(creditBalance, overpayment, currency)
+          await tx.update(customers)
+            .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
+            .where(eq(customers.id, customerId))
 
-            if (customer) {
-              const currentBalance = moneyText(customer.balance || '0', currency)
-              const newBalance = addMoney(currentBalance, overpayment, currency)
-              await tx.update(customers)
-                .set({ balance: toDbAmount(newBalance, currency, { integerDigits: 11 }), updatedAt: new Date() })
-                .where(eq(customers.id, workOrder.customerId))
-
-              await tx.insert(customerCreditTransactions).values({
-                tenantId: session.user.tenantId,
-                customerId: workOrder.customerId,
-                amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
-                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                type: 'overpayment',
-                notes: `Overpayment from invoice ${invoiceNo}`,
-                referenceType: 'sale',
-                referenceId: newSale.id,
-                createdBy: userId,
-              })
-            }
-          }
+          await tx.insert(customerCreditTransactions).values({
+            tenantId: session.user.tenantId,
+            customerId,
+            amount: toDbAmount(overpayment, currency, { integerDigits: 11 }),
+            balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+            type: 'overpayment',
+            notes: `Overpayment from invoice ${invoiceNo}`,
+            referenceType: 'sale',
+            referenceId: newSale.id,
+            createdBy: userId,
+          })
         }
 
         // Update work order status and link to sale
@@ -551,10 +572,11 @@ export async function POST(
             discount: 0,
             total: moneyNumber(totalAmount, currency),
             amountPaid: moneyNumber(cashCardAmount, currency),
+            overpaymentCredit: overpaymentCredited,
             creditAmount: moneyNumber(creditUsed, currency),
             costOfGoodsSold: moneyNumber(totalCOGS, currency),
             paymentMethod: paymentMethod || 'cash',
-            customerId: workOrder.customerId || null,
+            customerId,
             costCenterId: workOrder.costCenterId || null,
             taxBreakdown: (workOrder.taxBreakdown as TaxBreakdownItem[]) || undefined,
           })
@@ -571,6 +593,8 @@ export async function POST(
 
         return newSale
       })
+
+      if (result instanceof NextResponse) return result
 
       // Broadcast changes to connected clients
       logAndBroadcast(session.user.tenantId, 'work-order', 'updated', workOrderId)

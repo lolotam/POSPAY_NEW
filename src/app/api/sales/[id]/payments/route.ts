@@ -9,7 +9,7 @@ import { DEFAULT_CURRENCY_CODE, addMoney, compareMoney, parseMoneyInput, subMone
 import { moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postPaymentToGL, postCreditPaymentToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { logError } from '@/lib/ai/error-logger'
 import { requireQuota } from '@/lib/db/storage-quota'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -267,6 +267,11 @@ export async function POST(
           throw new Error('CREDIT_REQUIRES_CUSTOMER')
         }
 
+        if (addOverpaymentToCredit && overpayment > 0) {
+          const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
+          if (errorResponse) return errorResponse
+        }
+
         // Lock and verify customer credit balance inside transaction to prevent race conditions
         if (creditUsed > 0 && sale.customerId) {
           const [lockedCustomer] = await tx
@@ -421,6 +426,8 @@ export async function POST(
           customerId: sale.customerId,
         }
       })
+
+      if (result instanceof NextResponse) return result
 
       // Broadcast the change
       logAndBroadcast(session.user.tenantId, 'sale', 'updated', saleId)

@@ -5,7 +5,7 @@
 import { accountingSettings } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
-import { withTenant } from '@/lib/db'
+import { withTenant, type TenantDb } from '@/lib/db'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DbOrTx = any
@@ -137,11 +137,33 @@ export async function requireAccountingConfig(
   }
 
   if (missing.length > 0) {
-    return NextResponse.json({
-      error: `Accounting not configured: missing ${missing.join(', ')} account${missing.length > 1 ? 's' : ''}. Go to Settings → Accounting to configure default accounts.`,
-      code: 'GL_ACCOUNTS_MISSING',
-    }, { status: 400 })
+    return missingAccountsResponse(missing)
   }
 
   return null
+}
+
+function missingAccountsResponse(missing: string[]): NextResponse {
+  return NextResponse.json({
+    error: `Accounting not configured: missing ${missing.join(', ')} account${missing.length > 1 ? 's' : ''}. Go to Settings → Accounting to configure default accounts.`,
+    code: 'GL_ACCOUNTS_MISSING',
+  }, { status: 400 })
+}
+
+export async function requireOverpaymentAdvanceAccount(
+  tx: Pick<TenantDb, 'select'>,
+  tenantId: string
+): Promise<NextResponse | null> {
+  const [settings] = await tx.select({
+    autoPostSales: accountingSettings.autoPostSales,
+    advanceAccountId: accountingSettings.defaultAdvanceReceivedAccountId,
+  })
+    .from(accountingSettings)
+    .where(eq(accountingSettings.tenantId, tenantId))
+    // Keep the accounting settings stable through posting.
+    .for('share')
+
+  return settings?.autoPostSales && !settings.advanceAccountId
+    ? missingAccountsResponse(['Customer Advances'])
+    : null
 }
