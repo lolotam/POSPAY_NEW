@@ -10,15 +10,15 @@ interface TableSelectorProps {
 }
 
 const STATUS_COLORS: Record<string, { bg: string; border: string; text: string }> = {
-  available: { bg: 'bg-green-50', border: 'border-green-300', text: 'text-green-700' },
-  occupied: { bg: 'bg-red-50', border: 'border-red-300', text: 'text-red-700' },
-  reserved: { bg: 'bg-yellow-50', border: 'border-yellow-300', text: 'text-yellow-700' },
+  available: { bg: 'bg-pp-success-soft', border: 'border-pp-success', text: 'text-pp-success' },
+  occupied: { bg: 'bg-pp-danger-soft', border: 'border-pp-danger', text: 'text-pp-danger' },
+  reserved: { bg: 'bg-pp-warning-soft', border: 'border-pp-warning', text: 'text-pp-warning' },
 }
 
 export function TableSelector({ tables, selectedTableId, onSelect, disabled }: TableSelectorProps) {
   if (tables.length === 0) {
     return (
-      <p className="text-xs text-gray-400 text-center py-2">No tables configured</p>
+      <p className="text-xs text-pp-fg-muted text-center py-2">No tables configured</p>
     )
   }
 
@@ -36,15 +36,15 @@ export function TableSelector({ tables, selectedTableId, onSelect, disabled }: T
             disabled={disabled || (!isAvailable && !isSelected)}
             className={`relative py-2 px-1 rounded border-2 text-center transition-all ${
               isSelected
-                ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200'
-                : `${colors.bg} ${colors.border} ${isAvailable ? 'hover:ring-2 hover:ring-blue-200' : 'opacity-60 cursor-not-allowed'}`
+                ? 'border-pp-primary bg-pp-info-soft ring-2 ring-pp-ring'
+                : `${colors.bg} ${colors.border} ${isAvailable ? 'hover:ring-2 hover:ring-pp-ring' : 'opacity-60 cursor-not-allowed'}`
             }`}
           >
-            <span className={`text-xs font-bold ${isSelected ? 'text-blue-700' : colors.text}`}>
+            <span className={`text-xs font-bold ${isSelected ? 'text-pp-primary' : colors.text}`}>
               {table.name}
             </span>
             {table.capacity > 0 && (
-              <span className="block text-[10px] text-gray-400">{table.capacity}p</span>
+              <span className="block text-[10px] text-pp-fg-muted">{table.capacity}p</span>
             )}
           </button>
         )

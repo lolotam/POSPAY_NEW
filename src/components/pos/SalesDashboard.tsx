@@ -59,9 +59,9 @@ export function SalesDashboard() {
     return (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         {[...Array(4)].map((_, i) => (
-          <div key={i} className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4 animate-pulse">
-            <div className="h-3 bg-gray-200 dark:bg-gray-700 rounded w-20 mb-3" />
-            <div className="h-7 bg-gray-200 dark:bg-gray-700 rounded w-28" />
+          <div key={i} className="bg-pp-surface rounded border border-pp-border p-4 animate-pulse">
+            <div className="h-3 bg-pp-surface-3 rounded w-20 mb-3" />
+            <div className="h-7 bg-pp-surface-3 rounded w-28" />
           </div>
         ))}
       </div>

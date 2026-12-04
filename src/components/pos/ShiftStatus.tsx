@@ -47,7 +47,7 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
     return (
       <button
         onClick={onOpenShift}
-        className="flex items-center gap-2 px-3 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+        className="flex items-center gap-2 px-3 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
       >
         <Play size={16} />
         <span className="text-sm font-medium">Open Shift</span>
@@ -59,13 +59,13 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
   if (compact) {
     return (
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded">
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-pp-success-soft text-pp-success rounded">
+          <div className="w-2 h-2 bg-pp-success rounded-full animate-pulse" />
           <span className="text-sm font-medium">{shift?.entryNumber}</span>
         </div>
         <button
           onClick={onCloseShift}
-          className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors"
+          className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
           title="Close Shift"
         >
           <X size={16} />
@@ -76,32 +76,32 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
 
   // Full status view
   return (
-    <div className="bg-white dark:bg-gray-800 border dark:border-gray-700 rounded overflow-hidden">
+    <div className="bg-pp-surface border rounded overflow-hidden">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+        className="w-full flex items-center justify-between p-3 hover:bg-pp-surface-2 transition-colors"
       >
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-            <Store size={20} className="text-green-600 dark:text-green-400" />
+          <div className="w-10 h-10 rounded bg-pp-success-soft flex items-center justify-center">
+            <Store size={20} className="text-pp-success" />
           </div>
-          <div className="text-left">
+          <div className="text-start">
             <div className="flex items-center gap-2">
-              <span className="font-medium dark:text-white">Active Shift</span>
-              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse" />
+              <span className="font-medium">Active Shift</span>
+              <div className="w-2 h-2 bg-pp-success rounded-full animate-pulse" />
             </div>
-            <div className="text-sm text-gray-500 dark:text-gray-400">
+            <div className="text-sm text-pp-fg-muted">
               {shift?.entryNumber} • {shift?.posProfile?.name}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
           {shift?.calculatedTotals && (
-            <div className="text-right mr-2">
-              <div className="text-sm font-medium text-green-600 dark:text-green-400">
+            <div className="text-end me-2">
+              <div className="text-sm font-medium text-pp-success">
                 {displayMoney(shift.calculatedTotals.netSales, currency)}
               </div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">
+              <div className="text-xs text-pp-fg-muted">
                 {shift.calculatedTotals.totalTransactions} sales
               </div>
             </div>
@@ -111,47 +111,47 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
       </button>
 
       {expanded && shift && (
-        <div className="border-t dark:border-gray-700 p-4">
+        <div className="border-t p-4">
           <div className="grid grid-cols-2 gap-4 mb-4">
             <div>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Opened at</p>
-              <p className="text-sm font-medium dark:text-white">
+              <p className="text-xs text-pp-fg-muted">Opened at</p>
+              <p className="text-sm font-medium">
                 {new Date(shift.openingTime).toLocaleTimeString()}
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Duration</p>
-              <p className="text-sm font-medium dark:text-white flex items-center gap-1">
+              <p className="text-xs text-pp-fg-muted">Duration</p>
+              <p className="text-sm font-medium flex items-center gap-1">
                 <Clock size={14} />
                 {getShiftDuration(shift.openingTime)}
               </p>
             </div>
             {shift.warehouse && (
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Warehouse</p>
-                <p className="text-sm font-medium dark:text-white">{shift.warehouse.name}</p>
+                <p className="text-xs text-pp-fg-muted">Warehouse</p>
+                <p className="text-sm font-medium">{shift.warehouse.name}</p>
               </div>
             )}
           </div>
 
           {shift.calculatedTotals && (
-            <div className="bg-gray-50 dark:bg-gray-900 rounded p-3 mb-4">
+            <div className="bg-pp-surface-2 rounded p-3 mb-4">
               <div className="grid grid-cols-3 gap-3 text-sm">
                 <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Sales</p>
-                  <p className="font-medium text-green-600 dark:text-green-400">
+                  <p className="text-xs text-pp-fg-muted">Sales</p>
+                  <p className="font-medium text-pp-success">
                     {displayMoney(shift.calculatedTotals.totalSales, currency)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Returns</p>
-                  <p className="font-medium text-red-600 dark:text-red-400">
+                  <p className="text-xs text-pp-fg-muted">Returns</p>
+                  <p className="font-medium text-pp-danger">
                     {displayMoney(shift.calculatedTotals.totalReturns, currency)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Net</p>
-                  <p className="font-medium dark:text-white">
+                  <p className="text-xs text-pp-fg-muted">Net</p>
+                  <p className="font-medium">
                     {displayMoney(shift.calculatedTotals.netSales, currency)}
                   </p>
                 </div>
@@ -161,14 +161,14 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
 
           {shift.balances && shift.balances.length > 0 && (
             <div className="mb-4">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Opening Balances</p>
+              <p className="text-xs text-pp-fg-muted mb-2">Opening Balances</p>
               <div className="space-y-1">
                 {shift.balances.map((balance, i) => (
                   <div key={i} className="flex justify-between text-sm">
-                    <span className="text-gray-600 dark:text-gray-400 capitalize">
+                    <span className="text-pp-fg-soft capitalize">
                       {balance.paymentMethod.replace('_', ' ')}
                     </span>
-                    <span className="font-medium dark:text-white">
+                    <span className="font-medium">
                       {displayMoney(parseFloat(balance.openingAmount), currency)}
                     </span>
                   </div>
@@ -179,7 +179,7 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
 
           <button
             onClick={onCloseShift}
-            className="w-full py-2 bg-red-600 text-white rounded hover:bg-red-700 transition-colors text-sm font-medium"
+            className="w-full py-2 bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger transition-colors text-sm font-medium"
           >
             Close Shift
           </button>

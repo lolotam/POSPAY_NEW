@@ -18,7 +18,7 @@ const ORDER_TYPES: { value: OrderType; label: string; icon: typeof UtensilsCross
 
 export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelectorProps) {
   return (
-    <div className="flex bg-gray-100 rounded p-1 gap-1">
+    <div className="flex bg-pp-surface-2 rounded p-1 gap-1">
       {ORDER_TYPES.map(({ value: type, label, icon: Icon }) => (
         <button
           key={type}
@@ -26,8 +26,8 @@ export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelect
           disabled={disabled}
           className={`flex-1 min-w-0 flex items-center justify-center gap-1.5 py-2 px-2 md:px-3 rounded-md text-sm font-medium transition-all ${
             value === type
-              ? 'bg-white text-blue-700 shadow-sm'
-              : 'text-gray-500 hover:text-gray-700'
+              ? 'bg-pp-surface text-pp-primary shadow-pp-sm'
+              : 'text-pp-fg-muted hover:text-pp-fg-soft'
           } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
           <Icon size={14} className="shrink-0" />

@@ -15,7 +15,7 @@ type RegisterView = 'products' | 'cart'
 const MD_QUERY = '(min-width: 48rem)'
 
 const PHONE_TAB_CLASS =
-  'min-h-[44px] h-auto w-full justify-center border-b-2 border-transparent bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:text-gray-900 data-selected:border-blue-600 data-selected:font-semibold data-selected:text-gray-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600'
+  'min-h-[44px] h-auto w-full justify-center border-b-2 border-transparent bg-pp-surface px-3 py-2 text-sm font-medium text-pp-fg-soft hover:text-pp-fg data-selected:border-pp-primary data-selected:font-semibold data-selected:text-pp-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-pp-primary'
 
 const FOCUSABLE =
   'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
@@ -126,7 +126,7 @@ export function RegisterLayout({
           <TabsList
             ref={tablistRef}
             aria-label="Register views"
-            className="grid shrink-0 grid-cols-2 border-b border-gray-200 bg-white"
+            className="grid shrink-0 grid-cols-2 border-b border-pp-border bg-pp-surface"
           >
             <TabsTab value="products" className={PHONE_TAB_CLASS} data-view="products">
               Products

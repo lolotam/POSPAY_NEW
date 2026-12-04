@@ -125,17 +125,17 @@ export default function DailySummaryPage() {
       {/* Date Picker & Print */}
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
-          <CalendarDays size={18} className="text-gray-500" />
+          <CalendarDays size={18} className="text-pp-fg-muted" />
           <input
             type="date"
             value={selectedDate}
             onChange={handleDateChange}
-            className="px-3 py-1.5 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
           />
         </div>
         <button
           onClick={() => window.print()}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300 print:hidden"
+          className="flex items-center gap-2 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
         >
           <Printer size={14} /> Print Summary
         </button>
@@ -145,45 +145,45 @@ export default function DailySummaryPage() {
         {/* Summary Cards */}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
-            <div className="bg-white dark:bg-gray-800 border rounded p-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="bg-pp-surface border rounded p-4">
+              <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
                 <DollarSign size={14} /> Total Sales
               </div>
-              <p className="text-xl font-bold text-gray-900 dark:text-white">
+              <p className="text-xl font-bold text-pp-fg">
                 {displayMoney(summary.totalSales, currency, { symbol: true })}
               </p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border rounded p-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="bg-pp-surface border rounded p-4">
+              <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
                 <TrendingDown size={14} /> Returns
               </div>
-              <p className="text-xl font-bold text-red-600">
+              <p className="text-xl font-bold text-pp-danger">
                 {displayMoney(summary.totalReturns, currency, { symbol: true })}
               </p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border rounded p-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="bg-pp-surface border rounded p-4">
+              <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
                 <TrendingUp size={14} /> Net Sales
               </div>
-              <p className="text-xl font-bold text-green-600">
+              <p className="text-xl font-bold text-pp-success">
                 {displayMoney(summary.netSales, currency, { symbol: true })}
               </p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border rounded p-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="bg-pp-surface border rounded p-4">
+              <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
                 <Receipt size={14} /> Transactions
               </div>
-              <p className="text-xl font-bold text-gray-900 dark:text-white">
+              <p className="text-xl font-bold text-pp-fg">
                 {summary.totalTransactions}
               </p>
             </div>
-            <div className="bg-white dark:bg-gray-800 border rounded p-4">
-              <div className="flex items-center gap-2 text-sm text-gray-500 mb-1">
+            <div className="bg-pp-surface border rounded p-4">
+              <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
                 <AlertTriangle size={14} /> Variance
               </div>
               <p className={`text-xl font-bold ${
-                totalVarianceIsZero ? 'text-gray-900 dark:text-white' :
-                totalVarianceIsPositive ? 'text-green-600' : 'text-red-600'
+                totalVarianceIsZero ? 'text-pp-fg' :
+                totalVarianceIsPositive ? 'text-pp-success' : 'text-pp-danger'
               }`}>
                 {compareMoney(totalVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(totalVariance, currency, { symbol: true })}
               </p>
@@ -193,39 +193,39 @@ export default function DailySummaryPage() {
 
         {/* Payment Method Breakdown */}
         {data && data.paymentMethodBreakdown.length > 0 && (
-          <div className="bg-white dark:bg-gray-800 border rounded mb-6">
-            <div className="p-4 border-b dark:border-gray-700">
-              <h3 className="font-semibold text-gray-900 dark:text-white">Payment Method Reconciliation</h3>
+          <div className="bg-pp-surface border rounded mb-6">
+            <div className="p-4 border-b">
+              <h3 className="font-semibold text-pp-fg">Payment Method Reconciliation</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
-                    <th className="text-left p-3 font-medium text-gray-600 dark:text-gray-400">Method</th>
-                    <th className="text-right p-3 font-medium text-gray-600 dark:text-gray-400">Opening</th>
-                    <th className="text-right p-3 font-medium text-gray-600 dark:text-gray-400">Expected</th>
-                    <th className="text-right p-3 font-medium text-gray-600 dark:text-gray-400">Actual</th>
-                    <th className="text-right p-3 font-medium text-gray-600 dark:text-gray-400">Variance</th>
+                  <tr className="border-b bg-pp-surface-2">
+                    <th className="text-start p-3 font-medium text-pp-fg-soft">Method</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">Opening</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">Expected</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">Actual</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">Variance</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.paymentMethodBreakdown.map(pm => (
-                    <tr key={pm.paymentMethod} className="border-b dark:border-gray-700 last:border-0">
-                      <td className="p-3 font-medium text-gray-900 dark:text-white">
+                    <tr key={pm.paymentMethod} className="border-b last:border-0">
+                      <td className="p-3 font-medium text-pp-fg">
                         {PAYMENT_METHOD_LABELS[pm.paymentMethod] || pm.paymentMethod}
                       </td>
-                      <td className="p-3 text-right text-gray-600 dark:text-gray-400">
+                      <td className="p-3 text-end text-pp-fg-soft">
                         {displayMoney(pm.openingAmount, currency, { symbol: true })}
                       </td>
-                      <td className="p-3 text-right text-gray-600 dark:text-gray-400">
+                      <td className="p-3 text-end text-pp-fg-soft">
                         {displayMoney(pm.expectedAmount, currency, { symbol: true })}
                       </td>
-                      <td className="p-3 text-right text-gray-900 dark:text-white font-medium">
+                      <td className="p-3 text-end text-pp-fg font-medium">
                         {displayMoney(pm.actualAmount, currency, { symbol: true })}
                       </td>
-                      <td className={`p-3 text-right font-medium ${
-                        isZeroMoney(pm.variance, currency) ? 'text-gray-600 dark:text-gray-400' :
-                        compareMoney(pm.variance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
+                      <td className={`p-3 text-end font-medium ${
+                        isZeroMoney(pm.variance, currency) ? 'text-pp-fg-soft' :
+                        compareMoney(pm.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                       }`}>
                         {compareMoney(pm.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(pm.variance, currency, { symbol: true })}
                       </td>
@@ -238,19 +238,19 @@ export default function DailySummaryPage() {
         )}
 
         {/* Individual Shifts */}
-        <div className="bg-white dark:bg-gray-800 border rounded">
-          <div className="p-4 border-b dark:border-gray-700">
-            <h3 className="font-semibold text-gray-900 dark:text-white">
+        <div className="bg-pp-surface border rounded">
+          <div className="p-4 border-b">
+            <h3 className="font-semibold text-pp-fg">
               Shifts ({data?.totalShifts || 0})
             </h3>
           </div>
 
           {(!data || data.shifts.length === 0) ? (
-            <div className="p-8 text-center text-gray-500">
+            <div className="p-8 text-center text-pp-fg-muted">
               No closed shifts found for this date.
             </div>
           ) : (
-            <div className="divide-y dark:divide-gray-700">
+            <div className="divide-y">
               {data.shifts.map(shift => {
                 const isExpanded = expandedShifts.has(shift.id)
                 // The variance of the shift is the exact sum of its payment methods.
@@ -263,22 +263,22 @@ export default function DailySummaryPage() {
                   <div key={shift.id}>
                     <button
                       onClick={() => toggleShift(shift.id)}
-                      className="w-full flex items-center justify-between p-4 text-left hover:bg-gray-50 dark:hover:bg-gray-900/30 transition-colors"
+                      className="w-full flex items-center justify-between p-4 text-start hover:bg-pp-surface-2 transition-colors"
                     >
                       <div className="flex items-center gap-4">
-                        {isExpanded ? <ChevronDown size={16} className="text-gray-400" /> : <ChevronRight size={16} className="text-gray-400" />}
+                        {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" /> : <ChevronRight size={16} className="text-pp-fg-muted" />}
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-gray-900 dark:text-white">{shift.entryNumber}</span>
+                            <span className="font-medium text-pp-fg">{shift.entryNumber}</span>
                             <span className={`px-2 py-0.5 text-xs rounded-full ${
-                              shift.status === 'submitted' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                              shift.status === 'draft' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                              'bg-gray-100 text-gray-600'
+                              shift.status === 'submitted' ? 'bg-pp-success-soft text-pp-success' :
+                              shift.status === 'draft' ? 'bg-pp-warning-soft text-pp-warning' :
+                              'bg-pp-surface-2 text-pp-fg-soft'
                             }`}>
                               {shift.status}
                             </span>
                           </div>
-                          <div className="text-xs text-gray-500 mt-0.5">
+                          <div className="text-xs text-pp-fg-muted mt-0.5">
                             {shift.user?.name || 'Unknown'} {shift.posProfile ? `- ${shift.posProfile.name}` : ''}
                             <span className="mx-2">|</span>
                             {formatTime(shift.openingTime)} - {formatTime(shift.closingTime)}
@@ -286,19 +286,19 @@ export default function DailySummaryPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-6 text-sm">
-                        <div className="text-right">
-                          <div className="text-gray-500 text-xs">Net Sales</div>
-                          <div className="font-medium text-gray-900 dark:text-white">{displayMoney(shift.netSales, currency, { symbol: true })}</div>
+                        <div className="text-end">
+                          <div className="text-pp-fg-muted text-xs">Net Sales</div>
+                          <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: true })}</div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-gray-500 text-xs">Txns</div>
-                          <div className="font-medium text-gray-900 dark:text-white">{shift.totalTransactions}</div>
+                        <div className="text-end">
+                          <div className="text-pp-fg-muted text-xs">Txns</div>
+                          <div className="font-medium text-pp-fg">{shift.totalTransactions}</div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-gray-500 text-xs">Variance</div>
+                        <div className="text-end">
+                          <div className="text-pp-fg-muted text-xs">Variance</div>
                           <div className={`font-medium ${
-                            isZeroMoney(shiftVariance, currency) ? 'text-gray-600' :
-                            compareMoney(shiftVariance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
+                            isZeroMoney(shiftVariance, currency) ? 'text-pp-fg-soft' :
+                            compareMoney(shiftVariance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                           }`}>
                             {compareMoney(shiftVariance, '0', currency) >= 0 ? '+' : ''}{displayMoney(shiftVariance, currency, { symbol: true })}
                           </div>
@@ -308,29 +308,29 @@ export default function DailySummaryPage() {
 
                     {/* Expanded reconciliation */}
                     {isExpanded && shift.reconciliation.length > 0 && (
-                      <div className="px-4 pb-4 pl-12">
+                      <div className="px-4 pb-4 ps-12">
                         <table className="w-full text-sm">
                           <thead>
-                            <tr className="text-xs text-gray-500 border-b dark:border-gray-700">
-                              <th className="text-left py-2 font-medium">Method</th>
-                              <th className="text-right py-2 font-medium">Opening</th>
-                              <th className="text-right py-2 font-medium">Expected</th>
-                              <th className="text-right py-2 font-medium">Actual</th>
-                              <th className="text-right py-2 font-medium">Variance</th>
+                            <tr className="text-xs text-pp-fg-muted border-b">
+                              <th className="text-start py-2 font-medium">Method</th>
+                              <th className="text-end py-2 font-medium">Opening</th>
+                              <th className="text-end py-2 font-medium">Expected</th>
+                              <th className="text-end py-2 font-medium">Actual</th>
+                              <th className="text-end py-2 font-medium">Variance</th>
                             </tr>
                           </thead>
                           <tbody>
                             {shift.reconciliation.map((rec, idx) => (
-                              <tr key={idx} className="border-b dark:border-gray-700 last:border-0">
-                                <td className="py-2 text-gray-900 dark:text-white">
+                              <tr key={idx} className="border-b last:border-0">
+                                <td className="py-2 text-pp-fg">
                                   {PAYMENT_METHOD_LABELS[rec.paymentMethod] || rec.paymentMethod}
                                 </td>
-                                <td className="py-2 text-right text-gray-500">{displayMoney(rec.openingAmount, currency, { symbol: true })}</td>
-                                <td className="py-2 text-right text-gray-500">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>
-                                <td className="py-2 text-right text-gray-900 dark:text-white">{displayMoney(rec.actualAmount, currency, { symbol: true })}</td>
-                                <td className={`py-2 text-right font-medium ${
-                                  isZeroMoney(rec.variance, currency) ? 'text-gray-500' :
-                                  compareMoney(rec.variance, '0', currency) > 0 ? 'text-green-600' : 'text-red-600'
+                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: true })}</td>
+                                <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>
+                                <td className="py-2 text-end text-pp-fg">{displayMoney(rec.actualAmount, currency, { symbol: true })}</td>
+                                <td className={`py-2 text-end font-medium ${
+                                  isZeroMoney(rec.variance, currency) ? 'text-pp-fg-muted' :
+                                  compareMoney(rec.variance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
                                 }`}>
                                   {compareMoney(rec.variance, '0', currency) >= 0 ? '+' : ''}{displayMoney(rec.variance, currency, { symbol: true })}
                                 </td>

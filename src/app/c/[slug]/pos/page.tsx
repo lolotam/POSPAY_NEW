@@ -1500,18 +1500,18 @@ export default function POSPage() {
 
   if (config.redirectToDealPipeline) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gray-50">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className="flex items-center justify-center h-screen bg-pp-surface-2">
+        <Loader2 className="w-8 h-8 animate-spin text-pp-primary" />
       </div>
     )
   }
 
   if (shiftLoading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gray-50">
+      <div className="flex items-center justify-center h-screen bg-pp-surface-2">
         <div className="text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-blue-600 mx-auto" />
-          <p className="text-gray-500 mt-4 font-medium">Loading POS...</p>
+          <Loader2 className="w-12 h-12 animate-spin text-pp-primary mx-auto" />
+          <p className="text-pp-fg-muted mt-4 font-medium">Loading POS...</p>
         </div>
       </div>
     )
@@ -1527,17 +1527,17 @@ export default function POSPage() {
 
   if (!shiftLoading && !activeShift) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-        <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-8 m-4 text-center">
-          <div className="w-20 h-20 bg-gradient-to-br from-green-500 to-green-600 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Clock size={40} className="text-white" />
+      <div className="flex items-center justify-center h-screen bg-gradient-to-br from-pp-surface-2 to-pp-surface-2">
+        <div className="bg-pp-surface rounded-3xl shadow-pp-lg w-full max-w-md p-8 m-4 text-center">
+          <div className="w-20 h-20 bg-gradient-to-br from-pp-success to-pp-success rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-pp-lg">
+            <Clock size={40} className="text-pp-primary-fg" />
           </div>
-          <h2 className="text-2xl font-bold text-gray-900">Start Your Shift</h2>
-          <p className="text-gray-500 mt-2 mb-6">Open a shift to start making sales</p>
+          <h2 className="text-2xl font-bold text-pp-fg">Start Your Shift</h2>
+          <p className="text-pp-fg-muted mt-2 mb-6">Open a shift to start making sales</p>
 
           <button
             onClick={() => setShowShiftOpenModal(true)}
-            className="w-full py-4 bg-gradient-to-r from-green-600 to-green-500 text-white rounded-2xl font-bold text-lg shadow-lg hover:from-green-700 hover:to-green-600 transition-all"
+            className="w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all"
           >
             Open Shift
           </button>
@@ -1563,8 +1563,8 @@ export default function POSPage() {
     <div
       className={
         POSPAY_PHASE2_ENABLED
-          ? 'flex min-h-0 flex-1 overflow-hidden bg-gray-100'
-          : 'flex h-[calc(100dvh-48px)] md:h-[calc(100vh-48px)] bg-gray-100 -m-5 overflow-hidden'
+          ? 'flex min-h-0 flex-1 overflow-hidden bg-pp-surface-2'
+          : 'flex h-[calc(100dvh-48px)] md:h-[calc(100dvh-48px)] bg-pp-surface-2 -m-5 overflow-hidden'
       }
     >
       <RegisterLayout
