@@ -4,6 +4,9 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useTerminology } from '@/hooks'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Warehouse, Plus, Edit2, Eye, EyeOff, Loader2, MapPin, Users, Package, Star } from 'lucide-react'
 import Link from 'next/link'
@@ -199,23 +202,24 @@ export default function WarehousesPage() {
       moduleHref="/stock"
       title="Warehouse"
       actionContent={
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
             <input
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded"
+              className="rounded border-pp-border-strong accent-pp-accent"
             />
             Show inactive
           </label>
-          <button
+          <Button
+            type="button"
             onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Warehouse
-          </button>
+          </Button>
         </div>
       }
       onRefresh={fetchWarehouses}
@@ -223,99 +227,107 @@ export default function WarehousesPage() {
       <div className="p-4 overflow-y-auto flex-1">
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : warehouses.length === 0 ? (
-        <div className="bg-gray-50 border border-dashed rounded-md p-8 text-center">
-          <Warehouse size={32} className="mx-auto mb-3 text-gray-400" />
-          <p className="text-gray-500">No warehouses yet</p>
-          <p className="text-sm text-gray-400 mt-1">
+        <div className="bg-pp-surface-2 border border-dashed border-pp-border-strong rounded-md p-8 text-center">
+          <Warehouse size={32} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">No warehouses yet</p>
+          <p className="text-sm text-pp-fg-muted mt-1">
             Create your first warehouse to manage inventory
           </p>
-          <button
+          <Button
+            type="button"
             onClick={openCreateModal}
-            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+            className="mt-4 h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             Create Warehouse
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="grid gap-3">
           {warehouses.map((warehouse) => (
             <div
               key={warehouse.id}
-              className={`bg-white border rounded-md p-4 ${
+              className={`bg-pp-surface border border-pp-border rounded-md p-4 ${
                 !warehouse.isActive ? 'opacity-50' : ''
               }`}
             >
-              <div className="flex items-start gap-4">
-                <div className={`w-12 h-12 rounded flex items-center justify-center ${
-                  warehouse.isDefault ? 'bg-blue-100' : 'bg-gray-100'
-                }`}>
-                  <Warehouse size={24} className={warehouse.isDefault ? 'text-blue-600' : 'text-gray-500'} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold">{warehouse.name}</span>
-                    <span className="text-xs bg-gray-100 px-2 py-0.5 rounded font-mono">
-                      {warehouse.code}
-                    </span>
-                    {warehouse.isDefault && (
-                      <span className="flex items-center gap-1 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded">
-                        <Star size={12} />
-                        Default
-                      </span>
-                    )}
-                    {!warehouse.isActive && (
-                      <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded">
-                        Inactive
-                      </span>
-                    )}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+                <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
+                  <div className={`w-12 h-12 shrink-0 rounded flex items-center justify-center ${
+                    warehouse.isDefault ? 'bg-pp-accent-soft' : 'bg-pp-surface-2'
+                  }`}>
+                    <Warehouse size={24} className={warehouse.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'} />
                   </div>
-                  {warehouse.address && (
-                    <div className="flex items-center gap-1 text-sm text-gray-500 mt-1">
-                      <MapPin size={14} />
-                      <span className="truncate">{warehouse.address}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-pp-fg">{warehouse.name}</span>
+                      <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded font-mono">
+                        <bdi dir="ltr">{warehouse.code}</bdi>
+                      </span>
+                      {warehouse.isDefault && (
+                        <span className="flex items-center gap-1 text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
+                          <Star size={12} />
+                          Default
+                        </span>
+                      )}
+                      {!warehouse.isActive && (
+                        <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded">
+                          Inactive
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <div className="flex items-center gap-4 mt-2 text-xs text-gray-500">
-                    {warehouse._summary && (
-                      <>
-                        <span className="flex items-center gap-1">
-                          <Package size={12} />
-                          {warehouse._summary.stockItems} items
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Users size={12} />
-                          {warehouse._summary.assignedUsers} users
-                        </span>
-                      </>
+                    {warehouse.address && (
+                      <div className="flex items-center gap-1 text-sm text-pp-fg-muted mt-1">
+                        <MapPin size={14} className="shrink-0" />
+                        <span className="truncate">{warehouse.address}</span>
+                      </div>
                     )}
+                    <div className="flex items-center gap-4 mt-2 text-xs text-pp-fg-muted">
+                      {warehouse._summary && (
+                        <>
+                          <span className="flex items-center gap-1">
+                            <Package size={12} />
+                            {warehouse._summary.stockItems} items
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Users size={12} />
+                            {warehouse._summary.assignedUsers} users
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 self-end sm:self-start shrink-0">
                   <Link
                     href={`/c/${tenantSlug}/settings/warehouses/${warehouse.id}/stock`}
-                    className="p-2 text-blue-600 hover:bg-blue-50 rounded"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-accent hover:bg-pp-accent-soft rounded"
                     title="Manage Stock"
+                    aria-label="Manage Stock"
                   >
                     <Package size={18} />
                   </Link>
                   <button
+                    type="button"
                     onClick={() => openEditModal(warehouse)}
-                    className="p-2 text-gray-500 hover:bg-gray-100 rounded"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                     title="Edit"
+                    aria-label="Edit"
                   >
                     <Edit2 size={18} />
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleToggleActive(warehouse)}
-                    className={`p-2 rounded ${
+                    className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
                       warehouse.isActive
-                        ? 'text-gray-500 hover:bg-gray-100'
-                        : 'text-green-600 hover:bg-green-50'
+                        ? 'text-pp-fg-muted hover:bg-pp-surface-2'
+                        : 'text-pp-success hover:bg-pp-success-soft'
                     }`}
                     title={warehouse.isActive ? 'Deactivate' : 'Activate'}
+                    aria-label={warehouse.isActive ? 'Deactivate' : 'Activate'}
                   >
                     {warehouse.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
@@ -327,102 +339,105 @@ export default function WarehousesPage() {
       )}
 
       {/* Create/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-md shadow-xl w-full max-w-md mx-4 p-6">
-            <h2 className="text-xl font-bold mb-4">
-              {editingWarehouse ? 'Edit Warehouse' : 'Create Warehouse'}
-            </h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g., Main Warehouse"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Code *</label>
-                <input
-                  type="text"
-                  value={formData.code}
-                  onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 font-mono"
-                  placeholder="e.g., MAIN"
-                  maxLength={20}
-                />
-                <p className="text-xs text-gray-500 mt-1">Short code for quick reference</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
-                <textarea
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  rows={2}
-                  placeholder="Optional address"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
-                  <input
-                    type="text"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                    placeholder="Optional"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                    placeholder="Optional"
-                  />
-                </div>
-              </div>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={formData.isDefault}
-                  onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
-                  className="rounded"
-                />
-                <span className="text-sm">Set as default warehouse</span>
-              </label>
+      <Modal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        title={editingWarehouse ? 'Edit Warehouse' : 'Create Warehouse'}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowModal(false)}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {submitting ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {editingWarehouse ? 'Updating...' : 'Creating...'}
+                </span>
+              ) : (
+                editingWarehouse ? 'Update' : 'Create'
+              )}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
+            <Input
+              type="text"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              placeholder="e.g., Main Warehouse"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Code *</label>
+            <Input
+              type="text"
+              value={formData.code}
+              onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent font-mono"
+              placeholder="e.g., MAIN"
+              maxLength={20}
+            />
+            <p className="text-xs text-pp-fg-muted mt-1">Short code for quick reference</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Address</label>
+            <textarea
+              value={formData.address}
+              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              rows={2}
+              placeholder="Optional address"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Phone</label>
+              <Input
+                type="text"
+                value={formData.phone}
+                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                placeholder="Optional"
+              />
             </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 border rounded hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSubmit}
-                disabled={submitting}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-              >
-                {submitting ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {editingWarehouse ? 'Updating...' : 'Creating...'}
-                  </span>
-                ) : (
-                  editingWarehouse ? 'Update' : 'Create'
-                )}
-              </button>
+            <div>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email</label>
+              <Input
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                placeholder="Optional"
+              />
             </div>
           </div>
+          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-pp-fg">
+            <input
+              type="checkbox"
+              checked={formData.isDefault}
+              onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
+              className="rounded border-pp-border-strong accent-pp-accent"
+            />
+            <span className="text-sm">Set as default warehouse</span>
+          </label>
         </div>
-      )}
+      </Modal>
 
       <ConfirmModal
         isOpen={showDeleteConfirm}
