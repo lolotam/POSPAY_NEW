@@ -554,6 +554,86 @@ describe('a return of a stored line (PGlite)', () => {
       .where(eq(schema.warehouseStock.itemId, SAR_ITEM_ID))
   })
 
+  it('accepts a linked return carrying a negative tax breakdown and derives tax from the original sale (F1)', async () => {
+    const [originalSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: TENANT_ID,
+        invoiceNo: 'INV-TAX-NEG',
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        subtotal: '1.000',
+        discountAmount: '0.000',
+        taxAmount: '0.100',
+        taxBreakdown: [{ taxName: 'VAT', rate: 10, amount: '0.100', includedInPrice: false, accountId: null }],
+        total: '1.100',
+        paidAmount: '1.100',
+        paymentMethod: 'cash',
+        status: 'completed',
+        isReturn: false,
+        createdBy: USER_ID,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: TENANT_ID,
+      saleId: originalSale.id,
+      itemId: ITEM_ID,
+      itemName: 'Returnable Item',
+      quantity: '1.000',
+      unitPrice: '1.000',
+      discount: '0.000',
+      taxAmount: '0.100',
+      taxRate: '10',
+      taxBreakdown: [{ taxName: 'VAT', rate: 10, amount: '0.100', includedInPrice: false, accountId: null }],
+      total: '1.000',
+    })
+
+    const request = new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: -1,
+            unitPrice: 1,
+            taxBreakdown: [
+              { taxName: 'VAT', rate: 10, amount: -0.1, includedInPrice: false, accountId: null },
+            ],
+          },
+        ],
+        subtotal: 1,
+        discount: 0,
+        tax: 0.1,
+        taxBreakdown: [
+          { taxName: 'VAT', rate: 10, amount: -0.1, includedInPrice: false, accountId: null },
+        ],
+        total: 1.1,
+        isReturn: true,
+        returnAgainst: originalSale.id,
+        refundMethod: 'cash',
+      }),
+    })
+
+    const response = await createSale(request)
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { id: string }
+
+    const [returnSale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, body.id))
+    expect(returnSale.taxAmount).toBe('0.100')
+    expect(returnSale.total).toBe('1.100')
+    expect(returnSale.taxBreakdown).toEqual([
+      { taxName: 'VAT', rate: 10, amount: '0.1', includedInPrice: false, accountId: null },
+    ])
+
+    const returnLines = await testDb.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, body.id))
+    expect(returnLines[0].taxAmount).toBe('0.100')
+  })
+
   it('refunds a whole line for exactly the stored total of the line', async () => {
     const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000001',

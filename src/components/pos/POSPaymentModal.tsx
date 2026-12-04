@@ -63,6 +63,16 @@ interface POSPaymentModalProps {
   onLookupGiftCard: () => void
 }
 
+function parseInputMoneyText(raw: string, currency: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return roundMoney('0', currency)
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+    return roundMoney(trimmed, currency)
+  }
+  const num = parseFloat(trimmed)
+  return Number.isFinite(num) ? roundMoney(num, currency) : roundMoney('0', currency)
+}
+
 export function POSPaymentModal({
   isOpen,
   onClose,
@@ -99,20 +109,31 @@ export function POSPaymentModal({
   onLookupGiftCard,
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
+  const zeroText = roundMoney('0', currencyCode)
   const rawPayableText = addMoney(
     subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
     toAmountText(tipAmount || 0),
     currencyCode,
   )
-  const payableTotalText = compareMoney(rawPayableText, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayableText
-  const payableTotal = moneyNumber(payableTotalText, currencyCode)
-  const creditUsed = parseFloat(creditAmount) || 0
-  const remainingAfterCredit = Math.max(0, payableTotal - creditUsed)
-  const cashCardPaid = parseFloat(amountPaid) || 0
-  const effectiveCashCardPaid = paymentMethod === 'cash' ? cashCardPaid : Math.min(cashCardPaid, remainingAfterCredit)
-  const totalPaid = effectiveCashCardPaid + creditUsed
-  const change = paymentMethod === 'cash' ? Math.max(0, totalPaid - payableTotal) : 0
-  const balanceDue = Math.max(0, payableTotal - totalPaid)
+  const payableTotalText = compareMoney(rawPayableText, zeroText, currencyCode) < 0 ? zeroText : rawPayableText
+  const creditUsedText = parseInputMoneyText(creditAmount, currencyCode)
+  const rawRemainingAfterCredit = subMoney(payableTotalText, creditUsedText, currencyCode)
+  const remainingAfterCreditText = compareMoney(rawRemainingAfterCredit, zeroText, currencyCode) < 0
+    ? zeroText
+    : rawRemainingAfterCredit
+  const cashCardPaidText = parseInputMoneyText(amountPaid, currencyCode)
+  const effectiveCashCardPaidText = paymentMethod === 'cash'
+    ? cashCardPaidText
+    : (compareMoney(cashCardPaidText, remainingAfterCreditText, currencyCode) < 0 ? cashCardPaidText : remainingAfterCreditText)
+  const totalPaidText = addMoney(effectiveCashCardPaidText, creditUsedText, currencyCode)
+  const rawChangeText = subMoney(totalPaidText, payableTotalText, currencyCode)
+  const changeText = paymentMethod === 'cash' && compareMoney(rawChangeText, zeroText, currencyCode) > 0
+    ? rawChangeText
+    : zeroText
+  const rawBalanceDueText = subMoney(payableTotalText, totalPaidText, currencyCode)
+  const balanceDueText = compareMoney(rawBalanceDueText, zeroText, currencyCode) > 0
+    ? rawBalanceDueText
+    : zeroText
 
   const loyaltyRedeemValueCalc = loyaltyProgram && loyaltyRedeemPoints > 0
     ? moneyNumber(
@@ -127,16 +148,27 @@ export function POSPaymentModal({
 
   // Smart quick amount buttons — suggest banknote combinations based on currency
   const quickAmounts = useMemo(() => {
+    const zero = roundMoney('0', currencyCode)
+    const rawPayable = addMoney(
+      subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
+      toAmountText(tipAmount || 0),
+      currencyCode,
+    )
+    const payableText = compareMoney(rawPayable, zero, currencyCode) < 0 ? zero : rawPayable
+    const rawRemaining = subMoney(payableText, parseInputMoneyText(creditAmount, currencyCode), currencyCode)
+    const remainingText = compareMoney(rawRemaining, zero, currencyCode) < 0 ? zero : rawRemaining
+    const exactValue = moneyNumber(remainingText, currencyCode)
+    const payableValue = moneyNumber(payableText, currencyCode)
     const amounts: { label: string; value: number }[] = [
-      { label: 'Exact', value: remainingAfterCredit }
+      { label: 'Exact', value: exactValue }
     ]
-    if (paymentMethod === 'cash' && payableTotal > 0) {
+    if (paymentMethod === 'cash' && payableValue > 0) {
       const notes = getCurrencyNotes(currency || DEFAULT_CURRENCY_CODE)
       const seen = new Set<number>()
       // Find the smallest combination of notes >= payableTotal
       for (let i = notes.length - 1; i >= 0; i--) {
         const note = notes[i]
-        if (note <= payableTotal) continue
+        if (note <= payableValue) continue
         // Single note that covers the total
         if (!seen.has(note)) {
           seen.add(note)
@@ -146,8 +178,8 @@ export function POSPaymentModal({
       // Round up to multiples of common notes
       for (let i = notes.length - 1; i >= 0; i--) {
         const note = notes[i]
-        const rounded = Math.ceil(payableTotal / note) * note
-        if (rounded > payableTotal && !seen.has(rounded)) {
+        const rounded = Math.ceil(payableValue / note) * note
+        if (rounded > payableValue && !seen.has(rounded)) {
           seen.add(rounded)
           amounts.push({ label: rounded.toLocaleString(), value: rounded })
         }
@@ -159,7 +191,7 @@ export function POSPaymentModal({
       amounts.unshift(...exact)
     }
     return amounts.slice(0, 5)
-  }, [payableTotal, remainingAfterCredit, paymentMethod, currency])
+  }, [total, loyaltyRedeemValue, tipAmount, creditAmount, currencyCode, paymentMethod, currency])
 
   // A sale or refund in flight must not be dismissed: the old overlay disabled its close button while processing.
   const closeUnlessProcessing = useCallback(() => {
@@ -191,7 +223,7 @@ export function POSPaymentModal({
             className={`min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
-                : balanceDue > 0
+                : compareMoney(balanceDueText, zeroText, currencyCode) > 0
                 ? 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning'
                 : 'bg-pp-success hover:bg-pp-success active:bg-pp-success'
             }`}
@@ -225,7 +257,7 @@ export function POSPaymentModal({
             {!isReturnMode && (tipAmount || 0) > 0 && ' (incl. tip)'}
           </p>
           <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
-            {currencyCode} {displayMoney(Math.abs(isReturnMode ? total : payableTotal), currencyCode)}
+            {currencyCode} {isReturnMode ? displayMoney(Math.abs(total), currencyCode) : displayMoney(payableTotalText, currencyCode)}
           </p>
         </div>
 
@@ -314,8 +346,8 @@ export function POSPaymentModal({
                       const newTotalText = compareMoney(newTotalRaw, '0', currencyCode) < 0
                         ? roundMoney('0', currencyCode)
                         : newTotalRaw
-                      const remainingRaw = subMoney(newTotalText, toAmountText(creditUsed), currencyCode)
-                      setAmountPaid(compareMoney(remainingRaw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : remainingRaw)
+                      const remainingRaw = subMoney(newTotalText, creditUsedText, currencyCode)
+                      setAmountPaid(compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw)
                     }}
                     className="min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
@@ -379,20 +411,25 @@ export function POSPaymentModal({
               <button
                 type="button"
                 onClick={() => {
-                  const useAmount = Math.min(customerCredit, payableTotal)
-                  setCreditAmount(moneyText(useAmount, currencyCode))
-                  setAmountPaid(moneyText(Math.max(0, payableTotal - useAmount), currencyCode))
+                  const customerCreditText = moneyText(customerCredit, currencyCode)
+                  const useAmountText = compareMoney(customerCreditText, payableTotalText, currencyCode) < 0
+                    ? customerCreditText
+                    : payableTotalText
+                  const remainingRaw = subMoney(payableTotalText, useAmountText, currencyCode)
+                  const remainingText = compareMoney(remainingRaw, zeroText, currencyCode) < 0 ? zeroText : remainingRaw
+                  setCreditAmount(useAmountText)
+                  setAmountPaid(remainingText)
                 }}
                 className="min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
               >
                 Use Credit
               </button>
-              {creditUsed > 0 && (
+              {compareMoney(creditUsedText, zeroText, currencyCode) > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     setCreditAmount('')
-                    setAmountPaid(moneyText(payableTotal, currencyCode))
+                    setAmountPaid(payableTotalText)
                   }}
                   className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
@@ -417,8 +454,8 @@ export function POSPaymentModal({
                     type="button"
                     onClick={() => {
                       setPaymentMethod(pm.paymentMethod)
-                      if (pm.paymentMethod !== 'cash' && cashCardPaid > remainingAfterCredit) {
-                        setAmountPaid(moneyText(remainingAfterCredit, currencyCode))
+                      if (pm.paymentMethod !== 'cash' && compareMoney(cashCardPaidText, remainingAfterCreditText, currencyCode) > 0) {
+                        setAmountPaid(remainingAfterCreditText)
                       }
                     }}
                     className={`min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
@@ -484,9 +521,9 @@ export function POSPaymentModal({
                         {currencyCode} {displayMoney(giftCardInfo.currentBalance, currencyCode)}
                       </p>
                     </div>
-                    {giftCardInfo.currentBalance < remainingAfterCredit && (
+                    {compareMoney(toAmountText(giftCardInfo.currentBalance), remainingAfterCreditText, currencyCode) < 0 && (
                       <p className="text-xs text-pp-warning mt-2 text-center">
-                        Card balance is less than total. Remaining {currencyCode} {displayMoney((remainingAfterCredit - giftCardInfo.currentBalance), currencyCode)} will need another payment.
+                        Card balance is less than total. Remaining {currencyCode} {displayMoney(subMoney(remainingAfterCreditText, toAmountText(giftCardInfo.currentBalance), currencyCode), currencyCode)} will need another payment.
                       </p>
                     )}
                   </>
@@ -516,9 +553,14 @@ export function POSPaymentModal({
               min={0}
               value={amountPaid}
               onChange={(e) => {
-                let val = Math.max(0, parseFloat(e.target.value) || 0)
-                if (paymentMethod !== 'cash' && val > remainingAfterCredit) val = remainingAfterCredit
-                setAmountPaid(val > 0 ? val.toString() : '0')
+                const parsedText = parseInputMoneyText(e.target.value, currencyCode)
+                const nonNegativeText = compareMoney(parsedText, zeroText, currencyCode) < 0
+                  ? zeroText
+                  : parsedText
+                const clampedText = paymentMethod !== 'cash' && compareMoney(nonNegativeText, remainingAfterCreditText, currencyCode) > 0
+                  ? remainingAfterCreditText
+                  : nonNegativeText
+                setAmountPaid(compareMoney(clampedText, zeroText, currencyCode) > 0 ? String(Number(clampedText)) : '0')
               }}
               className="min-h-[44px] xl:min-h-0 text-xl sm:text-xl font-bold"
             />
@@ -544,25 +586,25 @@ export function POSPaymentModal({
             <p className="text-sm font-semibold text-pp-info">Full amount on credit</p>
             <p className="text-xs text-pp-primary mt-1">
               {selectedCustomer
-                ? `${selectedCustomer.name} will owe ${currencyCode} ${displayMoney(payableTotal, currencyCode)}`
+                ? `${selectedCustomer.name} will owe ${currencyCode} ${displayMoney(payableTotalText, currencyCode)}`
                 : 'Please select a customer for credit sales'}
             </p>
           </div>
         )}
 
         {/* Change Display */}
-        {!isReturnMode && change > 0 && (
+        {!isReturnMode && compareMoney(changeText, zeroText, currencyCode) > 0 && (
           <div className="bg-pp-success-soft border-2 border-pp-success rounded-2xl p-5 text-center">
             <p className="text-sm text-pp-success font-medium uppercase tracking-wide">Change Due</p>
-            <p className="text-4xl font-black text-pp-success mt-1">{currencyCode} {displayMoney(change, currencyCode)}</p>
+            <p className="text-4xl font-black text-pp-success mt-1">{currencyCode} {displayMoney(changeText, currencyCode)}</p>
           </div>
         )}
 
         {/* Balance Due */}
-        {!isReturnMode && balanceDue > 0 && (
+        {!isReturnMode && compareMoney(balanceDueText, zeroText, currencyCode) > 0 && (
           <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4 text-center">
             <p className="text-sm text-pp-warning font-medium">Balance Due</p>
-            <p className="text-2xl font-bold text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</p>
+            <p className="text-2xl font-bold text-pp-warning">{currencyCode} {displayMoney(balanceDueText, currencyCode)}</p>
           </div>
         )}
       </div>

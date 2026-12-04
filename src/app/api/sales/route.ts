@@ -25,13 +25,36 @@ import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdown
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 
+const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
+
+/**
+ * Expands any scientific-notation number text so precision checks see every decimal
+ * digit (including tiny values like 1e-7) before any rounding happens.
+ */
+function toExactDecimalText(value: number | string): string {
+  const raw = typeof value === 'string' ? value.trim() : String(value)
+  const match = EXPONENT_PATTERN.exec(raw)
+  if (!match) return raw
+
+  const sign = match[1] === '-' ? '-' : ''
+  const intPart = match[2]
+  const fracPart = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = intPart + fracPart
+  const pointPosition = intPart.length + exponent
+
+  if (pointPosition <= 0) return `${sign}0.${'0'.repeat(-pointPosition)}${digits}`
+  if (pointPosition >= digits.length) return `${sign}${digits}${'0'.repeat(pointPosition - digits.length)}`
+  return `${sign}${digits.slice(0, pointPosition)}.${digits.slice(pointPosition)}`
+}
+
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
  * is refused for a two-decimal company instead of being rounded away. The request
  * schema cannot know the currency, so the route checks the amount once it knows it.
  */
 function moneyError(name: string, value: number | string, currency: string): string | null {
-  const parsed = parseMoneyInput(toAmountText(value), currency)
+  const parsed = parseMoneyInput(toExactDecimalText(value), currency)
   return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
 }
 
@@ -314,6 +337,14 @@ export async function POST(request: NextRequest) {
           if (error) return NextResponse.json({ error }, { status: 400 })
         }
       }
+      if (!isReturn) {
+        const hasNegativeBreakdown =
+          bodyTaxBreakdown?.some((tb) => tb.amount < 0) ||
+          cartItems.some((ci) => ci.taxBreakdown?.some((tb) => tb.amount < 0))
+        if (hasNegativeBreakdown) {
+          return NextResponse.json({ error: 'Tax breakdown amounts cannot be negative' }, { status: 400 })
+        }
+      }
 
       // Get warehouse ID - use provided or default warehouse (RLS scopes the query)
       let warehouseId = providedWarehouseId
@@ -436,6 +467,8 @@ export async function POST(request: NextRequest) {
 
     // Build cart items for processing
     interface ExpandedCartItem {
+      cartIndex: number
+      expandedIndex?: number
       itemId: string
       name: string
       quantity: number
@@ -452,7 +485,7 @@ export async function POST(request: NextRequest) {
 
     const expandedCartItems: ExpandedCartItem[] = []
 
-    for (const cartItem of cartItems) {
+    for (const [cartIndex, cartItem] of cartItems.entries()) {
       const item = tenantItems.find(i => i.id === cartItem.itemId)
       // Issue #3: For returns, allow items with no matching item record (deleted items)
       if (!item && !isReturn) continue
@@ -474,6 +507,8 @@ export async function POST(request: NextRequest) {
 
       const itemTotal = moneyNumber(subMoney(mulMoney(unitPrice, quantity, currency), itemDiscount, currency), currency)
       expandedCartItems.push({
+        cartIndex,
+        expandedIndex: expandedCartItems.length,
         itemId: cartItem.itemId || '',
         name: cartItem.name || '',
         quantity: quantity,
@@ -894,7 +929,7 @@ export async function POST(request: NextRequest) {
             taxBreakdown: TaxBreakdownItem[]
           }> = []
 
-          for (const cartItem of cartItems) {
+          for (const [cartIndex, cartItem] of cartItems.entries()) {
             const returnQty = Math.abs(cartItem.quantity)
             const matchesItem = (s: SaleLineRefundState) =>
               (cartItem.itemId && s.item.itemId === cartItem.itemId) || s.item.itemName === cartItem.name
@@ -986,6 +1021,7 @@ export async function POST(request: NextRequest) {
             const tenantItem = tenantItems.find((i) => i.id === (matchedState.item.itemId || cartItem.itemId))
             resolvedLines.push({
               expanded: {
+                cartIndex,
                 itemId: matchedState.item.itemId || '',
                 name: matchedState.item.itemName || cartItem.name || '',
                 quantity: -returnQty,
@@ -1282,7 +1318,7 @@ export async function POST(request: NextRequest) {
             : [undefined]
 
         // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
-        const clientCartItem = cartItems.find(ci => ci.itemId === cartItem.itemId)
+        const clientCartItem = cartItems[cartItem.cartIndex]
         const itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
         let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
         const itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
@@ -1290,8 +1326,9 @@ export async function POST(request: NextRequest) {
 
         // If client didn't provide per-item tax, use server-computed template results
         if (!clientCartItem?.taxAmount && serverTaxResult && !isReturn) {
-          const expandedIdx = expandedCartItems.findIndex(ci => ci.itemId === cartItem.itemId)
-          const perItem = expandedIdx >= 0 ? serverTaxResult.perItemTax[expandedIdx] : null
+          const perItem = cartItem.expandedIndex !== undefined
+            ? serverTaxResult.perItemTax[cartItem.expandedIndex]
+            : null
           if (perItem) {
             itemTaxAmount = perItem.taxAmount
             itemTaxBreakdown = perItem.taxBreakdown || null

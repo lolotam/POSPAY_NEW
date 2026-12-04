@@ -3,7 +3,6 @@
 import { Plus, Minus, Trash2, ShoppingBag, Pause, Clock, ChevronRight, User, Car, Tag, Star, Heart } from 'lucide-react'
 import { addMoney, compareMoney, moneyInputStep, roundMoney, subMoney } from '@/lib/money'
 import { displayMoney, toAmountText } from '@/lib/utils/money-values'
-import { normalizeCartPrice } from '@/lib/pos/cart-money'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput } from '@/components/ui/form-elements'
 import { OrderTypeSelector } from './OrderTypeSelector'
@@ -399,8 +398,22 @@ export function CartPanel({
                 key={`tip-${tipAmount}`}
                 defaultValue={tipAmount || 0}
                 onBlur={(e) => {
-                  const val = parseFloat(e.currentTarget.value) || 0
-                  onTipChange(normalizeCartPrice(Math.max(0, val), currencyCode))
+                  const raw = e.currentTarget.value.trim()
+                  let normalized = 0
+                  if (raw) {
+                    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw)) {
+                      const rounded = roundMoney(raw, currencyCode)
+                      normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
+                    } else {
+                      const num = parseFloat(raw)
+                      if (Number.isFinite(num) && num > 0) {
+                        const rounded = roundMoney(num, currencyCode)
+                        normalized = compareMoney(rounded, '0', currencyCode) > 0 ? Number(rounded) : 0
+                      }
+                    }
+                  }
+                  e.currentTarget.value = String(normalized)
+                  onTipChange(normalized)
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
                 className="w-24 text-end !px-2 !py-1 !h-7 text-sm"

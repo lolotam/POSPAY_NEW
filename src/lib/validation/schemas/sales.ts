@@ -17,7 +17,7 @@ export const salesListSchema = paginatedSearchSchema.extend({
 const taxBreakdownItemSchema = z.object({
   taxName: z.string().max(100),
   rate: z.coerce.number().min(0),
-  amount: z.coerce.number().min(0),
+  amount: z.coerce.number(),
   accountId: z.string().uuid().nullable().optional(),
   includedInPrice: z.boolean(),
 })

@@ -539,8 +539,10 @@ export default function POSPage() {
   function addToCartWithModifiers(modifiers: SelectedModifier[]) {
     if (!modifierPickerItem) return
     const item = modifierPickerItem
-    const modifierSum = sumMoney(modifiers.map(m => toAmountText(m.price)), currencyCode)
-    const unitPrice = normalizeCartPrice(addMoney(toAmountText(item.sellingPrice), modifierSum, currencyCode), currencyCode)
+    const unitPrice = normalizeCartPrice(
+      sumMoney([toAmountText(item.sellingPrice), ...modifiers.map(m => toAmountText(m.price))], currencyCode),
+      currencyCode,
+    )
     const total = moneyNumber(mulMoney(toAmountText(unitPrice), '1', currencyCode), currencyCode)
 
     // With modifiers, always add as new line (different modifier combos = different lines)
@@ -1174,11 +1176,13 @@ export default function POSPage() {
         setGiftCardInfo(info)
         // Auto-fill amount with min(balance, payableTotal)
         const tip = config.enableTips ? tipAmount : 0
-        const payableTotal = moneyNumber(computePayableTotalText(tip), currencyCode)
-        const creditUsed = parseFloat(creditAmount) || 0
-        const remaining = Math.max(0, payableTotal - creditUsed)
+        const payableTotalText = computePayableTotalText(tip)
+        const creditUsedText = toAmountText(parseFloat(creditAmount) || 0)
+        const rawRemaining = subMoney(payableTotalText, creditUsedText, currencyCode)
+        const remainingText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
+        const cardBalanceText = toAmountText(info.currentBalance)
         if (info.status === 'active') {
-          setAmountPaid(moneyText(Math.min(info.currentBalance, remaining), currencyCode))
+          setAmountPaid(compareMoney(cardBalanceText, remainingText, currencyCode) < 0 ? moneyText(cardBalanceText, currencyCode) : remainingText)
         }
       } else {
         const data = await res.json().catch(() => ({}))
@@ -1306,10 +1310,16 @@ export default function POSPage() {
     }
 
     const creditUsed = creditVal
-    const remainingAfterCredit = Math.max(0, payableTotal - creditUsed)
+    const rawRemaining = subMoney(payableTotalText, toAmountText(creditUsed), currencyCode)
+    const remainingAfterCreditText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
+    const remainingAfterCredit = moneyNumber(remainingAfterCreditText, currencyCode)
     const cashCardPaid = amountVal
     // Credit payment = sell on credit (no money received now), so amountPaid must be 0
-    const effectiveCashCardPaid = paymentMethod === 'credit' ? 0 : (paymentMethod === 'cash' ? cashCardPaid : Math.min(cashCardPaid, remainingAfterCredit))
+    const effectiveCashCardPaid = paymentMethod === 'credit'
+      ? 0
+      : paymentMethod === 'cash'
+        ? cashCardPaid
+        : (compareMoney(toAmountText(cashCardPaid), remainingAfterCreditText, currencyCode) < 0 ? cashCardPaid : remainingAfterCredit)
 
     setProcessing(true)
     try {

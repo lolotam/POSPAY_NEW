@@ -506,6 +506,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
 
     await testDb.delete(schema.glEntries)
     await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
+    await testDb.delete(schema.refunds)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
     await testDb.delete(schema.saleItems)
@@ -650,15 +651,41 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(loyaltyTxns.map((t) => `${t.type}:${t.points}`).sort()).toEqual(['earn:21', 'redeem:-3'])
   })
 
-  it('refuses a negative tax breakdown amount and writes nothing (F1)', async () => {
+  it('refuses a negative header tax breakdown amount even when total is consistent and writes nothing (F1)', async () => {
     const response = await postFilSale({
       tax: 0,
       taxBreakdown: [
         { taxName: 'Exclusive', rate: 5, amount: -0.5, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
         { taxName: 'Inclusive', rate: 5, amount: 0.5, includedInPrice: true, accountId: KWD_LEDGER.accounts.payable },
       ],
+      total: 11.739,
+      amountPaid: 11.739,
     })
     expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Tax breakdown amounts cannot be negative')
+    await expectNoSaleWrites()
+  })
+
+  it('refuses a negative per-line tax breakdown amount even when total is consistent and writes nothing (F1)', async () => {
+    const response = await postFilSale({
+      cartItems: [
+        {
+          itemId: KWD_ITEM_IDS[0],
+          name: 'Line 1',
+          quantity: 1,
+          unitPrice: 12.239,
+          taxBreakdown: [
+            { taxName: 'Exclusive', rate: 5, amount: -0.5, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
+          ],
+        },
+      ],
+      tax: 0,
+      subtotal: 12.239,
+      total: 12.239,
+      amountPaid: 12.239,
+    })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Tax breakdown amounts cannot be negative')
     await expectNoSaleWrites()
   })
 
@@ -672,7 +699,41 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
 
   it.each([
     { scenario: 'a tip with 4 decimals', overrides: { tipAmount: 0.0001 } },
+    { scenario: 'a tip with more than 6 decimals', overrides: { tipAmount: 0.0000001 } },
     { scenario: 'a discount with 4 decimals', overrides: { discount: 0.0001 } },
+    {
+      scenario: 'a line discount with 4 decimals',
+      overrides: {
+        cartItems: [
+          { itemId: KWD_ITEM_IDS[0], name: 'Line 1', quantity: 1, unitPrice: 12.239, discount: 0.0001 },
+        ],
+      },
+    },
+    {
+      scenario: 'a header breakdown amount with 4 decimals',
+      overrides: {
+        tax: 0.001,
+        taxBreakdown: [
+          { taxName: 'VAT', rate: 5, amount: 0.0001, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
+        ],
+      },
+    },
+    {
+      scenario: 'a line breakdown amount with 4 decimals',
+      overrides: {
+        cartItems: [
+          {
+            itemId: KWD_ITEM_IDS[0],
+            name: 'Line 1',
+            quantity: 1,
+            unitPrice: 12.239,
+            taxBreakdown: [
+              { taxName: 'VAT', rate: 5, amount: 0.0001, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
+            ],
+          },
+        ],
+      },
+    },
   ])('refuses $scenario in KWD and writes nothing (F1)', async ({ overrides }) => {
     const response = await postFilSale(overrides)
     expect(response.status).toBe(400)
@@ -709,6 +770,108 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .where(eq(schema.saleItems.saleId, body.id))
       .orderBy(schema.saleItems.total)
     expect(lines.map((line) => line.total)).toEqual(['0.005', '2.470'])
+  })
+
+  it('stores per-line client taxes by index for duplicate itemId lines and refunds the second line tax on return (F1)', async () => {
+    const firstTax = [{ taxName: 'VAT 5%', rate: 5, amount: 0.05, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable }]
+    const secondTax = [{ taxName: 'VAT 10%', rate: 10, amount: 0.2, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable }]
+    const saleResponse = await postFilSale({
+      customerId: CUSTOMER_ID,
+      cartItems: [
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1a', quantity: 1, unitPrice: 1, taxRate: 5, taxAmount: 0.05, taxBreakdown: firstTax },
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1b', quantity: 1, unitPrice: 2, taxRate: 10, taxAmount: 0.2, taxBreakdown: secondTax },
+      ],
+      subtotal: 3,
+      tax: 0.25,
+      taxBreakdown: [...firstTax, ...secondTax],
+      total: 3.25,
+      amountPaid: 3.25,
+    })
+    expect(saleResponse.status).toBe(200)
+    const sale = (await saleResponse.json()) as { id: string }
+
+    const storedLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, sale.id))
+      .orderBy(schema.saleItems.unitPrice)
+    expect(storedLines.map((line) => line.taxAmount)).toEqual(['0.050', '0.200'])
+    expect(storedLines.map((line) => line.taxRate)).toEqual(['5.00', '10.00'])
+
+    const returnResponse = await postFilSale({
+      customerId: CUSTOMER_ID,
+      cartItems: [
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1b', quantity: -1, unitPrice: 2 },
+      ],
+      subtotal: 2,
+      tax: 0,
+      total: 2,
+      amountPaid: 0,
+      isReturn: true,
+      returnAgainst: sale.id,
+      refundMethod: 'cash',
+    })
+    expect(returnResponse.status).toBe(200)
+    const returnBody = (await returnResponse.json()) as { id: string }
+
+    const [returnSale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, returnBody.id))
+    expect(returnSale.taxAmount).toBe('0.200')
+    expect(returnSale.total).toBe('2.200')
+
+    const returnLines = await testDb.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, returnBody.id))
+    expect(returnLines).toHaveLength(1)
+    expect(returnLines[0].taxAmount).toBe('0.200')
+  })
+
+  it('stores server-recalculated per-line taxes by index for duplicate itemId lines and refunds the second line tax on return (F1)', async () => {
+    const [template] = await testDb.insert(schema.taxTemplates).values({ tenantId: KWD_TENANT_ID, name: 'Default 10%' }).returning()
+    await testDb.insert(schema.taxTemplateItems).values({
+      tenantId: KWD_TENANT_ID, taxTemplateId: template.id, taxName: 'VAT', rate: '10',
+      includedInPrice: false, accountId: KWD_LEDGER.accounts.payable,
+    })
+    await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: template.id })
+      .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId))
+
+    const saleResponse = await postFilSale({
+      customerId: CUSTOMER_ID,
+      cartItems: [
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1a', quantity: 1, unitPrice: 1 },
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1b', quantity: 1, unitPrice: 2 },
+      ],
+      subtotal: 3,
+      tax: 0.3,
+      total: 3.3,
+      amountPaid: 3.3,
+    })
+    expect(saleResponse.status).toBe(200)
+    const sale = (await saleResponse.json()) as { id: string }
+
+    const storedLines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, sale.id))
+      .orderBy(schema.saleItems.unitPrice)
+    expect(storedLines.map((line) => line.taxAmount)).toEqual(['0.100', '0.200'])
+
+    const returnResponse = await postFilSale({
+      customerId: CUSTOMER_ID,
+      cartItems: [
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1b', quantity: -1, unitPrice: 2 },
+      ],
+      subtotal: 2,
+      tax: 0,
+      total: 2,
+      amountPaid: 0,
+      isReturn: true,
+      returnAgainst: sale.id,
+      refundMethod: 'cash',
+    })
+    expect(returnResponse.status).toBe(200)
+    const returnBody = (await returnResponse.json()) as { id: string }
+
+    const [returnSale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, returnBody.id))
+    expect(returnSale.taxAmount).toBe('0.200')
+    expect(returnSale.total).toBe('2.200')
   })
 
   it('includes a tip in the stored total and GL (F1)', async () => {
@@ -783,6 +946,23 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     const response = await postFilSale({ customerId, loyaltyPointsRedeemed: points })
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBe(error)
+    await expectNoSaleWrites()
+    expect(await testDb.select().from(schema.loyaltyTransactions)).toHaveLength(0)
+  })
+
+  it('refuses loyalty when only another tenant has an active loyalty program and writes nothing (F1)', async () => {
+    await testDb.insert(schema.loyaltyPrograms).values({
+      tenantId: SAR_TENANT_ID,
+      name: 'Other tenant rewards',
+      conversionFactor: '0.5000',
+      collectionFactor: '1',
+      status: 'active',
+    })
+    await testDb.update(schema.customers).set({ loyaltyPoints: 100 }).where(eq(schema.customers.id, CUSTOMER_ID))
+
+    const response = await postFilSale({ customerId: CUSTOMER_ID, loyaltyPointsRedeemed: 3 })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('No active loyalty program')
     await expectNoSaleWrites()
     expect(await testDb.select().from(schema.loyaltyTransactions)).toHaveLength(0)
   })
