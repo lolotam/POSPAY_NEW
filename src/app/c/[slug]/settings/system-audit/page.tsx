@@ -57,9 +57,9 @@ const CATEGORIES = [
 ]
 
 const severityConfig = {
-  critical: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', border: 'border-s-pp-danger' },
-  high: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', border: 'border-s-pp-warning' },
-  medium: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', border: 'border-s-pp-info' },
+  critical: { icon: AlertCircle, color: 'text-pp-danger font-bold', bg: 'bg-pp-danger-soft', border: 'border-s-pp-danger' },
+  high: { icon: AlertTriangle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', border: 'border-s-pp-danger/60' },
+  medium: { icon: Info, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', border: 'border-s-pp-warning' },
   low: { icon: Info, color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2', border: 'border-s-pp-border-strong' },
 }
 

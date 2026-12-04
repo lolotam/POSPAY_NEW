@@ -171,7 +171,7 @@ export default function LoyaltySettingsPage() {
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             />
           </div>
           <div>
@@ -185,7 +185,7 @@ export default function LoyaltySettingsPage() {
               min="0"
               value={collectionFactor}
               onChange={(e) => setCollectionFactor(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             />
           </div>
           <div>
@@ -199,7 +199,7 @@ export default function LoyaltySettingsPage() {
               min="0"
               value={conversionFactor}
               onChange={(e) => setConversionFactor(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             />
           </div>
           <div>
@@ -211,7 +211,7 @@ export default function LoyaltySettingsPage() {
               min="1"
               value={minRedemptionPoints}
               onChange={(e) => setMinRedemptionPoints(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             />
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function LoyaltySettingsPage() {
                 min="1"
                 value={expiryDays}
                 onChange={(e) => setExpiryDays(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded text-sm focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               />
               <span className="text-sm text-pp-fg-soft">days</span>
             </div>
@@ -285,7 +285,7 @@ export default function LoyaltySettingsPage() {
                       min="0"
                       value={tier.minPoints}
                       onChange={(e) => updateTier(index, 'minPoints', parseInt(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-24 px-2 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      className="h-auto min-h-[44px] xl:min-h-0 w-24 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                     />
                   </td>
                   <td className="py-3 px-4">
@@ -295,7 +295,7 @@ export default function LoyaltySettingsPage() {
                       min="0"
                       value={tier.earnRate}
                       onChange={(e) => updateTier(index, 'earnRate', parseFloat(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                     />
                   </td>
                   <td className="py-3 px-4">
@@ -305,7 +305,7 @@ export default function LoyaltySettingsPage() {
                       min="0"
                       value={tier.redeemRate}
                       onChange={(e) => updateTier(index, 'redeemRate', parseFloat(e.target.value) || 0)}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                     />
                   </td>
                   <td className="py-3 px-4 text-center">

@@ -305,7 +305,7 @@ export default function PrintTemplatesPage() {
       {/* Create/Edit Modal */}
       <Modal
         isOpen={showModal}
-        onClose={() => { setShowModal(false); resetForm() }}
+        onClose={() => { if (!saving) { setShowModal(false); resetForm() } }}
         title={editingId ? 'Edit Print Template' : 'New Print Template'}
         size="lg"
         footer={
@@ -314,7 +314,8 @@ export default function PrintTemplatesPage() {
               type="button"
               variant="outline"
               onClick={() => { setShowModal(false); resetForm() }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 text-sm"
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 text-sm"
             >
               Cancel
             </Button>
@@ -337,7 +338,7 @@ export default function PrintTemplatesPage() {
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g. Standard Invoice"
               />
             </div>
@@ -390,7 +391,7 @@ export default function PrintTemplatesPage() {
                     value={form.margins[side]}
                     onChange={(e) => setForm({ ...form, margins: { ...form.margins, [side]: parseInt(e.target.value) || 0 } })}
                     min={0}
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                   />
                 </div>
               ))}

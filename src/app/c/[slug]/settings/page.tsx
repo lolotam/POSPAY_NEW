@@ -272,7 +272,7 @@ export default function SettingsPage() {
             placeholder="Search settings..."
             value={settingsSearch}
             onChange={(e) => setSettingsSearch(e.target.value)}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent transition-all"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent transition-all"
           />
         </div>
       </div>

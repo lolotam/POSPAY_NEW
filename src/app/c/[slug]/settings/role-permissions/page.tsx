@@ -62,7 +62,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const HIERARCHY_COLORS: Record<number, string> = {
   100: 'bg-pp-danger-soft text-pp-danger',
-  80: 'bg-pp-warning-soft text-pp-warning',
+  80: 'bg-pp-warning-soft text-pp-warning border border-pp-warning/40',
   70: 'bg-pp-warning-soft text-pp-warning',
   60: 'bg-pp-info-soft text-pp-info',
   40: 'bg-pp-success-soft text-pp-success',
@@ -403,7 +403,7 @@ export default function RolePermissionsPage() {
                       placeholder="Search permissions..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="h-auto min-h-[44px] xl:min-h-0 ps-8 pe-3 py-1.5 text-sm border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-48 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                      className="h-auto min-h-[44px] xl:min-h-0 ps-8 pe-3 py-1.5 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-48 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                     />
                   </div>
                   {/* Reset to defaults */}
@@ -593,7 +593,7 @@ function CreateCustomRoleModal({
   return (
     <Modal
       isOpen
-      onClose={onClose}
+      onClose={() => { if (!saving) onClose() }}
       title="Create Custom Role"
       size="sm"
       closeOnBackdrop
@@ -603,7 +603,8 @@ function CreateCustomRoleModal({
             type="button"
             variant="outline"
             onClick={onClose}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded transition-colors"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded transition-colors"
           >
             Cancel
           </Button>
@@ -633,7 +634,7 @@ function CreateCustomRoleModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g., Senior Cashier"
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             autoFocus
           />
         </div>
@@ -663,7 +664,7 @@ function CreateCustomRoleModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="What this role is for..."
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
           />
         </div>
 

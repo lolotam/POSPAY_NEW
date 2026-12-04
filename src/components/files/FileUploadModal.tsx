@@ -674,7 +674,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               placeholder="e.g. damage, document"
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               disabled={uploading}
             />
           </div>
@@ -699,7 +699,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional description"
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             disabled={uploading}
           />
         </div>
@@ -727,7 +727,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
           variant="outline"
           onClick={handleClose}
           disabled={uploading}
-          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 disabled:opacity-50"
         >
           Cancel
         </Button>

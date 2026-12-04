@@ -156,7 +156,7 @@ export default function TemplatesPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-4 h-auto min-h-[44px] xl:min-h-0 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+                  className="mt-4 h-auto min-h-[44px] xl:min-h-0 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
                   onClick={handleCreate}
                 >
                   Create your first template
@@ -206,7 +206,7 @@ export default function TemplatesPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleEdit(template)}
-                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
                     >
                       Edit
                     </Button>
@@ -215,7 +215,7 @@ export default function TemplatesPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => handleDelete(template.id)}
-                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-danger hover:bg-pp-danger-soft shadow-none active:bg-pp-danger-soft"
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-danger hover:bg-pp-danger-soft shadow-none active:bg-pp-danger-soft dark:bg-pp-surface dark:text-pp-danger dark:border-pp-border-strong dark:hover:bg-pp-danger-soft"
                     >
                       Delete
                     </Button>

@@ -636,7 +636,7 @@ export default function StaffPage() {
     {/* Create/Edit Modal */}
       <Modal
         isOpen={showModal}
-        onClose={closeModal}
+        onClose={() => { if (!submitting) closeModal() }}
         title={editingUser ? 'Edit Staff Member' : 'Add Staff Member'}
         size="sm"
         footer={
@@ -645,7 +645,8 @@ export default function StaffPage() {
               type="button"
               variant="outline"
               onClick={closeModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
               Cancel
             </Button>
@@ -673,7 +674,7 @@ export default function StaffPage() {
                   type="text"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                   required
                 />
               </div>
@@ -685,7 +686,7 @@ export default function StaffPage() {
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                   required
                 />
               </div>
@@ -697,7 +698,7 @@ export default function StaffPage() {
                   type="password"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                   minLength={8}
                   placeholder="Leave blank to keep current"
                 />
@@ -715,7 +716,7 @@ export default function StaffPage() {
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                   placeholder="colleague@example.com"
                   required
                 />
@@ -779,7 +780,7 @@ export default function StaffPage() {
       {/* Warehouse Assignment Modal */}
       <Modal
         isOpen={showWarehouseModal && !!warehouseModalUser}
-        onClose={closeWarehouseModal}
+        onClose={() => { if (!savingWarehouses) closeWarehouseModal() }}
         title={
           <div>
             <div>Warehouse Access</div>
@@ -806,7 +807,8 @@ export default function StaffPage() {
                   type="button"
                   variant="outline"
                   onClick={closeWarehouseModal}
-                  className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+                  disabled={savingWarehouses}
+                  className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
                 >
                   {warehouseModalUser.role === 'owner' ? 'Close' : 'Cancel'}
                 </Button>

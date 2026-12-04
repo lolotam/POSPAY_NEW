@@ -541,6 +541,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
       {/* Spreadsheet grid */}
       <div
         ref={containerRef}
+        dir="ltr"
         className="flex-1 overflow-auto bg-pp-surface"
       >
         <table className="border-collapse text-xs sm:text-sm" style={{ minWidth: '100%' }}>
@@ -558,8 +559,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
                   {getColumnLabel(colIdx)}
                   {/* Resize handle */}
                   <div
-                    // eslint-disable-next-line custom-rules/no-raw-palette -- the resize maths below is left-to-right
-                    className="absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-pp-accent"
+                    className="absolute top-0 end-0 w-1 h-full cursor-col-resize hover:bg-pp-accent"
                     onMouseDown={(e) => {
                       e.preventDefault()
                       handleColumnResize(colIdx, e.clientX)

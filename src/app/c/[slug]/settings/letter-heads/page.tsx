@@ -274,7 +274,7 @@ export default function LetterHeadsPage() {
       {/* Create/Edit Modal */}
       <Modal
         isOpen={showModal}
-        onClose={() => { setShowModal(false); resetForm() }}
+        onClose={() => { if (!saving) { setShowModal(false); resetForm() } }}
         title={editingId ? 'Edit Letter Head' : 'New Letter Head'}
         size="lg"
         footer={
@@ -283,7 +283,8 @@ export default function LetterHeadsPage() {
               type="button"
               variant="outline"
               onClick={() => { setShowModal(false); resetForm() }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 text-sm"
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 text-sm"
             >
               Cancel
             </Button>
@@ -306,7 +307,7 @@ export default function LetterHeadsPage() {
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g. Standard Header"
               />
             </div>
@@ -340,7 +341,7 @@ export default function LetterHeadsPage() {
             <Input
               value={form.headerImage}
               onChange={(e) => setForm({ ...form, headerImage: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               placeholder="https://... or /uploads/logos/..."
             />
           </div>
@@ -352,7 +353,7 @@ export default function LetterHeadsPage() {
                 type="number"
                 value={form.headerHeight}
                 onChange={(e) => setForm({ ...form, headerHeight: parseInt(e.target.value) || 60 })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 min={0}
                 max={150}
               />
@@ -363,7 +364,7 @@ export default function LetterHeadsPage() {
                 type="number"
                 value={form.footerHeight}
                 onChange={(e) => setForm({ ...form, footerHeight: parseInt(e.target.value) || 30 })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 min={0}
                 max={100}
               />
@@ -386,7 +387,7 @@ export default function LetterHeadsPage() {
             <Input
               value={form.footerImage}
               onChange={(e) => setForm({ ...form, footerImage: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full border-pp-border-strong rounded px-3 py-2 text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               placeholder="https://... or /uploads/..."
             />
           </div>

@@ -371,7 +371,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
     : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)
 
   return (
-    <div className="fixed inset-0 z-40 md:static md:z-auto w-full md:w-80 border-s border-pp-border bg-pp-surface flex flex-col h-full overflow-hidden flex-shrink-0">
+    <div className="fixed inset-0 z-50 md:static md:z-auto w-full md:w-80 border-s border-pp-border bg-pp-surface flex flex-col h-full overflow-hidden flex-shrink-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border flex-shrink-0">
         <h3 className="text-sm font-semibold text-pp-fg truncate">

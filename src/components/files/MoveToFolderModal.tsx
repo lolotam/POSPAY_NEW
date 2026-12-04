@@ -196,7 +196,7 @@ export function MoveToFolderModal({ isOpen, onClose, fileIds, onMoved }: MoveToF
           variant="outline"
           onClick={onClose}
           disabled={moving}
-          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 disabled:opacity-50"
         >
           Cancel
         </Button>

@@ -111,7 +111,7 @@ const statusColors: Record<string, string> = {
   approved: 'bg-pp-info-soft text-pp-info',
   paid: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-surface-2 text-pp-fg-muted',
-  draft: 'bg-pp-info-soft text-pp-info',
+  draft: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 // ==================== MAIN PAGE COMPONENT ====================
@@ -507,7 +507,7 @@ function CommissionRatesTab() {
               type="button"
               variant="outline"
               onClick={closeModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
             </Button>
@@ -1374,7 +1374,7 @@ function PayoutsTab() {
               type="button"
               variant="outline"
               onClick={closeCreateModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
             </Button>
@@ -1563,7 +1563,7 @@ function PayoutsTab() {
               type="button"
               variant="outline"
               onClick={closePayModal}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
             </Button>
@@ -1622,7 +1622,7 @@ function ApplyAllControl({ onApply }: { onApply: (rate: string, rateType: 'perce
         step={rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
         value={rate}
         onChange={(e) => setRate(e.target.value)}
-        className="w-20 h-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+        className="w-20 h-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
         placeholder="0"
       />
       <select
@@ -1879,7 +1879,7 @@ function RateMatrixTab() {
                               step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                               value={cell?.rate || ''}
                               onChange={(e) => updateCell(key, e.target.value)}
-                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
                               placeholder="0"
                             />
                           </td>
@@ -1942,7 +1942,7 @@ function RateMatrixTab() {
                               step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
                               value={cell?.rate || ''}
                               onChange={(e) => updateCell(key, e.target.value)}
-                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
                               placeholder="0"
                             />
                           </td>

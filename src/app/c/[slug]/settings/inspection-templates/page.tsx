@@ -227,6 +227,7 @@ export default function InspectionTemplatesPage() {
       <Modal
         isOpen={showCloneModal && !!cloningTemplate}
         onClose={() => {
+          if (submitting) return
           setShowCloneModal(false)
           setCloningTemplate(null)
         }}
@@ -241,7 +242,8 @@ export default function InspectionTemplatesPage() {
                 setShowCloneModal(false)
                 setCloningTemplate(null)
               }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
             </Button>
@@ -276,7 +278,7 @@ export default function InspectionTemplatesPage() {
                 type="text"
                 value={cloneName}
                 onChange={(e) => setCloneName(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="Enter template name"
               />
             </div>

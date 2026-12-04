@@ -243,7 +243,7 @@ export default function SmsCenterPage() {
                 onChange={(e) => setMobileNo(e.target.value)}
                 placeholder="0771234567"
                 onKeyDown={(e) => e.key === 'Enter' && addManualNumber()}
-                className="h-auto min-h-[44px] xl:min-h-0 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                className="h-auto min-h-[44px] xl:min-h-0 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               />
               <Button
                 type="button"

@@ -477,7 +477,7 @@ export default function AILogsPage() {
                                       type="button"
                                       variant="outline"
                                       onClick={() => setEditingNotes(null)}
-                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
                                     >
                                       Cancel
                                     </Button>

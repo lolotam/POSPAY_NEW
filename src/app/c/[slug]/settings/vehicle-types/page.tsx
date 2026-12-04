@@ -497,6 +497,7 @@ export default function VehicleTypesPage() {
       <Modal
         isOpen={showCreateModal || !!editingType}
         onClose={() => {
+          if (submitting) return
           setShowCreateModal(false)
           setEditingType(null)
         }}
@@ -511,7 +512,8 @@ export default function VehicleTypesPage() {
                 setShowCreateModal(false)
                 setEditingType(null)
               }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
               Cancel
             </Button>
@@ -540,7 +542,7 @@ export default function VehicleTypesPage() {
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               placeholder="e.g., Electric Scooter"
             />
           </div>
@@ -563,7 +565,7 @@ export default function VehicleTypesPage() {
               type="number"
               value={formData.wheelCount}
               onChange={(e) => setFormData({ ...formData, wheelCount: parseInt(e.target.value) || 4 })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-24 px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 w-24 px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               min={1}
               max={20}
             />
@@ -584,7 +586,7 @@ export default function VehicleTypesPage() {
       {/* Diagram Management Modal */}
       <Modal
         isOpen={!!diagramModalType}
-        onClose={() => setDiagramModalType(null)}
+        onClose={() => { if (!uploadingDiagram && !deletingDiagram) setDiagramModalType(null) }}
         title={diagramModalType ? `Manage Diagram - ${diagramModalType.name}` : 'Manage Diagram'}
         size="md"
         footer={
@@ -593,7 +595,8 @@ export default function VehicleTypesPage() {
               type="button"
               variant="outline"
               onClick={() => setDiagramModalType(null)}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+              disabled={uploadingDiagram || deletingDiagram}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
               Close
             </Button>
@@ -629,7 +632,7 @@ export default function VehicleTypesPage() {
                   variant="outline"
                   onClick={handleDeleteDiagram}
                   disabled={deletingDiagram}
-                  className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-pp-danger border-pp-danger bg-pp-surface rounded hover:bg-pp-danger-soft shadow-none disabled:opacity-50"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-pp-danger border-pp-danger bg-pp-surface rounded hover:bg-pp-danger-soft shadow-none dark:bg-pp-surface dark:text-pp-danger dark:border-pp-danger dark:hover:bg-pp-danger-soft disabled:opacity-50"
                 >
                   {deletingDiagram ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
