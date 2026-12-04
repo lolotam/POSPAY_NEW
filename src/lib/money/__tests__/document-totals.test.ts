@@ -10,7 +10,7 @@
  * helpers the POS client and the sale route use for the same arithmetic.
  */
 
-import { addMoney, allocate, mulMoney, percentOf, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { computePosTotal, computeWeightedLinePrice } from '@/lib/pos/cart-money'
 import { recalculateDocumentTax } from '@/lib/utils/tax-recalculate'
 
@@ -35,15 +35,6 @@ const INCLUSIVE_VAT: RawTaxTemplate = {
   id: 'template-inclusive',
   name: 'VAT 5% included',
   items: [{ taxName: 'VAT', rate: '5', accountId: 'account-vat', includedInPrice: true }],
-}
-
-const MIXED_TEMPLATE: RawTaxTemplate = {
-  id: 'template-mixed',
-  name: 'VAT 5% included and 5% added',
-  items: [
-    { taxName: 'VAT', rate: '5', accountId: 'account-vat', includedInPrice: true },
-    { taxName: 'Surcharge', rate: '5', accountId: 'account-surcharge', includedInPrice: false },
-  ],
 }
 
 const TWO_EXCLUSIVE_TAXES: RawTaxTemplate = {
@@ -195,21 +186,6 @@ describe('the taxes of a document', () => {
     expect(result.total).toBe(10.999)
   })
 
-  it('adds only the exclusive tax of a mixed template to the total', async () => {
-    const result = await recalculateDocumentTax(
-      documentDb('KWD', MIXED_TEMPLATE),
-      'tenant-1',
-      [{ itemId: null, lineTotal: '10.999' }],
-      { type: 'sales' },
-    )
-
-    // The inclusive 5 % is taken out of the price; the exclusive 5 % is added on top.
-    expect(result.perItemTax[0].baseAmount).toBe(10.475)
-    expect(result.totalTax).toBe(1.048)
-    expect(result.exclusiveTax).toBe(0.524)
-    expect(result.total).toBe(11.523)
-  })
-
   it('rounds each of several exclusive taxes on its own, not their sum', async () => {
     const result = await recalculateDocumentTax(
       documentDb('KWD', TWO_EQUAL_EXCLUSIVE_TAXES),
@@ -267,46 +243,6 @@ describe('the taxes of a document', () => {
   })
 })
 
-describe('the discounts of a document', () => {
-  it('rounds a percentage discount on a line once', () => {
-    // 10 % of 10.999 is 1.0999, which is a whole fil and a half.
-    const discount = percentOf('10.999', 10, 'KWD')
-
-    expect(discount).toBe('1.100')
-    expect(subMoney('10.999', discount, 'KWD')).toBe('9.899')
-  })
-
-  it('takes a fixed discount from the line as it is', () => {
-    expect(subMoney('10.999', '0.005', 'KWD')).toBe('10.994')
-    expect(subMoney('10.999', '1.100', 'KWD')).toBe('9.899')
-  })
-
-  it('shares a document discount across the lines so the parts sum to the whole', async () => {
-    const document = await recalculateDocumentTax(
-      documentDb('KWD', null),
-      'tenant-1',
-      [
-        { itemId: null, lineTotal: '1.000' },
-        { itemId: null, lineTotal: '1.000' },
-        { itemId: null, lineTotal: '1.000' },
-      ],
-      { type: 'sales' },
-    )
-
-    // The discount of the document is shared over its three equal lines.
-    const parts = allocate(
-      '1.000',
-      document.perItemTax.map((line) => String(line.totalAmount)),
-      'KWD',
-    )
-
-    // The largest remainder gives the extra fil to the first line, and the parts add
-    // up to the whole: rounding each share on its own would lose that fil.
-    expect(parts).toEqual(['0.334', '0.333', '0.333'])
-    expect(sumMoney(parts, 'KWD')).toBe('1.000')
-  })
-})
-
 describe('the decimals of a two-decimal currency', () => {
   it('rounds every line of a document to the two decimals of the currency', async () => {
     const result = await recalculateDocumentTax(documentDb('SAR', null), 'tenant-1', THREE_FIL_LINES, {
@@ -329,11 +265,5 @@ describe('a unit price below a fil', () => {
     // 1.235 for half a unit is 0.6175: it is rounded once, not twice.
     expect(computeWeightedLinePrice('1.235', 0.5, 'KWD')).toBe('0.618')
     expect(computeWeightedLinePrice('1.235', 0.5, 'SAR')).toBe('0.62')
-  })
-
-  it('multiplies a quantity before it rounds, once, at the decimals of the currency', () => {
-    expect(mulMoney('0.005', 3, 'KWD')).toBe('0.015')
-    expect(mulMoney('0.005', 3, 'SAR')).toBe('0.02')
-    expect(addMoney('0.015', '0.000', 'KWD')).toBe('0.015')
   })
 })

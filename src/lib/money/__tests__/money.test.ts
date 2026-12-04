@@ -141,12 +141,16 @@ describe('the multiplication of money', () => {
     expect(mulMoney('1.235', 3, 'KWD')).toBe('3.705')
     expect(mulMoney('0.0125', 3, 'KWD')).toBe('0.038')
     expect(mulMoney('10.000', 0.125, 'KWD')).toBe('1.250')
+    // 3 x 0.005 is 0.015: rounded once at the two decimals of SAR it is 0.02.
+    expect(mulMoney('0.005', 3, 'SAR')).toBe('0.02')
   })
 
   it('takes a percentage', () => {
     expect(percentOf('3.705', 5, 'KWD')).toBe('0.185')
     expect(percentOf(500, 5, 'KWD')).toBe('25.000')
     expect(percentOf('10.000', 15, 'KWD')).toBe('1.500')
+    // 10 % of 10.999 is 1.0999, rounded once: 1.100.
+    expect(percentOf('10.999', 10, 'KWD')).toBe('1.100')
   })
 })
 

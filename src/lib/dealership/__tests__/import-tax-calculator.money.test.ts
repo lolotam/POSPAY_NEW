@@ -50,10 +50,9 @@ describe('calculateImportTax money correctness', () => {
 
     // CIF in LKR is that sum at the exchange rate, rounded at LKR's two decimals:
     // 10,300 x 300.15555 = 3,091,602.165 -> 3,091,602.17.
-    expect(breakdown.cifValueLkr).toBe(3091602.17)
     // A tenant currency of three decimals (KWD) would have kept 3,091,602.165:
     // the import sheet is LKR whatever the tenant currency is.
-    expect(breakdown.cifValueLkr).not.toBe(3091602.165)
+    expect(breakdown.cifValueLkr).toBe(3091602.17)
 
     // The computed amounts are LKR amounts: the duty is 20 % of the LKR CIF,
     // not of the 10,300 USD CIF.
@@ -193,8 +192,7 @@ describe('calculateImportTax money correctness', () => {
 
     // The tenant currency of the product is KWD, and the import sheet is not a KWD
     // document: no amount of it is ever labelled with the tenant currency.
-    expect(DEFAULT_CURRENCY_CODE).toBe('KWD')
-    expect(summary).not.toContain('KWD')
+    expect(summary).not.toContain(DEFAULT_CURRENCY_CODE)
 
     // Every computed amount of the sheet is an LKR amount ...
     expect(summary).toContain('CIF Value: LKR ')

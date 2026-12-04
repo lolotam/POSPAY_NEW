@@ -85,11 +85,6 @@ jest.mock('@/lib/accounting/validate-config', () => ({
   requireAccountingConfig: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/auto-post', () => ({
-  postSaleToGL: jest.fn(async () => null),
-  postWorkOrderInvoiceWipToGL: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
@@ -650,8 +645,7 @@ describe('work order money at the currency decimals (PGlite)', () => {
 
     // FR-004 wants the amount refused with a clear error, the way every other
     // work-order route refuses it (POST /api/work-orders/[id]/invoice answers 400 with
-    // the money error message). This assertion fails today: POST /api/work-orders does
-    // not catch MoneyRangeError, so it answers 500 'Failed to create work order'.
+    // the money error message).
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: string }
     expect(body.error).toContain('does not fit')

@@ -107,10 +107,6 @@ jest.mock('@/lib/accounting/validate-config', () => ({
   requireAccountingConfig: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/auto-post', () => ({
-  postPosShiftVarianceToGL: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/ai/error-logger', () => ({
   logError: jest.fn(),
 }))
@@ -121,6 +117,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 
 import { createGLEntries } from '@/lib/accounting/gl'
 import { authWithCompany } from '@/lib/auth'
+import { sumMoney } from '@/lib/money'
 import { GET as getTrialBalance } from '@/app/api/accounting/reports/trial-balance/route'
 import { POST as closePosShift } from '@/app/api/pos-opening-entries/[id]/close/route'
 import { GET as getClosingEntries } from '@/app/api/pos-closing-entries/route'
@@ -439,14 +436,15 @@ describe('the ledger and the reports (PGlite)', () => {
 
     expect(postedIds).toHaveLength(4)
 
-    const entries = await testDb.select().from(schema.glEntries)
-    expect(entries.map((entry) => entry.debit)).toEqual(['0.005', '1.235', '10.999', '0.000'])
-    expect(entries.map((entry) => entry.credit)).toEqual(['0.000', '0.000', '0.000', '12.239'])
-
-    const debits = entries.reduce((total, entry) => total + Number(entry.debit), 0)
-    const credits = entries.reduce((total, entry) => total + Number(entry.credit), 0)
-    expect(debits).toBe(12.239)
-    expect(credits).toBe(12.239)
+    // Ordered by amount: three rows share the cash account and one posting date.
+    const entries = await testDb
+      .select()
+      .from(schema.glEntries)
+      .orderBy(schema.glEntries.debit, schema.glEntries.credit)
+    expect(entries.map((entry) => entry.debit)).toEqual(['0.000', '0.005', '1.235', '10.999'])
+    expect(entries.map((entry) => entry.credit)).toEqual(['12.239', '0.000', '0.000', '0.000'])
+    expect(sumMoney(entries.map((entry) => entry.debit), 'KWD')).toBe('12.239')
+    expect(sumMoney(entries.map((entry) => entry.credit), 'KWD')).toBe('12.239')
 
     const [cashAccount] = await testDb
       .select()
@@ -541,9 +539,12 @@ describe('the ledger and the reports (PGlite)', () => {
     })
 
     // The row the store writes carries a zero third decimal: 1.235 becomes 1.240.
-    const entries = await testDb.select().from(schema.glEntries)
-    expect(entries.map((entry) => entry.debit)).toEqual(['1.240', '0.000'])
-    expect(entries.map((entry) => entry.credit)).toEqual(['0.000', '1.240'])
+    const entries = await testDb
+      .select()
+      .from(schema.glEntries)
+      .orderBy(schema.glEntries.debit, schema.glEntries.credit)
+    expect(entries.map((entry) => entry.debit)).toEqual(['0.000', '1.240'])
+    expect(entries.map((entry) => entry.credit)).toEqual(['1.240', '0.000'])
 
     // A row that was written with a third decimal is read at the two decimals of
     // the store, so the report shows what the store bills in.

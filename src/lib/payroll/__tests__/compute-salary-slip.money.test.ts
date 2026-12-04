@@ -208,7 +208,7 @@ describe('computeSalarySlip money correctness', () => {
     expect(slip.grossPay).toBe(33.333)
     // 10 % of the gross pay, rounded once at the component boundary.
     expect(slip.totalDeductions).toBe(3.333)
-    // 33.333 - 3.333 is exactly 30.000; a float subtraction would drift.
+    // 33.333 - 3.333 is 30.000.
     expect(slip.netPay).toBe(30)
   })
 
@@ -263,10 +263,6 @@ describe('computeSalarySlip money correctness', () => {
     // the decimals come from the tenant's currency, not from a fixed 2 or 3.
     expect(slip.components[0].amount).toBe(33.33)
     expect(slip.grossPay).toBe(33.33)
-
-    // Every amount of the slip carries at most the two decimals of SAR.
-    expect(Number(slip.components[0].amount.toFixed(2))).toBe(slip.components[0].amount)
-    expect(Number(slip.grossPay.toFixed(2))).toBe(slip.grossPay)
   })
 
   it('a zero payment month zeroes the pro rated component and leaves the fixed deduction', async () => {
@@ -293,12 +289,12 @@ describe('computeSalarySlip money correctness', () => {
   it('the advance recovery is part of the total deductions and of the net pay', async () => {
     const db = createMockDb({
       currency: 'KWD',
-      baseSalary: '100.000',
-      components: [PRORATED_BASIC_PAY],
+      baseSalary: '12.235',
+      components: [{ ...PRORATED_BASIC_PAY, defaultAmount: '12.235' }],
       advances: [
         {
-          balanceAmount: '0.005',
-          recoveryAmountPerInstallment: '0.005',
+          balanceAmount: '10.999',
+          recoveryAmountPerInstallment: '10.999',
         },
       ],
     })
@@ -309,11 +305,11 @@ describe('computeSalarySlip money correctness', () => {
       paymentDays: 30,
     })
 
-    expect(slip.grossPay).toBe(100)
-    expect(slip.advanceDeduction).toBe(0.005)
-    expect(slip.totalDeductions).toBe(0.005)
+    expect(slip.grossPay).toBe(12.235)
+    expect(slip.advanceDeduction).toBe(10.999)
+    expect(slip.totalDeductions).toBe(10.999)
 
-    // 100.000 - 0.005 is exactly 99.995, down to the last fil.
-    expect(slip.netPay).toBe(99.995)
+    // 12.235 - 10.999 is 1.236 to the fil; a float subtraction gives 1.2359999999999989.
+    expect(slip.netPay).toBe(1.236)
   })
 })
