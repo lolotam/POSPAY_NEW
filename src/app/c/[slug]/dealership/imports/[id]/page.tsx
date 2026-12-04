@@ -445,7 +445,7 @@ function OverviewTab({
               LKR <bdi dir="ltr">{totalLandedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
             </p>
             {cifLkr > 0 && totalTaxes > 0 && (
-              <p className="text-xs text-pp-fg-muted mt-2">
+              <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
                 CIF LKR <bdi dir="ltr">{cifLkr.toLocaleString()}</bdi> + Taxes LKR <bdi dir="ltr">{totalTaxes.toLocaleString()}</bdi>
               </p>
             )}
