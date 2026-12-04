@@ -306,6 +306,7 @@ export async function POST(
           })
         }
 
+        let overpaymentCredited = 0
         // Handle customer credit transactions (customer already locked above if credit used)
         if (sale.customerId && (creditUsed > 0 || (overpayment > 0 && addOverpaymentToCredit))) {
           const [customer] = await tx
@@ -338,6 +339,7 @@ export async function POST(
 
             // Add overpayment as credit (only if customer requested)
             if (overpayment > 0 && addOverpaymentToCredit) {
+              overpaymentCredited = overpayment
               newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
               await tx.insert(customerCreditTransactions).values({
                 tenantId: session.user.tenantId,
@@ -377,12 +379,16 @@ export async function POST(
           })
           .where(eq(sales.id, saleId))
 
+        const cashOverpayment = Math.min(cashCardAmount, overpaymentCredited)
+        const creditOverpayment = subMoney(overpaymentCredited, cashOverpayment, currency)
+
         // Post payment to GL (account resolved from Modes of Payment in auto-post)
         if (cashCardAmount > 0 && cashCardPaymentId) {
           await postPaymentToGL(tx, session.user.tenantId, {
             paymentId: cashCardPaymentId,
             paymentDate: new Date().toISOString().split('T')[0],
             amount: cashCardAmount,
+            overpaymentCredit: cashOverpayment,
             paymentMethod: method || 'cash',
             partyType: 'customer',
             partyId: sale.customerId || null, // null for walk-in sales
@@ -396,7 +402,7 @@ export async function POST(
           await postCreditPaymentToGL(tx, session.user.tenantId, {
             saleId,
             paymentDate: new Date().toISOString().split('T')[0],
-            amount: creditUsed,
+            amount: moneyNumber(subMoney(creditUsed, creditOverpayment, currency), currency),
             customerId: sale.customerId,
             referenceNumber: sale.invoiceNo,
             costCenterId: sale.costCenterId,

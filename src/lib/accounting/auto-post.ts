@@ -4,7 +4,7 @@
 import { createGLEntries, reverseGLEntries, type GLEntryInput } from './gl'
 import { accountingSettings, modesOfPayment } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { absMoney, addMoney, mulMoney, subMoney, sumMoney } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyNumber, moneyText } from '@/lib/utils/money-values'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
@@ -277,8 +277,17 @@ export async function postSaleToGL(
       })
     }
 
+    const advanceAccountId = config.defaultAdvanceReceivedAccountId
+    const overpaymentCredit = data.overpaymentCredit ?? 0
+    const overpayment = advanceAccountId && overpaymentCredit > 0
+      ? moneyNumber(overpaymentCredit, currency)
+      : 0
+    // A mixed gift-card sale can already have posted more to cash than was received.
+    const paymentAmount = overpayment > 0 ? data.amountPaid : Math.max(data.amountPaid, 0)
+    const cashOverpayment = Math.min(overpayment, Math.max(paymentAmount, 0))
+
     // If payment received immediately (cash/card/gift_card), settle the receivable
-    if (data.amountPaid > 0) {
+    if (paymentAmount !== 0) {
       let resolvedPaymentAccountId: string
 
       if (data.paymentMethod === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
@@ -299,23 +308,14 @@ export async function postSaleToGL(
         }
       }
 
-      const amountPaidText = moneyText(data.amountPaid, currency)
-      const requestedAdvanceText =
-        data.overpaymentCredit && data.overpaymentCredit > 0 && config.defaultAdvanceReceivedAccountId
-          ? moneyText(data.overpaymentCredit, currency)
-          : roundMoney('0', currency)
-      const advanceCreditText =
-        compareMoney(requestedAdvanceText, amountPaidText, currency) > 0
-          ? amountPaidText
-          : requestedAdvanceText
-      const receivableCreditText = subMoney(amountPaidText, advanceCreditText, currency)
-      const advanceCredit = moneyNumber(advanceCreditText, currency)
-      const receivableCredit = moneyNumber(receivableCreditText, currency)
+      const receivableCredit = moneyNumber(subMoney(paymentAmount, cashOverpayment, currency), currency)
 
       // Dr Cash/Bank/Gift Card Liability
       entries.push({
         accountId: resolvedPaymentAccountId,
-        debit: data.amountPaid,
+        ...(paymentAmount > 0
+          ? { debit: paymentAmount }
+          : { credit: moneyNumber(absMoney(paymentAmount, currency), currency) }),
         costCenterId,
         remarks: `Payment received (${data.paymentMethod})`,
       })
@@ -331,25 +331,25 @@ export async function postSaleToGL(
           remarks: 'Payment against sale',
         })
       }
+    }
 
-      // Cr Customer Advance (overpayment kept as store credit)
-      if (advanceCredit > 0 && config.defaultAdvanceReceivedAccountId) {
-        entries.push({
-          accountId: config.defaultAdvanceReceivedAccountId,
-          credit: advanceCredit,
-          partyType: data.customerId ? 'customer' : null,
-          partyId: data.customerId || null,
-          costCenterId,
-          remarks: 'Customer overpayment credited to advance',
-        })
-      }
+    // Cr Customer Advance (overpayment kept as store credit)
+    if (overpayment > 0 && advanceAccountId) {
+      entries.push({
+        accountId: advanceAccountId,
+        credit: overpayment,
+        partyType: data.customerId ? 'customer' : null,
+        partyId: data.customerId || null,
+        costCenterId,
+        remarks: 'Customer overpayment credited to advance',
+      })
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable
-    if (data.creditAmount > 0 && config.defaultAdvanceReceivedAccountId) {
+    if (data.creditAmount > 0 && advanceAccountId) {
       // Dr Customer Advance/Deposit (liability reduction)
       entries.push({
-        accountId: config.defaultAdvanceReceivedAccountId,
+        accountId: advanceAccountId,
         debit: data.creditAmount,
         partyType: data.customerId ? 'customer' : null,
         partyId: data.customerId || null,
@@ -357,15 +357,20 @@ export async function postSaleToGL(
         remarks: 'Customer credit applied to sale',
       })
 
-      // Cr Accounts Receivable
-      entries.push({
-        accountId: config.defaultReceivableAccountId,
-        credit: data.creditAmount,
-        partyType: data.customerId ? 'customer' : null,
-        partyId: data.customerId || null,
-        costCenterId,
-        remarks: 'Receivable settled by customer credit',
-      })
+      // Cr Accounts Receivable for the credit that settled this sale.
+      const creditOverpayment = subMoney(overpayment, cashOverpayment, currency)
+      const creditAfterGiftCards = addMoney(data.creditAmount, Math.min(paymentAmount, 0), currency)
+      const receivableCredit = moneyNumber(subMoney(creditAfterGiftCards, creditOverpayment, currency), currency)
+      if (receivableCredit > 0) {
+        entries.push({
+          accountId: config.defaultReceivableAccountId,
+          credit: receivableCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Receivable settled by customer credit',
+        })
+      }
     }
 
     // COGS entries: Dr Cost of Goods Sold, Cr Stock/Inventory
@@ -597,6 +602,7 @@ interface PaymentPostingData {
   paymentId: string
   paymentDate: string
   amount: number
+  overpaymentCredit?: number
   paymentMethod: string
   partyType: 'customer' | 'supplier'
   partyId?: string | null // Optional for walk-in sales
@@ -670,13 +676,31 @@ export async function postPaymentToGL(
       costCenterId,
       remarks: `Payment from customer`,
     })
-    entries.push({
-      accountId: config.defaultReceivableAccountId,
-      credit: amount,
-      ...(data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}),
-      costCenterId,
-      remarks: 'Customer payment received',
-    })
+    const advanceAccountId = config.defaultAdvanceReceivedAccountId
+    const overpaymentCredit = data.overpaymentCredit ?? 0
+    const overpayment = advanceAccountId && overpaymentCredit > 0
+      ? moneyNumber(overpaymentCredit, currency)
+      : 0
+    const receivableCredit = moneyNumber(subMoney(amount, overpayment, currency), currency)
+    const party = data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}
+    if (receivableCredit > 0) {
+      entries.push({
+        accountId: config.defaultReceivableAccountId,
+        credit: receivableCredit,
+        ...party,
+        costCenterId,
+        remarks: 'Customer payment received',
+      })
+    }
+    if (overpayment > 0 && advanceAccountId) {
+      entries.push({
+        accountId: advanceAccountId,
+        credit: overpayment,
+        ...party,
+        costCenterId,
+        remarks: 'Customer overpayment credited to advance',
+      })
+    }
   } else {
     // Paying supplier
     entries.push({
@@ -1254,14 +1278,22 @@ export async function postGiftCardReloadToGL(
 //   Use:        Dr Customer Advance, Cr Accounts Receivable (applied to invoice)
 //   Adjustment: Dr/Cr Customer Advance vs Dr/Cr Stock Adjustment account
 
-interface CustomerCreditPostingData {
-  transactionId: string
+type CustomerCreditPostingData = {
   customerId: string
-  type: 'add' | 'refund' | 'overpayment' | 'use' | 'adjustment'
   amount: number
   paymentMethod?: string
   notes?: string
-}
+} & (
+  | {
+      type: 'add' | 'refund' | 'overpayment' | 'use' | 'adjustment'
+      transactionId: string
+      sale?: never
+    }
+  | {
+      type: 'overpayment'
+      sale: { id: string; costCenterId?: string | null; creditUsed: number }
+    }
+)
 
 export async function postCustomerCreditToGL(
   tx: DbOrTx,
@@ -1286,7 +1318,7 @@ export async function postCustomerCreditToGL(
   if (amount <= 0) return null
 
   const entries: GLEntryInput[] = []
-  const costCenterId = config.defaultCostCenterId || null
+  const costCenterId = data.sale?.costCenterId || config.defaultCostCenterId || null
 
   if (data.type === 'add' || data.type === 'refund' || data.type === 'overpayment') {
     // Receiving payment as customer deposit/advance
@@ -1299,6 +1331,8 @@ export async function postCustomerCreditToGL(
     let cashAccountId: string
     if (modeAccount) {
       cashAccountId = modeAccount
+    } else if (data.sale && method === 'gift_card' && config.defaultGiftCardLiabilityAccountId) {
+      cashAccountId = config.defaultGiftCardLiabilityAccountId
     } else if (method === 'cash') {
       cashAccountId = config.defaultCashAccountId
     } else if (method === 'bank_transfer' || method === 'card') {
@@ -1308,12 +1342,29 @@ export async function postCustomerCreditToGL(
       cashAccountId = config.defaultCashAccountId
     }
 
-    entries.push({
-      accountId: cashAccountId,
-      debit: amount,
-      costCenterId,
-      remarks: `Customer credit ${data.type} (${method})`,
-    })
+    // In a gift card sale, the gift card voucher debits the payment account for the card value.
+    const creditUsed = data.sale?.creditUsed ?? 0
+    const payment = moneyNumber(subMoney(amount, creditUsed, currency), currency)
+    if (payment !== 0) {
+      entries.push({
+        accountId: cashAccountId,
+        ...(payment > 0
+          ? { debit: payment }
+          : { credit: moneyNumber(absMoney(payment, currency), currency) }),
+        costCenterId,
+        remarks: `Customer credit ${data.type} (${method})`,
+      })
+    }
+    if (creditUsed > 0) {
+      entries.push({
+        accountId: config.defaultAdvanceReceivedAccountId,
+        debit: creditUsed,
+        partyType: 'customer',
+        partyId: data.customerId,
+        costCenterId,
+        remarks: 'Customer credit applied to sale',
+      })
+    }
     entries.push({
       accountId: config.defaultAdvanceReceivedAccountId,
       credit: amount,
@@ -1383,8 +1434,8 @@ export async function postCustomerCreditToGL(
   return createGLEntries(tx, {
     tenantId,
     postingDate: new Date().toISOString().split('T')[0],
-    voucherType: 'customer_credit',
-    voucherId: data.transactionId,
+    voucherType: data.sale ? 'sale' : 'customer_credit',
+    voucherId: data.sale ? data.sale.id : data.transactionId,
     fiscalYearId: config.currentFiscalYearId,
     currency,
     entries,

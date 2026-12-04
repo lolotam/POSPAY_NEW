@@ -6,7 +6,7 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { absMoney, compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
@@ -244,13 +244,12 @@ export async function PUT(
               let newBalance = originalBalance
 
               for (const trans of creditTransactions) {
-                const amount = moneyText(trans.amount, currency)
                 if (trans.type === 'use') {
                   // Credit was used for payment - restore it
-                  newBalance = addMoney(newBalance, subMoney('0', amount, currency), currency)
+                  newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
                 } else if (trans.type === 'overpayment') {
                   // Overpayment was added to credit - deduct it back
-                  newBalance = subMoney(newBalance, subMoney('0', amount, currency), currency)
+                  newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
                 }
               }
 

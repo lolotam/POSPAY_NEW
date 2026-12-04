@@ -11,7 +11,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
+import { postCustomerCreditToGL, postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
 import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
@@ -1605,6 +1605,14 @@ export async function POST(request: NextRequest) {
               isReturn,
               costCenterId: costCenterId || null,
               taxBreakdown: txTaxBreakdown ?? undefined,
+            })
+          } else if (overpaymentCredited > 0 && customerId) {
+            await postCustomerCreditToGL(tx, session.user.tenantId, {
+              type: 'overpayment',
+              amount: overpaymentCredited,
+              customerId,
+              paymentMethod: paymentMethod || 'cash',
+              sale: { id: newSale.id, costCenterId, creditUsed },
             })
           }
 

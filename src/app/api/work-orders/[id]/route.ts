@@ -13,7 +13,7 @@ import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { MoneyRangeError, MoneyScaleError, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, absMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 
@@ -482,13 +482,12 @@ export async function PUT(
                 const originalBalance = newBalance
 
                 for (const trans of creditTransactions) {
-                  const amount = moneyText(trans.amount, currency)
                   if (trans.type === 'use') {
                     // Credit was used for payment - restore it
-                    newBalance = addMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
+                    newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
                   } else if (trans.type === 'overpayment') {
                     // Overpayment was added to credit - deduct it back
-                    newBalance = subMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
+                    newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
                   }
                 }
 

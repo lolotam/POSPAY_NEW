@@ -46,6 +46,7 @@ const SAR_ITEM_IDS = [
   '77777777-7777-4777-8777-777777777778',
   '77777777-7777-4777-8777-777777777779',
 ]
+const GIFT_CARD_ITEM_ID = '77777777-7777-4777-8777-777777777770'
 const CUSTOMER_ID = '88888888-8888-4888-8888-888888888888'
 
 /** The ledger of one tenant: a fiscal year, its accounts and the settings that post to them. */
@@ -54,7 +55,7 @@ interface LedgerFixture {
   currency: 'KWD' | 'SAR'
   settingsId: string
   fiscalYearId: string
-  accounts: Record<'receivable' | 'income' | 'cash' | 'payable' | 'advance', string>
+  accounts: Record<'receivable' | 'income' | 'cash' | 'payable' | 'advance' | 'giftCard', string>
 }
 
 const KWD_LEDGER: LedgerFixture = {
@@ -68,6 +69,7 @@ const KWD_LEDGER: LedgerFixture = {
     cash: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
     payable: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
     advance: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+    giftCard: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
   },
 }
 
@@ -82,6 +84,7 @@ const SAR_LEDGER: LedgerFixture = {
     cash: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
     payable: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4',
     advance: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5',
+    giftCard: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb6',
   },
 }
 
@@ -151,6 +154,9 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { subMoney, sumMoney } from '@/lib/money'
+import { GET as getCreditHistory } from '@/app/api/customers/[id]/credit/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createSale } from '@/app/api/sales/route'
 import { GET as getSalePayments, POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 
@@ -191,13 +197,14 @@ async function seedLedger(ledger: LedgerFixture) {
     isClosed: false,
   })
 
-  const { receivable, income, cash, payable, advance } = ledger.accounts
+  const { receivable, income, cash, payable, advance, giftCard } = ledger.accounts
   const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
     { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
     { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
     { id: cash, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
     { id: payable, name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
     { id: advance, name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+    { id: giftCard, name: 'Gift Card Liability', accountNumber: '2400', rootType: 'liability', accountType: 'current_liability' },
   ]
   await testDb
     .insert(schema.chartOfAccounts)
@@ -211,6 +218,7 @@ async function seedLedger(ledger: LedgerFixture) {
     defaultCashAccountId: cash,
     defaultPayableAccountId: payable,
     defaultAdvanceReceivedAccountId: advance,
+    defaultGiftCardLiabilityAccountId: giftCard,
     currentFiscalYearId: ledger.fiscalYearId,
     autoPostSales: true,
   })
@@ -222,7 +230,7 @@ async function seedLedger(ledger: LedgerFixture) {
  */
 async function ledgerRowsOf(
   ledger: LedgerFixture,
-  voucherType: 'sale' | 'payment',
+  voucherType: 'sale' | 'payment' | 'gift_card_sale' | 'credit_payment',
   voucherId: string,
 ) {
   const accountNames = new Map(
@@ -246,6 +254,55 @@ function saleRequest(body: Record<string, unknown>): NextRequest {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+
+async function createCustomerSale(total: number, payment: Record<string, unknown>, itemId = KWD_ITEM_IDS[2]) {
+  const response = await createSale(saleRequest({
+    customerId: CUSTOMER_ID,
+    warehouseId: KWD_WAREHOUSE_ID,
+    cartItems: [{ itemId, name: 'Sale item', quantity: 1, unitPrice: total }],
+    subtotal: total,
+    tax: 0,
+    total,
+    paymentMethod: 'cash',
+    ...payment,
+  }))
+  expect(response.status).toBe(200)
+  return ((await response.json()) as { id: string }).id
+}
+
+async function payCustomerSale(saleId: string, payment: Record<string, unknown>) {
+  const response = await addSalePayment(new NextRequest('http://localhost/api/sales/payments', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ method: 'cash', ...payment }),
+  }), { params: Promise.resolve({ id: saleId }) })
+  expect(response.status).toBe(200)
+}
+
+async function voidCustomerSale(saleId: string) {
+  const response = await voidSale(new NextRequest('http://localhost/api/sales', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ voidReason: 'Test void' }),
+  }), { params: Promise.resolve({ id: saleId }) })
+  expect(response.status).toBe(200)
+}
+
+async function customerBalance() {
+  const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, CUSTOMER_ID))
+  return customer.balance
+}
+
+async function expectVoucherReversed(voucherType: Parameters<typeof ledgerRowsOf>[1], voucherId: string) {
+  const rows = await testDb.select().from(schema.glEntries)
+    .where(and(eq(schema.glEntries.voucherType, voucherType), eq(schema.glEntries.voucherId, voucherId)))
+  expect(rows.filter((row) => row.remarks?.startsWith('Reversal:')).length).toBeGreaterThan(0)
+  for (const accountId of new Set(rows.map((row) => row.accountId))) {
+    const accountRows = rows.filter((row) => row.accountId === accountId)
+    expect(sumMoney(accountRows.map((row) => subMoney(row.debit, row.credit, 'KWD')), 'KWD')).toBe('0.000')
+  }
 }
 
 /** The three lines of the worked example: 0.005, 1.235 and 10.999. */
@@ -350,6 +407,15 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     ])
 
     await testDb.insert(schema.items).values([
+      {
+        id: GIFT_CARD_ITEM_ID,
+        tenantId: KWD_TENANT_ID,
+        name: 'Gift card',
+        sku: 'GIFT',
+        sellingPrice: '10.999',
+        isGiftCard: true,
+        trackStock: false,
+      },
       ...KWD_ITEM_IDS.map((id, index) => ({
         id,
         tenantId: KWD_TENANT_ID,
@@ -399,6 +465,7 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
     await testDb.delete(schema.saleItems)
+    await testDb.delete(schema.giftCards)
     await testDb.delete(schema.sales)
     await testDb
       .update(schema.customers)
@@ -811,4 +878,132 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       'receivable 10.999/0.000',
     ])
   })
+
+  it.each(['1.235', '-1.235'])('A restores a voided KWD sale with a stored use amount of %s', async (storedAmount) => {
+    const saleId = await createCustomerSale(5.235, { amountPaid: 0, creditAmount: 1.235 })
+    const [usedCredit] = await testDb.select().from(schema.customerCreditTransactions)
+    expect(usedCredit.amount).toBe('1.235')
+    if (storedAmount.startsWith('-')) {
+      await testDb.update(schema.customerCreditTransactions)
+        .set({ amount: storedAmount })
+        .where(eq(schema.customerCreditTransactions.id, usedCredit.id))
+    }
+
+    const history = await getCreditHistory(new NextRequest('http://localhost/api/customers/credit'), {
+      params: Promise.resolve({ id: CUSTOMER_ID }),
+    })
+    expect(history.status).toBe(200)
+    expect((await history.json()).transactions).toMatchObject([{ type: 'use', amount: '1.235' }])
+
+    await payCustomerSale(saleId, { amount: 4 })
+    const [laterPayment] = await testDb.select().from(schema.payments)
+      .where(and(eq(schema.payments.saleId, saleId), eq(schema.payments.method, 'cash')))
+    expect(await customerBalance()).toBe('3.765')
+
+    await voidCustomerSale(saleId)
+
+    expect(await customerBalance()).toBe('5.000')
+    await expectVoucherReversed('sale', saleId)
+    await expectVoucherReversed('payment', laterPayment.id)
+  })
+
+  it('A deducts 1.236 KWD of credited overpayment when voiding a sale', async () => {
+    const saleId = await createCustomerSale(10.999, { amountPaid: 12.235, addOverpaymentToCredit: true })
+    expect(await customerBalance()).toBe('6.236')
+
+    await voidCustomerSale(saleId)
+
+    expect(await customerBalance()).toBe('5.000')
+    await expectVoucherReversed('sale', saleId)
+  })
+
+  it.each([
+    { cash: 1, credit: 12, cashRow: ['cash 1.000/0.000'], advanceDebit: '12.000', balance: '6.000' },
+    { cash: 0, credit: 13, cashRow: [], advanceDebit: '13.000', balance: '5.000' },
+  ])('B posts a 3.000 KWD overpayment when store credit exceeds the total and cash is $cash', async ({ cash, credit, cashRow, advanceDebit, balance }) => {
+    await testDb.update(schema.customers).set({ balance: '15.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
+    const saleId = await createCustomerSale(10, { amountPaid: cash, creditAmount: credit, addOverpaymentToCredit: true })
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'advance 0.000/3.000',
+      'advance ' + advanceDebit + '/0.000',
+      ...cashRow,
+      'income 0.000/10.000',
+      'receivable 0.000/10.000',
+      'receivable 10.000/0.000',
+    ])
+    expect(await customerBalance()).toBe(balance)
+  })
+
+  it.each([
+    { amountPaid: 12.235, creditAmount: 0, settlementRows: ['cash 1.236/0.000'], balance: '6.236' },
+    { amountPaid: 9.235, creditAmount: 3, settlementRows: ['advance 3.000/0.000', 'cash 0.000/1.764'], balance: '3.236' },
+  ])('C posts and reverses a gift-card-only overpayment with $creditAmount KWD of store credit', async ({
+    amountPaid, creditAmount, settlementRows, balance,
+  }) => {
+    const saleId = await createCustomerSale(
+      10.999, { amountPaid, creditAmount, addOverpaymentToCredit: true }, GIFT_CARD_ITEM_ID,
+    )
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'gift_card_sale', saleId)).toEqual([
+      'cash 10.999/0.000',
+      'giftCard 0.000/10.999',
+    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'advance 0.000/1.236',
+      ...settlementRows,
+    ])
+    expect(await customerBalance()).toBe(balance)
+
+    await voidCustomerSale(saleId)
+    expect(await customerBalance()).toBe('5.000')
+    await expectVoucherReversed('sale', saleId)
+    await expectVoucherReversed('gift_card_sale', saleId)
+  })
+
+  it('C posts a credited overpayment when the sale total is zero', async () => {
+    const saleId = await createCustomerSale(0, { amountPaid: 1.236, addOverpaymentToCredit: true })
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'sale', saleId)).toEqual([
+      'advance 0.000/1.236',
+      'cash 1.236/0.000',
+    ])
+    expect(await customerBalance()).toBe('6.236')
+  })
+
+  it('D splits a later KWD payment between the receivable and Customer Advances', async () => {
+    const saleId = await createCustomerSale(10, { amountPaid: 6 })
+    await payCustomerSale(saleId, { amount: 5.001, addOverpaymentToCredit: true })
+    const [payment] = await testDb.select().from(schema.payments)
+      .where(and(eq(schema.payments.saleId, saleId), eq(schema.payments.amount, '5.001')))
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', payment.id)).toEqual([
+      'advance 0.000/1.001',
+      'cash 5.001/0.000',
+      'receivable 0.000/4.000',
+    ])
+    expect(await customerBalance()).toBe('6.001')
+
+    await voidCustomerSale(saleId)
+    expect(await customerBalance()).toBe('5.000')
+    await expectVoucherReversed('sale', saleId)
+    await expectVoucherReversed('payment', payment.id)
+  })
+  it('D nets the portion of a later overpayment funded by store credit against the advance debit', async () => {
+    const saleId = await createCustomerSale(10, { amountPaid: 6 })
+    await payCustomerSale(saleId, { amount: 0.5, creditAmount: 5, addOverpaymentToCredit: true })
+    const [payment] = await testDb.select().from(schema.payments)
+      .where(and(eq(schema.payments.saleId, saleId), eq(schema.payments.amount, '0.500')))
+
+    expect(await ledgerRowsOf(KWD_LEDGER, 'payment', payment.id)).toEqual([
+      'advance 0.000/0.500',
+      'cash 0.500/0.000',
+    ])
+    expect(await ledgerRowsOf(KWD_LEDGER, 'credit_payment', saleId)).toEqual([
+      'advance 4.000/0.000',
+      'receivable 0.000/4.000',
+    ])
+    expect(await customerBalance()).toBe('1.500')
+  })
+
 })

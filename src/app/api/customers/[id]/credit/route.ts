@@ -11,7 +11,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { customerCreditSchema } from '@/lib/validation/schemas/customers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { postCustomerCreditToGL } from '@/lib/accounting/auto-post'
-import { addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
+import { absMoney, addMoney, compareMoney, parseMoneyInput, roundMoney, subMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -51,6 +51,7 @@ export async function GET(
         limit: 50,
       })
 
+      const currency = await getTenantCurrency(db, session.user.tenantId)
       return NextResponse.json({
         customerId: customer.id,
         customerName: customer.name,
@@ -60,7 +61,7 @@ export async function GET(
           return {
             id: t.id,
             type: t.type,
-            amount: t.amount,
+            amount: t.type === 'use' ? absMoney(t.amount, currency) : t.amount,
             balanceAfter: t.balanceAfter,
             referenceType: t.referenceType,
             referenceId: t.referenceId,
