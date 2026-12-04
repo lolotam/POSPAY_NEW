@@ -60,6 +60,7 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
       <Button
         type="button"
         variant="outline"
+        disabled={saving}
         onClick={() => setOpen(!open)}
         className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-primary hover:border-pp-primary active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
       >
@@ -75,9 +76,10 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Report name..."
+            aria-label="Report name"
             className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary mb-2"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave() } }}
-            disabled={saving}
+            readOnly={saving}
             autoFocus
           />
           <div className="flex flex-wrap justify-end gap-2">

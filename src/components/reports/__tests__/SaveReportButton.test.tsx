@@ -121,6 +121,13 @@ describe('SaveReportButton', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1)
     const submitBtn = screen.getAllByRole('button', { name: 'Save' })[1]
     expect(submitBtn).toBeDisabled()
+    // While saving: Cancel, the outer Save toggle and outside clicks cannot close it; Enter does not resend
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled()
+    await user.type(nameInput, '{Enter}')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    fireEvent.mouseDown(document.body)
+    expect(screen.getByText('Save Report Filters')).toBeInTheDocument()
 
     resolveFetch({ ok: true, status: 200, json: async () => ({}) } as Response)
 

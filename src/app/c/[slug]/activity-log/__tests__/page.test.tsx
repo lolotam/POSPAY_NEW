@@ -252,7 +252,7 @@ describe('ActivityLogPage', () => {
     // Formatted action, entityType, entityName, description, user, and frozen relative time
     expect(screen.getByText('status change')).toBeInTheDocument()
     expect(screen.getByText('work order')).toBeInTheDocument()
-    expect(screen.getByText('WO-1001')).toBeInTheDocument()
+    expect(screen.getByText('WO-1001').parentElement).toHaveTextContent('- WO-1001')
     expect(screen.getByText('Moved work order to completed')).toBeInTheDocument()
     expect(screen.getByText('2 hours ago')).toBeInTheDocument()
 
