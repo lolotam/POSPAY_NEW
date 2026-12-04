@@ -13,7 +13,7 @@ import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/util
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
-import { requireAccountingConfig } from '@/lib/accounting/validate-config'
+import { requireAccountingConfig, requireOverpaymentAdvanceAccount } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
 import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
 import { auditSaleIntegrity } from '@/lib/audit/realtime-hooks'
@@ -779,6 +779,11 @@ export async function POST(request: NextRequest) {
             affectedItemIds: string[]
           }
       const txResult: SalesTxResult = await db.transaction(async (tx): Promise<SalesTxResult> => {
+        if (!isReturn && addOverpaymentToCredit && overpayment > 0) {
+          const errorResponse = await requireOverpaymentAdvanceAccount(tx, session.user.tenantId)
+          if (errorResponse) return { errorResponse }
+        }
+
         let txSubtotal = finalSubtotal
         let txDiscount = finalDiscount
         let txTax = finalTax

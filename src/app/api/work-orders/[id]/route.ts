@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { workOrders, workOrderParts, appointments, insuranceEstimateItems, insuranceEstimates, stockMovements, vehicleInspections, sales, payments, customers, vehicles, customerCreditTransactions, warehouseStock, workOrderAssignmentHistory, users, heldSales, stockTransfers, stockTransferItems } from '@/lib/db/schema'
-import { eq, and, sql, desc, inArray } from 'drizzle-orm'
+import { eq, and, sql, inArray } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { deleteWorkOrderInspectionFiles, deleteFilesByDocument } from '@/lib/utils/file-cleanup'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
@@ -13,9 +13,9 @@ import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { MoneyRangeError, MoneyScaleError, absMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, compareMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { moneyText } from '@/lib/utils/money-values'
+import { prepareSaleVoid, SpentOverpaymentError } from '@/lib/accounting/void-sale-credit'
 
 // Issue #24: Expanded workflow with intermediate states
 const validStatusTransitions: Record<string, string[]> = {
@@ -332,6 +332,23 @@ export async function PUT(
         }
       }
 
+      let sale: typeof sales.$inferSelect | undefined
+      if (status === 'cancelled' && currentWorkOrder.status === 'invoiced') {
+        // Find the associated sale and lock it, so a concurrent payment (which locks the
+        // same row) cannot be added between collecting the payments and reversing them.
+        const [linkedSale] = await tx
+          .select()
+          .from(sales)
+          .where(and(
+            eq(sales.workOrderId, id),
+            eq(sales.tenantId, session.user.tenantId)
+          ))
+          .for('update')
+        sale = linkedSale
+      }
+      const saleAlreadyVoided = sale?.status === 'void'
+      const { creditReversal } = sale && !saleAlreadyVoided ? await prepareSaleVoid(tx, sale, currency) : { creditReversal: null }
+
       // Build update data
       const updateData: Record<string, unknown> = {
         customerId: customerId !== undefined ? (customerId || null) : undefined,
@@ -423,18 +440,7 @@ export async function PUT(
       if (status === 'cancelled') {
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
         if (currentWorkOrder.status === 'invoiced') {
-          // Find the associated sale and lock it, so a concurrent payment (which locks the
-          // same row) cannot be added between collecting the payments and reversing them.
-          const [sale] = await tx
-            .select()
-            .from(sales)
-            .where(and(
-              eq(sales.workOrderId, id),
-              eq(sales.tenantId, session.user.tenantId)
-            ))
-            .for('update')
-
-          if (sale) {
+          if (sale && !saleAlreadyVoided) {
             // Issue 12: Void all associated payments
             const voidedPayments = await tx.update(payments)
               .set({ voidedAt: new Date() })
@@ -460,70 +466,28 @@ export async function PUT(
               .where(eq(sales.id, sale.id))
 
             // Reverse customer credit transactions if any
-            if (sale.customerId) {
-              // Find all credit transactions for this sale (linked via sale reference, not work_order)
-              const creditTransactions = await tx.query.customerCreditTransactions.findMany({
-                where: and(
-                  eq(customerCreditTransactions.referenceType, 'sale'),
-                  eq(customerCreditTransactions.referenceId, sale.id),
-                  eq(customerCreditTransactions.tenantId, session.user.tenantId)
-                ),
-                orderBy: [desc(customerCreditTransactions.createdAt)],
-              })
-
-              // Get current customer balance with row lock
-              const [customer] = await tx
-                .select()
-                .from(customers)
+            if (sale.customerId && creditReversal && compareMoney(creditReversal.balanceChange, '0', currency) !== 0) {
+              const { newBalance, balanceChange } = creditReversal
+              // Update customer balance
+              await tx.update(customers)
+                .set({
+                  balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                  updatedAt: new Date(),
+                })
                 .where(eq(customers.id, sale.customerId))
-                .for('update')
 
-              if (customer && creditTransactions.length > 0) {
-                // The customer balance is money: it is changed exactly at the currency's
-                // decimals.
-                let newBalance = moneyText(customer.balance || '0', currency)
-                const originalBalance = newBalance
-
-                for (const trans of creditTransactions) {
-                  if (trans.type === 'use') {
-                    // Credit was used for payment - restore it
-                    newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
-                  } else if (trans.type === 'overpayment') {
-                    // Overpayment was added to credit - deduct it back
-                    newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
-                  }
-                }
-
-                // Issue 11: Prevent negative balance (customer may have used the credit elsewhere)
-                newBalance = Number(newBalance) > 0 ? newBalance : moneyText('0', currency)
-
-                // Calculate actual balance change (accounting for any clamping)
-                const balanceChange = subMoney(newBalance, originalBalance, currency)
-
-                // Only update if there's an actual change
-                if (Number(balanceChange) !== 0) {
-                  // Update customer balance
-                  await tx.update(customers)
-                    .set({
-                      balance: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                      updatedAt: new Date(),
-                    })
-                    .where(eq(customers.id, sale.customerId))
-
-                  // Create reversal credit transaction record
-                  await tx.insert(customerCreditTransactions).values({
-                    tenantId: session.user.tenantId,
-                    customerId: sale.customerId,
-                    type: 'adjustment',
-                    amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
-                    balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
-                    referenceType: 'work_order_cancelled',
-                    referenceId: id,
-                    notes: `Credit reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
-                    createdBy: userId,
-                  })
-                }
-              }
+              // Create reversal credit transaction record
+              await tx.insert(customerCreditTransactions).values({
+                tenantId: session.user.tenantId,
+                customerId: sale.customerId,
+                type: 'adjustment',
+                amount: toDbAmount(balanceChange, currency, { integerDigits: 11 }),
+                balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
+                referenceType: 'work_order_cancelled',
+                referenceId: id,
+                notes: `Credit reversed from cancelled Work Order ${currentWorkOrder.orderNo}`,
+                createdBy: userId,
+              })
             }
           }
         }
@@ -531,7 +495,7 @@ export async function PUT(
         // W3: Restore stock for parts ONLY when cancelling an INVOICED work order
         // Draft work orders only reserve stock (not deducted from currentStock)
         // Stock is only deducted when invoiced, so we only restore when cancelling invoiced orders
-        if (currentWorkOrder.status === 'invoiced') {
+        if (currentWorkOrder.status === 'invoiced' && !saleAlreadyVoided) {
           const parts = await tx.query.workOrderParts.findMany({
             where: eq(workOrderParts.workOrderId, id),
             with: {
@@ -591,7 +555,9 @@ export async function PUT(
         // Reverse WIP GL entries (work_order_part and work_order_invoice vouchers)
         try {
           await reverseGLEntries(tx, session.user.tenantId, 'work_order_part', id)
-          await reverseGLEntries(tx, session.user.tenantId, 'work_order_invoice', id)
+          if (!saleAlreadyVoided) {
+            await reverseGLEntries(tx, session.user.tenantId, 'work_order_invoice', id)
+          }
         } catch {
           // No GL entries to reverse is fine — WIP may not have been posted
         }
@@ -783,6 +749,9 @@ export async function PUT(
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    if (error instanceof SpentOverpaymentError) {
+      return NextResponse.json({ error: error.message }, { status: 409 })
+    }
     if (message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'User not found for this tenant. Please log out and log in again.' }, { status: 400 })
     }

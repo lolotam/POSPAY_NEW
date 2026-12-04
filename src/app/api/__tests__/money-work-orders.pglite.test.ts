@@ -19,7 +19,7 @@ import Module from 'node:module'
 import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
 
@@ -38,6 +38,7 @@ type PgQueryConfig = {
 
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
+let beforeWorkOrderLock: (() => Promise<void>) | undefined
 
 function getTestDb() {
   if (!testDb) {
@@ -91,10 +92,24 @@ jest.mock('@/lib/ai/error-logger', () => ({
 
 jest.mock('@/lib/audit/realtime-hooks', () => ({
   auditWorkOrderInvoiceIntegrity: jest.fn(),
+  auditSaleIntegrity: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/anomaly-detector', () => ({
+  checkSaleAnomalies: jest.fn(),
+  checkRefundAnomalies: jest.fn(),
+  checkDuplicateTransaction: jest.fn(),
+}))
+
+jest.mock('@/lib/ai/calculation-auditor', () => ({
+  auditSaleCalculation: jest.fn(),
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { postWorkOrderPartsToGL } from '@/lib/accounting/auto-post'
 import { sumMoney } from '@/lib/money'
+import { POST as createSale } from '@/app/api/sales/route'
+import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { POST as createWorkOrder } from '@/app/api/work-orders/route'
 import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
@@ -226,6 +241,55 @@ async function seedTenant(tenant: TenantFixture) {
   })
 }
 
+async function configureLedger(tenant: TenantFixture) {
+  const [year] = await testDb.insert(schema.fiscalYears).values({
+    tenantId: tenant.tenantId,
+    name: '2020-2035',
+    startDate: '2020-01-01',
+    endDate: '2035-12-31',
+  }).returning()
+  const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
+    { name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
+    { name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
+    { name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
+    { name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
+    { name: 'Work In Progress', accountNumber: '1300', rootType: 'asset', accountType: 'current_asset' },
+    { name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+    { name: 'Inventory', accountNumber: '1400', rootType: 'asset', accountType: 'stock' },
+  ]
+  const [receivable, income, cash, advance, wip, cogs, stock] = await testDb.insert(schema.chartOfAccounts)
+    .values(accounts.map(account => ({ ...account, tenantId: tenant.tenantId, currency: tenant.currency })))
+    .returning()
+  await testDb.insert(schema.accountingSettings).values({
+    tenantId: tenant.tenantId,
+    defaultReceivableAccountId: receivable.id,
+    defaultIncomeAccountId: income.id,
+    defaultCashAccountId: cash.id,
+    defaultAdvanceReceivedAccountId: advance.id,
+    defaultWipAccountId: wip.id,
+    defaultCOGSAccountId: cogs.id,
+    defaultStockAccountId: stock.id,
+    currentFiscalYearId: year.id,
+    autoPostSales: true,
+  })
+  return advance.id
+}
+
+async function invoiceState() {
+  return {
+    orders: await testDb.select().from(schema.workOrders).orderBy(schema.workOrders.id),
+    sales: await testDb.select().from(schema.sales).orderBy(schema.sales.id),
+    saleItems: await testDb.select().from(schema.saleItems).orderBy(schema.saleItems.id),
+    payments: await testDb.select().from(schema.payments).orderBy(schema.payments.id),
+    customers: await testDb.select().from(schema.customers).orderBy(schema.customers.id),
+    credits: await testDb.select().from(schema.customerCreditTransactions).orderBy(schema.customerCreditTransactions.id),
+    gl: await testDb.select().from(schema.glEntries).orderBy(schema.glEntries.id),
+    accounts: await testDb.select().from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
+    stock: await testDb.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+    movements: await testDb.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+  }
+}
+
 interface WorkOrderBody {
   services?: Array<{
     serviceTypeId?: string
@@ -319,6 +383,12 @@ describe('work order money at the currency decimals (PGlite)', () => {
           values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
         const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
 
+        if (beforeWorkOrderLock && /from "work_orders".*for update/i.test(text)) {
+          const changeWorkOrder = beforeWorkOrderLock
+          beforeWorkOrderLock = undefined
+          await changeWorkOrder()
+        }
+
         const res = await pglite.query(
           text,
           params,
@@ -370,6 +440,10 @@ describe('work order money at the currency decimals (PGlite)', () => {
 
     // The tables are cleared in foreign key order, so the next test starts from a
     // workshop with no work order, no invoice and untouched stock.
+    await testDb.delete(schema.glEntries)
+    await testDb.delete(schema.accountingSettings)
+    await testDb.delete(schema.chartOfAccounts)
+    await testDb.delete(schema.fiscalYears)
     await testDb.delete(schema.saleItems)
     await testDb.delete(schema.payments)
     await testDb.delete(schema.customerCreditTransactions)
@@ -507,6 +581,209 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const invoicedWorkOrder = await readWorkOrder(KWD)
     expect(invoicedWorkOrder.status).toBe('invoiced')
     expect(invoicedWorkOrder.saleId).toBe(sale.id)
+  })
+
+  it('returns a conflict without invoice writes when the work order changes before locking', async () => {
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const before = await invoiceState()
+    const [workOrder] = before.orders
+
+    // Apply a real update on the PGlite connection just before the locking SELECT.
+    beforeWorkOrderLock = async () => {
+      await testDb.update(schema.workOrders)
+        .set({ updatedAt: sql`${schema.workOrders.updatedAt} + interval '1 second'` })
+        .where(eq(schema.workOrders.id, workOrder.id))
+    }
+
+    try {
+      const response = await invoiceWorkOrder(invoiceRequest(workOrder.id, {
+        paymentMethod: 'cash', paidAmount: 10.236, addOverpaymentToCredit: true,
+      }), { params: Promise.resolve({ id: workOrder.id }) })
+      expect(response.status).toBe(409)
+      await expect(response.json()).resolves.toEqual({
+        error: 'Work order changed. Please refresh and try again.',
+        code: 'CONFLICT',
+      })
+      const after = await invoiceState()
+      const [{ updatedAt: storedUpdatedAt }] = after.orders
+      expect(storedUpdatedAt.getTime()).toBe(workOrder.updatedAt.getTime() + 1000)
+      expect(after).toEqual({ ...before, orders: [{ ...workOrder, updatedAt: storedUpdatedAt }] })
+    } finally {
+      beforeWorkOrderLock = undefined
+    }
+  })
+
+  it.each([
+    { currency: 'KWD', tenant: KWD, credit: 0, cash: 11.236, spent: 0.001, short: '1.235', exact: '1.236' },
+    { currency: 'SAR', tenant: SAR, credit: 1.20, cash: 10.80, spent: 1.21, short: '0.790', exact: '0.800' },
+  ])('refuses a $currency work-order void after credit is spent and allows the exact net take-back', async ({
+    tenant, credit, cash, spent, short, exact,
+  }) => {
+    activeTenant = tenant
+    const advanceId = await configureLedger(tenant)
+    await testDb.update(schema.customers).set({ balance: String(credit) }).where(eq(schema.customers.id, tenant.customerId))
+    const created = await createWorkOrder(workOrderRequest(tenant, {
+      parts: [{ itemId: tenant.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id } = await readWorkOrder(tenant)
+    const params = { params: Promise.resolve({ id }) }
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: cash, creditAmount: credit, addOverpaymentToCredit: true,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+    const spend = await createSale(new NextRequest('http://localhost/api/sales', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        customerId: tenant.customerId,
+        warehouseId: tenant.warehouseId,
+        cartItems: [{ itemId: tenant.itemId, name: 'Oil Filter', quantity: 1, unitPrice: spent }],
+        subtotal: spent, tax: 0, total: spent, paymentMethod: 'cash', amountPaid: 0, creditAmount: spent,
+      }),
+    }))
+    expect(spend.status).toBe(200)
+    const cancel = () => updateWorkOrder(new NextRequest('http://localhost/api/work-orders/' + id, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Test void' }),
+    }), params)
+
+    const before = await invoiceState()
+    expect(before.customers.find(row => row.id === tenant.customerId)?.balance).toBe(short)
+    expect(before.stock.find(row => row.itemId === tenant.itemId)?.currentStock).toBe('98.000')
+    expect(before.gl).toContainEqual(expect.objectContaining({
+      voucherId: saleId, accountId: advanceId, credit: credit ? '2.000' : '1.236',
+    }))
+    const refused = await cancel()
+    expect(refused.status).toBe(409)
+    await expect(refused.json()).resolves.toMatchObject({ error: expect.stringContaining('already spent') })
+    expect(await invoiceState()).toEqual(before)
+
+    await testDb.update(schema.customers).set({ balance: exact }).where(eq(schema.customers.id, tenant.customerId))
+    expect((await cancel()).status).toBe(200)
+    const after = await invoiceState()
+    expect(after.orders[0].status).toBe('cancelled')
+    expect(after.sales.find(row => row.id === saleId)?.status).toBe('void')
+    expect(after.payments.filter(row => row.saleId === saleId).every(row => row.voidedAt)).toBe(true)
+    expect(after.customers.find(row => row.id === tenant.customerId)?.balance).toBe('0.000')
+    expect(after.stock.find(row => row.itemId === tenant.itemId)?.currentStock).toBe('99.000')
+    const reversed = after.gl.filter(row => row.voucherId === saleId)
+    expect(reversed.length).toBeGreaterThan(before.gl.filter(row => row.voucherId === saleId).length)
+  })
+
+  it('cancels a work order after the sales route voids its invoice without reversing the sale again', async () => {
+    await configureLedger(KWD)
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+    }))
+    expect(created.status).toBe(200)
+    const { id, orderNo } = await readWorkOrder(KWD)
+    await testDb.transaction((tx) => postWorkOrderPartsToGL(tx, KWD.tenantId, {
+      workOrderId: id, workOrderNo: orderNo, itemName: 'Oil Filter', quantity: 1, costPrice: 0.5,
+    }))
+    const params = { params: Promise.resolve({ id }) }
+    const invoiced = await invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 11.236, addOverpaymentToCredit: true,
+    }), params)
+    expect(invoiced.status).toBe(200)
+    const { id: saleId } = await invoiced.json()
+
+    const beforeVoid = await invoiceState()
+    expect(beforeVoid.customers.find(row => row.id === KWD.customerId)?.balance).toBe('1.236')
+    expect(beforeVoid.stock.find(row => row.itemId === KWD.itemId)?.currentStock).toBe('99.000')
+    const voided = await voidSale(new NextRequest(`http://localhost/api/sales/${saleId}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ voidReason: 'Test sale void' }),
+    }), { params: Promise.resolve({ id: saleId }) })
+    expect(voided.status).toBe(200)
+
+    const { orders, ...afterSaleVoid } = await invoiceState()
+    expect(orders[0].status).toBe('invoiced')
+    expect(afterSaleVoid.sales.find(row => row.id === saleId)?.status).toBe('void')
+    expect(afterSaleVoid.customers.find(row => row.id === KWD.customerId)?.balance).toBe('0.000')
+    expect(afterSaleVoid.stock.find(row => row.itemId === KWD.itemId)?.currentStock).toBe('100.000')
+    expect(afterSaleVoid.credits.length).toBeGreaterThan(beforeVoid.credits.length)
+    expect(afterSaleVoid.gl.length).toBeGreaterThan(beforeVoid.gl.length)
+
+    const cancelled = await updateWorkOrder(new NextRequest(`http://localhost/api/work-orders/${id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Test work order cancellation' }),
+    }), params)
+    expect(cancelled.status).toBe(200)
+
+    const { orders: cancelledOrders, gl, accounts, ...afterCancellation } = await invoiceState()
+    expect(cancelledOrders[0].status).toBe('cancelled')
+    const { gl: glAfterVoid, accounts: accountsAfterVoid, ...stateAfterVoid } = afterSaleVoid
+    expect(afterCancellation).toEqual(stateAfterVoid)
+
+    const partEntries = glAfterVoid.filter(row => row.voucherType === 'work_order_part')
+    expect(partEntries).toHaveLength(2)
+    expect(partEntries.every(row => row.voucherNumber === orderNo)).toBe(true)
+    const reversals = gl.filter(row => row.voucherType === 'work_order_part' && row.voucherNumber === `REV-${orderNo}`)
+    expect(reversals).toHaveLength(partEntries.length)
+    for (const entry of partEntries) {
+      expect(reversals).toContainEqual(expect.objectContaining({
+        voucherId: id, accountId: entry.accountId, debit: entry.credit, credit: entry.debit,
+      }))
+    }
+    expect(gl.filter(row => !reversals.includes(row))).toEqual(glAfterVoid)
+    const partAccountIds = partEntries.map(row => row.accountId)
+    expect(accounts.filter(account => partAccountIds.includes(account.id)).map(account => account.balance))
+      .toEqual(['0.000', '0.000'])
+    expect(accounts.filter(account => !partAccountIds.includes(account.id)))
+      .toEqual(accountsAfterVoid.filter(account => !partAccountIds.includes(account.id)))
+  })
+
+  it('work-order invoicing requires Customer Advances only for a credited overpayment with auto-posting on', async () => {
+    const advanceId = await configureLedger(KWD)
+    const setAccounting = (autoPostSales: boolean, advanceAccountId: string | null) => testDb.update(schema.accountingSettings)
+      .set({ autoPostSales, defaultAdvanceReceivedAccountId: advanceAccountId })
+      .where(eq(schema.accountingSettings.tenantId, KWD.tenantId))
+    const createInvoiceableOrder = async () => {
+      const response = await createWorkOrder(workOrderRequest(KWD, {
+        parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '10' }],
+      }))
+      expect(response.status).toBe(200)
+      const orders = await testDb.select().from(schema.workOrders).where(and(
+        eq(schema.workOrders.tenantId, KWD.tenantId), eq(schema.workOrders.status, 'draft'),
+      ))
+      expect(orders).toHaveLength(1)
+      return orders[0].id
+    }
+    const invoice = (id: string) => invoiceWorkOrder(invoiceRequest(id, {
+      paymentMethod: 'cash', paidAmount: 10.236, addOverpaymentToCredit: true,
+    }), { params: Promise.resolve({ id }) })
+
+    const id = await createInvoiceableOrder()
+    await setAccounting(true, null)
+    const before = await invoiceState()
+    const refused = await invoice(id)
+    expect(refused.status).toBe(400)
+    await expect(refused.json()).resolves.toMatchObject({
+      error: expect.stringContaining('Customer Advances'), code: 'GL_ACCOUNTS_MISSING',
+    })
+    expect(await invoiceState()).toEqual(before)
+
+    await setAccounting(false, null)
+    expect((await invoice(id)).status).toBe(200)
+    const withoutPosting = await invoiceState()
+    expect(withoutPosting.gl).toEqual([])
+    expect(withoutPosting.credits).toContainEqual(expect.objectContaining({ type: 'overpayment', amount: '0.236' }))
+
+    const secondId = await createInvoiceableOrder()
+    await setAccounting(true, advanceId)
+    expect((await invoice(secondId)).status).toBe(200)
+    const posted = await invoiceState()
+    expect(posted.gl).toContainEqual(expect.objectContaining({ accountId: advanceId, credit: '0.236' }))
+    expect(posted.customers.find(row => row.id === KWD.customerId)?.balance).toBe('0.472')
   })
 
   it('subtracts the discount from the rounded product and sums the stored lines', async () => {

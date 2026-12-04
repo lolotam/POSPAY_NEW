@@ -258,9 +258,9 @@ function saleRequest(body: Record<string, unknown>): NextRequest {
   })
 }
 
-async function createCustomerSale(total: number, payment: Record<string, unknown>, ledger = KWD_LEDGER) {
+function requestCustomerSale(total: number, payment: Record<string, unknown>, ledger = KWD_LEDGER) {
   const isKwd = ledger.currency === 'KWD'
-  const response = await createSale(saleRequest({
+  return createSale(saleRequest({
     customerId: isKwd ? CUSTOMER_ID : SAR_CUSTOMER_ID,
     warehouseId: isKwd ? KWD_WAREHOUSE_ID : SAR_WAREHOUSE_ID,
     cartItems: [{ itemId: isKwd ? KWD_ITEM_IDS[2] : SAR_ITEM_IDS[2], name: 'Sale item', quantity: 1, unitPrice: total }],
@@ -270,26 +270,52 @@ async function createCustomerSale(total: number, payment: Record<string, unknown
     paymentMethod: 'cash',
     ...payment,
   }))
+}
+
+async function createCustomerSale(total: number, payment: Record<string, unknown>, ledger = KWD_LEDGER) {
+  const response = await requestCustomerSale(total, payment, ledger)
   expect(response.status).toBe(200)
   return ((await response.json()) as { id: string }).id
 }
 
-async function payCustomerSale(saleId: string, payment: Record<string, unknown>) {
-  const response = await addSalePayment(new NextRequest('http://localhost/api/sales/payments', {
+function requestSalePayment(saleId: string, payment: Record<string, unknown>) {
+  return addSalePayment(new NextRequest('http://localhost/api/sales/payments', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method: 'cash', ...payment }),
   }), { params: Promise.resolve({ id: saleId }) })
+}
+
+async function payCustomerSale(saleId: string, payment: Record<string, unknown>) {
+  const response = await requestSalePayment(saleId, payment)
   expect(response.status).toBe(200)
 }
 
-async function voidCustomerSale(saleId: string) {
-  const response = await voidSale(new NextRequest('http://localhost/api/sales', {
+function requestSaleVoid(saleId: string) {
+  return voidSale(new NextRequest('http://localhost/api/sales', {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ voidReason: 'Test void' }),
   }), { params: Promise.resolve({ id: saleId }) })
+}
+
+async function voidCustomerSale(saleId: string) {
+  const response = await requestSaleVoid(saleId)
   expect(response.status).toBe(200)
+}
+
+async function persistedSaleState() {
+  return {
+    sales: await testDb.select().from(schema.sales).orderBy(schema.sales.id),
+    items: await testDb.select().from(schema.saleItems).orderBy(schema.saleItems.id),
+    payments: await testDb.select().from(schema.payments).orderBy(schema.payments.id),
+    customers: await testDb.select().from(schema.customers).orderBy(schema.customers.id),
+    credits: await testDb.select().from(schema.customerCreditTransactions).orderBy(schema.customerCreditTransactions.id),
+    gl: await testDb.select().from(schema.glEntries).orderBy(schema.glEntries.id),
+    accounts: await testDb.select().from(schema.chartOfAccounts).orderBy(schema.chartOfAccounts.id),
+    stock: await testDb.select().from(schema.warehouseStock).orderBy(schema.warehouseStock.id),
+    movements: await testDb.select().from(schema.stockMovements).orderBy(schema.stockMovements.id),
+  }
 }
 
 async function customerBalance(customerId = CUSTOMER_ID) {
@@ -504,6 +530,15 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     mockAuthWithCompany.mockResolvedValue(buildSession(KWD_TENANT_ID))
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
+    await testDb.delete(schema.stockMovements)
+    await testDb.delete(schema.warehouseStock)
+    await testDb.update(schema.items).set({ trackStock: false })
+    for (const ledger of [KWD_LEDGER, SAR_LEDGER]) {
+      await testDb.update(schema.accountingSettings)
+        .set({ autoPostSales: true, defaultAdvanceReceivedAccountId: ledger.accounts.advance })
+        .where(eq(schema.accountingSettings.id, ledger.settingsId))
+    }
+    await testDb.update(schema.customers).set({ balance: INITIAL_CREDIT }).where(eq(schema.customers.id, SAR_CUSTOMER_ID))
     await testDb.delete(schema.glEntries)
     await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
     await testDb.delete(schema.refunds)
@@ -1350,6 +1385,110 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     await expectVoucherReversed('sale', saleId)
     await expectVoucherReversed('payment', laterPayment.id)
   })
+
+  it.each([
+    { currency: 'KWD', ledger: KWD_LEDGER, customerId: CUSTOMER_ID, warehouseId: KWD_WAREHOUSE_ID,
+      itemId: KWD_ITEM_IDS[2], credit: 0, cash: 11.236, spent: 0.001, short: '1.235', exact: '1.236' },
+    { currency: 'SAR', ledger: SAR_LEDGER, customerId: SAR_CUSTOMER_ID, warehouseId: SAR_WAREHOUSE_ID,
+      itemId: SAR_ITEM_IDS[2], credit: 1.20, cash: 10.80, spent: 1.21, short: '0.790', exact: '0.800' },
+  ])('refuses a $currency sale void after credit is spent and allows the exact net take-back', async ({
+    ledger, customerId, warehouseId, itemId, credit, cash, spent, short, exact,
+  }) => {
+    mockAuthWithCompany.mockResolvedValue(buildSession(ledger.tenantId))
+    await testDb.update(schema.customers).set({ balance: String(credit) }).where(eq(schema.customers.id, customerId))
+    await testDb.update(schema.items).set({ trackStock: true }).where(eq(schema.items.id, itemId))
+    await testDb.insert(schema.warehouseStock).values({
+      tenantId: ledger.tenantId, warehouseId, itemId, currentStock: '10.000',
+    })
+
+    const saleId = await createCustomerSale(10, {
+      amountPaid: cash, creditAmount: credit, addOverpaymentToCredit: true,
+    }, ledger)
+    await createCustomerSale(spent, { amountPaid: 0, creditAmount: spent }, ledger)
+    const before = await persistedSaleState()
+    expect(await customerBalance(customerId)).toBe(short)
+    expect(before.stock[0].currentStock).toBe('8.000')
+    expect(before.gl.length).toBeGreaterThan(0)
+
+    const refused = await requestSaleVoid(saleId)
+    expect(refused.status).toBe(409)
+    await expect(refused.json()).resolves.toMatchObject({ error: expect.stringContaining('already spent') })
+    expect(await persistedSaleState()).toEqual(before)
+
+    await testDb.update(schema.customers).set({ balance: exact }).where(eq(schema.customers.id, customerId))
+    await voidCustomerSale(saleId)
+    expect(await customerBalance(customerId)).toBe('0.000')
+    expect((await persistedSaleState()).stock[0].currentStock).toBe('9.000')
+    await expectVoucherReversed('sale', saleId)
+  })
+
+  it('voids a credit-only sale even when the customer balance is negative', async () => {
+    const saleId = await createCustomerSale(5, { amountPaid: 0, creditAmount: 5 })
+    await testDb.update(schema.customers).set({ balance: '-10.000' }).where(eq(schema.customers.id, CUSTOMER_ID))
+
+    await voidCustomerSale(saleId)
+    expect(await customerBalance()).toBe('-5.000')
+    await expectVoucherReversed('sale', saleId)
+  })
+
+  it.each(['new sale', 'later payment'] as const)(
+    '%s requires Customer Advances only for a credited overpayment with auto-posting on', async (entryPoint) => {
+      const { settingsId, accounts } = KWD_LEDGER
+      const saleId = entryPoint === 'later payment' ? await createCustomerSale(10, { amountPaid: 0 }) : null
+      const attempt = (amount: number) => saleId
+        ? requestSalePayment(saleId, { amount, addOverpaymentToCredit: true })
+        : requestCustomerSale(10, { amountPaid: amount, addOverpaymentToCredit: true })
+      const setAccounting = (autoPostSales: boolean, advanceId: string | null) => testDb
+        .update(schema.accountingSettings)
+        .set({ autoPostSales, defaultAdvanceReceivedAccountId: advanceId })
+        .where(eq(schema.accountingSettings.id, settingsId))
+
+      await setAccounting(true, null)
+      const before = await persistedSaleState()
+      const refused = await attempt(10.236)
+      expect(refused.status).toBe(400)
+      await expect(refused.json()).resolves.toMatchObject({
+        error: expect.stringContaining('Customer Advances'),
+        code: 'GL_ACCOUNTS_MISSING',
+      })
+      expect(await persistedSaleState()).toEqual(before)
+
+      await setAccounting(false, null)
+      expect((await attempt(10.236)).status).toBe(200)
+      expect(await customerBalance()).toBe('5.236')
+      const withoutAutoPost = await persistedSaleState()
+      if (saleId) {
+        const payment = withoutAutoPost.payments.find(row => row.saleId === saleId)
+        expect(payment).toBeDefined()
+        expect(withoutAutoPost.gl.filter(row => row.voucherType === 'payment' && row.voucherId === payment?.id))
+          .toEqual(expect.arrayContaining([
+            expect.objectContaining({ accountId: accounts.cash, debit: '10.236' }),
+            expect.objectContaining({ accountId: accounts.receivable, credit: '10.236' }),
+          ]))
+      } else {
+        expect(withoutAutoPost.gl).toEqual(before.gl)
+      }
+
+      const configuredSaleId = saleId ? await createCustomerSale(10, { amountPaid: 0 }) : null
+      await setAccounting(true, accounts.advance)
+      const accepted = configuredSaleId
+        ? await requestSalePayment(configuredSaleId, { amount: 10.236, addOverpaymentToCredit: true })
+        : await attempt(10.236)
+      expect(accepted.status).toBe(200)
+      expect(await customerBalance()).toBe('5.472')
+      expect((await persistedSaleState()).gl).toContainEqual(expect.objectContaining({
+        accountId: accounts.advance, credit: '0.236',
+      }))
+
+      await setAccounting(true, null)
+      const exactSaleId = saleId ? await createCustomerSale(10, { amountPaid: 0 }) : null
+      const exact = exactSaleId
+        ? await requestSalePayment(exactSaleId, { amount: 10, addOverpaymentToCredit: true })
+        : await attempt(10)
+      expect(exact.status).toBe(200)
+      expect(await customerBalance()).toBe('5.472')
+    },
+  )
 
   it('A deducts 1.236 KWD of credited overpayment when voiding a sale', async () => {
     const saleId = await createCustomerSale(10.999, { amountPaid: 12.235, addOverpaymentToCredit: true })
