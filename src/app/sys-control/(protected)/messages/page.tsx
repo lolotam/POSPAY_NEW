@@ -126,14 +126,14 @@ export default function AdminMessagesPage() {
             placeholder="Search conversations..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="ps-[36px] pe-[12px] min-h-[44px] xl:min-h-0"
+            className="!ps-[36px] pe-[12px] min-h-[44px] xl:min-h-0"
           />
         </div>
         <select
           aria-label="Status"
           value={statusFilter}
           onChange={e => setStatusFilter(e.target.value)}
-          className="min-h-[44px] px-[12px] py-[8px] xl:min-h-0"
+          className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
         >
           <option value="all">All Status</option>
           <option value="open">Open</option>
@@ -144,7 +144,7 @@ export default function AdminMessagesPage() {
           aria-label="Priority"
           value={priorityFilter}
           onChange={e => setPriorityFilter(e.target.value)}
-          className="min-h-[44px] px-[12px] py-[8px] xl:min-h-0"
+          className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
         >
           <option value="all">All Priority</option>
           <option value="urgent">Urgent</option>
@@ -155,7 +155,7 @@ export default function AdminMessagesPage() {
       </div>
 
       {/* Table */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
         {loading ? (
           <div className="flex items-center justify-center py-[48px]">
             <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
@@ -165,22 +165,23 @@ export default function AdminMessagesPage() {
             No conversations found
           </p>
         ) : (
-          <table className="w-full">
+          <div role="region" aria-label="Conversations" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
             <thead>
               <tr className="bg-pp-surface-2">
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Conversation
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Account
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Status
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Priority
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Last Message
                 </th>
               </tr>
@@ -195,11 +196,11 @@ export default function AdminMessagesPage() {
                   )}
                 >
                   <td className="px-[16px]">
-                    <Link href={`/sys-control/messages/${conv.id}`} className="block">
+                    <Link href={`/sys-control/messages/${conv.id}`} className="flex min-h-[44px] flex-col justify-center xl:min-h-0">
                       <span className="flex items-center gap-[8px]">
                         <span
                           className={cn(
-                            'text-pp-sm',
+                            'text-pp-xs md:text-pp-sm',
                             conv.unreadByAdmin ? 'font-bold text-pp-fg' : 'font-medium text-pp-fg-soft',
                           )}
                         >
@@ -222,7 +223,7 @@ export default function AdminMessagesPage() {
                         <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-pp-sm font-medium text-pp-fg">
+                        <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">
                           {conv.account.fullName || 'User'}
                         </span>
                         <span className="block text-pp-xs text-pp-fg-muted">
@@ -252,7 +253,7 @@ export default function AdminMessagesPage() {
                     </Badge>
                   </td>
                   <td className="px-[16px]">
-                    <span className="whitespace-nowrap text-pp-sm text-pp-fg-muted">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
                       {conv.lastMessageAt ? formatRelativeTime(conv.lastMessageAt) : formatRelativeTime(conv.createdAt)}
                     </span>
                   </td>
@@ -260,6 +261,7 @@ export default function AdminMessagesPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

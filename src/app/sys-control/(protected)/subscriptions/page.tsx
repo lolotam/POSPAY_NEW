@@ -89,7 +89,7 @@ const PERIOD_MODE_TABS: PageTabItem[] = [
 ]
 
 const tableHeadClass =
-  'bg-pp-surface-2 px-4 py-2 text-start text-pp-xs font-semibold uppercase text-pp-fg-muted'
+  'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
 
@@ -339,7 +339,7 @@ export default function SubscriptionsPage() {
       />
 
       {/* Subscriptions Table */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
@@ -349,7 +349,8 @@ export default function SubscriptionsPage() {
             No subscriptions found
           </div>
         ) : (
-          <table className="w-full">
+          <div role="region" aria-label="Subscriptions" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
             <thead>
               <tr>
                 <th className={tableHeadClass}>Company</th>
@@ -508,6 +509,7 @@ export default function SubscriptionsPage() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
 

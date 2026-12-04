@@ -110,7 +110,7 @@ export default function AdminLoginPage() {
             data-variant="primary"
             data-size="lg"
             disabled={loading}
-            className="mt-6 w-full justify-center"
+            className="mt-6 min-h-[44px] w-full justify-center"
           >
             {loading ? (
               <>

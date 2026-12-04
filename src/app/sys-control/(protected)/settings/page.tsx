@@ -9,7 +9,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Input } from '@ui-sdk/react/input'
 import { Textarea } from '@ui-sdk/react/textarea'
 import { Badge } from '@/components/pospay/Badge'
-import { Card, CardBody, CardHeader, CardTitle } from '@/components/pospay/Card'
+import { Card, CardBody, CardHeader } from '@/components/pospay/Card'
 import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
 import { cn } from '@/lib/utils'
 
@@ -108,6 +108,8 @@ const TABS: PageTabItem[] = [
 const FIELD_CLASS = 'w-full min-h-[44px] text-[16px] md:text-pp-sm xl:min-h-0'
 const NATIVE_FIELD_CLASS =
   'w-full min-h-[44px] rounded-pp-md border border-pp-border-strong bg-pp-surface px-2 py-1 xl:min-h-0'
+const NATIVE_SELECT_CLASS =
+  'w-full min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-2 py-1 text-pp-fg xl:min-h-0'
 const CHECKBOX_CLASS = 'h-4 w-4 accent-pp-accent'
 const BUTTON_CLASS = 'min-h-[44px] xl:min-h-0'
 
@@ -445,17 +447,20 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Bell aria-hidden="true" className="size-5" />
               System Announcement
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Display a banner message to all users
             </p>
           </div>
         </CardHeader>
         <CardBody className="space-y-[16px] p-[16px]">
-          <div className="flex items-center gap-[12px]">
+          <label
+            htmlFor="announcement-enabled"
+            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg xl:min-h-0"
+          >
             <input
               type="checkbox"
               id="announcement-enabled"
@@ -463,10 +468,8 @@ export default function SettingsPage() {
               onChange={(e) => setAnnouncement({ ...announcement, enabled: e.target.checked })}
               className={CHECKBOX_CLASS}
             />
-            <label htmlFor="announcement-enabled" className="text-pp-sm font-medium text-pp-fg">
-              Enable announcement
-            </label>
-          </div>
+            Enable announcement
+          </label>
           <div>
             <label htmlFor="announcement-type" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
               Announcement Type
@@ -475,7 +478,7 @@ export default function SettingsPage() {
               id="announcement-type"
               value={announcement.type}
               onChange={(e) => setAnnouncement({ ...announcement, type: e.target.value as 'info' | 'warning' | 'error' })}
-              className={NATIVE_FIELD_CLASS}
+              className={NATIVE_SELECT_CLASS}
             >
               <option value="info">Info (Blue)</option>
               <option value="warning">Warning (Yellow)</option>
@@ -502,10 +505,10 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <CreditCard aria-hidden="true" className="size-5" />
               Bank Details for Payments
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               These details will be shown to users when they submit bank deposits
             </p>
@@ -599,10 +602,10 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Zap aria-hidden="true" className="size-5" />
               PayHere Payment Gateway
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Status of PayHere payment integration
             </p>
@@ -687,10 +690,10 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Lock aria-hidden="true" className="size-5" />
               Billing & Lockout Configuration
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Control lockout grace periods and storage thresholds
             </p>
@@ -788,10 +791,10 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Percent aria-hidden="true" className="size-5" />
               Volume Discount Tiers
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Discounts applied when an account has multiple active companies
             </p>
@@ -884,13 +887,13 @@ export default function SettingsPage() {
       </Card>
 
       {/* Coupon Codes */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Tag aria-hidden="true" className="size-5" />
               Coupon Codes
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Manage discount coupon codes for subscriptions
             </p>
@@ -951,7 +954,7 @@ export default function SettingsPage() {
                   id="coupon-discount-type"
                   value={couponForm.discountType}
                   onChange={(e) => setCouponForm({ ...couponForm, discountType: e.target.value as 'percentage' | 'fixed_amount' })}
-                  className={NATIVE_FIELD_CLASS}
+                  className={NATIVE_SELECT_CLASS}
                 >
                   <option value="percentage">Percentage (%)</option>
                   <option value="fixed_amount">Fixed Amount</option>
@@ -1031,7 +1034,7 @@ export default function SettingsPage() {
                   id="coupon-min-billing-cycle"
                   value={couponForm.minBillingCycle}
                   onChange={(e) => setCouponForm({ ...couponForm, minBillingCycle: e.target.value })}
-                  className={NATIVE_FIELD_CLASS}
+                  className={NATIVE_SELECT_CLASS}
                 >
                   <option value="">Any</option>
                   <option value="monthly">Monthly</option>
@@ -1103,17 +1106,18 @@ export default function SettingsPage() {
             <p className="text-pp-sm">No coupon codes yet. Create one to get started.</p>
           </div>
         ) : (
-          <table className="w-full border-collapse text-pp-sm">
+          <div role="region" aria-label="Coupon codes" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <table className="w-full border-collapse text-pp-xs md:text-pp-sm">
             <thead>
               <tr className="bg-pp-surface-2">
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase text-pp-fg-muted">Code</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase text-pp-fg-muted">Type</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-xs font-semibold uppercase text-pp-fg-muted">Value</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-xs font-semibold uppercase text-pp-fg-muted">Max Uses</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-xs font-semibold uppercase text-pp-fg-muted">Used</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase text-pp-fg-muted">Valid Until</th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase text-pp-fg-muted">Active</th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-xs font-semibold uppercase text-pp-fg-muted">Actions</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Code</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Type</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Value</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Max Uses</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Used</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Valid Until</th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Active</th>
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -1127,22 +1131,22 @@ export default function SettingsPage() {
                       <bdi dir="ltr">{coupon.code}</bdi>
                     </code>
                   </td>
-                  <td className="px-[16px] py-[8px] text-pp-sm capitalize text-pp-fg-soft">
+                  <td className="px-[16px] py-[8px] text-pp-xs capitalize text-pp-fg-soft md:text-pp-sm">
                     {coupon.discountType === 'fixed_amount' ? 'Fixed' : 'Percentage'}
                   </td>
-                  <td className="px-[16px] py-[8px] text-end text-pp-sm font-medium tabular-nums text-pp-fg">
+                  <td className="px-[16px] py-[8px] text-end text-pp-xs font-medium tabular-nums text-pp-fg md:text-pp-sm">
                     {coupon.discountType === 'percentage'
                       ? `${coupon.discountValue}%`
                       : `$${coupon.discountValue}`
                     }
                   </td>
-                  <td className="px-[16px] py-[8px] text-end text-pp-sm tabular-nums text-pp-fg-soft">
+                  <td className="px-[16px] py-[8px] text-end text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
                     {coupon.maxUses ?? 'Unlimited'}
                   </td>
-                  <td className="px-[16px] py-[8px] text-end text-pp-sm tabular-nums text-pp-fg-soft">
+                  <td className="px-[16px] py-[8px] text-end text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
                     {coupon.usedCount}
                   </td>
-                  <td className="px-[16px] py-[8px] text-pp-sm whitespace-nowrap text-pp-fg-soft">
+                  <td className="px-[16px] py-[8px] text-pp-xs whitespace-nowrap text-pp-fg-soft md:text-pp-sm">
                     <bdi dir="ltr">
                       {coupon.validUntil
                         ? new Date(coupon.validUntil).toLocaleDateString()
@@ -1156,7 +1160,7 @@ export default function SettingsPage() {
                     </Badge>
                   </td>
                   <td className="px-[16px] py-[8px]">
-                    <div className="flex items-center justify-end gap-[4px]">
+                    <div className="flex items-center justify-end gap-[8px]">
                       <Button
                         onClick={() => handleCopyCode(coupon.code)}
                         title="Copy code"
@@ -1211,6 +1215,7 @@ export default function SettingsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>
@@ -1222,10 +1227,10 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Phone aria-hidden="true" className="size-5" />
               Contact Information
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Shown on landing page, support page, and footer
             </p>
@@ -1338,17 +1343,20 @@ export default function SettingsPage() {
       <Card className="p-0">
         <CardHeader className="m-0 border-b border-pp-border px-[16px] py-[12px]">
           <div className="min-w-0">
-            <CardTitle className="flex items-center gap-[8px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg flex items-center gap-[8px]">
               <Sparkles aria-hidden="true" className="size-5" />
               Seasonal Offer / Promotion
-            </CardTitle>
+            </h2>
             <p className="mt-[4px] text-pp-sm text-pp-fg-muted">
               Display a promotional banner on landing and pricing pages
             </p>
           </div>
         </CardHeader>
         <CardBody className="space-y-[16px] p-[16px]">
-          <div className="flex items-center gap-[12px]">
+          <label
+            htmlFor="seasonal-enabled"
+            className="flex min-h-[44px] items-center gap-[8px] text-pp-sm font-medium text-pp-fg xl:min-h-0"
+          >
             <input
               type="checkbox"
               id="seasonal-enabled"
@@ -1356,10 +1364,8 @@ export default function SettingsPage() {
               onChange={(e) => setSeasonalOffer({ ...seasonalOffer, enabled: e.target.checked })}
               className={CHECKBOX_CLASS}
             />
-            <label htmlFor="seasonal-enabled" className="text-pp-sm font-medium text-pp-fg">
-              Enable seasonal offer
-            </label>
-          </div>
+            Enable seasonal offer
+          </label>
           {seasonalOffer.enabled && (
             <>
               <div className="grid gap-[16px] md:grid-cols-2">
@@ -1502,7 +1508,7 @@ export default function SettingsPage() {
             aria-label="Close notification"
             data-variant="ghost"
             data-size="sm"
-            className={cn(BUTTON_CLASS, 'ms-2 opacity-60 hover:opacity-100')}
+            className={cn('size-[44px] xl:size-[28px]', 'ms-2 opacity-60 hover:opacity-100')}
           >
             <X aria-hidden="true" className="size-3.5" />
           </Button>

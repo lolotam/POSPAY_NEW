@@ -90,7 +90,7 @@ const PAYHERE_FILTER_TABS: PageTabItem[] = [
 ]
 
 const tableHeadClass =
-  'bg-pp-surface-2 px-4 py-2 text-start text-pp-xs font-semibold uppercase text-pp-fg-muted'
+  'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 const iconButtonClass = 'min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0'
 
@@ -292,7 +292,7 @@ export default function PaymentsPage() {
               </div>
 
               {/* Bank Deposits Table */}
-              <Card className="overflow-x-auto p-0">
+              <Card className="overflow-hidden p-0">
                 {loading ? (
                   <div className="flex items-center justify-center py-12">
                     <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
@@ -302,6 +302,7 @@ export default function PaymentsPage() {
                     No {filter !== 'all' ? filter : ''} payments found
                   </div>
                 ) : (
+                  <div role="region" aria-label="Bank deposit payments" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>
@@ -365,7 +366,7 @@ export default function PaymentsPage() {
                             </td>
                             <td className={tableCellClass}>{getStatusBadge(payment.status)}</td>
                             <td className={cn(tableCellClass, 'text-end')}>
-                              <div className="flex items-center justify-end gap-1">
+                              <div className="flex items-center justify-end gap-[8px]">
                                 <Button
                                   data-variant="ghost"
                                   aria-label="View Details"
@@ -421,6 +422,7 @@ export default function PaymentsPage() {
                       })}
                     </tbody>
                   </table>
+                  </div>
                 )}
               </Card>
 
@@ -577,7 +579,7 @@ export default function PaymentsPage() {
               />
 
               {/* PayHere Transactions Table */}
-              <Card className="overflow-x-auto p-0">
+              <Card className="overflow-hidden p-0">
                 {loading ? (
                   <div className="flex items-center justify-center py-12">
                     <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
@@ -587,6 +589,7 @@ export default function PaymentsPage() {
                     No {phFilter !== 'all' ? phFilter : ''} PayHere transactions found
                   </div>
                 ) : (
+                  <div role="region" aria-label="PayHere transactions" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>
@@ -666,6 +669,7 @@ export default function PaymentsPage() {
                       })}
                     </tbody>
                   </table>
+                  </div>
                 )}
               </Card>
             </div>

@@ -210,7 +210,7 @@ export default function SysControlErrorLogsPage() {
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] px-[8px] py-[4px] xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="error">Errors</option>
@@ -228,7 +228,7 @@ export default function SysControlErrorLogsPage() {
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] px-[8px] py-[4px] xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="system">System</option>
@@ -246,7 +246,7 @@ export default function SysControlErrorLogsPage() {
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] px-[8px] py-[4px] xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="open">Open</option>
@@ -265,7 +265,7 @@ export default function SysControlErrorLogsPage() {
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="min-h-[44px] px-[8px] py-[4px] xl:min-h-0"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="system">System (no tenant)</option>
@@ -309,6 +309,7 @@ export default function SysControlErrorLogsPage() {
                     className="h-auto w-full items-start justify-start gap-[12px] whitespace-normal p-[16px] text-start"
                   >
                     <LevelIcon aria-hidden="true" className={cn('mt-[2px] shrink-0', config.color)} />
+                    <span className="sr-only">{log.level}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-[8px]">
                         <span className="truncate text-pp-sm font-medium text-pp-fg">

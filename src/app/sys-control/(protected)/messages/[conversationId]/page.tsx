@@ -158,9 +158,9 @@ export default function AdminConversationPage() {
   return (
     <div className="grid grid-cols-1 gap-[24px] xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
       {/* Main Chat Area */}
-      <div className="flex h-[calc(100dvh-12rem)] min-h-0 min-w-0 flex-col overflow-hidden rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
+      <div className="flex h-[calc(100dvh-12rem)] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
         {/* Header */}
-        <div className="flex items-center justify-between gap-[12px] border-b border-pp-border px-[16px] py-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-pp-border px-[16px] py-[12px]">
           <div className="flex min-w-0 items-center gap-[12px]">
             <Link
               href="/sys-control/messages"
@@ -170,7 +170,7 @@ export default function AdminConversationPage() {
               <ArrowLeft aria-hidden="true" className="size-[20px] text-pp-fg-muted rtl:-scale-x-100" />
             </Link>
             <div className="min-w-0">
-              <h2 className="truncate text-pp-lg font-semibold text-pp-fg">{conversation.subject}</h2>
+              <h2 className="break-words text-pp-lg font-semibold text-pp-fg">{conversation.subject}</h2>
               <div className="flex min-w-0 items-center gap-[8px] text-pp-xs text-pp-fg-muted">
                 <span
                   className={cn(
@@ -342,7 +342,7 @@ export default function AdminConversationPage() {
                 id="conversation-priority"
                 value={priority}
                 onChange={e => updatePriority(e.target.value)}
-                className="min-h-[44px] w-full px-[8px] py-[4px] xl:min-h-0"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
               >
                 <option value="low">Low</option>
                 <option value="normal">Normal</option>

@@ -114,12 +114,12 @@ export default function UsersPage() {
           placeholder="Search by name or email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="ps-[40px] pe-[16px] min-h-[44px] xl:min-h-0"
+          className="!ps-[40px] pe-[16px] min-h-[44px] xl:min-h-0"
         />
       </div>
 
       {/* Users Table */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
         {loading ? (
           <div className="flex items-center justify-center py-[48px]">
             <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
@@ -129,28 +129,29 @@ export default function UsersPage() {
             No users found
           </p>
         ) : (
-          <table className="w-full">
+          <div role="region" aria-label="Users" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
             <thead>
               <tr className="bg-pp-surface-2">
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   User
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Phone
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Companies
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Last Login
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Registered
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Status
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Actions
                 </th>
               </tr>
@@ -165,31 +166,31 @@ export default function UsersPage() {
                   )}
                 >
                   <td className="px-[16px]">
-                    <span className="block text-pp-sm font-medium text-pp-fg">{account.fullName}</span>
+                    <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">{account.fullName}</span>
                     <span className="block text-pp-xs text-pp-fg-muted">
                       <bdi dir="ltr">{account.email}</bdi>
                     </span>
                   </td>
                   <td className="px-[16px]">
-                    <span className="text-pp-sm text-pp-fg-soft">
+                    <span className="text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       <bdi dir="ltr">{account.phone || '-'}</bdi>
                     </span>
                   </td>
                   <td className="px-[16px] text-end">
-                    <span className="inline-flex items-center gap-[6px] text-pp-sm tabular-nums text-pp-fg-soft">
+                    <span className="inline-flex items-center gap-[6px] text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
                       <Building2 aria-hidden="true" className="size-[16px]" />
                       {account._count?.companies || 0}
                     </span>
                   </td>
                   <td className="px-[16px]">
-                    <span className="whitespace-nowrap text-pp-sm text-pp-fg-soft">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       {account.lastLoginAt
                         ? new Date(account.lastLoginAt).toLocaleDateString()
                         : 'Never'}
                     </span>
                   </td>
                   <td className="px-[16px]">
-                    <span className="whitespace-nowrap text-pp-sm text-pp-fg-soft">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       {new Date(account.createdAt).toLocaleDateString()}
                     </span>
                   </td>
@@ -243,6 +244,7 @@ export default function UsersPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
 
@@ -254,7 +256,7 @@ export default function UsersPage() {
         size="sm"
         footer={
           <ModalFooter>
-            <Button data-variant="secondary" onClick={closeDeactivateModal}>
+            <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={closeDeactivateModal}>
               Cancel
             </Button>
             {deactivatingAccount && (
@@ -262,6 +264,7 @@ export default function UsersPage() {
                 data-variant="danger"
                 onClick={() => { void toggleAccountActive(deactivatingAccount.id, false, deactivationReason) }}
                 disabled={togglingActive === deactivatingAccount.id}
+                className="min-h-[44px] xl:min-h-0"
               >
                 {togglingActive === deactivatingAccount.id ? (
                   <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />

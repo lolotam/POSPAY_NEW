@@ -46,7 +46,7 @@ function gbToBytes(gb: string): number | null {
 }
 
 const tableHeadClass =
-  'bg-pp-surface-2 px-4 py-2 text-start text-pp-xs font-semibold uppercase text-pp-fg-muted'
+  'bg-pp-surface-2 px-4 py-2 text-start text-pp-2xs font-semibold uppercase text-pp-fg-muted md:text-pp-xs'
 const tableCellClass = 'px-4 py-3 text-start text-pp-fg-soft'
 
 export default function PricingPage() {
@@ -369,7 +369,8 @@ export default function PricingPage() {
       )}
 
       {/* Tiers Table */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
+        <div role="region" aria-label="Pricing tiers" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
         <table className="w-full">
           <thead>
             <tr>
@@ -458,7 +459,7 @@ export default function PricingPage() {
                         aria-label="Status"
                         value={editData.isActive ? 'active' : 'inactive'}
                         onChange={(e) => setEditData({ ...editData, isActive: e.target.value === 'active' })}
-                        className="min-h-[44px] rounded-pp-md border border-pp-border-strong bg-pp-surface px-2 py-1 text-pp-sm text-pp-fg xl:min-h-0"
+                        className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-2 py-1 text-pp-xs text-pp-fg md:text-pp-sm xl:min-h-0"
                       >
                         <option value="active">Active</option>
                         <option value="inactive">Inactive</option>
@@ -564,6 +565,7 @@ export default function PricingPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </Card>
     </div>
   )

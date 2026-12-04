@@ -54,7 +54,7 @@ function DateCell({
   now: number
 }) {
   if (!date) {
-    return <span className="text-pp-sm text-pp-fg-muted">{emptyLabel}</span>
+    return <span className="text-pp-xs text-pp-fg-muted md:text-pp-sm">{emptyLabel}</span>
   }
 
   const overdue = deadline && date.getTime() < now
@@ -62,9 +62,10 @@ function DateCell({
   return (
     <time
       dateTime={date.toISOString()}
-      className={cn('text-pp-sm whitespace-nowrap', overdue ? 'text-pp-danger' : 'text-pp-fg')}
+      className={cn('text-pp-xs whitespace-nowrap md:text-pp-sm', overdue ? 'text-pp-danger' : 'text-pp-fg')}
     >
       {formatDate(date)}
+      {overdue && <span className="sr-only"> (overdue)</span>}
     </time>
   )
 }
@@ -92,31 +93,32 @@ export default async function AdminCompaniesPage() {
         {companies.length} {companies.length === 1 ? 'company' : 'companies'}
       </p>
 
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
         {companies.length === 0 ? (
           <p className="px-[16px] py-[24px] text-center text-pp-sm text-pp-fg-muted">
             No companies yet.
           </p>
         ) : (
-          <table className="w-full">
+          <div role="region" aria-label="Companies" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
             <thead>
               <tr>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Company
                 </th>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Company status
                 </th>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Subscription status
                 </th>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Trial ends
                 </th>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Current period ends
                 </th>
-                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="bg-pp-surface-2 px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Plan expires (company)
                 </th>
               </tr>
@@ -125,7 +127,7 @@ export default async function AdminCompaniesPage() {
               {companies.map((company) => (
                 <tr key={company.id} className="h-[40px] border-b border-pp-border transition-colors last:border-b-0 hover:bg-pp-surface-2">
                   <td className="px-[16px]">
-                    <span className="block text-pp-sm font-medium text-pp-fg">{company.name}</span>
+                    <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">{company.name}</span>
                     <span className="block text-pp-xs text-pp-fg-muted">
                       <bdi dir="ltr">{company.slug}</bdi>
                     </span>
@@ -155,6 +157,7 @@ export default async function AdminCompaniesPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

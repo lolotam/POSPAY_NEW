@@ -106,7 +106,7 @@ export default function AuditLogsPage() {
               id="audit-filter-action"
               value={filter.action}
               onChange={(e) => setFilter({ ...filter, action: e.target.value })}
-              className="min-h-[44px] px-[12px] py-[8px] xl:min-h-0"
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
             >
               <option value="all">All Actions</option>
               <option value="login">Login</option>
@@ -132,7 +132,7 @@ export default function AuditLogsPage() {
               id="audit-filter-resource"
               value={filter.resource}
               onChange={(e) => setFilter({ ...filter, resource: e.target.value })}
-              className="min-h-[44px] px-[12px] py-[8px] xl:min-h-0"
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
             >
               <option value="all">All Resources</option>
               <option value="session">Session</option>
@@ -153,7 +153,7 @@ export default function AuditLogsPage() {
               id="audit-filter-days"
               value={filter.days}
               onChange={(e) => setFilter({ ...filter, days: e.target.value })}
-              className="min-h-[44px] px-[12px] py-[8px] xl:min-h-0"
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
             >
               <option value="1">Last 24 hours</option>
               <option value="7">Last 7 days</option>
@@ -165,7 +165,7 @@ export default function AuditLogsPage() {
       </Card>
 
       {/* Logs Table */}
-      <Card className="overflow-x-auto p-0">
+      <Card className="overflow-hidden p-0">
         {loading ? (
           <div className="flex items-center justify-center py-[48px]">
             <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
@@ -175,25 +175,26 @@ export default function AuditLogsPage() {
             No audit logs found for the selected filters
           </p>
         ) : (
-          <table className="w-full">
+          <div role="region" aria-label="Audit log entries" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
             <thead>
               <tr className="bg-pp-surface-2">
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Time
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Admin
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Action
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Resource
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Details
                 </th>
-                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   IP Address
                 </th>
               </tr>
@@ -205,7 +206,7 @@ export default function AuditLogsPage() {
                   className="border-b border-pp-border transition-colors last:border-b-0 hover:bg-pp-surface-2"
                 >
                   <td className="px-[16px]">
-                    <span className="inline-flex items-center gap-[8px] whitespace-nowrap text-pp-sm text-pp-fg-soft">
+                    <span className="inline-flex items-center gap-[8px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       <Clock aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
                       {formatDate(log.createdAt)}
                     </span>
@@ -216,7 +217,7 @@ export default function AuditLogsPage() {
                         <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
                       </span>
                       <span className="min-w-0">
-                        <span className="block text-pp-sm font-medium text-pp-fg">
+                        <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">
                           {log.superAdmin?.fullName || 'Unknown'}
                         </span>
                         <span className="block text-pp-xs text-pp-fg-muted">
@@ -231,7 +232,7 @@ export default function AuditLogsPage() {
                   <td className="px-[16px]">
                     <span className="flex items-center gap-[8px]">
                       <FileText aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
-                      <span className="text-pp-sm text-pp-fg">{log.resource}</span>
+                      <span className="text-pp-xs text-pp-fg md:text-pp-sm">{log.resource}</span>
                       {log.resourceId && (
                         <span className="font-mono text-pp-xs text-pp-fg-muted">
                           <bdi dir="ltr">{log.resourceId.slice(0, 8)}...</bdi>
@@ -241,7 +242,7 @@ export default function AuditLogsPage() {
                   </td>
                   <td className="px-[16px]">{formatDetails(log.details)}</td>
                   <td className="px-[16px]">
-                    <span className="inline-flex items-center gap-[8px] text-pp-sm text-pp-fg-muted">
+                    <span className="inline-flex items-center gap-[8px] text-pp-xs text-pp-fg-muted md:text-pp-sm">
                       <Globe aria-hidden="true" className="size-[16px]" />
                       <bdi dir="ltr">{log.ipAddress || 'Unknown'}</bdi>
                     </span>
@@ -250,6 +251,7 @@ export default function AuditLogsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </Card>
     </div>

@@ -203,7 +203,7 @@ export default function SendEmailPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-[24px] md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-[24px] xl:grid-cols-2">
         {/* Form */}
         <Card>
           <div className="space-y-[16px]">
@@ -216,7 +216,7 @@ export default function SendEmailPage() {
                 id="email-template"
                 value={template}
                 onChange={(e) => handleTemplateChange(e.target.value)}
-                className="min-h-[44px] w-full px-[12px] py-[8px] xl:min-h-0"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
               >
                 {EMAIL_TEMPLATES.map((t) => (
                   <option key={t.value} value={t.value}>{t.label}</option>

@@ -292,7 +292,7 @@ export default function AdminNotificationsPage() {
                 id="notification-type"
                 value={type}
                 onChange={(e) => handleFieldChange(setType, e.target.value)}
-                className="min-h-[44px] w-full px-[12px] py-[8px] xl:min-h-0"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
               >
                 {notificationTypes.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -433,8 +433,8 @@ export default function AdminNotificationsPage() {
                       <Icon aria-hidden="true" className={cn('size-[20px]', typeConfig?.color || 'text-pp-fg-muted')} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-[8px]">
-                        <p className="font-medium text-pp-fg">{notification.title}</p>
+                      <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                        <p className="min-w-0 break-words font-medium text-pp-fg">{notification.title}</p>
                         <div className="flex shrink-0 items-center gap-[8px]">
                           <span className="text-pp-xs text-pp-fg-muted">
                             {formatDate(notification.createdAt)}
