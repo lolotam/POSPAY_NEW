@@ -143,7 +143,7 @@ export function PaymentModal({
           <h2 className="text-lg font-semibold">{title}</h2>
           <button
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 hover:bg-pp-surface-2 rounded"
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 hover:bg-pp-surface-2 rounded"
           >
             <X size={20} className="text-pp-fg-muted" />
           </button>
@@ -208,7 +208,7 @@ export function PaymentModal({
                       {onVoidPayment && !payment.voided && (
                         <button
                           onClick={() => onVoidPayment(payment.id)}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                           title="Void payment"
                         >
                           <Trash2 size={14} />
@@ -236,7 +236,7 @@ export function PaymentModal({
                 <button
                   type="button"
                   onClick={handleUseCredit}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95"
                 >
                   Use Credit
                 </button>
@@ -295,7 +295,7 @@ export function PaymentModal({
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             />
           </div>
 
@@ -310,7 +310,7 @@ export function PaymentModal({
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 placeholder={method === 'card' ? 'Card approval code...' : 'Bank reference...'}
-                className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               />
             </div>
           )}
@@ -375,14 +375,14 @@ export function PaymentModal({
         <div className="flex gap-2 justify-end p-4 border-t border-pp-border">
           <button
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             onClick={handleSubmit}
             disabled={processing || (paymentAmount <= 0 && effectiveCredit <= 0)}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50"
           >
             {processing ? 'Processing...' : submitText}
           </button>

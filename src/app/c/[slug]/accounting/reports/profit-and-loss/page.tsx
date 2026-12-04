@@ -171,16 +171,16 @@ export default function ProfitAndLossPage() {
     <div className="space-y-4 p-4 max-w-6xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg-muted">Reports</span>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg font-medium">Profit &amp; Loss</span>
       </div>
 

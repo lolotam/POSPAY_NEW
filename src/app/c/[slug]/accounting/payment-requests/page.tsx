@@ -169,7 +169,7 @@ export default function PaymentRequestsPage() {
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+          className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
@@ -229,7 +229,7 @@ export default function PaymentRequestsPage() {
                       {req.status === 'draft' && (
                         <button
                           onClick={() => markAsSent(req.id)}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                           title="Mark as Sent"
                         >
                           <Send size={16} />
@@ -238,7 +238,7 @@ export default function PaymentRequestsPage() {
                       {req.status === 'requested' && (
                         <button
                           onClick={() => markAsPaid(req.id)}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
                           title="Mark as Paid"
                         >
                           <Mail size={16} />
@@ -311,7 +311,7 @@ export default function PaymentRequestsPage() {
                 <textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={inputClass} rows={3} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="button" onClick={() => setShowModal(false)} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
                 <button type="submit" disabled={saving} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   Create

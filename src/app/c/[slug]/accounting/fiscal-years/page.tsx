@@ -236,7 +236,7 @@ export default function FiscalYearsPage() {
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(fy)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         aria-label={`Edit ${fy.name}`}
                         title="Edit"
                       >
@@ -245,7 +245,7 @@ export default function FiscalYearsPage() {
                       <button
                         onClick={() => handleToggleClose(fy)}
                         disabled={closingId === fy.id}
-                        className={`min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 rounded transition-colors ${
+                        className={`min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 rounded transition-colors ${
                           fy.isClosed
                             ? 'text-pp-success hover:bg-pp-success-soft'
                             : 'text-pp-warning hover:bg-pp-warning-soft'
@@ -263,7 +263,7 @@ export default function FiscalYearsPage() {
                       </button>
                       <button
                         onClick={() => setDeleteFY(fy)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                         aria-label={`Delete ${fy.name}`}
                         title="Delete"
                       >
@@ -340,7 +340,7 @@ export default function FiscalYearsPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

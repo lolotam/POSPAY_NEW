@@ -166,7 +166,7 @@ export default function BalanceSheetPage() {
   ) {
     return (
       <div className="bg-pp-surface rounded border border-pp-border">
-        <div className={`px-4 py-3 border-b ${bgClass} rounded-t-lg`}>
+        <div className={`px-4 py-3 border-b border-pp-border ${bgClass} rounded-t-lg`}>
           <h2 className={`text-sm font-semibold ${colorClass}`}>{title}</h2>
         </div>
         <div className="overflow-x-auto">
@@ -281,16 +281,16 @@ export default function BalanceSheetPage() {
     <div className="space-y-4 p-4 max-w-6xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg-muted">Reports</span>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg font-medium">Balance Sheet</span>
       </div>
 
@@ -398,7 +398,7 @@ export default function BalanceSheetPage() {
           {/* Equity */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
-              <h2 className="text-sm font-semibold text-pp-accent">Equity</h2>
+              <h2 className="text-sm font-semibold text-pp-accent-soft-fg">Equity</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -515,10 +515,10 @@ export default function BalanceSheetPage() {
                 </tbody>
                 <tfoot>
                   <tr className="border-t-2 border-pp-accent">
-                    <td className="px-4 py-3 text-sm font-semibold text-pp-accent">
+                    <td className="px-4 py-3 text-sm font-semibold text-pp-accent-soft-fg">
                       Total Equity (incl. Net Profit)
                     </td>
-                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent">
+                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent-soft-fg">
                       {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                     </td>
                     {hasComparison && data.comparison && (

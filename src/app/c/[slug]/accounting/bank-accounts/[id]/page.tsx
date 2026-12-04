@@ -454,7 +454,7 @@ export default function BankAccountDetailPage() {
           href={`/c/${tenantSlug}/accounting/bank-accounts`}
           className="min-h-[44px] xl:min-h-0 mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
-          <ArrowLeft size={14} />
+          <ArrowLeft className="rtl:-scale-x-100" size={14} />
           Back to Bank Accounts
         </Link>
       </div>
@@ -467,18 +467,18 @@ export default function BankAccountDetailPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Bank Accounts
         </Link>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg font-medium">{account.accountName}</span>
       </div>
 
@@ -573,7 +573,7 @@ export default function BankAccountDetailPage() {
         <nav className="flex gap-6" aria-label="Bank account sections">
           <button
             onClick={() => handleTabChange('transactions')}
-            className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'transactions'
                 ? 'border-pp-primary text-pp-primary'
                 : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -586,7 +586,7 @@ export default function BankAccountDetailPage() {
           </button>
           <button
             onClick={() => handleTabChange('reconciliation')}
-            className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'reconciliation'
                 ? 'border-pp-primary text-pp-primary'
                 : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -611,7 +611,7 @@ export default function BankAccountDetailPage() {
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 >
                   <option value="">All</option>
                   <option value="unmatched">Unmatched</option>
@@ -625,7 +625,7 @@ export default function BankAccountDetailPage() {
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
               <div>
@@ -634,7 +634,7 @@ export default function BankAccountDetailPage() {
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
+                  className="border border-pp-border-strong rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
               <div className="flex items-end gap-2 ms-auto">
@@ -860,7 +860,7 @@ export default function BankAccountDetailPage() {
                     <button
                       onClick={handleReconcileMatched}
                       disabled={reconciling}
-                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       {reconciling ? (
                         <Loader2 size={14} className="animate-spin" />
@@ -902,7 +902,7 @@ export default function BankAccountDetailPage() {
               </h2>
               <button
                 onClick={() => setShowEditModal(false)}
-                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
@@ -988,7 +988,7 @@ export default function BankAccountDetailPage() {
                   id="editIsDefault"
                   checked={editForm.isDefault}
                   onChange={(e) => setEditForm({ ...editForm, isDefault: e.target.checked })}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <label htmlFor="editIsDefault" className="text-sm text-pp-fg-soft">
                   Set as default bank account
@@ -999,7 +999,7 @@ export default function BankAccountDetailPage() {
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
@@ -1033,7 +1033,7 @@ export default function BankAccountDetailPage() {
                   setParsedRows([])
                   setImportTotalRows(0)
                 }}
-                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
@@ -1084,7 +1084,7 @@ export default function BankAccountDetailPage() {
                         setParsedRows([])
                         setImportTotalRows(0)
                       }}
-                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center ms-2 text-pp-fg-muted hover:text-pp-danger"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center ms-2 text-pp-fg-muted hover:text-pp-danger"
                     >
                       <X size={14} />
                     </button>
@@ -1151,7 +1151,7 @@ export default function BankAccountDetailPage() {
                     setParsedRows([])
                     setImportTotalRows(0)
                   }}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

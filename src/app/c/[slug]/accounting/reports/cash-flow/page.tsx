@@ -210,7 +210,7 @@ export default function CashFlowPage() {
             {/* Investing Activities */}
             <div className="bg-pp-surface rounded border border-pp-border">
               <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
-                <h2 className="text-sm font-semibold text-pp-accent">
+                <h2 className="text-sm font-semibold text-pp-accent-soft-fg">
                   B. Cash Flow from Investing Activities
                 </h2>
               </div>
@@ -253,12 +253,12 @@ export default function CashFlowPage() {
                   </tbody>
                   <tfoot>
                     <tr className="border-t-2 border-pp-accent bg-pp-accent-soft">
-                      <td className="px-4 py-3 text-sm font-semibold text-pp-accent">
+                      <td className="px-4 py-3 text-sm font-semibold text-pp-accent-soft-fg">
                         Net Cash from Investing Activities
                       </td>
                       <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${
                         data.investing.total >= 0
-                          ? 'text-pp-accent'
+                          ? 'text-pp-accent-soft-fg'
                           : 'text-pp-danger'
                       }`}>
                         {formatAmount(data.investing.total, currency)}

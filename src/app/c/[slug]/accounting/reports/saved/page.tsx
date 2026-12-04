@@ -173,7 +173,7 @@ export default function SavedReportsPage() {
                   </Link>
                   <button
                     onClick={() => handleDelete(report.id)}
-                    className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
+                    className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
                   >
                     <Trash2 size={14} />
                   </button>

@@ -93,9 +93,9 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
         </h3>
         <Link
           href={href}
-          className="min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:text-pp-primary font-medium flex items-center gap-0.5"
+          className="min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline font-medium flex items-center gap-0.5"
         >
-          View All <ChevronRight className="w-3 h-3" />
+          View All <ChevronRight className="w-3 h-3 rtl:-scale-x-100" />
         </Link>
       </div>
 

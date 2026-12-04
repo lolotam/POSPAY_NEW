@@ -314,18 +314,18 @@ export default function BudgetDetailPage() {
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={`/c/${slug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+          <Link href={`/c/${slug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
             <Home size={14} />
           </Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
+          <Link href={`/c/${slug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
             Accounting
           </Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting/budgets`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
+          <Link href={`/c/${slug}/accounting/budgets`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
             Budgets
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
           <span className="text-pp-fg font-medium">{budget.name}</span>
         </div>
       </div>
@@ -517,7 +517,7 @@ export default function BudgetDetailPage() {
                             <button
                               type="button"
                               onClick={() => removeItem(index)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                               aria-label="Remove row"
                             >
                               <X size={14} />

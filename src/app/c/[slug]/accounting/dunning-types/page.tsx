@@ -208,7 +208,7 @@ export default function DunningTypesPage() {
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => openEdit(dt)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         title="Edit"
                       >
                         <Pencil size={16} />
@@ -216,7 +216,7 @@ export default function DunningTypesPage() {
                       <button
                         onClick={() => handleDelete(dt.id)}
                         disabled={deleting === dt.id}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
                         title="Delete"
                       >
                         {deleting === dt.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
@@ -320,7 +320,7 @@ export default function DunningTypesPage() {
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <span className="text-sm font-medium text-pp-fg-soft">Active</span>
               </label>
@@ -328,7 +328,7 @@ export default function DunningTypesPage() {
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

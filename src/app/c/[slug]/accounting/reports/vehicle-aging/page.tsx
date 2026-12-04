@@ -55,7 +55,7 @@ const AGING_COLORS: Record<string, string> = {
   '0-30 days': 'text-pp-success',
   '31-60 days': 'text-pp-primary',
   '61-90 days': 'text-pp-warning',
-  '91-120 days': 'text-pp-warning',
+  '91-120 days': 'text-pp-warning font-semibold',
   '120+ days': 'text-pp-danger',
 }
 

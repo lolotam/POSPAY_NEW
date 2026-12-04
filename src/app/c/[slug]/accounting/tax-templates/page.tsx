@@ -309,14 +309,14 @@ export default function TaxTemplatesPage() {
                       <button
                         onClick={() => handleEdit(template)}
                         aria-label={`Edit ${template.name}`}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteTemplate(template)}
                         aria-label={`Delete ${template.name}`}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -367,7 +367,7 @@ export default function TaxTemplatesPage() {
                       id="isActive"
                       checked={form.isActive}
                       onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                      className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                      className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                     />
                     <label htmlFor="isActive" className="text-sm text-pp-fg-soft">
                       Active
@@ -392,7 +392,7 @@ export default function TaxTemplatesPage() {
                   </button>
                 </div>
 
-                <div className="border border-pp-border rounded overflow-hidden">
+                <div className="border border-pp-border rounded overflow-x-auto">
                   <table className="w-full">
                     <thead className="bg-pp-surface-2">
                       <tr>
@@ -454,7 +454,7 @@ export default function TaxTemplatesPage() {
                               type="checkbox"
                               checked={item.includedInPrice}
                               onChange={(e) => updateItem(index, 'includedInPrice', e.target.checked)}
-                              className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                              className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                             />
                           </td>
                           <td className="px-3 py-2">
@@ -462,7 +462,7 @@ export default function TaxTemplatesPage() {
                               <button
                                 type="button"
                                 onClick={() => removeItem(index)}
-                                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                                 aria-label="Remove item"
                               >
                                 <X size={14} />
@@ -480,7 +480,7 @@ export default function TaxTemplatesPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

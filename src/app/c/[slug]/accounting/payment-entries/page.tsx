@@ -108,7 +108,7 @@ export default function PaymentEntriesPage() {
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+          className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
@@ -118,7 +118,7 @@ export default function PaymentEntriesPage() {
         <select
           value={typeFilter}
           onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
-          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+          className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Types</option>
           <option value="receive">Receive</option>
@@ -131,20 +131,20 @@ export default function PaymentEntriesPage() {
             type="date"
             value={fromDate}
             onChange={(e) => { setFromDate(e.target.value); setPage(1) }}
-            className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
           <span>To</span>
           <input
             type="date"
             value={toDate}
             onChange={(e) => { setToDate(e.target.value); setPage(1) }}
-            className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
         </div>
         {(statusFilter || typeFilter || fromDate || toDate) && (
           <button
             onClick={() => { setStatusFilter(''); setTypeFilter(''); setFromDate(''); setToDate(''); setPage(1) }}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-primary hover:underline"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-primary hover:underline"
           >
             Clear filters
           </button>

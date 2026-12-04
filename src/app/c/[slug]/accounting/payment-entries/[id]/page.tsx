@@ -152,12 +152,12 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary"><Home size={14} /></Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Accounting</Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Payment Entries</Link>
-          <ChevronRight size={14} />
+          <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary"><Home size={14} /></Link>
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
+          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Accounting</Link>
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Payment Entries</Link>
+          <ChevronRight className="rtl:-scale-x-100" size={14} />
           <span className="text-pp-fg font-medium">{entry.entryNumber}</span>
         </div>
       </div>
@@ -245,7 +245,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* References */}
           {entry.references && entry.references.length > 0 && (
-            <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
               <div className="px-4 py-3 border-b border-pp-border">
                 <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
               </div>

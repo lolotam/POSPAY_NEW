@@ -146,7 +146,7 @@ export default function FoodCostAnalysisPage() {
                   <td colSpan={3} className="px-4 py-2.5 text-sm font-bold text-pp-fg">Total ({data.summary.itemCount} items)</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalRevenue, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-danger">{formatCurrency(data.summary.totalCost, currency)}</td>
-                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent">{data.summary.overallFoodCostPct}%</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent-soft-fg">{data.summary.overallFoodCostPct}%</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-success">{formatCurrency(data.summary.totalProfit, currency)}</td>
                 </tr>
               </tfoot>

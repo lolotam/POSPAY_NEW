@@ -240,13 +240,13 @@ export default function ModesOfPaymentPage() {
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(mode)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteMode(mode)}
-                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -333,7 +333,7 @@ export default function ModesOfPaymentPage() {
                   id="isEnabled"
                   checked={form.isEnabled}
                   onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <label htmlFor="isEnabled" className="text-sm text-pp-fg-soft">Enabled</label>
               </div>
@@ -342,7 +342,7 @@ export default function ModesOfPaymentPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

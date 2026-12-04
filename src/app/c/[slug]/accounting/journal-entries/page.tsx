@@ -79,7 +79,7 @@ export default function JournalEntriesPage() {
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+          className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
@@ -92,20 +92,20 @@ export default function JournalEntriesPage() {
             type="date"
             value={fromDate}
             onChange={(e) => { setFromDate(e.target.value); setPage(1) }}
-            className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
           <span>To</span>
           <input
             type="date"
             value={toDate}
             onChange={(e) => { setToDate(e.target.value); setPage(1) }}
-            className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
         </div>
         {(statusFilter || fromDate || toDate) && (
           <button
             onClick={() => { setStatusFilter(''); setFromDate(''); setToDate(''); setPage(1) }}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-primary hover:underline"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-primary hover:underline"
           >
             Clear filters
           </button>
@@ -165,7 +165,7 @@ export default function JournalEntriesPage() {
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`}
-                        className="min-h-[44px] xl:min-h-0 inline-flex items-center text-sm font-medium text-pp-primary hover:underline"
+                        className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center text-sm font-medium text-pp-primary hover:underline"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {entry.entryNumber}

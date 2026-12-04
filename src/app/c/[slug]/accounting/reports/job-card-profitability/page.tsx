@@ -153,7 +153,7 @@ export default function JobCardProfitabilityPage() {
                   <td></td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalRevenue, currency)}</td>
                   <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-success">{formatCurrency(data.summary.totalProfit, currency)}</td>
-                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent">{data.summary.avgMargin}%</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent-soft-fg">{data.summary.avgMargin}%</td>
                 </tr>
               </tfoot>
             </table>

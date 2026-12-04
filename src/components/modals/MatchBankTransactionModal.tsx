@@ -154,7 +154,7 @@ export function MatchBankTransactionModal({
           </h2>
           <button
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
           >
             <X size={18} />
           </button>
@@ -216,7 +216,7 @@ export function MatchBankTransactionModal({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search by voucher number or remarks..."
-                  className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
+                  className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
                 />
               </div>
 
@@ -302,7 +302,7 @@ export function MatchBankTransactionModal({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
             Cancel
           </button>

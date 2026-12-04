@@ -114,11 +114,11 @@ export default function AccountsPayablePage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRightIcon size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRightIcon size={14} />
@@ -287,7 +287,7 @@ export default function AccountsPayablePage() {
                                       <td className="py-1.5 px-3">
                                         <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
                                           inv.agingBucket === 'current' ? 'bg-pp-success-soft text-pp-success' :
-                                          inv.agingBucket === '31-60' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          inv.agingBucket === '31-60' ? 'border border-pp-warning text-pp-warning' :
                                           inv.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
                                           'bg-pp-danger-soft text-pp-danger'
                                         }`}>
@@ -318,7 +318,7 @@ export default function AccountsPayablePage() {
                                       <td className="py-1.5 px-3">
                                         <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
                                           pmt.agingBucket === 'current' ? 'bg-pp-success-soft text-pp-success' :
-                                          pmt.agingBucket === '31-60' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          pmt.agingBucket === '31-60' ? 'border border-pp-warning text-pp-warning' :
                                           pmt.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
                                           'bg-pp-danger-soft text-pp-danger'
                                         }`}>

@@ -436,7 +436,7 @@ export default function PaymentReconciliationPage() {
                 <span className="font-medium text-pp-primary">{selectedPayment.entryNumber}</span>
                 <span className="text-pp-primary">({displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true })} remaining)</span>
               </div>
-              <ArrowRight size={14} className="text-pp-primary shrink-0" />
+              <ArrowRight size={14} className="text-pp-primary shrink-0 rtl:-scale-x-100" />
               <div className="flex items-center gap-2 text-sm">
                 <span className="font-medium text-pp-primary">{selectedInvoice.referenceNumber}</span>
                 <span className="text-pp-primary">({displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true })} remaining)</span>
@@ -461,7 +461,7 @@ export default function PaymentReconciliationPage() {
                 </button>
                 <button
                   onClick={() => { setSelectedPaymentId(null); setSelectedInvoiceId(null); setManualAmount('') }}
-                  className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
+                  className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
                   title="Cancel selection"
                 >
                   <X size={14} />
@@ -499,7 +499,7 @@ export default function PaymentReconciliationPage() {
                 <button
                   onClick={handleReconcile}
                   disabled={reconciling || allocations.length === 0}
-                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 transition-colors"
                 >
                   {reconciling ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />}
                   Reconcile
@@ -537,7 +537,7 @@ export default function PaymentReconciliationPage() {
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleRemoveAllocation(i)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-all"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-all"
                               title="Remove allocation"
                             >
                               <X size={14} />

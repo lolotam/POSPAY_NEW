@@ -33,7 +33,7 @@ export function CardBlock({ block }: CardBlockProps) {
                   <p className="text-xs text-pp-fg-muted mt-0.5">{link.description}</p>
                 )}
               </div>
-              <ChevronRight className="w-4 h-4 text-pp-fg-muted group-hover:text-pp-fg-muted transition-colors flex-shrink-0" />
+              <ChevronRight className="w-4 h-4 text-pp-fg-muted group-hover:text-pp-fg-soft transition-colors flex-shrink-0 rtl:-scale-x-100" />
             </Link>
           </li>
         ))}

@@ -344,7 +344,7 @@ export default function OpeningBalancesPage() {
                         <button
                           onClick={() => removeRow(index)}
                           disabled={rows.length <= 1}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                           title="Remove row"
                         >
                           <Trash2 size={14} />
@@ -397,7 +397,7 @@ export default function OpeningBalancesPage() {
               <button
                 onClick={handlePost}
                 disabled={posting || !isBalanced || totalDebit === 0 || !postingDate}
-                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                 Post Opening Balances

@@ -344,7 +344,7 @@ export default function BankAccountsPage() {
                   id="isDefault"
                   checked={form.isDefault}
                   onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
                 <label htmlFor="isDefault" className="text-sm text-pp-fg-soft">
                   Set as default bank account
@@ -355,7 +355,7 @@ export default function BankAccountsPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

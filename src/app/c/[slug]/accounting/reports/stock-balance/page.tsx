@@ -63,7 +63,7 @@ export default function StockBalancePage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-pp-border" />
+            <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-pp-border-strong" />
             <span className="text-sm text-pp-fg-soft">Below reorder level only</span>
           </label>
           <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">

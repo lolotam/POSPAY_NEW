@@ -160,7 +160,7 @@ export default function MarginAnalysisPage() {
                   <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold ${data.summary.totalProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
                     {formatCurrency(data.summary.totalProfit, currency)}
                   </td>
-                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent">{data.summary.overallMarginPct}%</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent-soft-fg">{data.summary.overallMarginPct}%</td>
                   <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">-</td>
                 </tr>
               </tbody>

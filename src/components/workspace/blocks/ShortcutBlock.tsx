@@ -5,15 +5,16 @@ import { Plus } from 'lucide-react'
 import type { ShortcutBlock as ShortcutBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
+// Swatch fills are the colour the user picked for a shortcut or a workspace: data, not chrome.
 const COLOR_BG: Record<string, string> = {
-  blue: 'bg-pp-primary',
-  green: 'bg-pp-success',
-  red: 'bg-pp-danger',
-  purple: 'bg-pp-accent',
-  amber: 'bg-pp-warning',
-  violet: 'bg-pp-accent',
-  emerald: 'bg-pp-success',
-  slate: 'bg-pp-border-strong',
+  blue: 'bg-blue-500',
+  green: 'bg-green-500',
+  red: 'bg-red-500',
+  purple: 'bg-purple-500',
+  amber: 'bg-amber-500',
+  violet: 'bg-violet-500',
+  emerald: 'bg-emerald-500',
+  slate: 'bg-slate-500',
 }
 
 interface ShortcutBlockProps {
@@ -27,12 +28,12 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
   const { shortcuts } = block.data
 
   const schemeClasses: Record<string, { bg: string; border: string; hover: string; text: string; iconBg: string }> = {
-    blue: { bg: 'bg-pp-info-soft/50', border: 'border-pp-primary', hover: 'hover:bg-pp-info-soft/70 hover:border-pp-info', text: 'text-pp-primary', iconBg: 'bg-pp-primary' },
-    green: { bg: 'bg-pp-success-soft/50', border: 'border-pp-success', hover: 'hover:bg-pp-success-soft/70 hover:border-pp-success', text: 'text-pp-success', iconBg: 'bg-pp-success' },
-    violet: { bg: 'bg-pp-accent-soft/50', border: 'border-pp-accent', hover: 'hover:bg-pp-accent-soft/70 hover:border-pp-accent', text: 'text-pp-accent', iconBg: 'bg-pp-accent' },
-    amber: { bg: 'bg-pp-warning-soft/50', border: 'border-pp-warning', hover: 'hover:bg-pp-warning-soft/70 hover:border-pp-warning', text: 'text-pp-warning', iconBg: 'bg-pp-warning' },
-    emerald: { bg: 'bg-pp-success-soft/50', border: 'border-pp-success', hover: 'hover:bg-pp-success-soft/70 hover:border-pp-success', text: 'text-pp-success', iconBg: 'bg-pp-success' },
-    slate: { bg: 'bg-pp-surface-2/50', border: 'border-pp-border', hover: 'hover:bg-pp-surface-2/70 hover:border-pp-border', text: 'text-pp-fg-soft', iconBg: 'bg-pp-border-strong' },
+    blue: { bg: 'bg-pp-info-soft/50', border: 'border-pp-primary', hover: 'hover:bg-pp-info-soft/70 hover:border-pp-info', text: 'text-pp-info', iconBg: 'bg-blue-500' },
+    green: { bg: 'bg-pp-success-soft/50', border: 'border-pp-success', hover: 'hover:bg-pp-success-soft/70 hover:border-pp-success', text: 'text-pp-success', iconBg: 'bg-green-500' },
+    violet: { bg: 'bg-pp-accent-soft/50', border: 'border-pp-accent', hover: 'hover:bg-pp-accent-soft/70 hover:border-pp-accent', text: 'text-pp-accent-soft-fg', iconBg: 'bg-violet-500' },
+    amber: { bg: 'bg-pp-warning-soft/50', border: 'border-pp-warning', hover: 'hover:bg-pp-warning-soft/70 hover:border-pp-warning', text: 'text-pp-warning', iconBg: 'bg-amber-500' },
+    emerald: { bg: 'bg-pp-success-soft/50', border: 'border-pp-success', hover: 'hover:bg-pp-success-soft/70 hover:border-pp-success', text: 'text-pp-success', iconBg: 'bg-emerald-500' },
+    slate: { bg: 'bg-pp-surface-2/50', border: 'border-pp-border', hover: 'hover:bg-pp-surface-2/70 hover:border-pp-border', text: 'text-pp-fg-soft', iconBg: 'bg-gray-500' },
   }
 
   const scheme = schemeClasses[colorScheme] || schemeClasses.blue
@@ -63,7 +64,8 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
                   </span>
                 )}
                 <div className={`w-7 h-7 ${shortcut.color ? COLOR_BG[shortcut.color] || scheme.iconBg : scheme.iconBg} rounded-md flex items-center justify-center flex-shrink-0`}>
-                  <Icon className="w-3.5 h-3.5 text-pp-primary-fg" strokeWidth={2} />
+                  {/* eslint-disable-next-line custom-rules/no-raw-palette -- white on the swatch fill the user picked */}
+                  <Icon className="w-3.5 h-3.5 text-white" strokeWidth={2} />
                 </div>
                 <span className={`text-xs font-medium ${scheme.text} whitespace-nowrap`}>
                   {shortcut.label}
@@ -82,7 +84,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
               <div className="w-7 h-7 rounded-md bg-pp-surface-2 flex items-center justify-center flex-shrink-0 group-hover:bg-pp-surface-3 transition-colors">
                 <Plus className="w-3.5 h-3.5 text-pp-fg-muted" strokeWidth={2} />
               </div>
-              <span className="text-xs font-medium text-pp-fg-muted whitespace-nowrap group-hover:text-pp-fg-muted transition-colors">
+              <span className="text-xs font-medium text-pp-fg-muted whitespace-nowrap group-hover:text-pp-fg-soft transition-colors">
                 Add
               </span>
             </button>

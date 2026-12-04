@@ -144,7 +144,7 @@ export default function GeneralLedgerPage() {
           <select
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-[200px]"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-[200px]"
           >
             <option value="">All Accounts</option>
             {accounts.map((a) => (
@@ -158,19 +158,19 @@ export default function GeneralLedgerPage() {
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
             placeholder="From"
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           <input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
             placeholder="To"
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           <select
             value={voucherType}
             onChange={(e) => setVoucherType(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             {voucherTypes.map((v) => (
               <option key={v.value} value={v.value}>
@@ -181,7 +181,7 @@ export default function GeneralLedgerPage() {
           <select
             value={costCenterId}
             onChange={(e) => setCostCenterId(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Cost Centers</option>
             {costCentersList.map((cc) => (
@@ -191,7 +191,7 @@ export default function GeneralLedgerPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={clearFilters} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}

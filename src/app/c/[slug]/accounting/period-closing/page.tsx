@@ -280,14 +280,14 @@ export default function PeriodClosingPage() {
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => setConfirmAction({ type: 'submit', id: v.id })}
-                          className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-success bg-pp-success-soft border border-pp-success rounded hover:bg-pp-success-soft transition-colors"
+                          className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-success bg-pp-success-soft border border-pp-success rounded hover:brightness-95 transition-colors"
                         >
                           <CheckCircle size={12} />
                           Submit
                         </button>
                         <button
                           onClick={() => setConfirmAction({ type: 'delete', id: v.id })}
-                          className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-danger bg-pp-danger-soft border border-pp-danger rounded hover:bg-pp-danger-soft transition-colors"
+                          className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-pp-danger bg-pp-danger-soft border border-pp-danger rounded hover:brightness-95 transition-colors"
                         >
                           <Trash2 size={12} />
                           Delete
@@ -392,7 +392,7 @@ export default function PeriodClosingPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>

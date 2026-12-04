@@ -87,12 +87,12 @@ export default function AccountingAuditPage() {
     <div className="p-6 max-w-4xl mx-auto">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted mb-6">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Accounting</Link>
-        <ChevronRight size={14} />
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">Accounting</Link>
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
         <span className="text-pp-fg font-medium">System Audit</span>
       </nav>
 

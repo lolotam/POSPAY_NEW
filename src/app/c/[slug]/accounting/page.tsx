@@ -195,7 +195,7 @@ export default function AccountingPage() {
           <Link
             key={card.title}
             href={card.href}
-            className="min-h-[44px] xl:min-h-0 block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border transition-all group"
+            className="min-h-[44px] xl:min-h-0 block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border-strong transition-all group"
           >
             <div className="flex items-start gap-4">
               <div className={`p-3 rounded ${card.color}`}>

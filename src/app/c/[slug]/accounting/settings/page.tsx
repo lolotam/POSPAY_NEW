@@ -462,7 +462,7 @@ export default function AccountingSettingsPage() {
                 type="checkbox"
                 checked={settings.autoPostSales}
                 onChange={(e) => updateSetting('autoPostSales', e.target.checked)}
-                className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
               />
               <div>
                 <span className="text-sm font-medium text-pp-fg">
@@ -478,7 +478,7 @@ export default function AccountingSettingsPage() {
                 type="checkbox"
                 checked={settings.autoPostPurchases}
                 onChange={(e) => updateSetting('autoPostPurchases', e.target.checked)}
-                className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
               />
               <div>
                 <span className="text-sm font-medium text-pp-fg">
