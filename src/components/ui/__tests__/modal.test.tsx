@@ -180,11 +180,10 @@ describe('Modal on ui-sdk Dialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'Order #42' })
     expect(dialog).toHaveAttribute('aria-modal', 'true')
     expect(dialog).toHaveClass(
-      'bg-white',
-      'dark:bg-gray-800',
-      'rounded-md',
-      'shadow-xl',
-      'max-h-[90vh]',
+      'bg-pp-surface',
+      'rounded-pp-md',
+      'shadow-pp-md',
+      'max-h-[90dvh]',
       'flex',
       'flex-col',
       'max-w-2xl',
@@ -215,8 +214,8 @@ describe('Modal on ui-sdk Dialog', () => {
       ['2xl', 'max-w-5xl'],
       ['3xl', 'max-w-6xl'],
       ['4xl', 'max-w-7xl'],
-      ['5xl', 'max-w-[90vw]'],
-      ['full', 'max-w-[95vw]'],
+      ['5xl', 'max-w-[90dvw]'],
+      ['full', 'max-w-[95dvw]'],
     ]
 
     const { rerender } = render(
@@ -715,7 +714,7 @@ describe('Drawer on ui-sdk Drawer', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Order Drawer' })
     expect(dialog).toHaveAttribute('data-side', 'right')
-    expect(dialog).toHaveClass('max-w-lg', 'bg-white', 'dark:bg-gray-800', 'custom-drawer')
+    expect(dialog).toHaveClass('max-w-lg', 'bg-pp-surface', 'custom-drawer')
     expect(screen.getByText('Drawer body').parentElement).toHaveClass('flex-1', 'overflow-y-auto')
     expect(screen.getByRole('button', { name: 'Cancel Order' }).parentElement).toHaveClass(
       'flex-shrink-0',

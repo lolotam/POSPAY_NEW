@@ -37,7 +37,7 @@ export function PageTabs({
     >
       <TabsList aria-label={ariaLabel} className={className}>
         {tabs.map((tab) => (
-          <TabsTab key={tab.value} value={tab.value}>
+          <TabsTab key={tab.value} value={tab.value} className="pointer-coarse:min-h-11">
             <TabsTabIcon>
               <tab.icon aria-hidden="true" className="size-[16px]" />
             </TabsTabIcon>
