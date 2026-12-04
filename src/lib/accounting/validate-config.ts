@@ -104,6 +104,7 @@ export async function requireAccountingConfig(
   const settings = await withTenant(tenantId, async (tdb) => {
     const [row] = await tdb.select()
       .from(accountingSettings)
+      .where(eq(accountingSettings.tenantId, tenantId))
       .limit(1)
     return row || null
   })

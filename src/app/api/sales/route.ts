@@ -1143,6 +1143,7 @@ export async function POST(request: NextRequest) {
       }
 
         // Handle customer credit transactions (RLS scopes inside transaction)
+        let overpaymentCredited = 0
         if (customerId) {
           // Lock the customer row so concurrent sales cannot both spend the same credit
           const [customer] = await tx
@@ -1175,6 +1176,7 @@ export async function POST(request: NextRequest) {
 
           // Add overpayment as credit (only if customer requested)
           if (overpayment > 0 && addOverpaymentToCredit) {
+            overpaymentCredited = overpayment
             newBalance = moneyNumber(addMoney(newBalance, overpayment, currency), currency)
             await tx.insert(customerCreditTransactions).values({
               tenantId: session.user.tenantId,
@@ -1570,16 +1572,14 @@ export async function POST(request: NextRequest) {
         // Auto-post to General Ledger
         {
           // Separate gift card items from regular items for GL posting
-          const giftCardItemTotal = moneyNumber(sumMoney(txCartItems.map((ci) => {
-            const item = tenantItems.find(i => i.id === ci.itemId)
-            return item?.isGiftCard ? ci.total : '0'
-          }), currency), currency)
+          const giftCardItemIds = new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
+          const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
+          const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
           const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
 
           // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
           const totalCOGS = moneyNumber(sumMoney(txCartItems.map((ci) => {
-            const item = tenantItems.find(i => i.id === ci.itemId)
-            if (item?.isGiftCard) return '0'
+            if (giftCardItemIds.has(ci.itemId)) return '0'
             return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
           }), currency), currency)
 
@@ -1595,6 +1595,9 @@ export async function POST(request: NextRequest) {
               total: regularTotal,
               amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
               creditAmount: creditUsed,
+              overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
+                ? overpaymentCredited
+                : undefined,
               costOfGoodsSold: totalCOGS,
               paymentMethod: paymentMethod || 'cash',
               refundMethod: isReturn ? (refundMethod || 'cash') : undefined,

@@ -104,6 +104,7 @@ interface SalePostingData {
   total: number
   amountPaid: number
   creditAmount: number
+  overpaymentCredit?: number
   costOfGoodsSold: number // Total cost of items sold (for COGS entry)
   paymentMethod: string
   customerId?: string | null
@@ -276,6 +277,13 @@ export async function postSaleToGL(
       })
     }
 
+    const advanceAccountId = config.defaultAdvanceReceivedAccountId
+    const overpaymentCredit = data.overpaymentCredit ?? 0
+    const overpayment = advanceAccountId && overpaymentCredit > 0
+      ? moneyNumber(overpaymentCredit, currency)
+      : 0
+    const cashOverpayment = Math.min(overpayment, Math.max(data.amountPaid, 0))
+
     // If payment received immediately (cash/card/gift_card), settle the receivable
     if (data.amountPaid > 0) {
       let resolvedPaymentAccountId: string
@@ -298,6 +306,8 @@ export async function postSaleToGL(
         }
       }
 
+      const receivableCredit = moneyNumber(subMoney(data.amountPaid, cashOverpayment, currency), currency)
+
       // Dr Cash/Bank/Gift Card Liability
       entries.push({
         accountId: resolvedPaymentAccountId,
@@ -307,21 +317,35 @@ export async function postSaleToGL(
       })
 
       // Cr Accounts Receivable
+      if (receivableCredit > 0) {
+        entries.push({
+          accountId: config.defaultReceivableAccountId,
+          credit: receivableCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Payment against sale',
+        })
+      }
+    }
+
+    // Cr Customer Advance (overpayment kept as store credit)
+    if (overpayment > 0 && advanceAccountId) {
       entries.push({
-        accountId: config.defaultReceivableAccountId,
-        credit: data.amountPaid,
+        accountId: advanceAccountId,
+        credit: overpayment,
         partyType: data.customerId ? 'customer' : null,
         partyId: data.customerId || null,
         costCenterId,
-        remarks: 'Payment against sale',
+        remarks: 'Customer overpayment credited to advance',
       })
     }
 
     // If customer credit (store credit/advance) used, settle that portion of receivable
-    if (data.creditAmount > 0 && config.defaultAdvanceReceivedAccountId) {
+    if (data.creditAmount > 0 && advanceAccountId) {
       // Dr Customer Advance/Deposit (liability reduction)
       entries.push({
-        accountId: config.defaultAdvanceReceivedAccountId,
+        accountId: advanceAccountId,
         debit: data.creditAmount,
         partyType: data.customerId ? 'customer' : null,
         partyId: data.customerId || null,
@@ -329,15 +353,19 @@ export async function postSaleToGL(
         remarks: 'Customer credit applied to sale',
       })
 
-      // Cr Accounts Receivable
-      entries.push({
-        accountId: config.defaultReceivableAccountId,
-        credit: data.creditAmount,
-        partyType: data.customerId ? 'customer' : null,
-        partyId: data.customerId || null,
-        costCenterId,
-        remarks: 'Receivable settled by customer credit',
-      })
+      // Cr Accounts Receivable for the credit that settled this sale.
+      const creditOverpayment = subMoney(overpayment, cashOverpayment, currency)
+      const receivableCredit = moneyNumber(subMoney(data.creditAmount, creditOverpayment, currency), currency)
+      if (receivableCredit > 0) {
+        entries.push({
+          accountId: config.defaultReceivableAccountId,
+          credit: receivableCredit,
+          partyType: data.customerId ? 'customer' : null,
+          partyId: data.customerId || null,
+          costCenterId,
+          remarks: 'Receivable settled by customer credit',
+        })
+      }
     }
 
     // COGS entries: Dr Cost of Goods Sold, Cr Stock/Inventory
@@ -569,6 +597,7 @@ interface PaymentPostingData {
   paymentId: string
   paymentDate: string
   amount: number
+  overpaymentCredit?: number
   paymentMethod: string
   partyType: 'customer' | 'supplier'
   partyId?: string | null // Optional for walk-in sales
@@ -642,13 +671,31 @@ export async function postPaymentToGL(
       costCenterId,
       remarks: `Payment from customer`,
     })
-    entries.push({
-      accountId: config.defaultReceivableAccountId,
-      credit: amount,
-      ...(data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}),
-      costCenterId,
-      remarks: 'Customer payment received',
-    })
+    const advanceAccountId = config.defaultAdvanceReceivedAccountId
+    const overpaymentCredit = data.overpaymentCredit ?? 0
+    const overpayment = advanceAccountId && overpaymentCredit > 0
+      ? moneyNumber(overpaymentCredit, currency)
+      : 0
+    const receivableCredit = moneyNumber(subMoney(amount, overpayment, currency), currency)
+    const party = data.partyId ? { partyType: 'customer' as const, partyId: data.partyId } : {}
+    if (receivableCredit > 0) {
+      entries.push({
+        accountId: config.defaultReceivableAccountId,
+        credit: receivableCredit,
+        ...party,
+        costCenterId,
+        remarks: 'Customer payment received',
+      })
+    }
+    if (overpayment > 0 && advanceAccountId) {
+      entries.push({
+        accountId: advanceAccountId,
+        credit: overpayment,
+        ...party,
+        costCenterId,
+        remarks: 'Customer overpayment credited to advance',
+      })
+    }
   } else {
     // Paying supplier
     entries.push({

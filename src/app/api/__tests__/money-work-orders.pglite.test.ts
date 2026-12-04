@@ -96,6 +96,7 @@ jest.mock('@/lib/audit/realtime-hooks', () => ({
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { sumMoney } from '@/lib/money'
 import { POST as createWorkOrder } from '@/app/api/work-orders/route'
+import { PUT as updateWorkOrder } from '@/app/api/work-orders/[id]/route'
 import { POST as invoiceWorkOrder } from '@/app/api/work-orders/[id]/invoice/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -415,6 +416,40 @@ describe('work order money at the currency decimals (PGlite)', () => {
     expect(workOrder.taxAmount).toBe('0.000')
     expect(workOrder.total).toBe('2.485')
     expect(sumMoney([service.amount, part.total], 'KWD')).toBe(workOrder.total)
+  })
+
+  it.each(['1.235', '-1.235'])('A cancels a work order with stored invoice credit use of %s', async (storedAmount) => {
+    await testDb.update(schema.customers).set({ balance: '5.000' }).where(eq(schema.customers.id, KWD.customerId))
+    const created = await createWorkOrder(workOrderRequest(KWD, {
+      parts: [{ itemId: KWD.itemId, quantity: 1, unitPrice: '1.235' }],
+    }))
+    expect(created.status).toBe(200)
+    const workOrder = await readWorkOrder(KWD)
+    const params = Promise.resolve({ id: workOrder.id })
+    const invoiced = await invoiceWorkOrder(invoiceRequest(workOrder.id, {
+      paymentMethod: 'cash',
+      paidAmount: 0,
+      creditAmount: 1.235,
+    }), { params })
+    expect(invoiced.status).toBe(200)
+
+    const [use] = await testDb.select().from(schema.customerCreditTransactions)
+    expect(use).toMatchObject({ type: 'use', amount: '1.235', balanceAfter: '3.765' })
+    if (storedAmount.startsWith('-')) {
+      await testDb.update(schema.customerCreditTransactions).set({ amount: storedAmount })
+        .where(eq(schema.customerCreditTransactions.id, use.id))
+    }
+
+    const cancelled = await updateWorkOrder(new NextRequest('http://localhost/api/work-orders', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'cancelled' }),
+    }), { params })
+    expect(cancelled.status).toBe(200)
+    const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, KWD.customerId))
+    expect(customer.balance).toBe('5.000')
+    const [sale] = await testDb.select().from(schema.sales).where(eq(schema.sales.id, use.referenceId!))
+    expect(sale.status).toBe('void')
   })
 
   it('invoices a fil-priced work order without changing a digit', async () => {

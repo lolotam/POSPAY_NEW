@@ -310,6 +310,11 @@ export function roundMoney(value: MoneyInput, currency: string): string {
   return formatDecimal(toDecimal(value), decimals)
 }
 
+export function absMoney(value: MoneyInput, currency: string): string {
+  const minor = toMinor(value, currency)
+  return fromMinor(minor < ZERO ? -minor : minor, currency)
+}
+
 /**
  * Rounds a plain decimal to a given number of decimals, half away from zero.
  *

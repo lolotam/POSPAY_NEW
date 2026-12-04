@@ -6,7 +6,7 @@ import { eq, and, sql } from 'drizzle-orm'
 import { requirePermission } from '@/lib/auth/roles'
 import { allocateSerials } from '@/lib/inventory/serial-numbers'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
-import { compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { absMoney, compareMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
 import { moneyText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { postVoidToGL } from '@/lib/accounting/auto-post'
@@ -244,13 +244,12 @@ export async function PUT(
               let newBalance = originalBalance
 
               for (const trans of creditTransactions) {
-                const amount = moneyText(trans.amount, currency)
                 if (trans.type === 'use') {
                   // Credit was used for payment - restore it
-                  newBalance = addMoney(newBalance, subMoney('0', amount, currency), currency)
+                  newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
                 } else if (trans.type === 'overpayment') {
                   // Overpayment was added to credit - deduct it back
-                  newBalance = subMoney(newBalance, subMoney('0', amount, currency), currency)
+                  newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
                 }
               }
 
@@ -341,13 +340,14 @@ export async function PUT(
         }
 
         // RC-12: Void all associated payments with full audit trail
-        await tx.update(payments)
+        const voidedPayments = await tx.update(payments)
           .set({
             voidedAt: new Date(),
             voidedBy: userId,
             voidReason: voidReason || 'Parent sale voided',
           })
           .where(eq(payments.saleId, id))
+          .returning({ id: payments.id })
 
         // Restore SO state when voiding an SO-linked invoice
         let restoredSalesOrderId: string | null = null
@@ -447,6 +447,9 @@ export async function PUT(
         await postVoidToGL(tx, session.user.tenantId, 'sale', id)
         await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', id)
         await postVoidToGL(tx, session.user.tenantId, 'payment', id)
+        for (const voidedPayment of voidedPayments) {
+          await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+        }
         await postVoidToGL(tx, session.user.tenantId, 'credit_payment', id)
         // If this sale was from a work order invoice, also reverse WIP-to-COGS entries
         if (sale.workOrderId) {

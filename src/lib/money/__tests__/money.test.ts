@@ -1,6 +1,7 @@
 import {
   MONEY_STORAGE_SCALE,
   MoneyRangeError,
+  absMoney,
   addMoney,
   allocate,
   allocateInclusiveTaxes,
@@ -309,5 +310,14 @@ describe('toDbAmount', () => {
 
   it('rounds a two-decimal currency to its own decimals', () => {
     expect(toDbAmount('1.235', 'SAR', { integerDigits: 11 })).toBe('1.240')
+  })
+})
+
+describe('the absolute value of money', () => {
+  it('drops the sign and keeps the decimals of the currency', () => {
+    expect(absMoney('-1.235', 'KWD')).toBe('1.235')
+    expect(absMoney('1.235', 'KWD')).toBe('1.235')
+    expect(absMoney('-1.235', 'SAR')).toBe('1.24')
+    expect(absMoney('0', 'KWD')).toBe('0.000')
   })
 })

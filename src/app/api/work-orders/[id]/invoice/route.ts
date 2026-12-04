@@ -460,7 +460,7 @@ export async function POST(
           await tx.insert(customerCreditTransactions).values({
             tenantId: session.user.tenantId,
             customerId: workOrder.customerId,
-            amount: toDbAmount(subMoney('0', creditUsed, currency), currency, { integerDigits: 11 }),
+            amount: toDbAmount(creditUsed, currency, { integerDigits: 11 }),
             balanceAfter: toDbAmount(newBalance, currency, { integerDigits: 11 }),
             type: 'use',
             notes: `Payment for invoice ${invoiceNo}`,

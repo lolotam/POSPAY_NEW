@@ -13,7 +13,7 @@ import { postVoidToGL } from '@/lib/accounting/auto-post'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateWorkOrderSchema } from '@/lib/validation/schemas/work-orders'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { MoneyRangeError, MoneyScaleError, addMoney, subMoney, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError, absMoney, addMoney, subMoney, toDbAmount } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import { moneyText } from '@/lib/utils/money-values'
 
@@ -423,19 +423,31 @@ export async function PUT(
       if (status === 'cancelled') {
         // If cancelling an invoiced work order, void the sale and reverse credit transactions
         if (currentWorkOrder.status === 'invoiced') {
-          // Find the associated sale
-          const sale = await tx.query.sales.findFirst({
-            where: and(
+          // Find the associated sale and lock it, so a concurrent payment (which locks the
+          // same row) cannot be added between collecting the payments and reversing them.
+          const [sale] = await tx
+            .select()
+            .from(sales)
+            .where(and(
               eq(sales.workOrderId, id),
               eq(sales.tenantId, session.user.tenantId)
-            ),
-          })
+            ))
+            .for('update')
 
           if (sale) {
+            // Issue 12: Void all associated payments
+            const voidedPayments = await tx.update(payments)
+              .set({ voidedAt: new Date() })
+              .where(eq(payments.saleId, sale.id))
+              .returning({ id: payments.id })
+
             // Reverse GL entries for the sale (all voucher types)
             await postVoidToGL(tx, session.user.tenantId, 'sale', sale.id)
             await postVoidToGL(tx, session.user.tenantId, 'gift_card_sale', sale.id)
             await postVoidToGL(tx, session.user.tenantId, 'payment', sale.id)
+            for (const voidedPayment of voidedPayments) {
+              await postVoidToGL(tx, session.user.tenantId, 'payment', voidedPayment.id)
+            }
             await postVoidToGL(tx, session.user.tenantId, 'credit_payment', sale.id)
 
             // Void the sale
@@ -446,11 +458,6 @@ export async function PUT(
                 voidedAt: new Date(),
               })
               .where(eq(sales.id, sale.id))
-
-            // Issue 12: Void all associated payments
-            await tx.update(payments)
-              .set({ voidedAt: new Date() })
-              .where(eq(payments.saleId, sale.id))
 
             // Reverse customer credit transactions if any
             if (sale.customerId) {
@@ -478,13 +485,12 @@ export async function PUT(
                 const originalBalance = newBalance
 
                 for (const trans of creditTransactions) {
-                  const amount = moneyText(trans.amount, currency)
                   if (trans.type === 'use') {
                     // Credit was used for payment - restore it
-                    newBalance = addMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
+                    newBalance = addMoney(newBalance, absMoney(trans.amount, currency), currency)
                   } else if (trans.type === 'overpayment') {
                     // Overpayment was added to credit - deduct it back
-                    newBalance = subMoney(newBalance, moneyText(Math.abs(Number(amount)), currency), currency)
+                    newBalance = subMoney(newBalance, absMoney(trans.amount, currency), currency)
                   }
                 }
 
