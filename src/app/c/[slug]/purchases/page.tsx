@@ -52,41 +52,41 @@ interface Warehouse {
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string; dotColor: string }> = {
   pending: {
     label: 'Unpaid',
-    color: 'text-red-700',
-    bgColor: 'bg-red-50',
-    borderColor: 'border-l-red-500',
-    dotColor: 'bg-red-500',
+    color: 'text-pp-danger',
+    bgColor: 'bg-pp-danger-soft',
+    borderColor: 'border-l-pp-danger',
+    dotColor: 'bg-pp-danger',
   },
   partial: {
     label: 'Partly Paid',
-    color: 'text-orange-700',
-    bgColor: 'bg-orange-50',
-    borderColor: 'border-l-orange-500',
-    dotColor: 'bg-orange-500',
+    color: 'text-pp-warning',
+    bgColor: 'bg-pp-warning-soft',
+    borderColor: 'border-l-pp-warning',
+    dotColor: 'bg-pp-warning',
   },
   paid: {
     label: 'Paid',
-    color: 'text-green-700',
-    bgColor: 'bg-green-50',
-    borderColor: 'border-l-green-500',
-    dotColor: 'bg-green-500',
+    color: 'text-pp-success',
+    bgColor: 'bg-pp-success-soft',
+    borderColor: 'border-l-pp-success',
+    dotColor: 'bg-pp-success',
   },
   cancelled: {
     label: 'Cancelled',
-    color: 'text-gray-600',
-    bgColor: 'bg-gray-100',
-    borderColor: 'border-l-gray-400',
-    dotColor: 'bg-gray-400',
+    color: 'text-pp-fg-soft',
+    bgColor: 'bg-pp-surface-2',
+    borderColor: 'border-l-pp-border-strong',
+    dotColor: 'bg-pp-border-strong',
   },
 }
 
 function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: string; sortOrder: string }) {
   if (sortField !== field) {
-    return <ArrowUpDown size={14} className="text-gray-400" />
+    return <ArrowUpDown size={14} className="text-pp-fg-muted" />
   }
   return sortOrder === 'asc'
-    ? <ArrowUp size={14} className="text-blue-600" />
-    : <ArrowDown size={14} className="text-blue-600" />
+    ? <ArrowUp size={14} className="text-pp-primary" />
+    : <ArrowDown size={14} className="text-pp-primary" />
 }
 
 export default function PurchasesPage() {
@@ -233,25 +233,25 @@ export default function PurchasesPage() {
     <PermissionGuard permission="managePurchases">
     <div className="h-full flex flex-col -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
             <Home size={14} />
           </Link>
           <ChevronRight size={14} />
-          <span className="text-gray-400">Buying</span>
+          <span className="text-pp-fg-muted">Buying</span>
           <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">Purchase Invoice</span>
+          <span className="text-pp-fg font-medium">Purchase Invoice</span>
         </div>
       </div>
 
       {/* Title Bar */}
-      <div className="px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Purchase Invoice</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">Purchase Invoice</h1>
           <button
             onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/purchases/new` : '/purchases/new')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Purchase Invoice
@@ -261,7 +261,7 @@ export default function PurchasesPage() {
 
       {/* Bulk Action Bar (when items selected) */}
       {hasSelection && (
-        <div className="px-4 py-2 bg-blue-600 text-white flex items-center justify-between">
+        <div className="px-4 py-2 bg-pp-primary text-pp-primary-fg flex items-center justify-between">
           <div className="flex items-center gap-4">
             <span className="font-medium">{selectedIds.size} item{selectedIds.size > 1 ? 's' : ''} selected</span>
           </div>
@@ -269,27 +269,27 @@ export default function PurchasesPage() {
             <div className="relative">
               <button
                 onClick={() => setShowActionsMenu(!showActionsMenu)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white/20 hover:bg-white/30 rounded text-sm transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-surface hover:bg-pp-surface rounded text-sm transition-colors"
               >
                 Actions
                 <ChevronDown size={14} />
               </button>
               {showActionsMenu && (
-                <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
-                  <button className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
+                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Edit3 size={14} />
                     Edit
                   </button>
-                  <button className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Printer size={14} />
                     Print
                   </button>
-                  <button className="w-full px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-2">
+                  <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Download size={14} />
                     Export
                   </button>
-                  <hr className="my-1 border-gray-200 dark:border-gray-700" />
-                  <button className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2">
+                  <hr className="my-1 border-pp-border" />
+                  <button className="w-full px-4 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2">
                     <Trash2 size={14} />
                     Delete
                   </button>
@@ -298,7 +298,7 @@ export default function PurchasesPage() {
             </div>
             <button
               onClick={clearSelection}
-              className="p-1.5 hover:bg-white/20 rounded transition-colors"
+              className="p-1.5 hover:bg-pp-surface rounded transition-colors"
             >
               <X size={18} />
             </button>
@@ -308,19 +308,19 @@ export default function PurchasesPage() {
 
       {/* Toolbar */}
       {!hasSelection && (
-        <div className="px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-4">
+        <div className="px-4 py-2 bg-pp-surface border-b border-pp-border flex items-center justify-between gap-4">
           {/* Refresh & Export */}
           <div className="flex items-center gap-2">
             <button
               onClick={() => refresh()}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
             >
               <RefreshCw size={14} />
               Refresh
             </button>
             <button
               onClick={openExport}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
             >
               <Download size={14} />
               Export
@@ -329,13 +329,13 @@ export default function PurchasesPage() {
 
           {/* Search */}
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={16} />
+            <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={16} />
             <input
               type="text"
               placeholder="Invoice No, Supplier..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white dark:placeholder-gray-400"
+              className="w-full ps-9 pe-4 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
             />
           </div>
         </div>
@@ -343,11 +343,11 @@ export default function PurchasesPage() {
 
       {/* Inline Filters */}
       {!hasSelection && (
-        <div className="px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex flex-wrap items-center gap-3">
+        <div className="px-4 py-2 bg-pp-surface border-b border-pp-border flex flex-wrap items-center gap-3">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Statuses</option>
             {Object.entries(statusConfig).map(([status, config]) => (
@@ -357,7 +357,7 @@ export default function PurchasesPage() {
           <select
             value={supplierFilter}
             onChange={(e) => setSupplierFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Suppliers</option>
             {suppliers.map((supplier) => (
@@ -367,7 +367,7 @@ export default function PurchasesPage() {
           <select
             value={warehouseFilter}
             onChange={(e) => setWarehouseFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Warehouses</option>
             {warehouses.map((warehouse) => (
@@ -375,7 +375,7 @@ export default function PurchasesPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -383,47 +383,47 @@ export default function PurchasesPage() {
       )}
 
       {/* Main Content */}
-      <div className="flex-1 overflow-hidden flex flex-col bg-gray-50 dark:bg-gray-900">
+      <div className="flex-1 overflow-hidden flex flex-col bg-pp-surface-2">
           {/* Table Header */}
-          <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+          <div className="bg-pp-surface border-b border-pp-border">
+            <div className="flex items-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
               <div className="w-12 px-4 py-3 flex items-center justify-center">
                 <input
                   type="checkbox"
                   checked={purchaseList.length > 0 && selectedIds.size === purchaseList.length}
                   onChange={toggleSelectAll}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
               </div>
               <button
                 onClick={() => handleSort('purchaseNo')}
-                className="flex-1 px-4 py-3 flex items-center gap-1 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-left"
+                className="flex-1 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
                 Name
                 <SortIcon field="purchaseNo" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
                 onClick={() => handleSort('status')}
-                className="w-32 px-4 py-3 flex items-center gap-1 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-left"
+                className="w-32 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
                 Status
                 <SortIcon field="status" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
                 onClick={() => handleSort('supplierName')}
-                className="w-48 px-4 py-3 flex items-center gap-1 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-left"
+                className="w-48 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
                 Supplier
                 <SortIcon field="supplierName" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
                 onClick={() => handleSort('total')}
-                className="w-32 px-4 py-3 flex items-center gap-1 justify-end hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors text-right"
+                className="w-32 px-4 py-3 flex items-center gap-1 justify-end hover:bg-pp-surface-2 transition-colors text-end"
               >
                 Grand Total
                 <SortIcon field="total" sortField={sortField} sortOrder={sortOrder} />
               </button>
-              <div className="w-32 px-4 py-3 text-right">
+              <div className="w-32 px-4 py-3 text-end">
                 Outstanding
               </div>
             </div>
@@ -433,19 +433,19 @@ export default function PurchasesPage() {
           <div className="flex-1 overflow-y-auto">
             {purchaseList.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 px-4">
-                <div className="w-24 h-24 bg-gray-100 dark:bg-gray-800 rounded-full flex items-center justify-center mb-4">
-                  <svg className="w-12 h-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div className="w-24 h-24 bg-pp-surface-2 rounded-full flex items-center justify-center mb-4">
+                  <svg className="w-12 h-12 text-pp-fg-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
-                <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-1">No Purchase Invoices</h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+                <h3 className="text-lg font-medium text-pp-fg mb-1">No Purchase Invoices</h3>
+                <p className="text-sm text-pp-fg-muted mb-4">
                   {search || hasFilters ? 'No invoices match your search criteria' : 'Get started by creating your first purchase invoice'}
                 </p>
                 {!search && !hasFilters && (
                   <button
                     onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/purchases/new` : '/purchases/new')}
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+                    className="flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                   >
                     <Plus size={18} />
                     Create Purchase Invoice
@@ -456,10 +456,10 @@ export default function PurchasesPage() {
               purchaseList.map((purchase) => {
                 const status = statusConfig[purchase.status] || {
                   label: purchase.status || 'Unknown',
-                  color: 'text-gray-600',
-                  bgColor: 'bg-gray-100',
-                  borderColor: 'border-l-gray-400',
-                  dotColor: 'bg-gray-400',
+                  color: 'text-pp-fg-soft',
+                  bgColor: 'bg-pp-surface-2',
+                  borderColor: 'border-l-pp-border-strong',
+                  dotColor: 'bg-pp-border-strong',
                 }
                 const isSelected = selectedIds.has(purchase.id)
                 const isLiked = likedIds.has(purchase.id)
@@ -469,8 +469,8 @@ export default function PurchasesPage() {
                   <div
                     key={purchase.id}
                     onClick={() => handleRowClick(purchase.id)}
-                    className={`flex items-center bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 border-l-4 ${status.borderColor} hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer transition-colors ${
-                      isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''
+                    className={`flex items-center bg-pp-surface border-b border-pp-border border-s-4 ${status.borderColor} hover:bg-pp-surface-2 cursor-pointer transition-colors ${
+                      isSelected ? 'bg-pp-info-soft' : ''
                     }`}
                   >
                     <div className="w-12 px-4 py-3 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
@@ -478,7 +478,7 @@ export default function PurchasesPage() {
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleSelect(purchase.id)}
-                        className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                        className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                       />
                     </div>
                     <div className="flex-1 px-4 py-3">
@@ -486,21 +486,21 @@ export default function PurchasesPage() {
                         <button
                           onClick={(e) => toggleLike(purchase.id, e)}
                           className={`flex-shrink-0 transition-colors ${
-                            isLiked ? 'text-red-500' : 'text-gray-300 dark:text-gray-600 hover:text-red-400'
+                            isLiked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-danger'
                           }`}
                         >
                           <Heart size={14} fill={isLiked ? 'currentColor' : 'none'} />
                         </button>
                         <div>
-                          <span className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                          <span className="text-sm font-medium text-pp-primary hover:underline">
                             {purchase.purchaseNo}
                           </span>
                           {purchase.purchaseOrderNo && (
-                            <span className="ml-2 text-xs text-gray-500">
+                            <span className="ms-2 text-xs text-pp-fg-muted">
                               from {purchase.purchaseOrderNo}
                             </span>
                           )}
-                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                          <div className="text-xs text-pp-fg-muted">
                             {formatDate(purchase.createdAt)}
                           </div>
                         </div>
@@ -513,17 +513,17 @@ export default function PurchasesPage() {
                       </span>
                     </div>
                     <div className="w-48 px-4 py-3">
-                      <span className="text-sm text-gray-900 dark:text-white truncate block">
+                      <span className="text-sm text-pp-fg truncate block">
                         {purchase.supplierName || 'Unknown'}
                       </span>
                     </div>
-                    <div className="w-32 px-4 py-3 text-right">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white">
+                    <div className="w-32 px-4 py-3 text-end">
+                      <span className="text-sm font-medium text-pp-fg">
                         {displayMoney(parseFloat(purchase.total), currency, { symbol: true })}
                       </span>
                     </div>
-                    <div className="w-32 px-4 py-3 text-right">
-                      <span className={`text-sm font-medium ${outstanding > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
+                    <div className="w-32 px-4 py-3 text-end">
+                      <span className={`text-sm font-medium ${outstanding > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                         {displayMoney(outstanding, currency, { symbol: true })}
                       </span>
                     </div>
@@ -535,15 +535,15 @@ export default function PurchasesPage() {
 
           {/* Footer / Pagination */}
           {purchaseList.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 px-4 py-2 flex items-center justify-between">
-              <div className="text-sm text-gray-500 dark:text-gray-400">
+            <div className="bg-pp-surface border-t border-pp-border px-4 py-2 flex items-center justify-between">
+              <div className="text-sm text-pp-fg-muted">
                 Showing {((pagination.page - 1) * pagination.pageSize) + 1} - {Math.min(pagination.page * pagination.pageSize, pagination.total)} of {pagination.total}
               </div>
               <div className="flex items-center gap-4">
                 <select
                   value={pagination.pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="px-2 py-1 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 >
                   <option value="20">20</option>
                   <option value="50">50</option>
@@ -553,7 +553,7 @@ export default function PurchasesPage() {
                   <button
                     onClick={() => setPage(pagination.page - 1)}
                     disabled={pagination.page <= 1}
-                    className="px-3 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed dark:text-white"
+                    className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     ←
                   </button>
@@ -565,8 +565,8 @@ export default function PurchasesPage() {
                         onClick={() => setPage(pageNum)}
                         className={`px-3 py-1 text-sm rounded transition-colors ${
                           pagination.page === pageNum
-                            ? 'bg-blue-600 text-white'
-                            : 'border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white'
+                            ? 'bg-pp-primary text-pp-primary-fg'
+                            : 'border border-pp-border hover:bg-pp-surface-2'
                         }`}
                       >
                         {pageNum}
@@ -576,7 +576,7 @@ export default function PurchasesPage() {
                   <button
                     onClick={() => setPage(pagination.page + 1)}
                     disabled={pagination.page >= pagination.totalPages}
-                    className="px-3 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed dark:text-white"
+                    className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     →
                   </button>
