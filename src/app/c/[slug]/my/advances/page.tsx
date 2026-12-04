@@ -28,8 +28,8 @@ const statusColors: Record<string, string> = {
   draft: 'bg-pp-surface-2 text-pp-fg',
   pending_approval: 'bg-pp-warning-soft text-pp-warning',
   approved: 'bg-pp-info-soft text-pp-info',
-  disbursed: 'bg-pp-info-soft text-pp-info',
-  partially_recovered: 'bg-pp-warning-soft text-pp-warning',
+  disbursed: 'border border-pp-info text-pp-info',
+  partially_recovered: 'border border-pp-warning text-pp-warning',
   fully_recovered: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
@@ -200,7 +200,7 @@ export default function MyAdvancesPage() {
               <textarea
                 value={requestForm.reason}
                 onChange={(e) => setRequestForm((p) => ({ ...p, reason: e.target.value }))}
-                className="w-full px-3 py-2 border border-pp-border rounded text-sm"
+                className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
                 rows={3}
                 placeholder="Reason for requesting the advance..."
               />

@@ -94,7 +94,7 @@ export default function MySalarySlipsPage() {
                       <td className="px-4 py-3">
                         <Link
                           href={`/c/${slug}/my/salary-slips/${slip.id}`}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-block"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
