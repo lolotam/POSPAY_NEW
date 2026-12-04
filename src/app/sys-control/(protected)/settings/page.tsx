@@ -1106,7 +1106,7 @@ export default function SettingsPage() {
             <p className="text-pp-sm">No coupon codes yet. Create one to get started.</p>
           </div>
         ) : (
-          <div role="region" aria-label="Coupon codes" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label="Coupon codes" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
           <table className="w-full border-collapse text-pp-xs md:text-pp-sm">
             <thead>
               <tr className="bg-pp-surface-2">
