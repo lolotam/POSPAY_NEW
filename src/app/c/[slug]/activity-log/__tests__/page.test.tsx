@@ -309,13 +309,13 @@ describe('ActivityLogPage', () => {
     })
 
     // Clear filters button only renders when at least one filter is active
-    const clearBtn = screen.getByRole('button', { name: '' })
+    const clearBtn = screen.getByRole('button', { name: 'Clear filters' })
     await user.click(clearBtn)
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenLastCalledWith('/api/activity-logs?page=1&limit=50')
     })
-    expect(screen.queryByRole('button', { name: '' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
   })
 
   it('handles pagination controls, disabled bounds, and resets to page 1 on filter change', async () => {

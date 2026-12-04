@@ -7,6 +7,8 @@ import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { formatDateTime, formatRelativeTime } from '@/lib/utils/date-format'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
@@ -212,21 +214,24 @@ export default function ActivityLogPage() {
       moduleHref="/reports"
       title="Activity Log"
       actionContent={
-        <button
+        <Button
+          type="button"
+          variant="outline"
           onClick={openExport}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
         >
           <Download size={14} />
           Export
-        </button>
+        </Button>
       }
       onRefresh={fetchLogs}
       filterContent={
-        <>
+        <div className="flex flex-col md:flex-row md:flex-wrap gap-3 md:items-center w-full">
           <select
+            aria-label="Filter by entity type"
             value={filters.entityType}
             onChange={(e) => handleFilterChange('entityType', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             <option value="work_order">Work Orders</option>
@@ -258,9 +263,10 @@ export default function ActivityLogPage() {
             <option value="email_settings">Email Settings</option>
           </select>
           <select
+            aria-label="Filter by action"
             value={filters.action}
             onChange={(e) => handleFilterChange('action', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Actions</option>
             <option value="create">Create</option>
@@ -274,43 +280,53 @@ export default function ActivityLogPage() {
             <option value="convert">Convert</option>
           </select>
           <select
+            aria-label="Filter by user"
             value={filters.userId}
             onChange={(e) => handleFilterChange('userId', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Users</option>
             {users.map(u => (
               <option key={u.id} value={u.id}>{u.fullName}</option>
             ))}
           </select>
-          <input
+          <Input
             type="date"
+            aria-label="Start date"
             value={filters.startDate}
             onChange={(e) => handleFilterChange('startDate', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
-          <input
+          <Input
             type="date"
+            aria-label="End date"
             value={filters.endDate}
             onChange={(e) => handleFilterChange('endDate', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Clear filters"
+              onClick={clearFilters}
+              className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
-        </>
+        </div>
       }
     >
       {/* Activity List */}
-      <div className="bg-pp-surface rounded border flex-1 overflow-auto">
+      <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-auto">
         {logs.length === 0 ? (
           <div className="p-8 text-center text-pp-fg-muted">
             No activity logs found
           </div>
         ) : (
-          <div className="divide-y">
+          <div className="divide-y divide-pp-border">
             {logs.map((log) => (
               <div key={log.id} className="p-4 hover:bg-pp-surface-2">
                 <div className="flex items-start gap-4">
@@ -327,14 +343,14 @@ export default function ActivityLogPage() {
                       </span>
                       {log.entityName && (
                         <span className="text-sm text-pp-fg-soft">
-                          - {log.entityName}
+                          <bdi>- {log.entityName}</bdi>
                         </span>
                       )}
                     </div>
                     {log.description && (
                       <p className="mt-1 text-sm text-pp-fg-soft">{log.description}</p>
                     )}
-                    <div className="mt-2 flex items-center gap-4 text-xs text-pp-fg-muted">
+                    <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                       {log.user && (
                         <span className="flex items-center gap-1">
                           <User size={12} />
@@ -354,30 +370,38 @@ export default function ActivityLogPage() {
 
         {/* Pagination */}
         {serverPagination.totalPages > 1 && (
-          <div className="p-4 border-t flex items-center justify-between">
+          <div className="p-4 border-t border-pp-border flex flex-col sm:flex-row items-center justify-between gap-3">
             <p className="text-sm text-pp-fg-soft">
               Showing {((serverPagination.page - 1) * serverPagination.limit) + 1} to{' '}
               {Math.min(serverPagination.page * serverPagination.limit, serverPagination.total)} of{' '}
               {serverPagination.total} entries
             </p>
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
                 onClick={() => handlePageChange(serverPagination.page - 1)}
                 disabled={serverPagination.page <= 1}
-                className="p-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-label="Previous page"
+                className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
-                <ChevronLeft size={18} />
-              </button>
-              <span className="text-sm">
+                <ChevronLeft size={18} className="rtl:-scale-x-100" />
+              </Button>
+              <span className="text-sm text-pp-fg-soft">
                 Page {serverPagination.page} of {serverPagination.totalPages}
               </span>
-              <button
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
                 onClick={() => handlePageChange(serverPagination.page + 1)}
                 disabled={serverPagination.page >= serverPagination.totalPages}
-                className="p-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                aria-label="Next page"
+                className="h-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
-                <ChevronRight size={18} />
-              </button>
+                <ChevronRight size={18} className="rtl:-scale-x-100" />
+              </Button>
             </div>
           </div>
         )}

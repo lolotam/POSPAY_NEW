@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Download, FileSpreadsheet, FileText, Printer, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { exportToExcel, exportToCSV, exportToPrint, type ExportColumn } from '@/lib/reports/export'
 
 interface ReportExportButtonProps {
@@ -52,40 +53,48 @@ export function ReportExportButton({ data, columns, reportName, printElementId }
 
   return (
     <div ref={ref} className="relative">
-      <button
+      <Button
+        type="button"
+        variant="outline"
         onClick={() => setOpen(!open)}
         disabled={disabled}
-        className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
       >
         {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
         Export
-      </button>
+      </Button>
 
       {open && (
-        <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface border border-pp-border rounded shadow-pp-lg z-50 py-1">
-          <button
+        <div className="absolute end-0 top-full mt-1 w-48 max-w-[calc(100vw-2rem)] bg-pp-surface border border-pp-border rounded shadow-pp-lg z-50 py-1">
+          <Button
+            type="button"
+            variant="ghost"
             onClick={handleExcel}
             disabled={exporting}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50"
+            className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
           >
             <FileSpreadsheet size={14} className="text-pp-success" />
             Excel (.xlsx)
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
             onClick={handleCSV}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2"
+            className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
           >
             <FileText size={14} className="text-pp-primary" />
             CSV (.csv)
-          </button>
+          </Button>
           {printElementId && (
-            <button
+            <Button
+              type="button"
+              variant="ghost"
               onClick={handlePrint}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2"
+              className="w-full justify-start rounded-none h-auto min-h-[44px] xl:min-h-0 px-3 py-2 font-normal text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
             >
               <Printer size={14} className="text-pp-fg-soft" />
               Print / PDF
-            </button>
+            </Button>
           )}
         </div>
       )}

@@ -66,15 +66,22 @@ export function ReportPageLayout({
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
+      <div className="text-sm text-pp-fg-muted flex flex-wrap items-center gap-2">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
           <Home size={14} />
         </Link>
         {crumbs.map((crumb, i) => (
           <span key={i} className="flex items-center gap-2">
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="flex-shrink-0 rtl:-scale-x-100" />
             {crumb.href ? (
-              <Link href={crumb.href} className="hover:text-pp-primary">
+              <Link
+                href={crumb.href}
+                className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0"
+              >
                 {crumb.label}
               </Link>
             ) : (
@@ -82,14 +89,14 @@ export function ReportPageLayout({
             )}
           </span>
         ))}
-        <ChevronRight size={14} />
+        <ChevronRight size={14} className="flex-shrink-0 rtl:-scale-x-100" />
         <span className="text-pp-fg font-medium">{title}</span>
       </div>
 
       {/* Title + Export + Save */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-pp-fg">{title}</h1>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-pp-fg min-w-0">{title}</h1>
+        <div className="flex flex-wrap items-center gap-2 ms-auto">
           {reportType && currentFilters && hasData && (
             <SaveReportButton reportType={reportType} currentFilters={currentFilters} />
           )}
@@ -105,13 +112,13 @@ export function ReportPageLayout({
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         {filterBar}
       </div>
 
       {/* Loading */}
       {loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Loader2 size={32} className="mx-auto mb-3 text-pp-primary animate-spin" />
           <p className="text-pp-fg-muted">Generating report...</p>
         </div>
@@ -119,17 +126,17 @@ export function ReportPageLayout({
 
       {/* Report Content */}
       {!loading && hasData && (
-        <div id="report-content" className="space-y-4">
+        <div id="report-content" className="space-y-4 min-w-0">
           {/* Summary Cards */}
           {summaryCards && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               {summaryCards}
             </div>
           )}
 
           {/* Chart */}
           {chart && (
-            <div className="bg-pp-surface rounded border p-4">
+            <div className="bg-pp-surface rounded border border-pp-border p-4 overflow-x-auto">
               {chart}
             </div>
           )}
@@ -141,7 +148,7 @@ export function ReportPageLayout({
 
       {/* Empty state */}
       {!loading && !hasData && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           {emptyIcon && <div className="mx-auto mb-3 text-pp-fg-muted">{emptyIcon}</div>}
           <p className="text-pp-fg-muted">{emptyMessage}</p>
         </div>
@@ -168,7 +175,7 @@ export function SummaryCard({
   }
 
   return (
-    <div className={`rounded border p-4 ${colorMap[color]}`}>
+    <div className={`rounded border border-pp-border p-4 min-w-0 ${colorMap[color]}`}>
       <p className="text-sm font-medium opacity-80">{label}</p>
       <p className="text-xl font-bold font-mono tabular-nums mt-1">{value}</p>
     </div>

@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Bookmark, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 
 interface SaveReportButtonProps {
@@ -54,41 +56,47 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <button
+      <Button
+        type="button"
+        variant="outline"
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-primary border border-pp-border rounded hover:border-pp-primary transition-colors"
+        className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-primary hover:border-pp-primary active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
       >
         <Bookmark size={14} />
         Save
-      </button>
+      </Button>
 
       {open && (
-        <div className="absolute end-0 top-full mt-1 w-72 bg-pp-surface rounded shadow-pp-lg border p-3 z-50">
+        <div className="absolute end-0 top-full mt-1 w-72 max-w-[calc(100vw-2rem)] bg-pp-surface rounded shadow-pp-lg border border-pp-border p-3 z-50">
           <p className="text-sm font-medium text-pp-fg mb-2">Save Report Filters</p>
-          <input
+          <Input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Report name..."
-            className="w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring mb-2"
+            className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary mb-2"
             onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }}
             autoFocus
           />
-          <div className="flex justify-end gap-2">
-            <button
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
               onClick={() => setOpen(false)}
-              className="px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleSave}
               disabled={saving || !name.trim()}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving && <Loader2 size={12} className="animate-spin" />}
               Save
-            </button>
+            </Button>
           </div>
         </div>
       )}
