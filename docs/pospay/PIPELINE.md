@@ -120,6 +120,11 @@ in the table above; the other stages are unchanged.
 - Stage 7b now runs after every review, not only for money and security stations (the orchestrator's
   reading of the owner's message; the UI limit of two review rounds still applies, and one round is
   review plus debate).
+- Owner decision, 2026-12-04 (later the same day): for multi-file component work (a slice that
+  touches several components, shared UI or module sweeps such as P2.7–P2.19), stage 4 uses MiniMax M4
+  (`minimax/MiniMax-M4 --effort high`) on mcode instead of MiniMax 3.1 flash. Reason: flash hit the
+  60-minute cap twice in P2.6 and damaged code in batch 1. Flash stays the default for small,
+  single-file slices.
 - Tests (stage 5) are unchanged: gemini hydrogen 4 writes them when MiniMax wrote the code.
 - OpenCode is no longer the implementer route. Its Go plan hit its monthly limit on 2026-12-04, and
   `opencode run` no longer accepts `--variant`.
