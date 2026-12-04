@@ -86,7 +86,7 @@ function CostCenterTreeNode({
             {hasChildren ? (
               <button
                 onClick={() => toggleExpand(costCenter.id)}
-                className="p-0.5 me-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-0.5 me-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded"
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
               >
                 {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -112,14 +112,14 @@ function CostCenterTreeNode({
             <button
               onClick={() => onEdit(costCenter)}
               aria-label={`Edit ${costCenter.name}`}
-              className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
             >
               <Pencil size={16} />
             </button>
             <button
               onClick={() => onDelete(costCenter)}
               aria-label={`Delete ${costCenter.name}`}
-              className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
             >
               <Trash2 size={16} />
             </button>
@@ -308,7 +308,7 @@ export default function CostCentersPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Cost Center
@@ -431,14 +431,14 @@ export default function CostCentersPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingCostCenter ? 'Update' : 'Create'}

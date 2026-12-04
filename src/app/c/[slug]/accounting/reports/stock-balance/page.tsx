@@ -66,7 +66,7 @@ export default function StockBalancePage() {
             <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-pp-border" />
             <span className="text-sm text-pp-fg-soft">Below reorder level only</span>
           </label>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} />}
             Generate
           </button>

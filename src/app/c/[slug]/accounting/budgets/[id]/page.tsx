@@ -314,15 +314,15 @@ export default function BudgetDetailPage() {
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={`/c/${slug}/dashboard`} className="hover:text-pp-primary">
+          <Link href={`/c/${slug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
             <Home size={14} />
           </Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting`} className="hover:text-pp-primary">
+          <Link href={`/c/${slug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
             Accounting
           </Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting/budgets`} className="hover:text-pp-primary">
+          <Link href={`/c/${slug}/accounting/budgets`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
             Budgets
           </Link>
           <ChevronRight size={14} />
@@ -430,7 +430,7 @@ export default function BudgetDetailPage() {
                 <button
                   type="button"
                   onClick={addItem}
-                  className="flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                 >
                   <Plus size={14} />
                   Add Row
@@ -517,7 +517,7 @@ export default function BudgetDetailPage() {
                             <button
                               type="button"
                               onClick={() => removeItem(index)}
-                              className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                               aria-label="Remove row"
                             >
                               <X size={14} />
@@ -538,7 +538,7 @@ export default function BudgetDetailPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 Save Changes

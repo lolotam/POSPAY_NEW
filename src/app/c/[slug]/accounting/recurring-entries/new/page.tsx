@@ -325,15 +325,15 @@ export default function NewRecurringEntryPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/recurring-entries`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/accounting/recurring-entries`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
           Recurring Entries
         </Link>
         <ChevronRight size={14} />
@@ -438,7 +438,7 @@ export default function NewRecurringEntryPage() {
           <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
           <button
             onClick={addRow}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
           >
             <Plus size={14} />
             Add Row
@@ -583,7 +583,7 @@ export default function NewRecurringEntryPage() {
                     <td className="px-4 py-2 text-center">
                       <button
                         onClick={() => removeRow(line.id)}
-                        className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                         aria-label="Remove row"
                       >
                         <X size={16} />
@@ -626,14 +626,14 @@ export default function NewRecurringEntryPage() {
       <div className="flex items-center justify-end gap-3">
         <Link
           href={`/c/${tenantSlug}/accounting/recurring-entries`}
-          className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+          className="min-h-[44px] xl:min-h-0 inline-flex items-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
         >
           Cancel
         </Link>
         <button
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           Save Template

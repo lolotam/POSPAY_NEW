@@ -186,7 +186,7 @@ export default function ModesOfPaymentPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Mode
@@ -240,13 +240,13 @@ export default function ModesOfPaymentPage() {
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(mode)}
-                        className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteMode(mode)}
-                        className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -342,14 +342,14 @@ export default function ModesOfPaymentPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingMode ? 'Update' : 'Create'}

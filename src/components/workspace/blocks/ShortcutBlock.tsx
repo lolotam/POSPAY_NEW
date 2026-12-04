@@ -55,7 +55,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
               <Link
                 key={shortcut.href + shortcut.label}
                 href={shortcut.href}
-                className={`relative flex items-center gap-2 px-3 py-2 rounded border ${scheme.bg} ${scheme.border} ${scheme.hover} transition-all duration-150 group`}
+                className={`min-h-[44px] xl:min-h-0 relative flex items-center gap-2 px-3 py-2 rounded border ${scheme.bg} ${scheme.border} ${scheme.hover} transition-all duration-150 group`}
               >
                 {badgeValue !== undefined && badgeValue > 0 && (
                   <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 bg-pp-danger text-pp-primary-fg text-[10px] font-bold rounded-full flex items-center justify-center shadow-sm">
@@ -77,7 +77,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
             <button
               type="button"
               onClick={onAddShortcut}
-              className={`flex items-center gap-2 px-3 py-2 rounded border-2 border-dashed ${scheme.border} hover:border-pp-border transition-all duration-150 group`}
+              className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center flex items-center gap-2 px-3 py-2 rounded border-2 border-dashed ${scheme.border} hover:border-pp-border transition-all duration-150 group`}
             >
               <div className="w-7 h-7 rounded-md bg-pp-surface-2 flex items-center justify-center flex-shrink-0 group-hover:bg-pp-surface-3 transition-colors">
                 <Plus className="w-3.5 h-3.5 text-pp-fg-muted" strokeWidth={2} />

@@ -68,7 +68,7 @@ export default function BudgetsPage() {
       actionContent={
         <button
           onClick={() => router.push(`/c/${slug}/accounting/budgets/new`)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Budget

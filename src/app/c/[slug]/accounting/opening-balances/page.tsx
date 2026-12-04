@@ -247,7 +247,7 @@ export default function OpeningBalancesPage() {
               <button
                 onClick={handleImport}
                 disabled={importing || !importDate}
-                className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                 Import Opening Balances
@@ -344,7 +344,7 @@ export default function OpeningBalancesPage() {
                         <button
                           onClick={() => removeRow(index)}
                           disabled={rows.length <= 1}
-                          className="p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                           title="Remove row"
                         >
                           <Trash2 size={14} />
@@ -389,7 +389,7 @@ export default function OpeningBalancesPage() {
             <div className="flex items-center justify-between pt-2">
               <button
                 onClick={addRow}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
               >
                 <Plus size={14} />
                 Add Row
@@ -397,7 +397,7 @@ export default function OpeningBalancesPage() {
               <button
                 onClick={handlePost}
                 disabled={posting || !isBalanced || totalDebit === 0 || !postingDate}
-                className="flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                 Post Opening Balances

@@ -428,11 +428,11 @@ export default function NewPaymentEntryPage() {
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
+          <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary"><Home size={14} /></Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">Accounting</Link>
+          <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Accounting</Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="hover:text-pp-primary">Payment Entries</Link>
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Payment Entries</Link>
           <ChevronRight size={14} />
           <span className="text-pp-fg font-medium">New</span>
         </div>
@@ -443,14 +443,14 @@ export default function NewPaymentEntryPage() {
         <div className="flex items-center justify-between">
           <h1 className="text-xl font-semibold text-pp-fg">New Payment Entry</h1>
           <div className="flex items-center gap-2">
-            <button onClick={() => router.back()} className="px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">
+            <button onClick={() => router.back()} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">
               Cancel
             </button>
-            <button onClick={() => handleSave(false)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-info text-pp-info rounded hover:bg-pp-info-soft transition-colors disabled:opacity-50">
+            <button onClick={() => handleSave(false)} disabled={saving} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-info text-pp-info rounded hover:bg-pp-info-soft transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
               Save as Draft
             </button>
-            <button onClick={() => handleSave(true)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50">
+            <button onClick={() => handleSave(true)} disabled={saving} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
               Save & Submit
             </button>
@@ -474,7 +474,7 @@ export default function NewPaymentEntryPage() {
                   key={opt.value}
                   type="button"
                   onClick={() => handleTypeChange(opt.value)}
-                  className={`flex items-center gap-2 px-4 py-3 rounded border-2 text-sm font-medium transition-all ${
+                  className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center flex items-center gap-2 px-4 py-3 rounded border-2 text-sm font-medium transition-all ${
                     form.paymentType === opt.value
                       ? opt.selected
                       : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
@@ -578,7 +578,7 @@ export default function NewPaymentEntryPage() {
                     type="button"
                     onClick={autoAllocate}
                     disabled={references.length === 0}
-                    className="px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors disabled:opacity-50"
+                    className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors disabled:opacity-50"
                   >
                     Auto Allocate (FIFO)
                   </button>
@@ -586,7 +586,7 @@ export default function NewPaymentEntryPage() {
                     type="button"
                     onClick={fetchOutstandingInvoices}
                     disabled={loadingInvoices || !form.partyId}
-                    className="flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                   >
                     {loadingInvoices ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
                     Get Outstanding Invoices
@@ -633,7 +633,7 @@ export default function NewPaymentEntryPage() {
                             <button
                               type="button"
                               onClick={() => setReferences(references.filter((_, i) => i !== index))}
-                              className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                             >
                               <X size={14} />
                             </button>

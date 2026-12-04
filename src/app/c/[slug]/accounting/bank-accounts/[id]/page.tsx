@@ -452,7 +452,7 @@ export default function BankAccountDetailPage() {
         <p className="text-pp-fg-muted">Bank account not found.</p>
         <Link
           href={`/c/${tenantSlug}/accounting/bank-accounts`}
-          className="mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
+          className="min-h-[44px] xl:min-h-0 mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft size={14} />
           Back to Bank Accounts
@@ -467,15 +467,15 @@ export default function BankAccountDetailPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">
           Bank Accounts
         </Link>
         <ChevronRight size={14} />
@@ -560,7 +560,7 @@ export default function BankAccountDetailPage() {
 
           <button
             onClick={handleEdit}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Pencil size={14} />
             Edit
@@ -573,7 +573,7 @@ export default function BankAccountDetailPage() {
         <nav className="flex gap-6" aria-label="Bank account sections">
           <button
             onClick={() => handleTabChange('transactions')}
-            className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'transactions'
                 ? 'border-pp-primary text-pp-primary'
                 : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -586,7 +586,7 @@ export default function BankAccountDetailPage() {
           </button>
           <button
             onClick={() => handleTabChange('reconciliation')}
-            className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'reconciliation'
                 ? 'border-pp-primary text-pp-primary'
                 : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -640,14 +640,14 @@ export default function BankAccountDetailPage() {
               <div className="flex items-end gap-2 ms-auto">
                 <button
                   onClick={fetchTransactions}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                 >
                   <RefreshCw size={14} />
                   Refresh
                 </button>
                 <button
                   onClick={() => setShowImportModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                 >
                   <Upload size={14} />
                   Import Statement
@@ -746,7 +746,7 @@ export default function BankAccountDetailPage() {
                           {txn.status === 'unmatched' && (
                             <button
                               onClick={() => handleMatchClick(txn)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                              className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                               title="Match to GL entry"
                             >
                               <Link2 size={12} />
@@ -757,7 +757,7 @@ export default function BankAccountDetailPage() {
                             <button
                               onClick={() => handleUnmatch(txn.id)}
                               disabled={unmatchingId === txn.id}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-warning hover:bg-pp-warning-soft rounded transition-colors disabled:opacity-50"
+                              className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-warning hover:bg-pp-warning-soft rounded transition-colors disabled:opacity-50"
                               title="Remove match"
                             >
                               {unmatchingId === txn.id ? (
@@ -860,7 +860,7 @@ export default function BankAccountDetailPage() {
                     <button
                       onClick={handleReconcileMatched}
                       disabled={reconciling}
-                      className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       {reconciling ? (
                         <Loader2 size={14} className="animate-spin" />
@@ -882,7 +882,7 @@ export default function BankAccountDetailPage() {
               </p>
               <button
                 onClick={fetchReconciliation}
-                className="mt-4 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors mx-auto"
+                className="min-h-[44px] xl:min-h-0 mt-4 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors mx-auto"
               >
                 <RefreshCw size={14} />
                 Refresh
@@ -902,7 +902,7 @@ export default function BankAccountDetailPage() {
               </h2>
               <button
                 onClick={() => setShowEditModal(false)}
-                className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
@@ -999,14 +999,14 @@ export default function BankAccountDetailPage() {
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {savingEdit && <Loader2 size={14} className="animate-spin" />}
                   Update
@@ -1033,7 +1033,7 @@ export default function BankAccountDetailPage() {
                   setParsedRows([])
                   setImportTotalRows(0)
                 }}
-                className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
@@ -1044,7 +1044,7 @@ export default function BankAccountDetailPage() {
               <a
                 href="/api/accounting/bank-accounts/sample-template"
                 download
-                className="inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
+                className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
               >
                 <Download size={14} />
                 Download Sample Template
@@ -1084,7 +1084,7 @@ export default function BankAccountDetailPage() {
                         setParsedRows([])
                         setImportTotalRows(0)
                       }}
-                      className="ms-2 text-pp-fg-muted hover:text-pp-danger"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center ms-2 text-pp-fg-muted hover:text-pp-danger"
                     >
                       <X size={14} />
                     </button>
@@ -1151,7 +1151,7 @@ export default function BankAccountDetailPage() {
                     setParsedRows([])
                     setImportTotalRows(0)
                   }}
-                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
@@ -1159,7 +1159,7 @@ export default function BankAccountDetailPage() {
                   type="button"
                   onClick={handleImport}
                   disabled={importing || parsedRows.length === 0}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {importing ? (
                     <Loader2 size={14} className="animate-spin" />

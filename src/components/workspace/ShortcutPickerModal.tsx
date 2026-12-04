@@ -204,7 +204,7 @@ export function ShortcutPickerModal({
                   <button
                     type="button"
                     onClick={() => toggleModule(group.moduleKey)}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 bg-pp-surface-2 hover:bg-pp-surface-2 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 w-full flex items-center gap-2.5 px-3 py-2.5 bg-pp-surface-2 hover:bg-pp-surface-2 transition-colors"
                   >
                     {isExpanded ? (
                       <ChevronDown size={14} className="text-pp-fg-muted flex-shrink-0" />
@@ -229,7 +229,7 @@ export function ShortcutPickerModal({
                           selectAllInModule(group)
                         }
                       }}
-                      className="text-xs text-pp-info hover:text-pp-info px-1.5 py-0.5 rounded hover:bg-pp-info-soft transition-colors"
+                      className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-info hover:text-pp-info px-1.5 py-0.5 rounded hover:bg-pp-info-soft transition-colors"
                     >
                       {allSelected ? 'Clear' : 'All'}
                     </button>
@@ -247,7 +247,7 @@ export function ShortcutPickerModal({
                             key={item.href}
                             type="button"
                             onClick={() => toggleHref(item.href)}
-                            className={`w-full flex items-center gap-3 px-3 py-2 text-start transition-colors ${
+                            className={`min-h-[44px] xl:min-h-0 w-full flex items-center gap-3 px-3 py-2 text-start transition-colors ${
                               isSelected
                                 ? 'bg-pp-info-soft/60'
                                 : 'hover:bg-pp-surface-2'
@@ -320,14 +320,14 @@ export function ShortcutPickerModal({
       <ModalFooter>
         <button
           onClick={onClose}
-          className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2"
+          className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2"
         >
           Cancel
         </button>
         <button
           onClick={handleSave}
           disabled={!hasChanges}
-          className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+          className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Save Shortcuts
         </button>

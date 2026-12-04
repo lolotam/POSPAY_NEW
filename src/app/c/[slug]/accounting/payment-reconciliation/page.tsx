@@ -278,7 +278,7 @@ export default function PaymentReconciliationPage() {
           <button
             onClick={fetchData}
             disabled={!partyId || loading}
-            className="flex items-center gap-1.5 px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
             Get Entries
@@ -454,14 +454,14 @@ export default function PaymentReconciliationPage() {
                 />
                 <button
                   onClick={handleAddManualAllocation}
-                  className="flex items-center gap-1 px-3 py-1 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                 >
                   <Plus size={14} />
                   Add
                 </button>
                 <button
                   onClick={() => { setSelectedPaymentId(null); setSelectedInvoiceId(null); setManualAmount('') }}
-                  className="p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
+                  className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
                   title="Cancel selection"
                 >
                   <X size={14} />
@@ -482,7 +482,7 @@ export default function PaymentReconciliationPage() {
                 {allocations.length > 0 && (
                   <button
                     onClick={() => setAllocations([])}
-                    className="flex items-center gap-1 px-2 py-1 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                   >
                     <Undo2 size={12} />
                     Clear All
@@ -491,7 +491,7 @@ export default function PaymentReconciliationPage() {
                 <button
                   onClick={handleAutoAllocate}
                   disabled={autoAllocating || payments.length === 0 || invoices.length === 0}
-                  className="flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
                   {autoAllocating ? <Loader2 size={12} className="animate-spin" /> : <ArrowRightLeft size={12} />}
                   Auto Allocate (FIFO)
@@ -499,7 +499,7 @@ export default function PaymentReconciliationPage() {
                 <button
                   onClick={handleReconcile}
                   disabled={reconciling || allocations.length === 0}
-                  className="flex items-center gap-1 px-2 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 transition-colors"
                 >
                   {reconciling ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />}
                   Reconcile
@@ -537,7 +537,7 @@ export default function PaymentReconciliationPage() {
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleRemoveAllocation(i)}
-                              className="p-0.5 text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-all"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-all"
                               title="Remove allocation"
                             >
                               <X size={14} />

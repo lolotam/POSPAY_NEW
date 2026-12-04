@@ -67,7 +67,7 @@ export default function JournalEntriesPage() {
       actionContent={
         <Link
           href={`/c/${tenantSlug}/accounting/journal-entries/new`}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Journal Entry
@@ -105,7 +105,7 @@ export default function JournalEntriesPage() {
         {(statusFilter || fromDate || toDate) && (
           <button
             onClick={() => { setStatusFilter(''); setFromDate(''); setToDate(''); setPage(1) }}
-            className="text-xs text-pp-primary hover:underline"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-primary hover:underline"
           >
             Clear filters
           </button>
@@ -165,7 +165,7 @@ export default function JournalEntriesPage() {
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`}
-                        className="text-sm font-medium text-pp-primary hover:underline"
+                        className="min-h-[44px] xl:min-h-0 inline-flex items-center text-sm font-medium text-pp-primary hover:underline"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {entry.entryNumber}
@@ -189,7 +189,7 @@ export default function JournalEntriesPage() {
                     <td className="px-4 py-2.5 text-end">
                       <Link
                         href={`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`}
-                        className="inline-flex items-center gap-1 p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 justify-center inline-flex items-center gap-1 p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Eye size={16} />

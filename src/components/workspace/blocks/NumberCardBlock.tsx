@@ -35,7 +35,7 @@ export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProp
     <Link
       href={href}
       // eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked
-      className={`flex items-center gap-3 px-4 py-3 ${colors.bg} rounded-md hover:opacity-90 transition-all hover:shadow-md text-white min-w-0 w-full`}
+      className={`min-h-[44px] xl:min-h-0 inline-flex items-center flex items-center gap-3 px-4 py-3 ${colors.bg} rounded-md hover:opacity-90 transition-all hover:shadow-md text-white min-w-0 w-full`}
     >
       <div className={`w-10 h-10 ${colors.light} rounded flex items-center justify-center flex-shrink-0`}>
         {/* eslint-disable-next-line react-hooks/static-components, custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked */}

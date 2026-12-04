@@ -166,14 +166,14 @@ export default function SavedReportsPage() {
                 <div className="flex items-center gap-2">
                   <Link
                     href={buildReportUrl(report)}
-                    className="flex items-center gap-1 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <ExternalLink size={14} />
                     Open
                   </Link>
                   <button
                     onClick={() => handleDelete(report.id)}
-                    className="p-1.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
+                    className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
                   >
                     <Trash2 size={14} />
                   </button>

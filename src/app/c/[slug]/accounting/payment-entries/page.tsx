@@ -96,7 +96,7 @@ export default function PaymentEntriesPage() {
       actionContent={
         <button
           onClick={() => router.push(`/c/${tenantSlug}/accounting/payment-entries/new`)}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Payment Entry
@@ -144,7 +144,7 @@ export default function PaymentEntriesPage() {
         {(statusFilter || typeFilter || fromDate || toDate) && (
           <button
             onClick={() => { setStatusFilter(''); setTypeFilter(''); setFromDate(''); setToDate(''); setPage(1) }}
-            className="text-xs text-pp-primary hover:underline"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-primary hover:underline"
           >
             Clear filters
           </button>

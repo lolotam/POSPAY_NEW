@@ -324,7 +324,7 @@ export default function PaymentTermsPage() {
       actionContent={
         <button
           onClick={activeTab === 'terms' ? handleAddTerm : handleAddTemplate}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           {activeTab === 'terms' ? 'Add Term' : 'Add Template'}
@@ -335,7 +335,7 @@ export default function PaymentTermsPage() {
       <div className="flex border-b border-pp-border bg-pp-surface px-4">
         <button
           onClick={() => setActiveTab('terms')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'terms'
               ? 'border-pp-primary text-pp-primary'
               : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -345,7 +345,7 @@ export default function PaymentTermsPage() {
         </button>
         <button
           onClick={() => setActiveTab('templates')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'templates'
               ? 'border-pp-primary text-pp-primary'
               : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -397,10 +397,10 @@ export default function PaymentTermsPage() {
                     </td>
                     <td className="px-4 py-3 text-end">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => handleEditTerm(term)} className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
+                        <button onClick={() => handleEditTerm(term)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => setDeleteTerm(term)} className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
+                        <button onClick={() => setDeleteTerm(term)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -460,10 +460,10 @@ export default function PaymentTermsPage() {
                     </td>
                     <td className="px-4 py-3 text-end">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => handleEditTemplate(template)} className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
+                        <button onClick={() => handleEditTemplate(template)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => setDeleteTemplate(template)} className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
+                        <button onClick={() => setDeleteTemplate(template)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -533,8 +533,8 @@ export default function PaymentTermsPage() {
                 <label htmlFor="termActive" className="text-sm text-pp-fg-soft">Active</label>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => { setShowTermModal(false); setEditingTerm(null) }} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
-                <button type="submit" disabled={savingTerm} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                <button type="button" onClick={() => { setShowTermModal(false); setEditingTerm(null) }} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={savingTerm} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
                   {savingTerm && <Loader2 size={14} className="animate-spin" />}
                   {editingTerm ? 'Update' : 'Create'}
                 </button>
@@ -566,7 +566,7 @@ export default function PaymentTermsPage() {
                   <button
                     type="button"
                     onClick={() => setTemplateForm({ ...templateForm, items: [...templateForm.items, { paymentTermId: '', sortOrder: templateForm.items.length + 1 }] })}
-                    className="flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <Plus size={14} /> Add Term
                   </button>
@@ -593,7 +593,7 @@ export default function PaymentTermsPage() {
                         <button
                           type="button"
                           onClick={() => setTemplateForm({ ...templateForm, items: templateForm.items.filter((_, i) => i !== index) })}
-                          className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                         >
                           <X size={14} />
                         </button>
@@ -603,8 +603,8 @@ export default function PaymentTermsPage() {
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => { setShowTemplateModal(false); setEditingTemplate(null) }} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
-                <button type="submit" disabled={savingTemplate} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                <button type="button" onClick={() => { setShowTemplateModal(false); setEditingTemplate(null) }} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={savingTemplate} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
                   {savingTemplate && <Loader2 size={14} className="animate-spin" />}
                   {editingTemplate ? 'Update' : 'Create'}
                 </button>

@@ -173,7 +173,7 @@ export default function AccountingPage() {
           <button
             onClick={handleSetup}
             disabled={settingUp}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 justify-center inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {settingUp ? (
               <>
@@ -195,7 +195,7 @@ export default function AccountingPage() {
           <Link
             key={card.title}
             href={card.href}
-            className="block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border transition-all group"
+            className="min-h-[44px] xl:min-h-0 block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border transition-all group"
           >
             <div className="flex items-start gap-4">
               <div className={`p-3 rounded ${card.color}`}>

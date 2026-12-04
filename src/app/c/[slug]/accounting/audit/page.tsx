@@ -87,11 +87,11 @@ export default function AccountingAuditPage() {
     <div className="p-6 max-w-4xl mx-auto">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted mb-6">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">Accounting</Link>
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 inline-flex items-center hover:text-pp-primary">Accounting</Link>
         <ChevronRight size={14} />
         <span className="text-pp-fg font-medium">System Audit</span>
       </nav>
@@ -110,7 +110,7 @@ export default function AccountingAuditPage() {
         <button
           onClick={runAudit}
           disabled={loading}
-          className="flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
         >
           {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
           {loading ? 'Running Audit...' : 'Run Audit'}
@@ -179,7 +179,7 @@ export default function AccountingAuditPage() {
                     <button
                       type="button"
                       onClick={() => hasDetails && toggleExpand(check.name)}
-                      className={`w-full px-4 py-3 flex items-center gap-3 text-start ${hasDetails ? 'hover:bg-pp-surface-2 cursor-pointer' : ''}`}
+                      className={`min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center gap-3 text-start ${hasDetails ? 'hover:bg-pp-surface-2 cursor-pointer' : ''}`}
                     >
                       <Icon size={18} className={style.iconColor} />
                       <div className="flex-1 min-w-0">

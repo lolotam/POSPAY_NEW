@@ -191,7 +191,7 @@ export default function GeneralLedgerPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <button onClick={clearFilters} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}

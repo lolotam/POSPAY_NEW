@@ -23,7 +23,7 @@ export function CardBlock({ block }: CardBlockProps) {
           <li key={link.href + link.label}>
             <Link
               href={link.href}
-              className="flex items-center justify-between px-4 py-2.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 transition-colors group"
+              className="min-h-[44px] xl:min-h-0 flex items-center justify-between px-4 py-2.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 transition-colors group"
             >
               <div>
                 <span className="group-hover:text-pp-fg transition-colors">

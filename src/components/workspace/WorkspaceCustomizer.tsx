@@ -317,21 +317,21 @@ export function WorkspaceCustomizer({
         <div className="flex items-center gap-2">
           <button
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
           </button>
           <button
             onClick={onCancel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
             Cancel
           </button>
           <button
             onClick={() => onSave(blocks)}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover transition-colors"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Check className="w-3.5 h-3.5" />
             Save
@@ -394,7 +394,7 @@ export function WorkspaceCustomizer({
                     {/* Delete button */}
                     <button
                       onClick={() => removeBlock(index)}
-                      className="p-1 bg-pp-surface/90 rounded shadow-sm border border-pp-border text-pp-fg-muted hover:text-pp-danger hover:border-pp-danger transition-colors"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 bg-pp-surface/90 rounded shadow-sm border border-pp-border text-pp-fg-muted hover:text-pp-danger hover:border-pp-danger transition-colors"
                       title="Remove block"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -441,7 +441,7 @@ export function WorkspaceCustomizer({
       {!showAddPanel ? (
         <button
           onClick={() => setShowAddPanel(true)}
-          className="w-full flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border rounded-md text-pp-fg-muted hover:border-pp-info hover:text-pp-info hover:bg-pp-info-soft/50 transition-colors"
+          className="min-h-[44px] xl:min-h-0 w-full flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border rounded-md text-pp-fg-muted hover:border-pp-info hover:text-pp-info hover:bg-pp-info-soft/50 transition-colors"
         >
           <Plus className="w-5 h-5" />
           <span className="text-sm font-medium">Add Block</span>
@@ -539,7 +539,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
     <div className="bg-pp-surface border border-pp-border rounded-md p-4 space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold text-sm">Add Block</h3>
-        <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
+        <button onClick={onClose} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 hover:bg-pp-surface-2 rounded">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -551,7 +551,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
             <button
               key={bt.type}
               onClick={() => setSelectedType(bt.type)}
-              className="p-3 border border-pp-border rounded text-start hover:border-pp-info hover:bg-pp-info-soft/50 transition-colors"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center p-3 border border-pp-border rounded text-start hover:border-pp-info hover:bg-pp-info-soft/50 transition-colors"
             >
               <p className="text-sm font-medium">{bt.label}</p>
               <p className="text-xs text-pp-fg-muted mt-0.5">{bt.description}</p>
@@ -562,7 +562,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
         <div className="space-y-3">
           <button
             onClick={() => setSelectedType(null)}
-            className="text-xs text-pp-primary hover:text-pp-primary"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center text-xs text-pp-primary hover:text-pp-primary"
           >
             &larr; Back to block types
           </button>
@@ -712,13 +712,13 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           <div className="flex justify-end gap-2 pt-2">
             <button
               onClick={() => setSelectedType(null)}
-              className="px-3 py-1.5 text-sm text-pp-fg-soft border border-pp-border rounded hover:bg-pp-surface-2"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-3 py-1.5 text-sm text-pp-fg-soft border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Back
             </button>
             <button
               onClick={handleAdd}
-              className="px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover"
             >
               Add
             </button>
