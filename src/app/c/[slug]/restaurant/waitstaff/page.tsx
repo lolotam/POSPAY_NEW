@@ -602,7 +602,6 @@ export default function WaitstaffPage() {
         }}
         title={<span className="text-lg font-bold text-pp-fg">New Order</span>}
         size="sm"
-        closeOnBackdrop
         footer={
           <Button
             type="button"
@@ -717,7 +716,6 @@ export default function WaitstaffPage() {
           </div>
         }
         size="md"
-        closeOnBackdrop
         footer={
           activeOrderForTable && activeOrderForTable.items && activeOrderForTable.items.length > 0 ? (
             <div className="flex items-center justify-between text-sm">

@@ -546,8 +546,8 @@ export default function WasteLogPage() {
               Cancel
             </Button>
             <Button
-              type="submit"
-              form="log-waste-form"
+              type="button"
+              onClick={handleLogWaste}
               variant="default"
               disabled={saving || !formData.itemId || !formData.quantity}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"

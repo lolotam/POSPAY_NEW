@@ -22,10 +22,10 @@ interface FloorTable {
 }
 
 const STATUS_COLORS: Record<string, { fill: string; stroke: string; text: string }> = {
-  available: { fill: '#dcfce7', stroke: '#22c55e', text: '#166534' },
-  occupied: { fill: '#fecaca', stroke: '#ef4444', text: '#991b1b' },
-  reserved: { fill: '#fef3c7', stroke: '#eab308', text: '#854d0e' },
-  unavailable: { fill: '#f3f4f6', stroke: '#9ca3af', text: '#6b7280' },
+  available: { fill: 'var(--pp-success-soft)', stroke: 'var(--pp-success)', text: 'var(--pp-success)' },
+  occupied: { fill: 'var(--pp-danger-soft)', stroke: 'var(--pp-danger)', text: 'var(--pp-danger)' },
+  reserved: { fill: 'var(--pp-warning-soft)', stroke: 'var(--pp-warning)', text: 'var(--pp-warning)' },
+  unavailable: { fill: 'var(--pp-surface-2)', stroke: 'var(--pp-border-strong)', text: 'var(--pp-fg-muted)' },
 }
 
 const GRID_SIZE = 10

@@ -888,8 +888,8 @@ export default function ModifierGroupDetailPage({
               Cancel
             </Button>
             <Button
-              type="submit"
-              form="modifier-detail-form"
+              type="button"
+              onClick={handleSaveModifier}
               variant="default"
               disabled={savingModifier || !modifierFormData.name.trim()}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"

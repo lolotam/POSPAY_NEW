@@ -385,7 +385,7 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{order ? <bdi dir="ltr">{order.orderNo}</bdi> : 'Order Details'}</span>
+            <span>{order?.orderNo ? <bdi dir="ltr">{order.orderNo}</bdi> : 'Order Details'}</span>
             {order && (
               <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                 {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
