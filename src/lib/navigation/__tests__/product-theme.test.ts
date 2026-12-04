@@ -4,8 +4,10 @@ import vm from 'node:vm'
 import {
   isPhase2Enabled,
   DEFAULT_BASE_DOMAIN,
+  LANDING_PATHS,
   RESERVED_SUBDOMAINS,
   buildThemeBootScript,
+  isLandingPath,
   isPospayThemeRoute,
   resolveBaseDomain,
 } from '@/lib/navigation/product-theme'
@@ -174,7 +176,7 @@ const ROUTE_CASES: RouteCase[] = [
 
   // Hosts with flag enabled and baseDomain pospay.systems
   {
-    label: 'acme.pospay.systems',
+    label: 'acme.pospay.systems on a landing path',
     host: 'acme.pospay.systems',
     pathname: '/',
     enabled: true,
@@ -182,7 +184,7 @@ const ROUTE_CASES: RouteCase[] = [
     expected: true,
   },
   {
-    label: 'ACME.POSPAY.SYSTEMS:443',
+    label: 'ACME.POSPAY.SYSTEMS:443 on a landing path',
     host: 'ACME.POSPAY.SYSTEMS:443',
     pathname: '/',
     enabled: true,
@@ -190,51 +192,165 @@ const ROUTE_CASES: RouteCase[] = [
     expected: true,
   },
   {
-    label: 'www.pospay.systems (reserved)',
+    label: 'www.pospay.systems (reserved) on a landing path',
     host: 'www.pospay.systems',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'www.pospay.systems (reserved) on a product path',
+    host: 'www.pospay.systems',
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
     expected: false,
   },
   {
-    label: 'app.pospay.systems (reserved)',
+    label: 'app.pospay.systems (reserved) on a landing path',
     host: 'app.pospay.systems',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'app.pospay.systems (reserved) on the login page',
+    host: 'app.pospay.systems',
+    pathname: '/login',
+    enabled: true,
+    baseDomain: 'pospay.systems',
     expected: false,
   },
   {
-    label: 'api.pospay.systems (reserved)',
+    label: 'api.pospay.systems (reserved) on a landing path',
     host: 'api.pospay.systems',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
-    expected: false,
+    expected: true,
   },
   {
-    label: 'pospay.systems (apex domain)',
+    label: 'pospay.systems (apex domain) on a landing path',
     host: 'pospay.systems',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'pospay.systems (apex domain) on a product path',
+    host: 'pospay.systems',
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
     expected: false,
   },
   {
-    label: 'evil-pospay.systems',
+    label: 'evil-pospay.systems on a landing path',
     host: 'evil-pospay.systems',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'evil-pospay.systems on a product path',
+    host: 'evil-pospay.systems',
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
     expected: false,
   },
   {
-    label: 'acme.pospay.systems.evil.com',
+    label: 'acme.pospay.systems.evil.com on a landing path',
     host: 'acme.pospay.systems.evil.com',
     pathname: '/',
     enabled: true,
     baseDomain: 'pospay.systems',
+    expected: true,
+  },
+  {
+    label: 'acme.pospay.systems.evil.com on a product path',
+    host: 'acme.pospay.systems.evil.com',
+    pathname: '/pos',
+    enabled: true,
+    baseDomain: 'pospay.systems',
+    expected: false,
+  },
+
+  // The landing paths carry the scope whatever the Phase 2 flag says
+  {
+    label: 'landing root with flag on',
+    host: 'localhost:3000',
+    pathname: '/',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'landing root with flag off',
+    host: 'localhost:3000',
+    pathname: '/',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'landing features page with flag off',
+    host: 'localhost:3000',
+    pathname: '/features',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'landing pricing page with a trailing slash',
+    host: 'localhost:3000',
+    pathname: '/pricing/',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'English landing root with flag off',
+    host: 'localhost:3000',
+    pathname: '/en',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'English landing page with flag off',
+    host: 'localhost:3000',
+    pathname: '/en/features',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'a landing path below a landing path is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/features/x',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'a path that only looks like the English prefix is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/enx',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'the English prefix with an unknown page is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/en/unknown',
+    enabled: true,
+    baseDomain: 'localhost',
     expected: false,
   },
 
@@ -248,9 +364,9 @@ const ROUTE_CASES: RouteCase[] = [
     expected: true,
   },
   {
-    label: 'localhost:3000',
+    label: 'localhost:3000 on a product path',
     host: 'localhost:3000',
-    pathname: '/',
+    pathname: '/pos',
     enabled: true,
     baseDomain: 'localhost',
     expected: false,
@@ -337,6 +453,44 @@ describe('isPospayThemeRoute', () => {
       ).toBe(expected)
     },
   )
+})
+
+describe('isLandingPath', () => {
+  it.each([
+    ['/', true],
+    ['/features', true],
+    ['/pricing', true],
+    ['/about', true],
+    ['/contact', true],
+    ['/privacy', true],
+    ['/terms', true],
+    ['/retail', true],
+    ['/restaurant', true],
+    ['/supermarket', true],
+    ['/auto-service', true],
+    ['/dealership', true],
+    ['/features/', true],
+    ['/en', true],
+    ['/en/', true],
+    ['/en/features', true],
+    ['/en/auto-service', true],
+    ['/en/features/', true],
+    ['/features/x', false],
+    ['/enx', false],
+    ['/en/unknown', false],
+    ['/unknown', false],
+    ['/en/features/x', false],
+    ['/c/acme', false],
+    ['/sys-control', false],
+  ])('reads %p as %p', (pathname, expected) => {
+    expect(isLandingPath(pathname)).toBe(expected)
+  })
+
+  it('covers every landing path of the shared list', () => {
+    for (const path of LANDING_PATHS) {
+      expect(isLandingPath(path)).toBe(true)
+    }
+  })
 })
 
 describe('buildThemeBootScript', () => {

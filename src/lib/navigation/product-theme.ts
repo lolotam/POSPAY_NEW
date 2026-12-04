@@ -56,6 +56,58 @@ function isPreviewPath(pathname: string): boolean {
 }
 
 /**
+ * The landing routes.
+ *
+ * They carry the scope whatever the Phase 2 flag says, like the preview: the
+ * landing site is built with the new tokens, so it has to look the same in
+ * every rollout state.
+ */
+export const LANDING_PATHS: readonly string[] = [
+  '/',
+  '/features',
+  '/pricing',
+  '/about',
+  '/contact',
+  '/privacy',
+  '/terms',
+  '/retail',
+  '/restaurant',
+  '/supermarket',
+  '/auto-service',
+  '/dealership',
+]
+
+/** The prefix of the English half of the landing site. */
+const EN_LANDING_PREFIX = '/en'
+
+/** Drops the trailing slash, so `/features/` and `/features` name the same route. */
+function normalizePath(pathname: string): string {
+  if (pathname.length > 1 && pathname.endsWith('/')) return pathname.slice(0, -1)
+  return pathname
+}
+
+/**
+ * Whether a path belongs to the landing site.
+ *
+ * Arabic is the default language, so the landing paths are the plain ones.
+ * English adds the `/en` prefix: `/en` is the English home and `/en/features`
+ * the English features page. The segment boundary matters, so `/features/x`
+ * and `/enx` are not landing paths.
+ */
+export function isLandingPath(pathname: string): boolean {
+  const path = normalizePath(pathname)
+
+  if (path === EN_LANDING_PREFIX) return true
+
+  if (path.startsWith(`${EN_LANDING_PREFIX}/`)) {
+    const rest = path.slice(EN_LANDING_PREFIX.length)
+    return rest !== '/' && LANDING_PATHS.includes(rest)
+  }
+
+  return LANDING_PATHS.includes(path)
+}
+
+/**
  * A tenant workspace path: `/c/` followed by a non-empty slug.
  *
  * `/c/` on its own names no tenant, so it is not a product path.
@@ -97,6 +149,8 @@ function isTenantHost(
  * Decides whether a request belongs to the PosPay product scope.
  *
  * - `/design-system` always does: the preview needs the theme to be reviewable.
+ * - A landing path does when the host is not a tenant host, whatever the flag
+ *   says: the landing site is built with the PosPay tokens.
  * - `/c/<slug>` and `/sys-control` do when the flag is on.
  * - A tenant subdomain does when the flag is on, whatever the path, so a
  *   cashier can open `tenant.<base-domain>/pos` directly.
@@ -114,10 +168,18 @@ export function isPospayThemeRoute(input: {
   const pathname = input.pathname
 
   if (isPreviewPath(pathname)) return true
+
+  const tenantHost = isTenantHost(
+    input.host,
+    input.baseDomain,
+    input.reservedSubdomains,
+  )
+
+  if (isLandingPath(pathname) && !tenantHost) return true
   if (!input.enabled) return false
   if (isProductPath(pathname)) return true
 
-  return isTenantHost(input.host, input.baseDomain, input.reservedSubdomains)
+  return tenantHost
 }
 
 /**
@@ -134,11 +196,14 @@ export function buildThemeBootScript(config: {
   enabled: boolean
   baseDomain: string
   reservedSubdomains: readonly string[]
+  /** The landing routes; the shared list by default. */
+  landingPaths?: readonly string[]
 }): string {
   const bootConfig = JSON.stringify({
     enabled: config.enabled,
     baseDomain: config.baseDomain,
     reservedSubdomains: config.reservedSubdomains,
+    landingPaths: config.landingPaths ?? LANDING_PATHS,
     // `<` becomes `<`, so a value can never close the surrounding <script> tag.
   }).replace(/</g, '\\u003c')
 
@@ -156,7 +221,28 @@ export function buildThemeBootScript(config: {
     var baseDomain = (config.baseDomain || '').split(':')[0].toLowerCase();
     var scoped = false;
 
+    // The copy of isLandingPath: a trailing slash counts as the same route.
+    function isLandingPath(path) {
+      var normalized = path.length > 1 && path.charAt(path.length - 1) === '/' ? path.slice(0, -1) : path;
+      if (normalized === '/en') return true;
+      if (normalized.indexOf('/en/') === 0) {
+        var rest = normalized.slice(3);
+        return rest !== '/' && config.landingPaths.indexOf(rest) !== -1;
+      }
+      return config.landingPaths.indexOf(normalized) !== -1;
+    }
+
+    // A tenant subdomain is the label in front of the base domain that is not reserved.
+    var isTenant = false;
+    var suffix = '.' + baseDomain;
+    if (baseDomain && host.length > suffix.length && host.slice(-suffix.length) === suffix) {
+      var label = host.slice(0, host.length - suffix.length);
+      isTenant = label.length > 0 && config.reservedSubdomains.indexOf(label) === -1;
+    }
+
     if (pathname === '/design-system' || pathname.indexOf('/design-system/') === 0) {
+      scoped = true;
+    } else if (isLandingPath(pathname) && !isTenant) {
       scoped = true;
     } else if (config.enabled) {
       // /c/ needs a non-empty slug, the same rule isProductPath applies.
@@ -165,11 +251,7 @@ export function buildThemeBootScript(config: {
       } else if (pathname === '/sys-control' || pathname.indexOf('/sys-control/') === 0) {
         scoped = true;
       } else {
-        var suffix = '.' + baseDomain;
-        if (baseDomain && host.length > suffix.length && host.slice(-suffix.length) === suffix) {
-          var label = host.slice(0, host.length - suffix.length);
-          scoped = label.length > 0 && config.reservedSubdomains.indexOf(label) === -1;
-        }
+        scoped = isTenant;
       }
     }
 

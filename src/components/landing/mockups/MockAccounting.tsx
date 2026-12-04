@@ -121,10 +121,10 @@ const modules: AccountingModule[] = [
 ]
 
 const stats = [
-  { label: 'Revenue MTD', value: '$48,250', color: 'text-gray-900' },
-  { label: 'Expenses MTD', value: '$31,180', color: 'text-gray-900' },
-  { label: 'Net Profit', value: '$17,070', color: 'text-green-600' },
-  { label: 'Receivables', value: '$12,840', color: 'text-amber-600' },
+  { label: 'Revenue MTD', value: '48,250.000 KWD', color: 'text-gray-900' },
+  { label: 'Expenses MTD', value: '31,180.000 KWD', color: 'text-gray-900' },
+  { label: 'Net Profit', value: '17,070.000 KWD', color: 'text-green-600' },
+  { label: 'Receivables', value: '12,840.000 KWD', color: 'text-amber-600' },
 ]
 
 export function MockAccounting() {

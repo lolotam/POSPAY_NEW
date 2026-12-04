@@ -197,6 +197,12 @@ What this PR builds, in one place (`offer` in the dictionaries) so it can be swa
 - `/pricing` stops calling `/api/public/pricing-tiers` and stops converting currencies. The tier
   cards, the comparison table and `useCurrencyDisplay` leave the landing.
 - "Free Forever" and "first company free forever" are removed (they contradict the model above).
+- Project manager's update, 2026-12-04 (`docs/pospay/specs/landing-research.md`, "Owner direction"):
+  pricing is one yearly offer sold by phone with a call / WhatsApp CTA, no plan table and no checkout.
+  The offer card and `/pricing` therefore show "Call us" and "WhatsApp" buttons when
+  `NEXT_PUBLIC_SALES_PHONE` / `NEXT_PUBLIC_SALES_WHATSAPP` are set (read in one landing helper, never
+  hard-coded), and fall back to "Talk to us" (the contact page) when they are not. No number exists in
+  the repo today, so the fallback is what ships until the owner supplies one.
 
 ## 9. Product claims
 
@@ -213,11 +219,15 @@ Owner rule (PRD_GAP_ANALYSIS section 9): keep the existing claims, add none.
 - Removed because nothing backs them: customer counts, testimonials with names, uptime figures,
   "Free Forever", competitor comparisons, compliance and data-centre statements. Not added: offline
   mode, KNET, hardware lists.
-- Privacy and terms: the frame and typography change, and upstream names become PosPay. The text
-  still names Sri Lankan law and PayHere in places; replacing that needs the operating entity and the
-  governing law from the owner (decision C2). Until then those sentences are replaced by a neutral
-  line ("These terms are being updated for PosPay; contact us with any question") rather than invented
-  legal text.
+- Privacy and terms (owner decision C2, 2026-12-04): real first-draft pages in Arabic and English,
+  our own wording, structured after how Gulf POS/ERP SaaS products lay theirs out (Foodics, Qoyod,
+  Rewaa, Daftra were read for section structure only). Legal entity name, governing law (Kuwait, to
+  be confirmed), courts, registered address and phone are placeholders in one object,
+  `src/lib/config/legal.ts`. Service providers are named by category, never by vendor; no
+  certifications, uptime, data-centre or statute claims. The pages have not been reviewed by a lawyer.
+- No mention of the product's history or origin anywhere on the landing site (owner decision C2):
+  no earlier product or company name, country, processor name, old phone numbers, emails or URLs, no
+  founding claims. Origin text outside the landing folders is listed in the PR as a follow-up.
 
 ## 10. Assets
 
