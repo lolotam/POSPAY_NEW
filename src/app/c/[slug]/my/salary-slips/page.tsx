@@ -53,14 +53,14 @@ export default function MySalarySlipsPage() {
 
         <h2 className="text-lg font-semibold">My Salary Slips</h2>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : slips.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <FileText className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <FileText className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No salary slips found</p>
               <p className="text-sm mt-1">Your salary slips will appear here once submitted</p>
             </div>
@@ -68,33 +68,33 @@ export default function MySalarySlipsPage() {
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Slip No</th>
                     <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3 text-right">Gross Pay</th>
-                    <th className="px-4 py-3 text-right">Deductions</th>
-                    <th className="px-4 py-3 text-right">Net Pay</th>
+                    <th className="px-4 py-3 text-end">Gross Pay</th>
+                    <th className="px-4 py-3 text-end">Deductions</th>
+                    <th className="px-4 py-3 text-end">Net Pay</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 w-16"></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {slips.map((slip) => (
-                    <tr key={slip.id} className="hover:bg-gray-50">
+                    <tr key={slip.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
                       <td className="px-4 py-3 text-sm">{MONTHS[slip.payrollMonth]} {slip.payrollYear}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-semibold">{fmt(slip.netPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end font-semibold">{fmt(slip.netPay, currency)}</td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 text-green-800">
+                        <span className="inline-flex px-2 py-0.5 text-xs font-medium rounded-full bg-pp-success-soft text-pp-success">
                           {slip.status}
                         </span>
                       </td>
                       <td className="px-4 py-3">
                         <Link
                           href={`/c/${slug}/my/salary-slips/${slip.id}`}
-                          className="p-1 text-gray-400 hover:text-blue-600 inline-block"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
@@ -110,7 +110,7 @@ export default function MySalarySlipsPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}
