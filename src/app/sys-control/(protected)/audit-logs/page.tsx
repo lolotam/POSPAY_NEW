@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2, Shield, User, FileText, Clock, Globe } from 'lucide-react'
+import { Badge, type BadgeTone } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
 
 interface AuditLog {
   id: string
@@ -19,16 +21,16 @@ interface AuditLog {
   } | null
 }
 
-const actionColors: Record<string, string> = {
-  login: 'bg-blue-100 text-blue-700',
-  logout: 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300',
-  view: 'bg-purple-100 text-purple-700',
-  create: 'bg-green-100 text-green-700',
-  update: 'bg-yellow-100 text-yellow-700',
-  delete: 'bg-red-100 text-red-700',
-  approve: 'bg-emerald-100 text-emerald-700',
-  reject: 'bg-orange-100 text-orange-700',
-  extend: 'bg-cyan-100 text-cyan-700',
+const actionTones: Record<string, BadgeTone> = {
+  login: 'info',
+  logout: 'neutral',
+  view: 'accent',
+  create: 'success',
+  update: 'warning',
+  delete: 'danger',
+  approve: 'success',
+  reject: 'warning',
+  extend: 'info',
 }
 
 export default function AuditLogsPage() {
@@ -71,165 +73,187 @@ export default function AuditLogsPage() {
   const formatDetails = (details: Record<string, unknown>) => {
     if (!details || Object.keys(details).length === 0) return null
     return (
-      <pre className="text-xs bg-gray-50 dark:bg-gray-700/50 p-2 rounded mt-1 overflow-x-auto max-w-md">
+      <pre
+        dir="ltr"
+        className="mt-[4px] max-w-md overflow-x-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+      >
         {JSON.stringify(details, null, 2)}
       </pre>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <Shield className="w-6 h-6" />
-            Audit Logs
-          </h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Track all admin actions and changes</p>
-        </div>
+    <div className="flex flex-col gap-[20px]">
+      <div>
+        <h1 className="flex items-center gap-[8px] text-pp-2xl font-semibold text-pp-fg">
+          <Shield aria-hidden="true" className="size-[24px]" />
+          Audit Logs
+        </h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Track all admin actions and changes</p>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-4 bg-white dark:bg-gray-800 p-4 rounded-md shadow-sm border border-gray-200 dark:border-gray-700">
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Action</label>
-          <select
-            value={filter.action}
-            onChange={(e) => setFilter({ ...filter, action: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm dark:bg-gray-700 dark:text-white"
-          >
-            <option value="all">All Actions</option>
-            <option value="login">Login</option>
-            <option value="logout">Logout</option>
-            <option value="view">View</option>
-            <option value="create">Create</option>
-            <option value="update">Update</option>
-            <option value="delete">Delete</option>
-            <option value="approve">Approve</option>
-            <option value="reject">Reject</option>
-            <option value="extend">Extend</option>
-          </select>
-        </div>
+      <Card>
+        <div className="flex flex-wrap gap-[16px]">
+          <div>
+            <label
+              htmlFor="audit-filter-action"
+              className="mb-[4px] block text-pp-xs font-medium text-pp-fg-muted"
+            >
+              Action
+            </label>
+            <select
+              id="audit-filter-action"
+              value={filter.action}
+              onChange={(e) => setFilter({ ...filter, action: e.target.value })}
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
+            >
+              <option value="all">All Actions</option>
+              <option value="login">Login</option>
+              <option value="logout">Logout</option>
+              <option value="view">View</option>
+              <option value="create">Create</option>
+              <option value="update">Update</option>
+              <option value="delete">Delete</option>
+              <option value="approve">Approve</option>
+              <option value="reject">Reject</option>
+              <option value="extend">Extend</option>
+            </select>
+          </div>
 
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Resource</label>
-          <select
-            value={filter.resource}
-            onChange={(e) => setFilter({ ...filter, resource: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm dark:bg-gray-700 dark:text-white"
-          >
-            <option value="all">All Resources</option>
-            <option value="session">Session</option>
-            <option value="user">User</option>
-            <option value="payment">Payment</option>
-            <option value="subscription">Subscription</option>
-          </select>
-        </div>
+          <div>
+            <label
+              htmlFor="audit-filter-resource"
+              className="mb-[4px] block text-pp-xs font-medium text-pp-fg-muted"
+            >
+              Resource
+            </label>
+            <select
+              id="audit-filter-resource"
+              value={filter.resource}
+              onChange={(e) => setFilter({ ...filter, resource: e.target.value })}
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
+            >
+              <option value="all">All Resources</option>
+              <option value="session">Session</option>
+              <option value="user">User</option>
+              <option value="payment">Payment</option>
+              <option value="subscription">Subscription</option>
+            </select>
+          </div>
 
-        <div>
-          <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Time Period</label>
-          <select
-            value={filter.days}
-            onChange={(e) => setFilter({ ...filter, days: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded text-sm dark:bg-gray-700 dark:text-white"
-          >
-            <option value="1">Last 24 hours</option>
-            <option value="7">Last 7 days</option>
-            <option value="30">Last 30 days</option>
-            <option value="90">Last 90 days</option>
-          </select>
+          <div>
+            <label
+              htmlFor="audit-filter-days"
+              className="mb-[4px] block text-pp-xs font-medium text-pp-fg-muted"
+            >
+              Time Period
+            </label>
+            <select
+              id="audit-filter-days"
+              value={filter.days}
+              onChange={(e) => setFilter({ ...filter, days: e.target.value })}
+              className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
+            >
+              <option value="1">Last 24 hours</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+              <option value="90">Last 90 days</option>
+            </select>
+          </div>
         </div>
-      </div>
+      </Card>
 
       {/* Logs Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <Card className="overflow-hidden p-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <div className="flex items-center justify-center py-[48px]">
+            <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
           </div>
         ) : logs.length === 0 ? (
-          <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+          <p className="px-[16px] py-[48px] text-center text-pp-sm text-pp-fg-muted">
             No audit logs found for the selected filters
-          </div>
+          </p>
         ) : (
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Audit log entries" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-                <tr>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    Time
-                  </th>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    Admin
-                  </th>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    Action
-                  </th>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    Resource
-                  </th>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    Details
-                  </th>
-                  <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
-                    IP Address
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <Clock className="w-4 h-4 text-gray-400" />
-                        {formatDate(log.createdAt)}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 bg-gray-100 dark:bg-gray-700 rounded-full flex items-center justify-center">
-                          <User className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">
-                            {log.superAdmin?.fullName || 'Unknown'}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{log.superAdmin?.email}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'}`}>
-                        {log.action}
+            <thead>
+              <tr className="bg-pp-surface-2">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Time
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Admin
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Action
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Resource
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Details
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  IP Address
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log) => (
+                <tr
+                  key={log.id}
+                  className="border-b border-pp-border transition-colors last:border-b-0 hover:bg-pp-surface-2"
+                >
+                  <td className="px-[16px]">
+                    <span className="inline-flex items-center gap-[8px] whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
+                      <Clock aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
+                      {formatDate(log.createdAt)}
+                    </span>
+                  </td>
+                  <td className="px-[16px]">
+                    <span className="flex items-center gap-[8px]">
+                      <span className="flex size-[32px] shrink-0 items-center justify-center rounded-full bg-pp-surface-2">
+                        <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
                       </span>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2">
-                        <FileText className="w-4 h-4 text-gray-400" />
-                        <span className="text-sm text-gray-900 dark:text-white">{log.resource}</span>
-                        {log.resourceId && (
-                          <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">
-                            {log.resourceId.slice(0, 8)}...
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      {formatDetails(log.details)}
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                        <Globe className="w-4 h-4 text-gray-400" />
-                        {log.ipAddress || 'Unknown'}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <span className="min-w-0">
+                        <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">
+                          {log.superAdmin?.fullName || 'Unknown'}
+                        </span>
+                        <span className="block text-pp-xs text-pp-fg-muted">
+                          <bdi dir="ltr">{log.superAdmin?.email}</bdi>
+                        </span>
+                      </span>
+                    </span>
+                  </td>
+                  <td className="px-[16px]">
+                    <Badge tone={actionTones[log.action] || 'neutral'}>{log.action}</Badge>
+                  </td>
+                  <td className="px-[16px]">
+                    <span className="flex items-center gap-[8px]">
+                      <FileText aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
+                      <span className="text-pp-xs text-pp-fg md:text-pp-sm">{log.resource}</span>
+                      {log.resourceId && (
+                        <span className="font-mono text-pp-xs text-pp-fg-muted">
+                          <bdi dir="ltr">{log.resourceId.slice(0, 8)}...</bdi>
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-[16px]">{formatDetails(log.details)}</td>
+                  <td className="px-[16px]">
+                    <span className="inline-flex items-center gap-[8px] text-pp-xs text-pp-fg-muted md:text-pp-sm">
+                      <Globe aria-hidden="true" className="size-[16px]" />
+                      <bdi dir="ltr">{log.ipAddress || 'Unknown'}</bdi>
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

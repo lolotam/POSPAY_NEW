@@ -7,7 +7,13 @@ import {
   Database, HardDrive, TrendingUp, AlertTriangle, Lock, Zap,
   Bell, Settings, Ticket, Sparkles, ArrowRight,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
+import { Badge } from '@/components/pospay/Badge'
+import { Card, CardBody, CardHeader, CardTitle } from '@/components/pospay/Card'
+import { StatCard } from '@/components/pospay/StatCard'
+import { cn } from '@/lib/utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,6 +25,49 @@ async function safeQuery<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
     console.warn('[AdminDashboard] Query failed (table may not exist locally):', (e as Error).message?.slice(0, 120))
     return fallback
   }
+}
+
+const QUICK_ACTION_TONE = {
+  info: 'bg-pp-info-soft text-pp-info',
+  warning: 'bg-pp-warning-soft text-pp-warning',
+  success: 'bg-pp-success-soft text-pp-success',
+  neutral: 'bg-pp-surface-2 text-pp-fg-soft',
+} as const
+
+interface QuickAction {
+  label: string
+  href: string
+  icon: LucideIcon
+  tone: keyof typeof QUICK_ACTION_TONE
+}
+
+/**
+ * A stat tile that needs more than a label and a number: a footer line, a
+ * footer link, or a status colour on the number. Same chrome as `StatCard`.
+ */
+function MetricTile({
+  label,
+  value,
+  icon,
+  valueClassName,
+  footer,
+}: {
+  label: string
+  value: string
+  icon: ReactNode
+  valueClassName?: string
+  footer?: ReactNode
+}) {
+  return (
+    <Card className="flex min-w-0 flex-col gap-[8px]">
+      <div className="flex items-start justify-between gap-[8px]">
+        <span className="text-pp-sm text-pp-fg-muted">{label}</span>
+        <span className="shrink-0 text-pp-fg-muted">{icon}</span>
+      </div>
+      <p className={cn('text-pp-3xl font-semibold tabular-nums text-pp-fg', valueClassName)}>{value}</p>
+      {footer}
+    </Card>
+  )
 }
 
 export default async function AdminDashboard() {
@@ -182,423 +231,315 @@ export default async function AdminDashboard() {
     limit: 5,
   }), [])
 
-  const quickActions = [
+  const quickActions: QuickAction[] = [
     {
       label: 'Send Notification',
       href: '/sys-control/notifications',
       icon: Bell,
-      color: 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50',
-      iconBg: 'bg-blue-100 dark:bg-blue-800',
+      tone: 'info',
     },
     {
       label: 'View Subscriptions',
       href: '/sys-control/subscriptions',
       icon: Clock,
-      color: 'bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/50',
-      iconBg: 'bg-amber-100 dark:bg-amber-800',
+      tone: 'warning',
     },
     {
       label: 'Review Payments',
       href: '/sys-control/payments',
       icon: CreditCard,
-      color: 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/50',
-      iconBg: 'bg-emerald-100 dark:bg-emerald-800',
+      tone: 'success',
     },
     {
       label: 'Manage Settings',
       href: '/sys-control/settings',
       icon: Settings,
-      color: 'bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 hover:bg-purple-100 dark:hover:bg-purple-900/50',
-      iconBg: 'bg-purple-100 dark:bg-purple-800',
+      tone: 'neutral',
     },
   ]
 
+  const linkClass = 'text-pp-sm text-pp-accent transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:underline'
+
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-[20px]">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Admin Dashboard</h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">Platform overview and key metrics</p>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">Admin Dashboard</h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Platform overview and key metrics</p>
       </div>
 
       {/* Quick Actions Bar */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2 xl:grid-cols-4">
         {quickActions.map((action) => (
           <Link
             key={action.href}
             href={action.href}
-            className={`flex items-center gap-3 px-4 py-3 rounded-md border border-transparent transition-all ${action.color}`}
+            className="flex min-h-[44px] items-center gap-[12px] rounded-pp-lg border border-pp-border bg-pp-surface px-[16px] py-[12px] shadow-pp-xs transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 xl:min-h-0"
           >
-            <div className={`w-9 h-9 rounded flex items-center justify-center ${action.iconBg}`}>
-              <action.icon className="w-4.5 h-4.5" />
-            </div>
-            <span className="text-sm font-medium">{action.label}</span>
-            <ArrowRight className="w-4 h-4 ml-auto opacity-50" />
+            <span className={cn('flex size-[36px] shrink-0 items-center justify-center rounded-pp-md', QUICK_ACTION_TONE[action.tone])}>
+              <action.icon aria-hidden="true" className="size-[18px]" />
+            </span>
+            <span className="flex-1 truncate text-pp-sm font-medium text-pp-fg">{action.label}</span>
+            <ArrowRight aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted rtl:-scale-x-100" />
           </Link>
         ))}
       </div>
 
       {/* Revenue Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-md p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-emerald-100">Monthly Recurring Revenue</p>
-              <p className="text-3xl font-bold mt-1">{formatCurrencyWithSymbol(mrr, 'USD')}</p>
-            </div>
-            <div className="w-12 h-12 bg-white/20 rounded-md flex items-center justify-center">
-              <TrendingUp className="w-6 h-6 text-white" />
-            </div>
-          </div>
-          <p className="text-sm text-emerald-100 mt-2">
-            ARR: {formatCurrencyWithSymbol(arr, 'USD')}
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
+        <MetricTile
+          label="Monthly Recurring Revenue"
+          value={formatCurrencyWithSymbol(mrr, 'USD')}
+          icon={<TrendingUp aria-hidden="true" className="size-[20px]" />}
+          footer={
+            <p className="text-pp-sm text-pp-fg-muted">
+              ARR: {formatCurrencyWithSymbol(arr, 'USD')}
+            </p>
+          }
+        />
 
-        <div className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-md p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-blue-100">Revenue This Month</p>
-              <p className="text-3xl font-bold mt-1">{formatCurrencyWithSymbol(revenueThisMonth, 'USD')}</p>
-            </div>
-            <div className="w-12 h-12 bg-white/20 rounded-md flex items-center justify-center">
-              <CreditCard className="w-6 h-6 text-white" />
-            </div>
-          </div>
-          <p className="text-sm text-blue-100 mt-2">
-            PayHere + bank deposits since {startOfMonth.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-          </p>
-        </div>
+        <MetricTile
+          label="Revenue This Month"
+          value={formatCurrencyWithSymbol(revenueThisMonth, 'USD')}
+          icon={<CreditCard aria-hidden="true" className="size-[20px]" />}
+          footer={
+            <p className="text-pp-sm text-pp-fg-muted">
+              PayHere + bank deposits since {startOfMonth.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            </p>
+          }
+        />
 
-        <div className="bg-gradient-to-br from-orange-500 to-orange-600 rounded-md p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-orange-100">Pending Payments</p>
-              <p className="text-3xl font-bold mt-1">{formatCurrencyWithSymbol(pendingTotal, 'USD')}</p>
-            </div>
-            <div className="w-12 h-12 bg-white/20 rounded-md flex items-center justify-center">
-              <Clock className="w-6 h-6 text-white" />
-            </div>
-          </div>
-          <Link
-            href="/sys-control/payments"
-            className="text-sm text-orange-100 hover:text-white mt-2 inline-block"
-          >
-            {pendingPayments[0]?.count || 0} bank deposits to review →
-          </Link>
-        </div>
+        <MetricTile
+          label="Pending Payments"
+          value={formatCurrencyWithSymbol(pendingTotal, 'USD')}
+          icon={<Clock aria-hidden="true" className="size-[20px]" />}
+          footer={
+            <Link href="/sys-control/payments" className={linkClass}>
+              {pendingPayments[0]?.count || 0} bank deposits to review →
+            </Link>
+          }
+        />
 
-        <div className="bg-gradient-to-br from-purple-500 to-purple-600 rounded-md p-6 text-white">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-purple-100">PayHere Transactions</p>
-              <p className="text-3xl font-bold mt-1">{successfulPayhere[0]?.count || 0}</p>
-            </div>
-            <div className="w-12 h-12 bg-white/20 rounded-md flex items-center justify-center">
-              <Zap className="w-6 h-6 text-white" />
-            </div>
-          </div>
-          <Link
-            href="/sys-control/payments"
-            className="text-sm text-purple-100 hover:text-white mt-2 inline-block"
-          >
-            Successful payments →
-          </Link>
-        </div>
+        <MetricTile
+          label="PayHere Transactions"
+          value={String(successfulPayhere[0]?.count || 0)}
+          icon={<Zap aria-hidden="true" className="size-[20px]" />}
+          footer={
+            <Link href="/sys-control/payments" className={linkClass}>
+              Successful payments →
+            </Link>
+          }
+        />
       </div>
 
       {/* Platform Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-4">
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Total Users</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
-                {totalAccounts[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/40 rounded-md flex items-center justify-center">
-              <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-          </div>
-          <Link
-            href="/sys-control/users"
-            className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 mt-2 inline-block"
-          >
-            View all →
-          </Link>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Companies</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
-                {totalTenants[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-green-100 dark:bg-green-900/40 rounded-md flex items-center justify-center">
-              <Building2 className="w-5 h-5 text-green-600 dark:text-green-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Active</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
-                {activeSubscriptions[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/40 rounded-md flex items-center justify-center">
-              <CheckCircle className="w-5 h-5 text-purple-600 dark:text-purple-400" />
-            </div>
-          </div>
-          <Link
-            href="/sys-control/subscriptions"
-            className="text-xs text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 mt-2 inline-block"
-          >
-            Manage →
-          </Link>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Free Plans</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
-                {freeSubscriptions[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-indigo-100 dark:bg-indigo-900/40 rounded-md flex items-center justify-center">
-              <Clock className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Locked</p>
-              <p className="text-2xl font-bold text-red-600 dark:text-red-400 mt-1">
-                {lockedSubscriptions[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-red-100 dark:bg-red-900/40 rounded-md flex items-center justify-center">
-              <Lock className="w-5 h-5 text-red-600 dark:text-red-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Past Due</p>
-              <p className="text-2xl font-bold text-yellow-600 dark:text-yellow-400 mt-1">
-                {pastDueSubscriptions[0]?.count || 0}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-yellow-100 dark:bg-yellow-900/40 rounded-md flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-yellow-600 dark:text-yellow-400" />
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Active Coupons</p>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">
-                {activeCouponsCount}
-              </p>
-            </div>
-            <div className="w-10 h-10 bg-pink-100 dark:bg-pink-900/40 rounded-md flex items-center justify-center">
-              <Ticket className="w-5 h-5 text-pink-600 dark:text-pink-400" />
-            </div>
-          </div>
-          <Link
-            href="/sys-control/coupons"
-            className="text-xs text-pink-600 dark:text-pink-400 hover:text-pink-700 dark:hover:text-pink-300 mt-2 inline-block"
-          >
-            Manage →
-          </Link>
-        </div>
-
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Seasonal Offer</p>
-              <p className="text-2xl font-bold mt-1">
-                {isSeasonalOfferActive ? (
-                  <span className="text-emerald-600 dark:text-emerald-400">Active</span>
-                ) : (
-                  <span className="text-gray-400 dark:text-gray-500">Off</span>
-                )}
-              </p>
-            </div>
-            <div className={`w-10 h-10 rounded-md flex items-center justify-center ${
-              isSeasonalOfferActive
-                ? 'bg-emerald-100 dark:bg-emerald-900/40'
-                : 'bg-gray-100 dark:bg-gray-700'
-            }`}>
-              <Sparkles className={`w-5 h-5 ${
-                isSeasonalOfferActive
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-gray-400 dark:text-gray-500'
-              }`} />
-            </div>
-          </div>
-          {isSeasonalOfferActive && seasonalOffer?.discountPercent ? (
-            <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-2">
-              {seasonalOffer.discountPercent}% off
-              {seasonalOffer.validUntil && ` until ${new Date(seasonalOffer.validUntil).toLocaleDateString()}`}
-            </p>
-          ) : (
-            <Link
-              href="/sys-control/settings"
-              className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 mt-2 inline-block"
-            >
-              Configure →
+      <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
+        <MetricTile
+          label="Total Users"
+          value={String(totalAccounts[0]?.count || 0)}
+          icon={<Users aria-hidden="true" className="size-[20px]" />}
+          footer={
+            <Link href="/sys-control/users" className={linkClass}>
+              View all →
             </Link>
-          )}
-        </div>
+          }
+        />
+
+        <StatCard
+          label="Companies"
+          value={String(totalTenants[0]?.count || 0)}
+          icon={<Building2 aria-hidden="true" className="size-[20px]" />}
+        />
+
+        <MetricTile
+          label="Active"
+          value={String(activeSubscriptions[0]?.count || 0)}
+          icon={<CheckCircle aria-hidden="true" className="size-[20px] text-pp-success" />}
+          footer={
+            <Link href="/sys-control/subscriptions" className={linkClass}>
+              Manage →
+            </Link>
+          }
+        />
+
+        <StatCard
+          label="Free Plans"
+          value={String(freeSubscriptions[0]?.count || 0)}
+          icon={<Clock aria-hidden="true" className="size-[20px]" />}
+        />
+
+        <MetricTile
+          label="Locked"
+          value={String(lockedSubscriptions[0]?.count || 0)}
+          icon={<Lock aria-hidden="true" className="size-[20px] text-pp-danger" />}
+          valueClassName="text-pp-danger"
+        />
+
+        <MetricTile
+          label="Past Due"
+          value={String(pastDueSubscriptions[0]?.count || 0)}
+          icon={<AlertTriangle aria-hidden="true" className="size-[20px] text-pp-warning" />}
+          valueClassName="text-pp-warning"
+        />
+
+        {/* Coupon management lives in Settings, so this tile carries no link. */}
+        <StatCard
+          label="Active Coupons"
+          value={String(activeCouponsCount)}
+          icon={<Ticket aria-hidden="true" className="size-[20px]" />}
+        />
+
+        <MetricTile
+          label="Seasonal Offer"
+          value={isSeasonalOfferActive ? 'Active' : 'Off'}
+          valueClassName={isSeasonalOfferActive ? 'text-pp-success' : 'text-pp-fg-muted'}
+          icon={
+            <Sparkles
+              aria-hidden="true"
+              className={cn('size-[20px]', isSeasonalOfferActive ? 'text-pp-success' : 'text-pp-fg-muted')}
+            />
+          }
+          footer={
+            isSeasonalOfferActive && seasonalOffer?.discountPercent ? (
+              <p className="text-pp-sm text-pp-success">
+                {seasonalOffer.discountPercent}% off
+                {seasonalOffer.validUntil && ` until ${new Date(seasonalOffer.validUntil).toLocaleDateString()}`}
+              </p>
+            ) : (
+              <Link href="/sys-control/settings" className={linkClass}>
+                Configure →
+              </Link>
+            )
+          }
+        />
       </div>
 
       {/* Subscribers by Tier */}
       {tierBreakdown.length > 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-          <h2 className="font-semibold text-gray-900 dark:text-white mb-4">Subscribers by Tier</h2>
-          <div className="flex flex-wrap gap-4">
-            {tierBreakdown.map((tier) => (
-              <div key={tier.tierName} className="flex items-center gap-3 bg-gray-50 dark:bg-gray-700/50 rounded px-4 py-3">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{tier.tierName}</span>
-                <span className="text-lg font-bold text-gray-900 dark:text-white">{tier.count}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Subscribers by Tier</CardTitle>
+          </CardHeader>
+          <CardBody>
+            <div className="flex flex-wrap gap-[8px]">
+              {tierBreakdown.map((tier) => (
+                <div key={tier.tierName} className="flex items-center gap-[8px] rounded-pp-md bg-pp-surface-2 px-[12px] py-[8px]">
+                  <span className="text-pp-sm text-pp-fg-soft">{tier.tierName}</span>
+                  <span className="text-pp-md font-semibold tabular-nums text-pp-fg">{tier.count}</span>
+                </div>
+              ))}
+            </div>
+          </CardBody>
+        </Card>
       )}
 
       {/* At Risk Section */}
       {atRiskCompanies.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-md p-6">
-          <h2 className="font-semibold text-amber-900 dark:text-amber-300 flex items-center gap-2 mb-4">
-            <AlertTriangle className="w-5 h-5" />
-            Attention Required
-          </h2>
-          <div className="space-y-3">
-            {atRiskCompanies.map((company) => {
-              const dbPercent = company.maxDb ? Math.round((Number(company.storageBytes) / Number(company.maxDb)) * 100) : 0
-              const filePercent = company.maxFiles ? Math.round((Number(company.fileStorageBytes) / Number(company.maxFiles)) * 100) : 0
-              return (
-                <div key={company.tenantSlug} className="flex items-center justify-between bg-white dark:bg-gray-800 rounded px-4 py-3">
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{company.tenantName}</p>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{company.tierName}</p>
-                  </div>
-                  <div className="flex items-center gap-4 text-sm">
-                    {dbPercent >= 80 && (
-                      <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-                        dbPercent >= 95 ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'
-                      }`}>
-                        <Database className="w-3 h-3" />
-                        DB {dbPercent}%
-                      </span>
-                    )}
-                    {filePercent >= 80 && (
-                      <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-                        filePercent >= 95 ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'
-                      }`}>
-                        <HardDrive className="w-3 h-3" />
-                        Files {filePercent}%
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Pending Payments */}
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700">
-          <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900 dark:text-white">Pending Payments</h2>
-              <Link
-                href="/sys-control/payments"
-                className="text-sm text-blue-600 hover:text-blue-700"
-              >
-                View all
-              </Link>
-            </div>
-          </div>
-          <div className="divide-y divide-gray-200 dark:divide-gray-700">
-            {recentPendingPayments.length === 0 ? (
-              <div className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                No pending payments
-              </div>
-            ) : (
-              recentPendingPayments.map((payment) => {
-                const account = Array.isArray(payment.account) ? payment.account[0] : payment.account
+        <Card className="border-pp-warning/30 bg-pp-warning-soft">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-[8px] text-pp-warning">
+              <AlertTriangle aria-hidden="true" className="size-[20px]" />
+              Attention Required
+            </CardTitle>
+          </CardHeader>
+          <CardBody>
+            <div className="flex flex-col gap-[8px]">
+              {atRiskCompanies.map((company) => {
+                const dbPercent = company.maxDb ? Math.round((Number(company.storageBytes) / Number(company.maxDb)) * 100) : 0
+                const filePercent = company.maxFiles ? Math.round((Number(company.fileStorageBytes) / Number(company.maxFiles)) * 100) : 0
                 return (
-                  <div key={payment.id} className="px-6 py-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-gray-900 dark:text-white">
-                          {account?.fullName || 'Unknown'}
-                        </p>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
-                          {account?.email}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-semibold text-gray-900 dark:text-white">
-                          {formatCurrencyWithSymbol(Number(payment.amount), 'USD')}
-                        </p>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">
-                          {new Date(payment.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
+                  <div key={company.tenantSlug} className="flex flex-wrap items-center justify-between gap-[8px] rounded-pp-md bg-pp-surface px-[12px] py-[8px]">
+                    <div className="min-w-0">
+                      <p className="text-pp-sm font-medium text-pp-fg">{company.tenantName}</p>
+                      <p className="text-pp-xs text-pp-fg-muted">{company.tierName}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-[8px]">
+                      {dbPercent >= 80 && (
+                        <Badge tone={dbPercent >= 95 ? 'danger' : 'warning'}>
+                          <Database aria-hidden="true" className="size-[12px]" />
+                          DB {dbPercent}%
+                        </Badge>
+                      )}
+                      {filePercent >= 80 && (
+                        <Badge tone={filePercent >= 95 ? 'danger' : 'warning'}>
+                          <HardDrive aria-hidden="true" className="size-[12px]" />
+                          Files {filePercent}%
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 )
-              })
-            )}
+              })}
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 gap-[20px] xl:grid-cols-2">
+        {/* Pending Payments */}
+        <Card className="flex min-w-0 flex-col p-0">
+          <div className="flex items-center justify-between gap-[8px] border-b border-pp-border px-[16px] py-[12px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg">Pending Payments</h2>
+            <Link href="/sys-control/payments" className={linkClass}>
+              View all
+            </Link>
           </div>
-        </div>
+          {recentPendingPayments.length === 0 ? (
+            <p className="px-[16px] py-[24px] text-center text-pp-sm text-pp-fg-muted">
+              No pending payments
+            </p>
+          ) : (
+            <div className="divide-y divide-pp-border">
+              {recentPendingPayments.map((payment) => {
+                const account = Array.isArray(payment.account) ? payment.account[0] : payment.account
+                return (
+                  <div key={payment.id} className="flex flex-wrap items-center justify-between gap-[8px] px-[16px] py-[12px]">
+                    <div className="min-w-0">
+                      <p className="text-pp-sm font-medium text-pp-fg">
+                        {account?.fullName || 'Unknown'}
+                      </p>
+                      <p className="text-pp-xs text-pp-fg-muted">
+                        <bdi dir="ltr">{account?.email}</bdi>
+                      </p>
+                    </div>
+                    <div className="text-end">
+                      <p className="text-pp-sm font-semibold tabular-nums text-pp-fg">
+                        {formatCurrencyWithSymbol(Number(payment.amount), 'USD')}
+                      </p>
+                      <p className="text-pp-xs text-pp-fg-muted">
+                        {new Date(payment.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </Card>
 
         {/* Recent Users */}
-        <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700">
-          <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-gray-900 dark:text-white">Recent Users</h2>
-              <Link
-                href="/sys-control/users"
-                className="text-sm text-blue-600 hover:text-blue-700"
-              >
-                View all
-              </Link>
-            </div>
+        <Card className="flex min-w-0 flex-col p-0">
+          <div className="flex items-center justify-between gap-[8px] border-b border-pp-border px-[16px] py-[12px]">
+            <h2 className="text-pp-lg font-semibold text-pp-fg">Recent Users</h2>
+            <Link href="/sys-control/users" className={linkClass}>
+              View all
+            </Link>
           </div>
-          <div className="divide-y divide-gray-200 dark:divide-gray-700">
+          <div className="divide-y divide-pp-border">
             {recentAccounts.map((account) => (
-              <div key={account.id} className="px-6 py-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium text-gray-900 dark:text-white">{account.fullName}</p>
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{account.email}</p>
-                  </div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">
-                    {new Date(account.createdAt).toLocaleDateString()}
+              <div key={account.id} className="flex flex-wrap items-center justify-between gap-[8px] px-[16px] py-[12px]">
+                <div className="min-w-0">
+                  <p className="text-pp-sm font-medium text-pp-fg">{account.fullName}</p>
+                  <p className="text-pp-xs text-pp-fg-muted">
+                    <bdi dir="ltr">{account.email}</bdi>
                   </p>
                 </div>
+                <p className="text-pp-xs text-pp-fg-muted">
+                  {new Date(account.createdAt).toLocaleDateString()}
+                </p>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   )

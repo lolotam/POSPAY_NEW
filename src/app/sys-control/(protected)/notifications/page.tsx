@@ -14,6 +14,11 @@ import {
   Sparkles,
   Clock,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Card } from '@/components/pospay/Card'
+import { cn } from '@/lib/utils'
 
 interface Account {
   id: string
@@ -34,11 +39,11 @@ interface SentNotification {
 }
 
 const notificationTypes = [
-  { value: 'info', label: 'Info', icon: Info, color: 'text-blue-600' },
-  { value: 'warning', label: 'Warning', icon: AlertTriangle, color: 'text-yellow-600' },
-  { value: 'billing', label: 'Billing', icon: CreditCard, color: 'text-purple-600' },
-  { value: 'security', label: 'Security', icon: Shield, color: 'text-red-600' },
-  { value: 'success', label: 'Success', icon: Check, color: 'text-green-600' },
+  { value: 'info', label: 'Info', icon: Info, color: 'text-pp-info' },
+  { value: 'warning', label: 'Warning', icon: AlertTriangle, color: 'text-pp-warning' },
+  { value: 'billing', label: 'Billing', icon: CreditCard, color: 'text-pp-accent' },
+  { value: 'security', label: 'Security', icon: Shield, color: 'text-pp-danger' },
+  { value: 'success', label: 'Success', icon: Check, color: 'text-pp-success' },
 ]
 
 interface Template {
@@ -229,66 +234,65 @@ export default function AdminNotificationsPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+      <div className="flex items-center justify-center py-[48px]">
+        <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   return (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-[32px]">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-          <Bell className="w-6 h-6" />
+        <h1 className="flex items-center gap-[8px] text-pp-2xl font-semibold text-pp-fg">
+          <Bell aria-hidden="true" className="size-[24px]" />
           Send Notifications
         </h1>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">Send notifications to users</p>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Send notifications to users</p>
       </div>
 
       {/* Quick Templates */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 p-5">
-        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">Quick Templates</h3>
-        <div className="flex gap-2 overflow-x-auto pb-1">
+      <Card>
+        <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Quick Templates</h3>
+        <div className="flex gap-[8px] overflow-x-auto pb-[4px]">
           {templates.map((tmpl, index) => {
             const Icon = tmpl.icon
             const isActive = activeTemplate === index
             return (
-              <button
+              <Button
                 key={tmpl.label}
                 type="button"
+                data-variant={isActive ? 'primary' : 'secondary'}
                 onClick={() => applyTemplate(index)}
-                className={`flex items-center gap-2 px-3.5 py-2.5 rounded border text-sm font-medium whitespace-nowrap transition-all shrink-0 ${
-                  isActive
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 ring-1 ring-blue-500'
-                    : 'border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 hover:border-gray-300 dark:hover:border-gray-500'
-                }`}
+                aria-pressed={isActive}
+                className="min-h-[44px] shrink-0 whitespace-nowrap xl:min-h-0"
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon aria-hidden="true" className="size-[16px] shrink-0" />
                 {tmpl.label}
-              </button>
+              </Button>
             )
           })}
         </div>
-      </div>
+      </Card>
 
       {/* Send Notification Form */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-            <Send className="w-5 h-5" />
+      <Card className="p-0">
+        <div className="border-b border-pp-border px-[16px] py-[12px]">
+          <h2 className="flex items-center gap-[8px] text-pp-lg font-semibold text-pp-fg">
+            <Send aria-hidden="true" className="size-[20px]" />
             New Notification
           </h2>
         </div>
-        <form onSubmit={handleSend} className="p-6 space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
+        <form onSubmit={handleSend} className="space-y-[16px] p-[16px]">
+          <div className="grid gap-[16px] md:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label htmlFor="notification-type" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
                 Type
               </label>
               <select
+                id="notification-type"
                 value={type}
                 onChange={(e) => handleFieldChange(setType, e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
               >
                 {notificationTypes.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -298,68 +302,71 @@ export default function AdminNotificationsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label htmlFor="notification-title" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
                 Title
               </label>
-              <input
+              <Input
+                id="notification-title"
                 type="text"
                 value={title}
                 onChange={(e) => handleFieldChange(setTitle, e.target.value)}
                 placeholder="Notification title"
                 required
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+                className="min-h-[44px] xl:min-h-0"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label htmlFor="notification-message" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
               Message
             </label>
-            <textarea
+            <Textarea
+              id="notification-message"
               value={message}
               onChange={(e) => handleFieldChange(setMessage, e.target.value)}
               rows={3}
               placeholder="Notification message..."
               required
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+              className="w-full"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label htmlFor="notification-link" className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">
               Link (Optional)
             </label>
-            <input
+            <Input
+              id="notification-link"
               type="text"
               value={link}
               onChange={(e) => handleFieldChange(setLink, e.target.value)}
               placeholder="e.g., /account/billing"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0"
             />
           </div>
 
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
+          <div className="space-y-[12px]">
+            <div className="flex items-center gap-[12px]">
               <input
                 type="checkbox"
                 id="send-to-all"
                 checked={sendToAll}
                 onChange={(e) => setSendToAll(e.target.checked)}
-                className="w-4 h-4 text-blue-600 border-gray-300 dark:border-gray-600 rounded focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="size-[16px] accent-pp-accent"
               />
-              <label htmlFor="send-to-all" className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              <label htmlFor="send-to-all" className="text-pp-sm font-medium text-pp-fg-soft">
                 Send to all users ({accounts.length} users)
               </label>
             </div>
 
             {!sendToAll && (
-              <div className="border border-gray-200 dark:border-gray-700 rounded p-4 max-h-48 overflow-y-auto">
-                <div className="space-y-2">
+              <div className="max-h-[192px] overflow-y-auto rounded-pp-md border border-pp-border p-[16px]">
+                <div className="space-y-[8px]">
                   {accounts.map((account) => (
                     <label
                       key={account.id}
-                      className="flex items-center gap-3 p-2 hover:bg-gray-50 dark:hover:bg-gray-700 rounded cursor-pointer"
+                      className="flex cursor-pointer items-center gap-[12px] rounded-pp-md p-[8px] transition-colors hover:bg-pp-surface-2"
                     >
                       <input
                         type="checkbox"
@@ -371,12 +378,14 @@ export default function AdminNotificationsPage() {
                             setSelectedAccounts(selectedAccounts.filter((id) => id !== account.id))
                           }
                         }}
-                        className="w-4 h-4 text-blue-600 border-gray-300 dark:border-gray-600 rounded focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                        className="size-[16px] accent-pp-accent"
                       />
-                      <div>
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{account.fullName}</p>
-                        <p className="text-xs text-gray-500 dark:text-gray-400">{account.email}</p>
-                      </div>
+                      <span>
+                        <span className="block text-pp-sm font-medium text-pp-fg">{account.fullName}</span>
+                        <span className="block text-pp-xs text-pp-fg-muted">
+                          <bdi dir="ltr">{account.email}</bdi>
+                        </span>
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -384,70 +393,79 @@ export default function AdminNotificationsPage() {
             )}
           </div>
 
-          <div className="pt-4">
-            <button
+          <div className="pt-[16px]">
+            <Button
               type="submit"
+              data-variant="primary"
+              className="min-h-[44px] xl:min-h-0"
               disabled={sending}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
               {sending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
               ) : (
-                <Send className="w-4 h-4" />
+                <Send aria-hidden="true" className="size-[16px]" />
               )}
               {sending ? 'Sending...' : 'Send Notification'}
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
+      </Card>
 
       {/* Sent Notifications History */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="font-semibold text-gray-900 dark:text-white">Recent Notifications</h2>
+      <Card className="p-0">
+        <div className="border-b border-pp-border px-[16px] py-[12px]">
+          <h2 className="text-pp-lg font-semibold text-pp-fg">Recent Notifications</h2>
         </div>
-        <div className="divide-y divide-gray-200 dark:divide-gray-700">
+        <div className="divide-y divide-pp-border">
           {sentNotifications.length === 0 ? (
-            <div className="p-6 text-center text-gray-500 dark:text-gray-400">
+            <p className="p-[24px] text-center text-pp-sm text-pp-fg-muted">
               No notifications sent yet
-            </div>
+            </p>
           ) : (
             sentNotifications.map((notification) => {
               const typeConfig = notificationTypes.find((t) => t.value === notification.type)
               const Icon = typeConfig?.icon || Bell
 
               return (
-                <div key={notification.id} className="px-6 py-4">
-                  <div className="flex items-start gap-4">
-                    <div className={`p-2 rounded bg-gray-100 dark:bg-gray-700 ${typeConfig?.color || 'text-gray-600 dark:text-gray-400'}`}>
-                      <Icon className="w-5 h-5" />
+                <div key={notification.id} className="px-[16px] py-[16px]">
+                  <div className="flex items-start gap-[16px]">
+                    <div className="rounded-pp-md bg-pp-surface-2 p-[8px]">
+                      <Icon aria-hidden="true" className={cn('size-[20px]', typeConfig?.color || 'text-pp-fg-muted')} />
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-medium text-gray-900 dark:text-white">{notification.title}</p>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-gray-500 dark:text-gray-400">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                        <p className="min-w-0 break-words font-medium text-pp-fg">{notification.title}</p>
+                        <div className="flex shrink-0 items-center gap-[8px]">
+                          <span className="text-pp-xs text-pp-fg-muted">
                             {formatDate(notification.createdAt)}
                           </span>
-                          <button
-                            onClick={() => handleDelete(notification.id)}
-                            disabled={deleting === notification.id}
-                            className="p-1 text-gray-400 hover:text-red-600 transition-colors disabled:opacity-50"
+                          <Button
+                            data-variant="ghost"
+                            aria-label="Delete notification"
                             title="Delete notification"
+                            className="min-h-[44px] min-w-[44px] px-0 xl:min-h-0 xl:min-w-0"
+                            onClick={() => { void handleDelete(notification.id) }}
+                            disabled={deleting === notification.id}
                           >
                             {deleting === notification.id ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
                             ) : (
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 aria-hidden="true" className="size-[16px] text-pp-danger" />
                             )}
-                          </button>
+                          </Button>
                         </div>
                       </div>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{notification.message}</p>
-                      <p className="text-xs text-gray-400 mt-1">
-                        To: {notification.accountName || notification.accountEmail || 'Unknown'}
+                      <p className="mt-[4px] text-pp-sm text-pp-fg-soft">{notification.message}</p>
+                      <p className="mt-[4px] text-pp-xs text-pp-fg-muted">
+                        To:{' '}
+                        {notification.accountName ||
+                          (notification.accountEmail ? (
+                            <bdi dir="ltr">{notification.accountEmail}</bdi>
+                          ) : (
+                            'Unknown'
+                          ))}
                         {notification.isRead && (
-                          <span className="ml-2 text-green-600">Read</span>
+                          <span className="ms-[8px] text-pp-success">Read</span>
                         )}
                       </p>
                     </div>
@@ -457,7 +475,7 @@ export default function AdminNotificationsPage() {
             })
           )}
         </div>
-      </div>
+      </Card>
     </div>
   )
 }

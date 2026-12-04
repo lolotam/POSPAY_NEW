@@ -2,6 +2,13 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Search, Loader2, Building2, UserX, UserCheck } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Badge } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
+import { Modal, ModalFooter } from '@/components/ui/modal'
+import { cn } from '@/lib/utils'
 
 interface Account {
   id: string
@@ -83,201 +90,222 @@ export default function UsersPage() {
     }
   }
 
+  const closeDeactivateModal = () => {
+    setShowDeactivateModal(false)
+    setDeactivatingAccount(null)
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Users</h1>
-          <p className="text-gray-500 dark:text-gray-400 mt-1">Manage user accounts</p>
-        </div>
+    <div className="flex flex-col gap-[20px]">
+      <div>
+        <h1 className="text-pp-2xl font-semibold text-pp-fg">Users</h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Manage user accounts</p>
       </div>
 
       {/* Search */}
       <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-        <input
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute start-[10px] top-1/2 size-[20px] -translate-y-1/2 text-pp-fg-muted"
+        />
+        <Input
           type="text"
+          aria-label="Search by name or email"
           placeholder="Search by name or email..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
+          className="!ps-[40px] pe-[16px] min-h-[44px] xl:min-h-0"
         />
       </div>
 
       {/* Users Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <Card className="overflow-hidden p-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <div className="flex items-center justify-center py-[48px]">
+            <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
           </div>
         ) : accounts.length === 0 ? (
-          <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+          <p className="px-[16px] py-[48px] text-center text-pp-sm text-pp-fg-muted">
             No users found
-          </div>
+          </p>
         ) : (
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-700/50 border-b border-gray-200 dark:border-gray-700">
-              <tr>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+          <div role="region" aria-label="Users" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
+            <thead>
+              <tr className="bg-pp-surface-2">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   User
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Phone
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-end text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Companies
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Last Login
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Registered
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Status
                 </th>
-                <th className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider px-6 py-3">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
                   Actions
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody>
               {accounts.map((account) => (
-                <tr key={account.id} className={`hover:bg-gray-50 dark:hover:bg-gray-700 ${account.isActive === false ? 'opacity-60' : ''}`}>
-                  <td className="px-6 py-4">
-                    <div>
-                      <p className="font-medium text-gray-900 dark:text-white">{account.fullName}</p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">{account.email}</p>
-                    </div>
+                <tr
+                  key={account.id}
+                  className={cn(
+                    'h-[40px] border-b border-pp-border transition-colors last:border-b-0 hover:bg-pp-surface-2',
+                    account.isActive === false && 'opacity-60',
+                  )}
+                >
+                  <td className="px-[16px]">
+                    <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">{account.fullName}</span>
+                    <span className="block text-pp-xs text-pp-fg-muted">
+                      <bdi dir="ltr">{account.email}</bdi>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <p className="text-gray-600 dark:text-gray-400">{account.phone || '-'}</p>
+                  <td className="px-[16px]">
+                    <span className="text-pp-xs text-pp-fg-soft md:text-pp-sm">
+                      <bdi dir="ltr">{account.phone || '-'}</bdi>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-1.5 text-gray-600 dark:text-gray-400">
-                      <Building2 className="w-4 h-4" />
+                  <td className="px-[16px] text-end">
+                    <span className="inline-flex items-center gap-[6px] text-pp-xs tabular-nums text-pp-fg-soft md:text-pp-sm">
+                      <Building2 aria-hidden="true" className="size-[16px]" />
                       {account._count?.companies || 0}
-                    </div>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <p className="text-gray-600 dark:text-gray-400">
+                  <td className="px-[16px]">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       {account.lastLoginAt
                         ? new Date(account.lastLoginAt).toLocaleDateString()
                         : 'Never'}
-                    </p>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <p className="text-gray-600 dark:text-gray-400">
+                  <td className="px-[16px]">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-soft md:text-pp-sm">
                       {new Date(account.createdAt).toLocaleDateString()}
-                    </p>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <div>
-                      <span className={`px-2.5 py-1 text-xs font-medium rounded-full ${
-                        account.isActive !== false
-                          ? 'bg-green-100 text-green-700'
-                          : 'bg-red-100 text-red-700'
-                      }`}>
-                        {account.isActive !== false ? 'Active' : 'Deactivated'}
+                  <td className="px-[16px]">
+                    <Badge tone={account.isActive !== false ? 'success' : 'danger'}>
+                      {account.isActive !== false ? 'Active' : 'Deactivated'}
+                    </Badge>
+                    {account.isActive === false && account.deactivationReason && (
+                      <span
+                        className="mt-[4px] block max-w-[150px] truncate text-pp-xs text-pp-fg-muted"
+                        title={account.deactivationReason}
+                      >
+                        {account.deactivationReason}
                       </span>
-                      {account.isActive === false && account.deactivationReason && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-[150px] truncate" title={account.deactivationReason}>
-                          {account.deactivationReason}
-                        </p>
-                      )}
-                    </div>
+                    )}
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="px-[16px]">
                     {account.isActive !== false ? (
-                      <button
+                      <Button
+                        data-variant="danger"
+                        data-size="sm"
+                        className="min-h-[44px] xl:min-h-0"
                         onClick={() => handleDeactivateClick(account)}
                         disabled={togglingActive === account.id}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-700 bg-red-50 rounded hover:bg-red-100 transition-colors disabled:opacity-50"
                       >
                         {togglingActive === account.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
                         ) : (
-                          <>
-                            <UserX className="w-4 h-4" />
-                            Deactivate
-                          </>
+                          <UserX aria-hidden="true" className="size-[16px]" />
                         )}
-                      </button>
+                        Deactivate
+                      </Button>
                     ) : (
-                      <button
-                        onClick={() => toggleAccountActive(account.id, true)}
+                      <Button
+                        data-variant="secondary"
+                        data-size="sm"
+                        className="min-h-[44px] xl:min-h-0"
+                        onClick={() => { void toggleAccountActive(account.id, true) }}
                         disabled={togglingActive === account.id}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-green-700 bg-green-50 rounded hover:bg-green-100 transition-colors disabled:opacity-50"
                       >
                         {togglingActive === account.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
                         ) : (
-                          <>
-                            <UserCheck className="w-4 h-4" />
-                            Activate
-                          </>
+                          <UserCheck aria-hidden="true" className="size-[16px]" />
                         )}
-                      </button>
+                        Activate
+                      </Button>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
-      </div>
+      </Card>
 
       {/* Deactivation Modal */}
-      {showDeactivateModal && deactivatingAccount && (
-        <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-md shadow-xl max-w-md w-full mx-4 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
-              Deactivate User Account
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-4">
-              Are you sure you want to deactivate <strong>{deactivatingAccount.fullName}</strong>&apos;s account ({deactivatingAccount.email})?
+      <Modal
+        isOpen={showDeactivateModal && deactivatingAccount !== null}
+        onClose={closeDeactivateModal}
+        title="Deactivate User Account"
+        size="sm"
+        footer={
+          <ModalFooter>
+            <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={closeDeactivateModal}>
+              Cancel
+            </Button>
+            {deactivatingAccount && (
+              <Button
+                data-variant="danger"
+                onClick={() => { void toggleAccountActive(deactivatingAccount.id, false, deactivationReason) }}
+                disabled={togglingActive === deactivatingAccount.id}
+                className="min-h-[44px] xl:min-h-0"
+              >
+                {togglingActive === deactivatingAccount.id ? (
+                  <Loader2 aria-hidden="true" className="size-[16px] animate-spin" />
+                ) : (
+                  <UserX aria-hidden="true" className="size-[16px]" />
+                )}
+                Deactivate
+              </Button>
+            )}
+          </ModalFooter>
+        }
+      >
+        {deactivatingAccount && (
+          <>
+            <p className="mb-[16px] text-pp-sm text-pp-fg-soft">
+              Are you sure you want to deactivate{' '}
+              <strong className="text-pp-fg">{deactivatingAccount.fullName}</strong>
+              &apos;s account (<bdi dir="ltr">{deactivatingAccount.email}</bdi>)?
             </p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+            <p className="mb-[16px] text-pp-sm text-pp-fg-muted">
               This user will no longer be able to log in. Their data will be preserved.
             </p>
-            <div className="mb-4">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <div>
+              <label
+                htmlFor="deactivation-reason"
+                className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft"
+              >
                 Reason for deactivation (optional)
               </label>
-              <textarea
+              <Textarea
+                id="deactivation-reason"
                 value={deactivationReason}
                 onChange={(e) => setDeactivationReason(e.target.value)}
                 rows={3}
                 placeholder="e.g., Unpaid subscription, violation of terms..."
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-red-500 focus:border-transparent dark:bg-gray-700 dark:text-white"
+                className="w-full"
               />
             </div>
-            <div className="flex gap-3 justify-end">
-              <button
-                onClick={() => {
-                  setShowDeactivateModal(false)
-                  setDeactivatingAccount(null)
-                }}
-                className="px-4 py-2 text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => toggleAccountActive(deactivatingAccount.id, false, deactivationReason)}
-                disabled={togglingActive === deactivatingAccount.id}
-                className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
-              >
-                {togglingActive === deactivatingAccount.id ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <UserX className="w-4 h-4" />
-                )}
-                Deactivate
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   )
 }

@@ -1,7 +1,9 @@
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { AdminSessionTimer } from '@/components/admin/AdminSessionTimer'
+import { AdminShell } from '@/components/pospay/AdminShell'
 import { validateAdminSession, getAdminFromSession } from '@/lib/admin'
+import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 
 export default async function AdminProtectedLayout({
   children,
@@ -18,6 +20,11 @@ export default async function AdminProtectedLayout({
 
   // Get admin details
   const admin = await getAdminFromSession()
+
+  if (POSPAY_PHASE2_ENABLED) {
+    // The phase 2 shell replaces the legacy header, its links and the page width.
+    return <AdminShell adminEmail={admin?.email ?? ''}>{children}</AdminShell>
+  }
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -99,7 +106,7 @@ export default async function AdminProtectedLayout({
               </nav>
             </div>
             <div className="flex items-center gap-4">
-              <AdminSessionTimer />
+              <AdminSessionTimer tone="inverse" />
               <span className="text-sm text-gray-400">{admin?.email}</span>
               <form action="/api/sys-control/auth/logout" method="POST" className="inline">
                 <button

@@ -12,6 +12,10 @@ import {
   AlertTriangle,
   User,
 } from 'lucide-react'
+import { Input } from '@ui-sdk/react/input'
+import { Badge, type BadgeTone } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
+import { cn } from '@/lib/utils'
 
 interface Conversation {
   id: string
@@ -30,17 +34,17 @@ interface Conversation {
   }
 }
 
-const statusColors: Record<string, string> = {
-  open: 'bg-green-100 text-green-700',
-  closed: 'bg-gray-100 text-gray-600',
-  archived: 'bg-gray-100 text-gray-500',
+const statusTones: Record<string, BadgeTone> = {
+  open: 'success',
+  closed: 'neutral',
+  archived: 'neutral',
 }
 
-const priorityColors: Record<string, string> = {
-  low: 'bg-gray-100 text-gray-600',
-  normal: 'bg-blue-100 text-blue-700',
-  high: 'bg-orange-100 text-orange-700',
-  urgent: 'bg-red-100 text-red-700',
+const priorityTones: Record<string, BadgeTone> = {
+  low: 'neutral',
+  normal: 'info',
+  high: 'warning',
+  urgent: 'danger',
 }
 
 function formatRelativeTime(date: string) {
@@ -95,38 +99,41 @@ export default function AdminMessagesPage() {
   const unreadCount = conversations.filter(c => c.unreadByAdmin).length
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <MessageSquare className="w-6 h-6" />
-            Messages
-            {unreadCount > 0 && (
-              <span className="ml-2 inline-flex items-center justify-center w-6 h-6 text-xs font-bold text-white bg-red-500 rounded-full">
-                {unreadCount}
-              </span>
-            )}
-          </h1>
-          <p className="text-gray-500 mt-1">Manage user support conversations</p>
-        </div>
+    <div className="flex flex-col gap-[20px]">
+      <div>
+        <h1 className="flex items-center gap-[8px] text-pp-2xl font-semibold text-pp-fg">
+          <MessageSquare aria-hidden="true" className="size-[24px]" />
+          Messages
+          {unreadCount > 0 && (
+            <span className="ms-[8px] inline-flex size-[24px] items-center justify-center rounded-full bg-pp-danger text-pp-xs font-bold text-pp-surface">
+              {unreadCount}
+            </span>
+          )}
+        </h1>
+        <p className="mt-[4px] text-pp-sm text-pp-fg-muted">Manage user support conversations</p>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
+      <div className="flex flex-wrap items-center gap-[16px]">
+        <div className="relative w-full max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute start-[10px] top-1/2 size-[16px] -translate-y-1/2 text-pp-fg-muted"
+          />
+          <Input
             type="text"
+            aria-label="Search conversations"
+            placeholder="Search conversations..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search conversations..."
-            className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            className="!ps-[36px] pe-[12px] min-h-[44px] xl:min-h-0"
           />
         </div>
         <select
+          aria-label="Status"
           value={statusFilter}
           onChange={e => setStatusFilter(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded"
+          className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
         >
           <option value="all">All Status</option>
           <option value="open">Open</option>
@@ -134,9 +141,10 @@ export default function AdminMessagesPage() {
           <option value="archived">Archived</option>
         </select>
         <select
+          aria-label="Priority"
           value={priorityFilter}
           onChange={e => setPriorityFilter(e.target.value)}
-          className="px-3 py-2 border border-gray-300 rounded"
+          className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[12px] py-[8px] text-pp-fg xl:min-h-0"
         >
           <option value="all">All Priority</option>
           <option value="urgent">Urgent</option>
@@ -147,67 +155,105 @@ export default function AdminMessagesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-md shadow-sm border border-gray-200 overflow-hidden">
+      <Card className="overflow-hidden p-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <div className="flex items-center justify-center py-[48px]">
+            <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
           </div>
         ) : conversations.length === 0 ? (
-          <div className="text-center py-12 text-gray-500">
+          <p className="px-[16px] py-[48px] text-center text-pp-sm text-pp-fg-muted">
             No conversations found
-          </div>
+          </p>
         ) : (
-          <table className="w-full">
-            <thead className="bg-gray-50 border-b border-gray-200">
-              <tr>
-                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-6 py-3">Conversation</th>
-                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-6 py-3">Account</th>
-                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-6 py-3">Status</th>
-                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-6 py-3">Priority</th>
-                <th className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider px-6 py-3">Last Message</th>
+          <div role="region" aria-label="Conversations" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+            <table className="w-full">
+            <thead>
+              <tr className="bg-pp-surface-2">
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Conversation
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Account
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Status
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Priority
+                </th>
+                <th scope="col" className="px-[16px] py-[8px] text-start text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted md:text-pp-xs">
+                  Last Message
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody>
               {conversations.map(conv => (
-                <tr key={conv.id} className={`hover:bg-gray-50 ${conv.unreadByAdmin ? 'bg-blue-50/50' : ''}`}>
-                  <td className="px-6 py-4">
-                    <Link href={`/sys-control/messages/${conv.id}`} className="block">
-                      <div className="flex items-center gap-2">
-                        <p className={`text-sm ${conv.unreadByAdmin ? 'font-bold text-gray-900' : 'font-medium text-gray-700'}`}>
+                <tr
+                  key={conv.id}
+                  className={cn(
+                    'border-b border-pp-border transition-colors last:border-b-0 hover:bg-pp-surface-2',
+                    conv.unreadByAdmin && 'bg-pp-info-soft/50',
+                  )}
+                >
+                  <td className="px-[16px]">
+                    <Link href={`/sys-control/messages/${conv.id}`} className="flex min-h-[44px] flex-col justify-center xl:min-h-0">
+                      <span className="flex items-center gap-[8px]">
+                        <span
+                          className={cn(
+                            'text-pp-xs md:text-pp-sm',
+                            conv.unreadByAdmin ? 'font-bold text-pp-fg' : 'font-medium text-pp-fg-soft',
+                          )}
+                        >
                           {conv.subject}
-                        </p>
-                        {conv.unreadByAdmin && <span className="w-2 h-2 bg-blue-500 rounded-full" />}
-                      </div>
+                        </span>
+                        {conv.unreadByAdmin && (
+                          <span aria-hidden="true" className="size-[8px] shrink-0 rounded-full bg-pp-info" />
+                        )}
+                      </span>
                       {conv.lastMessagePreview && (
-                        <p className="text-xs text-gray-500 mt-1 truncate max-w-[300px]">{conv.lastMessagePreview}</p>
+                        <span className="mt-[4px] block max-w-[300px] truncate text-pp-xs text-pp-fg-muted">
+                          {conv.lastMessagePreview}
+                        </span>
                       )}
                     </Link>
                   </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center">
-                        <User className="w-4 h-4 text-gray-500" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-gray-900">{conv.account.fullName || 'User'}</p>
-                        <p className="text-xs text-gray-500">{conv.account.email}</p>
-                      </div>
-                    </div>
+                  <td className="px-[16px]">
+                    <span className="flex items-center gap-[8px]">
+                      <span className="flex size-[32px] shrink-0 items-center justify-center rounded-full bg-pp-surface-2">
+                        <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-pp-xs font-medium text-pp-fg md:text-pp-sm">
+                          {conv.account.fullName || 'User'}
+                        </span>
+                        <span className="block text-pp-xs text-pp-fg-muted">
+                          <bdi dir="ltr">{conv.account.email}</bdi>
+                        </span>
+                      </span>
+                    </span>
                   </td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-full ${statusColors[conv.status] || ''}`}>
-                      {conv.status === 'open' ? <Clock className="w-3 h-3" /> : conv.status === 'closed' ? <CheckCircle className="w-3 h-3" /> : <Archive className="w-3 h-3" />}
+                  <td className="px-[16px]">
+                    <Badge tone={statusTones[conv.status] || 'neutral'}>
+                      {conv.status === 'open' ? (
+                        <Clock aria-hidden="true" className="size-[12px]" />
+                      ) : conv.status === 'closed' ? (
+                        <CheckCircle aria-hidden="true" className="size-[12px]" />
+                      ) : (
+                        <Archive aria-hidden="true" className="size-[12px]" />
+                      )}
                       {conv.status}
-                    </span>
+                    </Badge>
                   </td>
-                  <td className="px-6 py-4">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-full ${priorityColors[conv.priority] || ''}`}>
-                      {conv.priority === 'urgent' && <AlertTriangle className="w-3 h-3" />}
+                  <td className="px-[16px]">
+                    <Badge tone={priorityTones[conv.priority] || 'neutral'}>
+                      {conv.priority === 'urgent' && (
+                        <AlertTriangle aria-hidden="true" className="size-[12px]" />
+                      )}
                       {conv.priority}
-                    </span>
+                    </Badge>
                   </td>
-                  <td className="px-6 py-4">
-                    <span className="text-sm text-gray-500">
+                  <td className="px-[16px]">
+                    <span className="whitespace-nowrap text-pp-xs text-pp-fg-muted md:text-pp-sm">
                       {conv.lastMessageAt ? formatRelativeTime(conv.lastMessageAt) : formatRelativeTime(conv.createdAt)}
                     </span>
                   </td>
@@ -215,8 +261,9 @@ export default function AdminMessagesPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
-      </div>
+      </Card>
     </div>
   )
 }

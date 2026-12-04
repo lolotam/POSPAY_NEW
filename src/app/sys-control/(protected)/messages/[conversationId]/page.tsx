@@ -16,6 +16,10 @@ import {
   Archive,
   Mail,
 } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Card } from '@/components/pospay/Card'
+import { cn } from '@/lib/utils'
 
 interface Message {
   id: string
@@ -143,8 +147,8 @@ export default function AdminConversationPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+      <div className="flex items-center justify-center py-[96px]">
+        <Loader2 aria-hidden="true" className="size-[32px] animate-spin text-pp-fg-muted" />
       </div>
     )
   }
@@ -152,91 +156,127 @@ export default function AdminConversationPage() {
   if (!conversation) return null
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+    <div className="grid grid-cols-1 gap-[24px] xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
       {/* Main Chat Area */}
-      <div className="lg:col-span-3 flex flex-col h-[calc(100vh-12rem)]">
+      <div className="flex h-[calc(100dvh-12rem)] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-pp-lg border border-pp-border bg-pp-surface shadow-pp-xs">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-white rounded-t-xl">
-          <div className="flex items-center gap-3">
-            <Link href="/sys-control/messages" className="p-2 hover:bg-gray-100 rounded">
-              <ArrowLeft className="w-5 h-5 text-gray-500" />
+        <div className="flex flex-wrap items-center justify-between gap-[12px] border-b border-pp-border px-[16px] py-[12px]">
+          <div className="flex min-w-0 items-center gap-[12px]">
+            <Link
+              href="/sys-control/messages"
+              aria-label="Back to messages"
+              className="flex size-[44px] shrink-0 items-center justify-center rounded-pp-md transition-colors hover:bg-pp-surface-2 xl:size-[36px]"
+            >
+              <ArrowLeft aria-hidden="true" className="size-[20px] text-pp-fg-muted rtl:-scale-x-100" />
             </Link>
-            <div>
-              <h2 className="font-semibold text-gray-900">{conversation.subject}</h2>
-              <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className={`inline-flex items-center gap-1 ${conversation.status === 'open' ? 'text-green-600' : 'text-gray-500'}`}>
-                  {conversation.status === 'open' ? <Clock className="w-3 h-3" /> : <CheckCircle className="w-3 h-3" />}
+            <div className="min-w-0">
+              <h2 className="break-words text-pp-lg font-semibold text-pp-fg">{conversation.subject}</h2>
+              <div className="flex min-w-0 items-center gap-[8px] text-pp-xs text-pp-fg-muted">
+                <span
+                  className={cn(
+                    'inline-flex shrink-0 items-center gap-[4px]',
+                    conversation.status === 'open' ? 'text-pp-success' : 'text-pp-fg-muted',
+                  )}
+                >
+                  {conversation.status === 'open' ? (
+                    <Clock aria-hidden="true" className="size-[12px]" />
+                  ) : (
+                    <CheckCircle aria-hidden="true" className="size-[12px]" />
+                  )}
                   {conversation.status}
                 </span>
-                {conversation.category && <span className="capitalize">| {conversation.category}</span>}
+                {conversation.category && (
+                  <span className="min-w-0 truncate capitalize">| {conversation.category}</span>
+                )}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-[8px]">
             {conversation.status === 'open' && (
-              <button
-                onClick={() => updateConversation('close')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded"
+              <Button
+                data-variant="secondary"
+                data-size="sm"
+                className="min-h-[44px] xl:min-h-0"
+                onClick={() => { void updateConversation('close') }}
               >
-                <Lock className="w-3.5 h-3.5" /> Close
-              </button>
+                <Lock aria-hidden="true" className="size-[14px]" />
+                Close
+              </Button>
             )}
             {conversation.status === 'closed' && (
               <>
-                <button
-                  onClick={() => updateConversation('reopen')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 hover:bg-green-100 rounded"
+                <Button
+                  data-variant="primary"
+                  data-size="sm"
+                  className="min-h-[44px] xl:min-h-0"
+                  onClick={() => { void updateConversation('reopen') }}
                 >
-                  <Unlock className="w-3.5 h-3.5" /> Reopen
-                </button>
-                <button
-                  onClick={() => updateConversation('archive')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded"
+                  <Unlock aria-hidden="true" className="size-[14px]" />
+                  Reopen
+                </Button>
+                <Button
+                  data-variant="secondary"
+                  data-size="sm"
+                  className="min-h-[44px] xl:min-h-0"
+                  onClick={() => { void updateConversation('archive') }}
                 >
-                  <Archive className="w-3.5 h-3.5" /> Archive
-                </button>
+                  <Archive aria-hidden="true" className="size-[14px]" />
+                  Archive
+                </Button>
               </>
             )}
           </div>
         </div>
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50">
-          {messages.map(msg => (
-            <div
-              key={msg.id}
-              className={`flex ${msg.senderType === 'admin' ? 'justify-end' : 'justify-start'}`}
-            >
-              <div className="max-w-[75%]">
-                <div className="flex items-center gap-2 mb-1">
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center ${
-                    msg.senderType === 'admin' ? 'bg-purple-100' : 'bg-blue-100'
-                  }`}>
-                    {msg.senderType === 'admin'
-                      ? <Headphones className="w-3.5 h-3.5 text-purple-600" />
-                      : <User className="w-3.5 h-3.5 text-blue-600" />
-                    }
+        <div className="min-h-0 flex-1 overflow-y-auto bg-pp-bg p-[16px]">
+          <div className="space-y-[16px]">
+            {messages.map(msg => (
+              <div
+                key={msg.id}
+                className={cn('flex', msg.senderType === 'admin' ? 'justify-end' : 'justify-start')}
+              >
+                <div className="max-w-[75%] min-w-0">
+                  <div className="mb-[4px] flex items-center gap-[8px]">
+                    <span
+                      className={cn(
+                        'flex size-[24px] shrink-0 items-center justify-center rounded-full',
+                        msg.senderType === 'admin' ? 'bg-pp-accent-soft' : 'bg-pp-surface-3',
+                      )}
+                    >
+                      {msg.senderType === 'admin' ? (
+                        <Headphones aria-hidden="true" className="size-[14px] text-pp-accent-soft-fg" />
+                      ) : (
+                        <User aria-hidden="true" className="size-[14px] text-pp-fg-muted" />
+                      )}
+                    </span>
+                    <span className="text-pp-xs text-pp-fg-muted">
+                      {msg.senderName || (msg.senderType === 'admin' ? 'Support' : 'User')}
+                    </span>
+                    <span className="text-pp-2xs text-pp-fg-muted">{formatTime(msg.createdAt)}</span>
                   </div>
-                  <span className="text-xs text-gray-500">{msg.senderName || (msg.senderType === 'admin' ? 'Support' : 'User')}</span>
-                  <span className="text-[11px] text-gray-400">{formatTime(msg.createdAt)}</span>
-                </div>
-                <div className={`rounded-md px-4 py-2.5 ${
-                  msg.senderType === 'admin'
-                    ? 'bg-purple-600 text-white'
-                    : 'bg-white text-gray-900 border border-gray-200'
-                }`}>
-                  <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                  <div
+                    className={cn(
+                      'rounded-pp-md px-[16px] py-[10px]',
+                      msg.senderType === 'admin'
+                        ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                        : 'bg-pp-surface-2 text-pp-fg',
+                    )}
+                  >
+                    <p className="whitespace-pre-wrap text-pp-sm">{msg.content}</p>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
           <div ref={messagesEndRef} />
         </div>
 
         {/* Reply */}
-        <form onSubmit={sendReply} className="p-4 border-t border-gray-200 bg-white rounded-b-xl">
-          <div className="flex items-end gap-3">
-            <textarea
+        <form onSubmit={sendReply} className="border-t border-pp-border bg-pp-surface p-[16px]">
+          <div className="flex items-end gap-[12px]">
+            <Textarea
+              aria-label="Type your reply..."
               value={newMessage}
               onChange={e => setNewMessage(e.target.value)}
               onKeyDown={e => {
@@ -247,48 +287,62 @@ export default function AdminConversationPage() {
               }}
               placeholder="Type your reply..."
               rows={1}
-              className="flex-1 px-4 py-2.5 border border-gray-300 rounded-md focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
+              className="min-h-[44px] min-w-0 flex-1 resize-none"
             />
-            <button
+            <Button
               type="submit"
+              data-variant="primary"
+              aria-label="Send reply"
+              className="min-h-[44px] min-w-[44px] shrink-0 xl:min-h-0 xl:min-w-0"
               disabled={sending || !newMessage.trim()}
-              className="p-2.5 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:opacity-50"
             >
-              {sending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
-            </button>
+              {sending ? (
+                <Loader2 aria-hidden="true" className="size-[20px] animate-spin" />
+              ) : (
+                <Send aria-hidden="true" className="size-[20px]" />
+              )}
+            </Button>
           </div>
         </form>
       </div>
 
       {/* Sidebar */}
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-[16px]">
         {/* Account Info */}
         {account && (
-          <div className="bg-white rounded-md border border-gray-200 p-4">
-            <h3 className="font-semibold text-gray-900 text-sm mb-3">Account</h3>
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <User className="w-4 h-4 text-gray-400" />
-                <span className="text-sm text-gray-900">{account.fullName || 'User'}</span>
+          <Card>
+            <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Account</h3>
+            <div className="space-y-[8px]">
+              <div className="flex items-center gap-[8px]">
+                <User aria-hidden="true" className="size-[16px] text-pp-fg-muted" />
+                <span className="text-pp-sm text-pp-fg">{account.fullName || 'User'}</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Mail className="w-4 h-4 text-gray-400" />
-                <span className="text-sm text-gray-600">{account.email}</span>
+              <div className="flex items-center gap-[8px]">
+                <Mail aria-hidden="true" className="size-[16px] shrink-0 text-pp-fg-muted" />
+                <span className="min-w-0 break-all text-pp-sm text-pp-fg-soft">
+                  <bdi dir="ltr">{account.email}</bdi>
+                </span>
               </div>
             </div>
-          </div>
+          </Card>
         )}
 
         {/* Conversation Details */}
-        <div className="bg-white rounded-md border border-gray-200 p-4">
-          <h3 className="font-semibold text-gray-900 text-sm mb-3">Details</h3>
-          <div className="space-y-3">
+        <Card>
+          <h3 className="mb-[12px] text-pp-sm font-semibold text-pp-fg">Details</h3>
+          <div className="space-y-[12px]">
             <div>
-              <label className="block text-xs text-gray-500 mb-1">Priority</label>
+              <label
+                htmlFor="conversation-priority"
+                className="mb-[4px] block text-pp-xs text-pp-fg-muted"
+              >
+                Priority
+              </label>
               <select
+                id="conversation-priority"
                 value={priority}
                 onChange={e => updatePriority(e.target.value)}
-                className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded"
+                className="min-h-[44px] w-full rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
               >
                 <option value="low">Low</option>
                 <option value="normal">Normal</option>
@@ -297,15 +351,15 @@ export default function AdminConversationPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">Category</label>
-              <p className="text-sm text-gray-900 capitalize">{conversation.category || 'General'}</p>
+              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">Category</span>
+              <p className="text-pp-sm capitalize text-pp-fg">{conversation.category || 'General'}</p>
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">Created</label>
-              <p className="text-sm text-gray-900">{new Date(conversation.createdAt).toLocaleString()}</p>
+              <span className="mb-[4px] block text-pp-xs text-pp-fg-muted">Created</span>
+              <p className="text-pp-sm text-pp-fg">{new Date(conversation.createdAt).toLocaleString()}</p>
             </div>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   )

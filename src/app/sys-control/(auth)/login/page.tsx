@@ -3,6 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Shield, Loader2, AlertCircle } from 'lucide-react'
+import { Button } from '@ui-sdk/react/button'
+import { Input } from '@ui-sdk/react/input'
+import { Card } from '@/components/pospay/Card'
 
 export default function AdminLoginPage() {
   const router = useRouter()
@@ -41,76 +44,89 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 flex items-center justify-center px-4">
-      <div className="max-w-md w-full">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-purple-600 rounded-full mb-4">
-            <Shield className="w-8 h-8 text-white" />
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-pp-bg px-4 py-8">
+      <Card className="w-full max-w-md">
+        <div className="mb-6 text-center">
+          <div className="mb-4 inline-flex size-16 items-center justify-center rounded-full bg-pp-accent text-pp-accent-fg">
+            <Shield aria-hidden="true" className="size-8" />
           </div>
-          <h1 className="text-2xl font-bold text-white">Admin Access</h1>
-          <p className="text-gray-400 mt-2">Super Administrator Login</p>
+          <h1 className="text-pp-2xl font-bold text-pp-fg">Admin Access</h1>
+          <p className="mt-2 text-pp-md text-pp-fg-muted">Super Administrator Login</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="bg-gray-800 rounded-md p-8 shadow-xl">
+        <form onSubmit={handleSubmit}>
           {error && (
-            <div className="flex items-center gap-2 p-3 mb-6 bg-red-900/50 border border-red-800 rounded text-red-300">
-              <AlertCircle className="w-5 h-5 flex-shrink-0" />
-              <span className="text-sm">{error}</span>
+            <div
+              role="alert"
+              className="mb-6 flex items-center gap-2 rounded-pp-md border border-pp-danger bg-pp-danger-soft p-3 text-pp-danger"
+            >
+              <AlertCircle aria-hidden="true" className="size-5 shrink-0" />
+              <span className="text-pp-sm">{error}</span>
             </div>
           )}
 
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
+              <label
+                htmlFor="admin-email"
+                className="mb-1 block text-pp-sm font-medium text-pp-fg-soft"
+              >
                 Email Address
               </label>
-              <input
+              <Input
+                id="admin-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 autoComplete="email"
                 placeholder="admin@example.com"
-                className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded text-white placeholder-gray-400 focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                className="min-h-[44px] xl:min-h-0"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">
+              <label
+                htmlFor="admin-password"
+                className="mb-1 block text-pp-sm font-medium text-pp-fg-soft"
+              >
                 Password
               </label>
-              <input
+              <Input
+                id="admin-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
                 placeholder="••••••••"
-                className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded text-white placeholder-gray-400 focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                className="min-h-[44px] xl:min-h-0"
               />
             </div>
           </div>
 
-          <button
+          <Button
             type="submit"
+            data-variant="primary"
+            data-size="lg"
             disabled={loading}
-            className="w-full mt-6 py-3 px-4 bg-purple-600 text-white font-medium rounded hover:bg-purple-700 focus:ring-4 focus:ring-purple-500/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+            className="mt-6 min-h-[44px] w-full justify-center"
           >
             {loading ? (
               <>
-                <Loader2 className="w-5 h-5 animate-spin" />
+                <Loader2 aria-hidden="true" className="size-5 animate-spin" />
                 Signing in...
               </>
             ) : (
               'Sign In'
             )}
-          </button>
+          </Button>
         </form>
+      </Card>
 
-        <p className="text-center text-gray-500 text-sm mt-6">
-          This is a restricted area. Unauthorized access is prohibited.
-        </p>
-      </div>
+      <p className="mt-6 w-full max-w-md text-center text-pp-sm text-pp-fg-muted">
+        This is a restricted area. Unauthorized access is prohibited.
+      </p>
     </div>
   )
 }

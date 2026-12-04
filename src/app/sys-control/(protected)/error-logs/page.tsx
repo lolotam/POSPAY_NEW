@@ -3,6 +3,12 @@
 import { useState, useCallback, useEffect } from 'react'
 import { Pagination } from '@/components/ui/pagination'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@ui-sdk/react/button'
+import { Textarea } from '@ui-sdk/react/textarea'
+import { Badge, type BadgeTone } from '@/components/pospay/Badge'
+import { Card } from '@/components/pospay/Card'
+import { StatCard } from '@/components/pospay/StatCard'
+import { cn } from '@/lib/utils'
 import {
   AlertCircle,
   AlertTriangle,
@@ -58,22 +64,22 @@ interface Stats {
 }
 
 const levelConfig = {
-  error: { icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20', label: 'Error' },
-  warning: { icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/20', label: 'Warning' },
-  info: { icon: Info, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20', label: 'Info' },
+  error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'Error' },
+  warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Warning' },
+  info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'Info' },
 }
 
-const sourceConfig: Record<string, { icon: typeof Monitor; color: string; bg: string; label: string }> = {
-  system: { icon: Monitor, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-100 dark:bg-red-900/30', label: 'System' },
-  user_report: { icon: Bug, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'User Report' },
-  frontend: { icon: Globe, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-100 dark:bg-orange-900/30', label: 'Frontend' },
+const sourceConfig: Record<string, { icon: typeof Monitor; tone: BadgeTone; label: string }> = {
+  system: { icon: Monitor, tone: 'danger', label: 'System' },
+  user_report: { icon: Bug, tone: 'info', label: 'User Report' },
+  frontend: { icon: Globe, tone: 'warning', label: 'Frontend' },
 }
 
-const resolutionOptions = [
-  { value: 'open', label: 'Open', color: 'text-red-600 bg-red-50 dark:bg-red-900/20' },
-  { value: 'investigating', label: 'Investigating', color: 'text-amber-600 bg-amber-50 dark:bg-amber-900/20' },
-  { value: 'resolved', label: 'Resolved', color: 'text-green-600 bg-green-50 dark:bg-green-900/20' },
-  { value: 'wont_fix', label: "Won't Fix", color: 'text-gray-600 bg-gray-50 dark:bg-gray-900/20' },
+const resolutionOptions: { value: string; label: string; tone: BadgeTone }[] = [
+  { value: 'open', label: 'Open', tone: 'danger' },
+  { value: 'investigating', label: 'Investigating', tone: 'warning' },
+  { value: 'resolved', label: 'Resolved', tone: 'success' },
+  { value: 'wont_fix', label: "Won't Fix", tone: 'neutral' },
 ]
 
 export default function SysControlErrorLogsPage() {
@@ -177,45 +183,34 @@ export default function SysControlErrorLogsPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <AlertCircle size={22} className="text-red-500" />
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Error Logs (All Tenants & System)</h1>
+    <div className="flex flex-col gap-[16px]">
+      <div className="flex items-center gap-[8px]">
+        <AlertCircle aria-hidden="true" className="size-[22px] text-pp-danger" />
+        <h1 className="text-pp-xl font-semibold text-pp-fg">Error Logs (All Tenants &amp; System)</h1>
       </div>
 
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Errors (24h)</p>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.total24h}</p>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Unresolved</p>
-            <p className="text-2xl font-bold text-red-600">{stats.unresolvedCount}</p>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">User Reports (open)</p>
-            <p className="text-2xl font-bold text-blue-600">{stats.userReportsCount}</p>
-          </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">System errors</p>
-            <p className="text-2xl font-bold text-orange-600">{stats.systemCount}</p>
-          </div>
+        <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
+          <StatCard label="Errors (24h)" value={String(stats.total24h)} />
+          <StatCard label="Unresolved" value={String(stats.unresolvedCount)} />
+          <StatCard label="User Reports (open)" value={String(stats.userReportsCount)} />
+          <StatCard label="System errors" value={String(stats.systemCount)} />
         </div>
       )}
 
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="flex items-center gap-1.5">
-          <Filter size={14} className="text-gray-400" />
-          <span className="text-sm text-gray-500 dark:text-gray-400">Level:</span>
+      <div className="flex flex-wrap items-center gap-[12px]">
+        <div className="flex items-center gap-[6px]">
+          <Filter aria-hidden="true" className="size-[14px] text-pp-fg-muted" />
+          <span className="text-pp-sm text-pp-fg-muted">Level:</span>
           <select
+            aria-label="Level"
             value={levelFilter}
             onChange={(e) => {
               setLevelFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="error">Errors</option>
@@ -223,16 +218,17 @@ export default function SysControlErrorLogsPage() {
             <option value="info">Info</option>
           </select>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500 dark:text-gray-400">Source:</span>
+        <div className="flex items-center gap-[6px]">
+          <span className="text-pp-sm text-pp-fg-muted">Source:</span>
           <select
+            aria-label="Source"
             value={sourceFilter}
             onChange={(e) => {
               setSourceFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="system">System</option>
@@ -240,16 +236,17 @@ export default function SysControlErrorLogsPage() {
             <option value="frontend">Frontend</option>
           </select>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500 dark:text-gray-400">Status:</span>
+        <div className="flex items-center gap-[6px]">
+          <span className="text-pp-sm text-pp-fg-muted">Status:</span>
           <select
+            aria-label="Status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="open">Open</option>
@@ -258,16 +255,17 @@ export default function SysControlErrorLogsPage() {
             <option value="wont_fix">Won&apos;t Fix</option>
           </select>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500 dark:text-gray-400">Tenant:</span>
+        <div className="flex items-center gap-[6px]">
+          <span className="text-pp-sm text-pp-fg-muted">Tenant:</span>
           <select
+            aria-label="Tenant"
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value)
               setPagination((p) => ({ ...p, page: 1 }))
               setExpandedId(null)
             }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] rounded-pp-md border border-pp-border bg-pp-surface px-[8px] py-[4px] text-pp-fg xl:min-h-0"
           >
             <option value="">All</option>
             <option value="system">System (no tenant)</option>
@@ -275,21 +273,21 @@ export default function SysControlErrorLogsPage() {
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+      <Card className="p-0">
         {error ? (
-          <div className="p-8 text-center">
-            <AlertCircle size={40} className="mx-auto text-red-400 mb-2" />
-            <p className="text-gray-500 dark:text-gray-400">{error}</p>
+          <div className="p-[32px] text-center">
+            <AlertCircle aria-hidden="true" className="mx-auto mb-[8px] size-[40px] text-pp-danger" />
+            <p className="text-pp-sm text-pp-fg-muted">{error}</p>
           </div>
         ) : loading ? (
-          <div className="p-8 text-center text-gray-400">Loading error logs...</div>
+          <p className="p-[32px] text-center text-pp-sm text-pp-fg-muted">Loading error logs...</p>
         ) : logs.length === 0 ? (
-          <div className="p-8 text-center">
-            <CheckCircle size={40} className="mx-auto text-green-400 mb-2" />
-            <p className="text-gray-500 dark:text-gray-400">No errors found</p>
+          <div className="p-[32px] text-center">
+            <CheckCircle aria-hidden="true" className="mx-auto mb-[8px] size-[40px] text-pp-success" />
+            <p className="text-pp-sm text-pp-fg-muted">No errors found</p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="divide-y divide-pp-border">
             {logs.map((log) => {
               const config = levelConfig[log.level]
               const LevelIcon = config.icon
@@ -301,182 +299,241 @@ export default function SysControlErrorLogsPage() {
               const tenantLabel = log.tenantId
                 ? (log.tenantName || log.tenantSlug || log.tenantId)
                 : 'System'
+              const statusOption = resolutionOptions.find((o) => o.value === status)
 
               return (
                 <div key={log.id} className={status === 'resolved' || status === 'wont_fix' ? 'opacity-60' : ''}>
-                  <button
-                    type="button"
+                  <Button
+                    data-variant="ghost"
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                    className="w-full flex items-start gap-3 p-4 text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    className="h-auto w-full items-start justify-start gap-[12px] whitespace-normal p-[16px] text-start"
                   >
-                    <LevelIcon size={18} className={`mt-0.5 flex-shrink-0 ${config.color}`} />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                    <LevelIcon aria-hidden="true" className={cn('mt-[2px] shrink-0', config.color)} />
+                    <span className="sr-only">{log.level}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-[8px]">
+                        <span className="truncate text-pp-sm font-medium text-pp-fg">
                           {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
                         </span>
-                        <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded ${src.bg} ${src.color}`}>
-                          <SrcIcon size={10} />
+                        <Badge tone={src.tone}>
+                          <SrcIcon aria-hidden="true" className="size-[10px]" />
                           {src.label}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300" title="Tenant">
-                          <Building2 size={10} />
+                        </Badge>
+                        <span
+                          className="inline-flex items-center gap-[4px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft"
+                          title="Tenant"
+                        >
+                          <Building2 aria-hidden="true" className="size-[10px]" />
                           {tenantLabel}
                         </span>
                         {count > 1 && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
-                            <Hash size={9} />
+                          <span className="inline-flex items-center gap-[2px] rounded-pp-sm bg-pp-surface-2 px-[6px] py-[2px] text-pp-2xs font-semibold text-pp-fg-soft">
+                            <Hash aria-hidden="true" className="size-[9px]" />
                             x{count}
                           </span>
                         )}
                         {status !== 'open' && (
-                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${resolutionOptions.find((o) => o.value === status)?.color || ''}`}>
-                            {resolutionOptions.find((o) => o.value === status)?.label || status}
-                          </span>
+                          <Badge tone={statusOption?.tone || 'neutral'}>
+                            {statusOption?.label || status}
+                          </Badge>
                         )}
-                      </div>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      </span>
+                      <span className="mt-[4px] flex items-center gap-[12px] text-pp-xs text-pp-fg-muted">
                         <span className="font-mono">{log.source}</span>
-                        <span className="flex items-center gap-1">
-                          <Clock size={11} />
+                        <span className="flex items-center gap-[4px]">
+                          <Clock aria-hidden="true" className="size-[11px]" />
                           {formatRelative(log.createdAt)}
                         </span>
                         {log.reportedByName && (
-                          <span className="flex items-center gap-1">
-                            <User size={11} />
+                          <span className="flex items-center gap-[4px]">
+                            <User aria-hidden="true" className="size-[11px]" />
                             {log.reportedByName}
                           </span>
                         )}
                         {log.aiAnalysis && (
-                          <span className="flex items-center gap-1 text-purple-500">
-                            <Sparkles size={11} />
+                          <span className="flex items-center gap-[4px] text-pp-accent">
+                            <Sparkles aria-hidden="true" className="size-[11px]" />
                             AI analyzed
                           </span>
                         )}
-                      </div>
-                    </div>
-                    {isExpanded ? <ChevronUp size={16} className="text-gray-400 flex-shrink-0 mt-1" /> : <ChevronDown size={16} className="text-gray-400 flex-shrink-0 mt-1" />}
-                  </button>
+                      </span>
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp aria-hidden="true" className="mt-[4px] shrink-0 text-pp-fg-muted" />
+                    ) : (
+                      <ChevronDown aria-hidden="true" className="mt-[4px] shrink-0 text-pp-fg-muted" />
+                    )}
+                  </Button>
 
                   {isExpanded && (
-                    <div className="px-4 pb-4 space-y-3 border-t border-gray-100 dark:border-gray-700 pt-3 ml-8">
+                    <div className="ms-[32px] space-y-[12px] border-t border-pp-border px-[16px] pb-[16px] pt-[12px]">
                       {log.userDescription && (
-                        <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3 border border-blue-200 dark:border-blue-800">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            <MessageSquare size={14} className="text-blue-500" />
-                            <h4 className="text-xs font-semibold text-blue-700 dark:text-blue-300 uppercase">User Description</h4>
-                            {log.reportedByName && <span className="text-xs text-blue-500 ml-2">by {log.reportedByName}</span>}
+                        <div className="rounded-pp-md border border-pp-border bg-pp-info-soft p-[12px]">
+                          <div className="mb-[4px] flex items-center gap-[6px]">
+                            <MessageSquare aria-hidden="true" className="size-[14px] text-pp-info" />
+                            <h4 className="text-pp-xs font-semibold uppercase text-pp-info">
+                              User Description
+                            </h4>
+                            {log.reportedByName && (
+                              <span className="ms-[8px] text-pp-xs text-pp-info">
+                                by {log.reportedByName}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-sm text-blue-900 dark:text-blue-200 whitespace-pre-wrap">{log.userDescription}</p>
+                          <p className="whitespace-pre-wrap text-pp-sm text-pp-fg">
+                            {log.userDescription}
+                          </p>
                         </div>
                       )}
                       {log.reportedUrl && (
-                        <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                          <ExternalLink size={12} />
-                          <span>Page: {log.reportedUrl}</span>
+                        <div className="flex items-center gap-[6px] text-pp-xs text-pp-fg-muted">
+                          <ExternalLink aria-hidden="true" className="size-[12px]" />
+                          <span>
+                            Page: <bdi dir="ltr">{log.reportedUrl}</bdi>
+                          </span>
                         </div>
                       )}
                       <div>
-                        <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Error Message</h4>
-                        <p className="text-sm text-gray-700 dark:text-gray-300 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 break-all">{log.message}</p>
+                        <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                          Error Message
+                        </h4>
+                        <p
+                          dir="ltr"
+                          className="break-all rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                        >
+                          {log.message}
+                        </p>
                       </div>
                       {log.context && (
                         <div>
-                          <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Context</h4>
-                          <pre className="text-xs text-gray-600 dark:text-gray-400 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 overflow-x-auto">
+                          <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                            Context
+                          </h4>
+                          <pre
+                            dir="ltr"
+                            className="overflow-x-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                          >
                             {JSON.stringify(log.context, null, 2)}
                           </pre>
                         </div>
                       )}
                       {log.stack && (
                         <div>
-                          <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Stack Trace</h4>
-                          <pre className="text-xs text-gray-600 dark:text-gray-400 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 overflow-x-auto max-h-48 overflow-y-auto">
+                          <h4 className="mb-[4px] text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                            Stack Trace
+                          </h4>
+                          <pre
+                            dir="ltr"
+                            className="max-h-[192px] overflow-x-auto overflow-y-auto rounded-pp-md bg-pp-surface-2 p-[8px] font-mono text-pp-xs text-pp-fg-soft"
+                          >
                             {log.stack}
                           </pre>
                         </div>
                       )}
                       {log.aiAnalysis && (
-                        <div className="bg-purple-50 dark:bg-purple-900/20 rounded p-3 border border-purple-200 dark:border-purple-800">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            <Sparkles size={14} className="text-purple-500" />
-                            <h4 className="text-xs font-semibold text-purple-700 dark:text-purple-300 uppercase">AI Analysis</h4>
+                        <div className="rounded-pp-md border border-pp-border bg-pp-accent-soft p-[12px]">
+                          <div className="mb-[4px] flex items-center gap-[6px]">
+                            <Sparkles aria-hidden="true" className="size-[14px] text-pp-accent-soft-fg" />
+                            <h4 className="text-pp-xs font-semibold uppercase text-pp-accent-soft-fg">
+                              AI Analysis
+                            </h4>
                           </div>
-                          <p className="text-sm text-purple-900 dark:text-purple-200">{log.aiAnalysis}</p>
+                          <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiAnalysis}</p>
                           {log.aiSuggestion && (
-                            <div className="mt-2 pt-2 border-t border-purple-200 dark:border-purple-700">
-                              <h5 className="text-xs font-semibold text-purple-600 dark:text-purple-400 mb-1">Suggested Fix</h5>
-                              <p className="text-sm text-purple-800 dark:text-purple-300">{log.aiSuggestion}</p>
+                            <div className="mt-[8px] border-t border-pp-border pt-[8px]">
+                              <h5 className="mb-[4px] text-pp-xs font-semibold text-pp-accent-soft-fg">
+                                Suggested Fix
+                              </h5>
+                              <p className="text-pp-sm text-pp-accent-soft-fg">{log.aiSuggestion}</p>
                             </div>
                           )}
                         </div>
                       )}
-                      <div className="bg-gray-50 dark:bg-gray-900 rounded p-3 space-y-2">
-                        <div className="flex items-center gap-3">
-                          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Status:</span>
-                          <div className="flex gap-1">
+                      <div className="space-y-[8px] rounded-pp-md bg-pp-surface-2 p-[12px]">
+                        <div className="flex items-center gap-[12px]">
+                          <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                            Status:
+                          </span>
+                          <div className="flex flex-wrap gap-[4px]">
                             {resolutionOptions.map((opt) => (
-                              <button
+                              <Button
                                 key={opt.value}
-                                type="button"
+                                data-size="sm"
+                                data-variant={status === opt.value ? 'primary' : 'ghost'}
+                                className="min-h-[44px] xl:min-h-0"
                                 onClick={(e) => {
                                   e.stopPropagation()
-                                  handleStatusChange(log.id, opt.value)
+                                  void handleStatusChange(log.id, opt.value)
                                 }}
-                                className={`px-2 py-0.5 text-xs rounded font-medium transition-colors ${
-                                  status === opt.value ? opt.color + ' ring-1 ring-current' : 'text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800'
-                                }`}
                               >
                                 {opt.label}
-                              </button>
+                              </Button>
                             ))}
                           </div>
                         </div>
                         <div>
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Notes:</span>
+                            <span className="text-pp-xs font-semibold uppercase text-pp-fg-muted">
+                              Notes:
+                            </span>
                             {editingNotes !== log.id && (
-                              <button
-                                type="button"
+                              <Button
+                                data-variant="ghost"
+                                data-size="sm"
+                                className="min-h-[44px] xl:min-h-0"
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   setEditingNotes(log.id)
                                   setNotesText(log.resolutionNotes || '')
                                 }}
-                                className="text-xs text-blue-500 hover:text-blue-700"
                               >
                                 {log.resolutionNotes ? 'Edit' : 'Add notes'}
-                              </button>
+                              </Button>
                             )}
                           </div>
                           {editingNotes === log.id ? (
-                            <div className="mt-1 space-y-1" onClick={(e) => e.stopPropagation()}>
-                              <textarea
+                            <div className="mt-[4px] space-y-[4px]" onClick={(e) => e.stopPropagation()}>
+                              <Textarea
+                                aria-label="Resolution notes"
                                 value={notesText}
                                 onChange={(e) => setNotesText(e.target.value)}
-                                className="w-full px-2 py-1 text-sm border rounded bg-white dark:bg-gray-800 dark:border-gray-600"
                                 rows={2}
                                 placeholder="Add resolution notes..."
+                                className="w-full"
                               />
-                              <div className="flex gap-1">
-                                <button type="button" onClick={() => handleSaveNotes(log.id)} className="px-2 py-0.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700">
+                              <div className="flex gap-[4px]">
+                                <Button
+                                  data-variant="secondary"
+                                  data-size="sm"
+                                  className="min-h-[44px] xl:min-h-0"
+                                  onClick={() => { void handleSaveNotes(log.id) }}
+                                >
                                   Save
-                                </button>
-                                <button type="button" onClick={() => setEditingNotes(null)} className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100 dark:hover:bg-gray-700">
+                                </Button>
+                                <Button
+                                  data-variant="ghost"
+                                  data-size="sm"
+                                  className="min-h-[44px] xl:min-h-0"
+                                  onClick={() => setEditingNotes(null)}
+                                >
                                   Cancel
-                                </button>
+                                </Button>
                               </div>
                             </div>
                           ) : log.resolutionNotes ? (
-                            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{log.resolutionNotes}</p>
+                            <p className="mt-[4px] text-pp-sm text-pp-fg-soft">
+                              {log.resolutionNotes}
+                            </p>
                           ) : (
-                            <p className="text-xs text-gray-400 mt-1 italic">No notes</p>
+                            <p className="mt-[4px] text-pp-xs italic text-pp-fg-muted">No notes</p>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-4 text-xs text-gray-400">
+                      <div className="flex items-center gap-[16px] text-pp-xs text-pp-fg-muted">
                         <span>Created: {formatDate(log.createdAt)}</span>
-                        {log.lastOccurredAt && count > 1 && <span>Last seen: {formatDate(log.lastOccurredAt)}</span>}
+                        {log.lastOccurredAt && count > 1 && (
+                          <span>Last seen: {formatDate(log.lastOccurredAt)}</span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -493,9 +550,9 @@ export default function SysControlErrorLogsPage() {
           totalPages={pagination.totalPages}
           onPageChange={(page) => setPagination((p) => ({ ...p, page }))}
           onPageSizeChange={(pageSize) => setPagination((p) => ({ ...p, pageSize, page: 1 }))}
-          className="border-t px-4"
+          className="border-t border-pp-border px-[16px]"
         />
-      </div>
+      </Card>
     </div>
   )
 }
