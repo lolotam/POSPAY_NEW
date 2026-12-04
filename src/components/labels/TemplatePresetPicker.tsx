@@ -67,9 +67,10 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
                 type="button"
                 key={preset.id}
                 onClick={() => setSelectedId(preset.id === selectedId ? null : preset.id)}
+                aria-pressed={selectedId === preset.id}
                 className={`w-full min-h-[44px] xl:min-h-0 text-start p-3 rounded border mb-2 transition-colors ${
                   selectedId === preset.id
-                    ? 'border-pp-primary bg-pp-info-soft ring-1 ring-pp-ring'
+                    ? 'border-pp-primary bg-pp-surface-2 ring-1 ring-pp-primary'
                     : 'border-pp-border hover:border-pp-border-strong bg-pp-surface'
                 }`}
               >

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next/server', () => ({
@@ -15,10 +15,6 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   usePathname: () => '/c/test-shop/barcode/settings',
   useSearchParams: () => new URLSearchParams(),
-}))
-
-jest.mock('@/hooks/useDebounce', () => ({
-  useDebounce: (fn: (...args: unknown[]) => unknown) => fn,
 }))
 
 jest.mock('@/components/ui/toast', () => ({
@@ -87,6 +83,7 @@ describe('BarcodeLabelSettingsPage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url === '/api/label-settings' && (!init?.method || init.method === 'GET')) {
@@ -112,6 +109,7 @@ describe('BarcodeLabelSettingsPage', () => {
   })
 
   afterEach(() => {
+    jest.useRealTimers()
     global.fetch = originalFetch
   })
 
@@ -148,7 +146,7 @@ describe('BarcodeLabelSettingsPage', () => {
   })
 
   it('uppercases input, strips non-letters, validates uniqueness, and sends PUT /api/label-settings', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url === '/api/label-settings' && (!init?.method || init.method === 'GET')) {
@@ -177,21 +175,38 @@ describe('BarcodeLabelSettingsPage', () => {
       screen.getByText('B=1 L=2 A=3 C=4 K=5 S=6 M=7 I=8 T=9 H=0'),
     ).toBeInTheDocument()
 
-    await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/label-settings',
-        expect.objectContaining({
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ codeWord: 'BLACKSMITH' }),
-        }),
-      )
+    // No PUT should fire before the 800ms debounce window elapses
+    act(() => {
+      jest.advanceTimersByTime(799)
     })
-    expect(toast.success).toHaveBeenCalledWith('Label settings saved')
+    const putCallsBefore = (global.fetch as jest.Mock).mock.calls.filter(
+      ([url, init]) => url === '/api/label-settings' && init?.method === 'PUT',
+    )
+    expect(putCallsBefore).toHaveLength(0)
+
+    await act(async () => {
+      jest.advanceTimersByTime(800)
+    })
+
+    const putCallsAfter = (global.fetch as jest.Mock).mock.calls.filter(
+      ([url, init]) => url === '/api/label-settings' && init?.method === 'PUT',
+    )
+    expect(putCallsAfter).toHaveLength(1)
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/label-settings',
+      expect.objectContaining({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codeWord: 'BLACKSMITH' }),
+      }),
+    )
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith('Label settings saved')
+    })
   })
 
   it('shows server error toast when PUT /api/label-settings fails', async () => {
-    const user = userEvent.setup({ delay: null })
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url === '/api/label-settings' && (!init?.method || init.method === 'GET')) {
@@ -212,6 +227,10 @@ describe('BarcodeLabelSettingsPage', () => {
     const input = await screen.findByPlaceholderText('e.g. MAKEPROFIT')
     await user.click(input)
     await user.paste('BLACKSMITH')
+
+    await act(async () => {
+      jest.advanceTimersByTime(800)
+    })
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Code word must have 10 unique letters')

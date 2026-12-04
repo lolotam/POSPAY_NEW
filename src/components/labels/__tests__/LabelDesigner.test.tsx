@@ -117,7 +117,7 @@ describe('LabelDesigner', () => {
     await user.click(undoButton)
     expect(undoButton).toBeDisabled()
 
-    // Zoom in and zoom out around 100% 
+    // Zoom in and zoom out around 100%
     const zoomOutBtn = screen.getByRole('button', { name: 'Zoom out' })
     const zoomInBtn = screen.getByRole('button', { name: 'Zoom in' })
 
@@ -127,11 +127,23 @@ describe('LabelDesigner', () => {
     await user.click(zoomOutBtn)
     expect(screen.getByText('100%')).toBeInTheDocument()
 
+    // Toggle grid
+    const gridBtn = screen.getByRole('button', { name: 'Toggle grid' })
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true')
+    await user.click(gridBtn)
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'false')
+    await user.click(gridBtn)
+    expect(gridBtn).toHaveAttribute('aria-pressed', 'true')
+
     // Toggle preview panel
+    const previewBtn = screen.getByTitle('Toggle preview')
+    expect(previewBtn).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('heading', { name: 'Preview (sample data)' })).not.toBeInTheDocument()
-    await user.click(screen.getByTitle('Toggle preview'))
+    await user.click(previewBtn)
+    expect(previewBtn).toHaveAttribute('aria-pressed', 'true')
     expect(await screen.findByRole('heading', { name: 'Preview (sample data)' })).toBeInTheDocument()
-    await user.click(screen.getByTitle('Toggle preview'))
+    await user.click(previewBtn)
+    expect(previewBtn).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('heading', { name: 'Preview (sample data)' })).not.toBeInTheDocument()
   })
 

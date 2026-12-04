@@ -105,10 +105,10 @@ export default function BarcodeLabelTemplatesPage() {
       onRefresh={fetchTemplates}
       searchPlaceholder="Search templates..."
     >
-      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto max-h-[70dvh]">
+      <div className="bg-pp-surface rounded border border-pp-border min-h-[300px] max-h-[70dvh] overflow-auto">
         <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of label templates</caption>
-          <thead className="bg-pp-surface-2 table-sticky-header">
+          <thead className="bg-pp-surface-2 sticky top-0 z-10">
             <tr>
               <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
               <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Size</th>
@@ -130,7 +130,7 @@ export default function BarcodeLabelTemplatesPage() {
                   <td className="px-4 py-3 text-xs md:text-sm">
                     <Link
                       href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
-                      className="text-pp-primary hover:underline font-medium"
+                      className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-primary hover:underline font-medium"
                     >
                       {t.name}
                     </Link>

@@ -253,9 +253,9 @@ describe('BarcodePrintPage', () => {
 
     expect(screen.queryByText('No items added yet')).not.toBeInTheDocument()
     const row = screen.getByRole('row', { name: /Brake Pad/ })
-    expect(within(row).getByText('BP-01').parentElement).toHaveTextContent('SKU: BP-01')
+    expect(row).toHaveTextContent('SKU: BP-01')
     expect(within(row).getByText('1234567890128')).toBeInTheDocument()
-    expect(within(row).getByText('12.500').parentElement).toHaveTextContent('د.ك12.500')
+    expect(row).toHaveTextContent('د.ك12.500')
     expect(within(row).getByRole('spinbutton')).toHaveValue(1)
     expect(screen.getByText(/1 item/)).toBeInTheDocument()
     expect(screen.getByText(/1 label total/)).toBeInTheDocument()
@@ -282,8 +282,8 @@ describe('BarcodePrintPage', () => {
 
     const row = screen.getByRole('row', { name: /Oil Filter/ })
     const qtyInput = within(row).getByRole('spinbutton')
-    const buttons = within(row).getAllByRole('button')
-    const [decrementBtn, incrementBtn] = buttons
+    const decrementBtn = within(row).getByRole('button', { name: 'Decrease quantity for Oil Filter' })
+    const incrementBtn = within(row).getByRole('button', { name: 'Increase quantity for Oil Filter' })
     const removeBtn = within(row).getByTitle('Remove item')
 
     expect(decrementBtn).toBeDisabled()

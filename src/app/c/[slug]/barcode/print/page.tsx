@@ -170,7 +170,7 @@ export default function BarcodePrintPage() {
           variant="success"
           onClick={handlePrint}
           disabled={!selectedTemplate || items.length === 0}
-          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success active:bg-pp-success hover:opacity-90 active:opacity-80 disabled:opacity-50 font-medium"
         >
           <Printer size={16} />
           Print Labels
@@ -195,16 +195,16 @@ export default function BarcodePrintPage() {
           </div>
 
           {/* Items table */}
-          <div className="bg-pp-surface rounded-lg border border-pp-border list-container-xl overflow-x-auto max-h-[70dvh]">
+          <div className="bg-pp-surface rounded-lg border border-pp-border min-h-[300px] max-h-[70dvh] overflow-auto">
             <table className="w-full text-xs md:text-sm">
               <caption className="sr-only">Items to print barcode labels for</caption>
-              <thead className="bg-pp-surface-2 table-sticky-header">
+              <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
                   <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
                   <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
                   <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
-                  <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-36">Quantity</th>
-                  <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-12"></th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft xl:w-36">Quantity</th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft xl:w-12"></th>
                 </tr>
               </thead>
               <tbody>
@@ -246,7 +246,7 @@ export default function BarcodePrintPage() {
                             type="number"
                             value={row.quantity}
                             onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                            className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+                            className="h-auto min-h-[44px] xl:min-h-0 shrink-0 w-16 px-2 py-1 text-[16px] sm:text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
                             min={1}
                             max={999}
                             aria-label={`Quantity for ${row.item.name}`}
@@ -330,7 +330,7 @@ export default function BarcodePrintPage() {
                   type="number"
                   value={config.gapMm}
                   onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded text-[16px] md:text-sm"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded text-[16px] sm:text-[16px] md:text-sm"
                   min={0}
                   max={20}
                 />

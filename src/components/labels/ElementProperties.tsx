@@ -169,7 +169,7 @@ function NumField({ label, value, onChange, min, max, step }: {
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         min={min} max={max} step={step}
-        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
       />
     </div>
   )
@@ -186,7 +186,7 @@ function TextField({ label, value, onChange, placeholder }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
       />
     </div>
   )
@@ -233,14 +233,14 @@ function ColorField({ label, value, onChange }: {
           type="color"
           value={value || '#000000'}
           onChange={(e) => onChange(e.target.value)}
-          className="w-11 h-11 xl:w-8 xl:h-8 p-0 border border-pp-border rounded cursor-pointer"
+          className="w-[44px] h-[44px] xl:w-8 xl:h-8 p-0 border border-pp-border rounded cursor-pointer"
         />
         <Input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="#000000"
-          className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+          className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
         />
       </div>
     </div>

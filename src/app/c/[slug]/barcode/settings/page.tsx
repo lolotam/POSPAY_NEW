@@ -90,10 +90,11 @@ export default function BarcodeLabelSettingsPage() {
                   onChange={(e) => updateCodeWord(e.target.value)}
                   placeholder="e.g. MAKEPROFIT"
                   maxLength={10}
-                  className={`h-auto min-h-[44px] xl:min-h-0 w-full md:w-64 uppercase text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary ${
+                  aria-invalid={codeWord.length > 0 && new Set(codeWord).size < codeWord.length}
+                  className={`h-auto min-h-[44px] xl:min-h-0 w-full md:w-64 uppercase text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted ${
                     codeWord.length > 0 && new Set(codeWord).size < codeWord.length
-                      ? 'border-pp-danger focus-visible:ring-pp-ring'
-                      : ''
+                      ? 'border-pp-danger focus-visible:border-pp-danger focus-visible:ring-pp-danger'
+                      : 'border-pp-border focus-visible:ring-pp-ring focus-visible:border-pp-primary'
                   }`}
                 />
               </FormField>

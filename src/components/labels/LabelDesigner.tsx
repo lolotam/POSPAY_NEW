@@ -194,7 +194,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             type="text"
             value={name}
             onChange={(e) => { setName(e.target.value); setIsDirty(true) }}
-            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] md:text-lg font-semibold border-none shadow-none focus-visible:ring-0 bg-transparent dark:bg-transparent text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-64 px-1"
+            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] sm:text-[16px] md:text-lg font-semibold border-none shadow-none focus-visible:ring-2 focus-visible:ring-pp-ring bg-transparent dark:bg-transparent text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-64 px-1"
             placeholder="Template name"
             aria-label="Template name"
           />
@@ -202,7 +202,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
             type="text"
             value={description}
             onChange={(e) => { setDescription(e.target.value); setIsDirty(true) }}
-            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] md:text-sm text-pp-fg-muted border-none shadow-none focus-visible:ring-0 bg-transparent dark:bg-transparent placeholder:text-pp-fg-muted w-full sm:w-48 px-1"
+            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] sm:text-[16px] md:text-sm text-pp-fg-muted border-none shadow-none focus-visible:ring-2 focus-visible:ring-pp-ring bg-transparent dark:bg-transparent placeholder:text-pp-fg-muted w-full sm:w-48 px-1"
             placeholder="Description (optional)"
             aria-label="Description (optional)"
           />
@@ -229,7 +229,6 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
               disabled={zoomIndex <= 0}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
               aria-label="Zoom out"
-              title="Zoom out"
             >
               <ZoomOut size={14} />
             </Button>
@@ -242,7 +241,6 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
               disabled={zoomIndex >= ZOOM_LEVELS.length - 1}
               className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
               aria-label="Zoom in"
-              title="Zoom in"
             >
               <ZoomIn size={14} />
             </Button>
@@ -250,7 +248,8 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           <button
             type="button"
             onClick={() => setShowGrid(!showGrid)}
-            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showGrid ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+            aria-pressed={showGrid}
+            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showGrid ? 'bg-pp-accent-soft text-pp-accent-soft-fg ring-1 ring-pp-accent' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle grid"
             aria-label="Toggle grid"
           >
@@ -259,7 +258,8 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           <button
             type="button"
             onClick={() => setShowPreview(!showPreview)}
-            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showPreview ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+            aria-pressed={showPreview}
+            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showPreview ? 'bg-pp-accent-soft text-pp-accent-soft-fg ring-1 ring-pp-accent' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle preview"
             aria-label="Toggle preview"
           >
