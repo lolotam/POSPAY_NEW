@@ -330,6 +330,46 @@ const ROUTE_CASES: RouteCase[] = [
     expected: true,
   },
   {
+    label: 'English landing pricing with flag off',
+    host: 'localhost:3000',
+    pathname: '/en/pricing',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'English landing dealership with flag off',
+    host: 'localhost:3000',
+    pathname: '/en/dealership',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'Arabic landing retail with flag off',
+    host: 'localhost:3000',
+    pathname: '/retail',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'Arabic landing privacy with flag off',
+    host: 'localhost:3000',
+    pathname: '/privacy',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
+    label: 'English landing terms with flag off',
+    host: 'localhost:3000',
+    pathname: '/en/terms',
+    enabled: false,
+    baseDomain: 'localhost',
+    expected: true,
+  },
+  {
     label: 'a landing path below a landing path is not a landing path',
     host: 'localhost:3000',
     pathname: '/features/x',
@@ -349,6 +389,38 @@ const ROUTE_CASES: RouteCase[] = [
     label: 'the English prefix with an unknown page is not a landing path',
     host: 'localhost:3000',
     pathname: '/en/unknown',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'near-miss /features-old is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/features-old',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'near-miss /retailer is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/retailer',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'app /login is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/login',
+    enabled: true,
+    baseDomain: 'localhost',
+    expected: false,
+  },
+  {
+    label: 'app /account is not a landing path',
+    host: 'localhost:3000',
+    pathname: '/account',
     enabled: true,
     baseDomain: 'localhost',
     expected: false,
@@ -476,19 +548,29 @@ describe('isLandingPath', () => {
     ['/en/auto-service', true],
     ['/en/features/', true],
     ['/features/x', false],
+    ['/features-old', false],
+    ['/retailer', false],
     ['/enx', false],
+    ['/english', false],
     ['/en/unknown', false],
+    ['/en/retailer', false],
+    ['/en/features-old', false],
+    ['/en/login', false],
     ['/unknown', false],
     ['/en/features/x', false],
     ['/c/acme', false],
+    ['/login', false],
+    ['/account', false],
     ['/sys-control', false],
   ])('reads %p as %p', (pathname, expected) => {
     expect(isLandingPath(pathname)).toBe(expected)
   })
 
-  it('covers every landing path of the shared list', () => {
+  it('covers every landing path of the shared list in both Arabic and English', () => {
     for (const path of LANDING_PATHS) {
       expect(isLandingPath(path)).toBe(true)
+      const enPath = path === '/' ? '/en' : `/en${path}`
+      expect(isLandingPath(enPath)).toBe(true)
     }
   })
 })

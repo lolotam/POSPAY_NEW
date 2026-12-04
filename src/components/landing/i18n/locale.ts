@@ -47,16 +47,22 @@ export function stripLocale(pathname: string): string {
 /**
  * The same page in a language.
  *
- * Arabic keeps the plain path and English adds the `/en` prefix. A link that
- * leaves the site, a hash and a `mailto:` are left alone.
+ * Arabic keeps the plain path and English adds the `/en` prefix. A query
+ * string and a hash are carried over untouched, so `/en#faq` and `/#faq` name
+ * the same place in two languages. A link that leaves the site and a `mailto:`
+ * are left alone.
  */
 export function localizedHref(href: string, locale: LandingLocale): string {
   if (!href.startsWith('/') || href.startsWith('//')) return href
 
-  const path = stripLocale(href)
-  if (locale !== 'en') return path
+  const suffixAt = href.search(/[?#]/)
+  const pathname = suffixAt === -1 ? href : href.slice(0, suffixAt)
+  const suffix = suffixAt === -1 ? '' : href.slice(suffixAt)
 
-  return path === '/' ? EN_PREFIX : `${EN_PREFIX}${path}`
+  const path = stripLocale(pathname)
+  if (locale !== 'en') return `${path}${suffix}`
+
+  return `${path === '/' ? EN_PREFIX : `${EN_PREFIX}${path}`}${suffix}`
 }
 
 /**

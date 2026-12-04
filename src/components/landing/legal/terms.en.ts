@@ -46,7 +46,7 @@ export const termsEn: LegalDocument = {
       heading: 'The service and the free month',
       paragraphs: [
         'The first month of a company is free, and no card is asked for. During that month the company can use the service like any other company.',
-        'After the first month the company is paused. Its data stays in place. Our team activates a yearly subscription once it has been agreed with you.',
+        'After the first month, continued use requires an active yearly subscription. Our team activates it once it has been agreed with you. We may pause the access of a company that has no active subscription, and we notify the account before the data of a paused company is removed.',
       ],
     },
     {
@@ -146,7 +146,7 @@ export const termsEn: LegalDocument = {
       id: 'termination',
       heading: 'Termination and what happens to data',
       paragraphs: [
-        'Either side may end the subscription. A paused company keeps its data, so it can be reactivated.',
+        'Either side may end the subscription. A paused company can be reactivated while its data is still held; we notify the account before that data is removed.',
         'A company can ask in writing for its data to be deleted, and we delete it after the company is closed, apart from the records the law requires us to keep.',
       ],
     },

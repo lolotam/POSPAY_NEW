@@ -318,7 +318,7 @@ export const en: LandingDictionary = {
     title: 'Your first month is free. No card.',
     first: 'Your first month is free. No card.',
     second:
-      'After the first month your company is paused, your data stays, and our team activates your yearly subscription.',
+      'After the first month, continued use needs an active yearly subscription, which our team activates with you. A company without one is paused, and we notify you before the data of a paused company is removed.',
     primaryCta: 'Start free month',
     secondaryCta: 'Talk to us',
     call: 'Call us',
@@ -337,7 +337,7 @@ export const en: LandingDictionary = {
       {
         question: 'What happens after the free month?',
         answer:
-          'Your company is paused and your data stays exactly where it is. Our team activates your yearly subscription, and nothing is deleted.',
+          'Continued use needs an active yearly subscription. Until our team activates it with you the company is paused, and we notify the account before the data of a paused company is removed.',
       },
       {
         question: 'Can one account hold several companies?',
@@ -406,7 +406,7 @@ export const en: LandingDictionary = {
     pricing: {
       title: 'Pricing — your first month is free',
       description:
-        'Your first month is free and no card is asked for. After it your company is paused, your data stays, and our team activates your yearly subscription.',
+        'Your first month is free and no card is asked for. After it, continued use needs an active yearly subscription, which our team activates with you. A company without one is paused, and we notify you before its data is removed.',
     },
     about: {
       title: 'About PosPay',
@@ -591,7 +591,7 @@ export const en: LandingDictionary = {
       {
         question: 'What happens after the first month?',
         answer:
-          'Your company is paused, your data stays where it is, and our team activates your yearly subscription.',
+          'Continued use needs an active yearly subscription, which our team activates with you. Until then the company is paused, and we notify you before the data of a paused company is removed.',
       },
       {
         question: 'What is included?',

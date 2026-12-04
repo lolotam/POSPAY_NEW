@@ -112,7 +112,7 @@ export const privacyEn: LegalDocument = {
       id: 'retention',
       heading: 'Retention',
       paragraphs: [
-        'We keep the data of a company for as long as the company is active. When a company is paused after the free month, its data is kept, so that the company can be reactivated with everything in place.',
+        'We keep the data of a company for as long as the company is active. A company without an active subscription after the free month may be paused, and the data of a paused company may be removed after we have notified the account. Activating the subscription before then keeps everything in place.',
         'A company can ask for its data to be deleted by writing to the address at the end of this page. We delete it, apart from the records the law requires us to keep.',
         'Backups age out on their own cycle.',
       ],
