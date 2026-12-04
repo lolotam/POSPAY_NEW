@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface Supplier {
   id: string
@@ -49,6 +51,7 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!isOpen) return
     setSaving(true)
     setError('')
 
@@ -106,11 +109,11 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
             <label className="block text-sm font-medium mb-1">Supplier Name *</label>
-            <input
+            <Input
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               placeholder="e.g., ABC Trading, XYZ Supplies"
               required
               autoFocus
@@ -119,39 +122,39 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
 
           <div>
             <label className="block text-sm font-medium mb-1">Email</label>
-            <input
+            <Input
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               placeholder="supplier@example.com"
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium mb-1">Phone</label>
-            <input
+            <Input
               type="text"
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               placeholder="+94 77 123 4567"
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium mb-1">Tax ID</label>
-            <input
+            <Input
               type="text"
               value={formData.taxId}
               onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               placeholder="Tax registration number"
             />
           </div>
 
           <div className="flex items-center">
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex items-center gap-2 cursor-pointer min-h-[44px] xl:min-h-0">
               <input
                 type="checkbox"
                 checked={formData.taxInclusive}
@@ -168,27 +171,28 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               rows={2}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="Full address"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={saving}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
+            disabled={saving || !isOpen}
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {saving ? 'Creating...' : 'Create Supplier'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

@@ -69,11 +69,22 @@ export default function QuotationComparePage() {
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
-        <Link href={`/c/${tenantSlug}/supplier-quotations`} className="hover:text-foreground">Supplier Quotations</Link>
-        <ChevronRight className="h-3 w-3" />
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <Link
+          href={`/c/${tenantSlug}/supplier-quotations`}
+          className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
+          Supplier Quotations
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-foreground font-medium">Compare</span>
       </div>
 
@@ -96,14 +107,14 @@ export default function QuotationComparePage() {
         <>
           {/* Quotation headers */}
           <div className="bg-card rounded border overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
                   <th className="text-start px-4 py-3 font-medium text-muted-foreground min-w-[200px]">Item</th>
                   {quotations.map(q => (
                     <th key={q.id} className="text-center px-4 py-3 font-medium text-muted-foreground min-w-[160px]">
                       <Link href={`/c/${tenantSlug}/supplier-quotations/${q.id}`} className="text-primary hover:underline">
-                        {q.quotationNo}
+                        <bdi dir="ltr">{q.quotationNo}</bdi>
                       </Link>
                       <div className="text-xs font-normal mt-1">{q.supplierName}</div>
                       {q.deliveryDays && (
@@ -128,7 +139,7 @@ export default function QuotationComparePage() {
                             {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true })}
                           </span>
                           <div className="text-xs text-muted-foreground">
-                            x {parseFloat(data.quantity)} = {displayMoney(parseFloat(data.total), currency, { symbol: true })}
+                            x <bdi>{parseFloat(data.quantity)}</bdi> = <bdi>{displayMoney(parseFloat(data.total), currency, { symbol: true })}</bdi>
                           </div>
                           {isBest && (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-success-soft text-pp-success mt-1">

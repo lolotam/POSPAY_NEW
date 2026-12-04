@@ -5,6 +5,8 @@ import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Clock, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 
 interface AgedPayableRow {
@@ -64,15 +66,22 @@ export default function AgedPayablesPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
+      <div className="text-sm text-pp-fg-muted flex flex-wrap items-center gap-2">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/buying`} className="hover:text-pp-primary">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link
+          href={`/c/${tenantSlug}/buying`}
+          className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
           Buying
         </Link>
-        <ChevronRight size={14} />
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span>Aged Payables</span>
       </div>
 
@@ -91,30 +100,31 @@ export default function AgedPayablesPage() {
 
       {/* Filters */}
       <div className="bg-pp-surface rounded border border-pp-border p-4">
-        <div className="flex items-end gap-4">
-          <div>
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="w-full sm:w-auto">
             <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">As of Date</label>
-            <input
+            <Input
               type="date"
               value={asOfDate}
               onChange={(e) => setAsOfDate(e.target.value)}
-              className="border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring"
+              className="w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
-          <button
+          <Button
+            type="button"
             onClick={handleGenerate}
             disabled={loading}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {loading ? <Loader2 size={16} className="animate-spin" /> : null}
             Generate
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Summary Cards */}
       {data && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
           <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="text-xs text-pp-fg-muted uppercase">Current (0-30d)</div>
             <div className="text-lg font-bold text-pp-fg mt-1">{displayMoney(data.summary.current, currency, { symbol: true })}</div>
@@ -143,7 +153,7 @@ export default function AgedPayablesPage() {
       {data && (
         <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead>
                 <tr className="border-b border-pp-border bg-pp-surface-2">
                   <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Supplier</th>

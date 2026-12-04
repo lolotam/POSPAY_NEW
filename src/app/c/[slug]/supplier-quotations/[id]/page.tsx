@@ -12,6 +12,9 @@ import {
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData, usePermission } from '@/hooks'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Modal } from '@/components/ui/modal'
 import { formatDate } from '@/lib/utils/date-format'
 import { CancellationReasonModal } from '@/components/modals'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
@@ -224,7 +227,10 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
     return (
       <div className="text-center py-20 text-muted-foreground">
         <p>Quotation not found</p>
-        <Link href={`/c/${tenantSlug}/supplier-quotations`} className="text-primary hover:underline mt-2 inline-block">
+        <Link
+          href={`/c/${tenantSlug}/supplier-quotations`}
+          className="text-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
           Back to list
         </Link>
       </div>
@@ -240,23 +246,41 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
-        <Link href={`/c/${tenantSlug}/supplier-quotations`} className="hover:text-foreground">Supplier Quotations</Link>
-        <ChevronRight className="h-3 w-3" />
-        <span className="text-foreground font-medium">{quotation.quotationNo}</span>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <Link
+          href={`/c/${tenantSlug}/supplier-quotations`}
+          className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0"
+        >
+          Supplier Quotations
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <span className="text-foreground font-medium"><bdi dir="ltr">{quotation.quotationNo}</bdi></span>
       </div>
 
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push(`/c/${tenantSlug}/supplier-quotations`)} className="p-2 hover:bg-muted rounded">
-            <ArrowLeft className="h-4 w-4" />
-          </button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => router.push(`/c/${tenantSlug}/supplier-quotations`)}
+            aria-label="Back to supplier quotations"
+            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+          >
+            <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
+          </Button>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">{quotation.quotationNo}</h1>
-            <div className="flex items-center gap-3 mt-1">
+            <h1 className="text-2xl font-bold text-foreground"><bdi dir="ltr">{quotation.quotationNo}</bdi></h1>
+            <div className="flex flex-wrap items-center gap-3 mt-1">
               <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${status.color} ${status.bg}`}>
                 {status.label}
               </span>
@@ -274,7 +298,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           <h3 className="text-xs text-muted-foreground mb-1">Supplier</h3>
           <p className="text-sm font-medium text-foreground">{quotation.supplierName}</p>
           {quotation.supplierReference && (
-            <p className="text-xs text-muted-foreground mt-1">Ref: {quotation.supplierReference}</p>
+            <p className="text-xs text-muted-foreground mt-1">Ref: <bdi dir="ltr">{quotation.supplierReference}</bdi></p>
           )}
         </div>
         <div className="bg-card rounded border p-4">
@@ -295,15 +319,17 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
 
       {/* Items */}
       <div className="bg-card rounded border">
-        <div className="flex items-center justify-between p-4 border-b">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b">
           <h3 className="text-sm font-medium text-foreground">Items ({quotation.items.length})</h3>
           {canAddItems && canManage && (
-            <button
+            <Button
+              type="button"
+              size="sm"
               onClick={() => setShowAddItem(!showAddItem)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded hover:bg-primary/90"
+              className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Plus className="h-3.5 w-3.5" /> Add Item
-            </button>
+            </Button>
           )}
         </div>
 
@@ -329,28 +355,63 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">Quantity</label>
-                <input type="number" value={newItemQty} onChange={e => setNewItemQty(e.target.value)} min="0.001" step="any" className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+                <Input
+                  type="number"
+                  value={newItemQty}
+                  onChange={e => setNewItemQty(e.target.value)}
+                  min="0.001"
+                  step="any"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                />
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">Unit Price</label>
-                <input type="number" value={newItemPrice} onChange={e => setNewItemPrice(e.target.value)} min="0" step={moneyInputStep(currency)} className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+                <Input
+                  type="number"
+                  value={newItemPrice}
+                  onChange={e => setNewItemPrice(e.target.value)}
+                  min="0"
+                  step={moneyInputStep(currency)}
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                />
               </div>
               <div>
                 <label className="text-xs text-muted-foreground">Tax</label>
-                <input type="number" value={newItemTax} onChange={e => setNewItemTax(e.target.value)} min="0" step="0.01" className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+                <Input
+                  type="number"
+                  value={newItemTax}
+                  onChange={e => setNewItemTax(e.target.value)}
+                  min="0"
+                  step="0.01"
+                  className="w-full mt-1 h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setShowAddItem(false)} className="px-3 py-1.5 text-sm text-muted-foreground">Cancel</button>
-              <button onClick={handleAddItem} disabled={!newItemName.trim() || addingItem} className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded disabled:opacity-50">
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAddItem(false)}
+                className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleAddItem}
+                disabled={!newItemName.trim() || addingItem}
+                className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+              >
                 {addingItem && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Add
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
                 <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
@@ -379,17 +440,17 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               <tfoot>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-sm text-muted-foreground">Subtotal</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm text-muted-foreground">Subtotal</td>
                   <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-sm text-muted-foreground">Tax</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm text-muted-foreground">Tax</td>
                   <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-sm font-medium text-foreground">Total</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm font-medium text-foreground">Total</td>
                   <td className="px-4 py-2 text-end font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
                 </tr>
               </tfoot>
@@ -406,36 +467,46 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       )}
 
       {/* Convert to PO Modal */}
-      {showConvertModal && (
-        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
-          <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
-            <h3 className="text-lg font-medium text-foreground mb-4">Award & Create Purchase Order</h3>
-            <div>
-              <label className="text-xs text-muted-foreground">Warehouse *</label>
-              <select
-                value={convertWarehouseId}
-                onChange={e => setConvertWarehouseId(e.target.value)}
-                className="w-full mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground"
-              >
-                <option value="">Select warehouse...</option>
-                {warehouses.map(w => (
-                  <option key={w.id} value={w.id}>{w.name}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => setShowConvertModal(false)} className="px-3 py-2 text-sm text-muted-foreground">Cancel</button>
-              <button
-                onClick={handleConvertToPO}
-                disabled={!convertWarehouseId || processing}
-                className="flex items-center gap-1.5 px-3 py-2 text-sm bg-primary text-primary-foreground rounded disabled:opacity-50"
-              >
-                {processing && <Loader2 className="h-4 w-4 animate-spin" />} Create PO
-              </button>
-            </div>
+      <Modal
+        isOpen={showConvertModal}
+        onClose={() => setShowConvertModal(false)}
+        title="Award & Create Purchase Order"
+        size="sm"
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowConvertModal(false)}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => { if (showConvertModal) handleConvertToPO() }}
+              disabled={!convertWarehouseId || processing || !showConvertModal}
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
+              {processing && <Loader2 className="h-4 w-4 animate-spin" />} Create PO
+            </Button>
           </div>
+        }
+      >
+        <div>
+          <label className="text-xs text-muted-foreground">Warehouse *</label>
+          <select
+            value={convertWarehouseId}
+            onChange={e => setConvertWarehouseId(e.target.value)}
+            className="w-full mt-1 px-3 py-2 min-h-[44px] xl:min-h-0 border border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg"
+          >
+            <option value="">Select warehouse...</option>
+            {warehouses.map(w => (
+              <option key={w.id} value={w.id}>{w.name}</option>
+            ))}
+          </select>
         </div>
-      )}
+      </Modal>
 
       <DetailPageActions actions={(() => {
         const a: ActionConfig[] = []

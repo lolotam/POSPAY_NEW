@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Package, CheckCircle, AlertCircle, FileText } from 'lucide-react'
 
 export interface ReceiveItemData {
@@ -126,6 +128,10 @@ export function ReceiveItemsModal({
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
 
+    if (!isOpen) {
+      return
+    }
+
     // Filter items with quantity > 0
     const itemsToReceive = receivingItems
       .filter(ri => ri.receivingNow > 0)
@@ -173,9 +179,9 @@ export function ReceiveItemsModal({
         </div>
 
         {/* Items table */}
-        <div className="border rounded overflow-hidden">
-          <div className="max-h-[350px] overflow-y-auto">
-            <table className="w-full text-sm">
+        <div className="border border-pp-border rounded overflow-hidden">
+          <div className="max-h-[350px] overflow-auto">
+            <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2 sticky top-0">
                 <tr>
                   <th className="px-3 py-2 text-start font-medium text-pp-fg-soft">Item</th>
@@ -213,13 +219,13 @@ export function ReceiveItemsModal({
                             Complete
                           </span>
                         ) : (
-                          <input
+                          <Input
                             type="number"
                             min={0}
                             max={maxReceivable}
                             value={receivingNow || ''}
                             onChange={(e) => handleQuantityChange(index, parseFloat(e.target.value) || 0)}
-                            className="w-20 px-2 py-1 text-center text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-20 px-2 py-1 text-center text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary mx-auto"
                             placeholder="0"
                           />
                         )}
@@ -235,11 +241,11 @@ export function ReceiveItemsModal({
                       </td>
                       <td className="px-3 py-2">
                         {!isFullyReceived && (
-                          <input
+                          <Input
                             type="text"
                             value={receivingItems[index]?.notes || ''}
                             onChange={(e) => handleNotesChange(index, e.target.value)}
-                            className="w-full px-2 py-1 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-full min-w-[100px] px-2 py-1 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                             placeholder="Optional"
                           />
                         )}
@@ -254,13 +260,14 @@ export function ReceiveItemsModal({
 
         {/* Quick actions */}
         <div className="flex justify-end">
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={handleReceiveAll}
-            className="text-sm text-pp-primary hover:text-pp-primary hover:underline"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary hover:underline dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
           >
             Receive all remaining quantities
-          </button>
+          </Button>
         </div>
 
         {/* Summary */}
@@ -307,11 +314,11 @@ export function ReceiveItemsModal({
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Supplier Invoice No. <span className="text-pp-danger">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={supplierInvoiceNo}
                 onChange={(e) => setSupplierInvoiceNo(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 placeholder="Enter supplier's invoice number"
                 required
               />
@@ -320,11 +327,11 @@ export function ReceiveItemsModal({
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Bill Date <span className="text-pp-danger">*</span>
               </label>
-              <input
+              <Input
                 type="date"
                 value={supplierBillDate}
                 onChange={(e) => setSupplierBillDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 required
               />
             </div>
@@ -333,7 +340,7 @@ export function ReceiveItemsModal({
 
         {/* Options */}
         <div className="space-y-3">
-          <label className="flex items-center gap-2 cursor-pointer">
+          <label className="flex items-center gap-2 cursor-pointer min-h-[44px] xl:min-h-0">
             <input
               type="checkbox"
               checked={updateStock}
@@ -375,19 +382,20 @@ export function ReceiveItemsModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={!canSubmit || processing}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            disabled={!canSubmit || processing || !isOpen}
+            className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {processing ? (
               'Processing...'
@@ -397,7 +405,7 @@ export function ReceiveItemsModal({
                 Receive {summary.itemsWithQuantity} Item{summary.itemsWithQuantity !== 1 ? 's' : ''}
               </>
             )}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

@@ -235,28 +235,33 @@ export default function SuppliersPage() {
       moduleHref="/buying"
       title="Supplier"
       actionContent={
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             <Upload size={16} />
             Import
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
           >
             <Download size={16} />
             Export
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
             Add Supplier
-          </button>
+          </Button>
         </div>
       }
       search={search}
@@ -264,12 +269,12 @@ export default function SuppliersPage() {
       onRefresh={fetchSuppliers}
       searchPlaceholder="Search suppliers..."
     >
-      <div className="flex gap-6 h-full p-4">
+      <div className="flex flex-col lg:flex-row gap-6 h-full p-4">
         {/* Left Column - Supplier List */}
-        <div className={`${selectedSupplier ? 'w-1/2' : 'w-full'} flex flex-col transition-all duration-300`}>
-          <div className="bg-pp-surface rounded border flex-1 overflow-hidden flex flex-col">
+        <div className={`${selectedSupplier ? 'w-full lg:w-1/2' : 'w-full'} min-w-0 flex flex-col transition-all duration-300`}>
+          <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-hidden flex flex-col">
             <div className="overflow-x-auto flex-1">
-              <table className="w-full">
+              <table className="w-full text-xs md:text-sm">
                 <caption className="sr-only">List of suppliers</caption>
                 <thead className="bg-pp-surface-2 table-sticky-header">
                   <tr>
@@ -290,7 +295,12 @@ export default function SuppliersPage() {
                           description={search ? 'Try adjusting your search terms' : 'Add your first supplier to get started'}
                           action={
                             !search && (
-                              <Button onClick={() => setShowModal(true)} size="sm">
+                              <Button
+                                type="button"
+                                onClick={() => setShowModal(true)}
+                                size="sm"
+                                className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                              >
                                 <Plus size={16} className="me-1" />
                                 Add Supplier
                               </Button>
@@ -314,7 +324,7 @@ export default function SuppliersPage() {
                             <div>
                               <div className="font-medium text-pp-fg">{supplier.name}</div>
                               {supplier.taxId && (
-                                <div className="text-xs text-pp-fg-muted">Tax ID: {supplier.taxId}</div>
+                                <div className="text-xs text-pp-fg-muted">Tax ID: <bdi dir="ltr">{supplier.taxId}</bdi></div>
                               )}
                             </div>
                           </div>
@@ -322,45 +332,51 @@ export default function SuppliersPage() {
                         <td className="px-4 py-3">
                           <div className="space-y-1">
                             {supplier.email && (
-                              <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                              <div className="flex items-center gap-1.5 text-xs md:text-sm text-pp-fg-soft">
                                 <Mail size={14} className="text-pp-fg-muted" />
-                                <span>{supplier.email}</span>
+                                <bdi dir="ltr">{supplier.email}</bdi>
                               </div>
                             )}
                             {supplier.phone && (
-                              <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                              <div className="flex items-center gap-1.5 text-xs md:text-sm text-pp-fg-soft">
                                 <Phone size={14} className="text-pp-fg-muted" />
-                                <span>{supplier.phone}</span>
+                                <bdi dir="ltr">{supplier.phone}</bdi>
                               </div>
                             )}
                             {!supplier.email && !supplier.phone && (
-                              <span className="text-sm text-pp-fg-muted">No contact info</span>
+                              <span className="text-xs md:text-sm text-pp-fg-muted">No contact info</span>
                             )}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-end">
                           <span className={`font-medium ${parseFloat(supplier.balance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                            {displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}
+                            <bdi>{displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <StatusBadge status={supplier.isActive ? 'active' : 'inactive'} size="sm" />
                         </td>
-                        <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
-                          <button
+                        <td className="px-4 py-3 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleEdit(supplier)}
                             aria-label={`Edit ${supplier.name}`}
-                            className="p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded transition-colors"
+                            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
                           >
                             <Pencil size={16} />
-                          </button>
-                          <button
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => setDeleteConfirm({ open: true, id: supplier.id, name: supplier.name })}
                             aria-label={`Delete ${supplier.name}`}
-                            className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
+                            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 ms-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
                           >
                             <Trash2 size={16} />
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                     ))
@@ -383,25 +399,29 @@ export default function SuppliersPage() {
 
         {/* Right Column - Supplier Details */}
         {selectedSupplier && (
-          <div className="w-1/2 flex flex-col bg-pp-surface rounded border overflow-hidden">
+          <div className="w-full lg:w-1/2 min-w-0 flex flex-col bg-pp-surface rounded border border-pp-border overflow-hidden">
             {/* Header */}
-            <div className="p-4 border-b bg-pp-surface-2 flex justify-between items-start">
-              <div>
-                <div className="flex items-center gap-3">
+            <div className="p-4 border-b border-pp-border bg-pp-surface-2 flex justify-between items-start gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-lg font-semibold text-pp-fg">{selectedSupplier.name}</h2>
                   <StatusBadge status={selectedSupplier.isActive ? 'active' : 'inactive'} size="sm" />
                 </div>
-                <div className="mt-1 text-sm text-pp-fg-muted">
-                  {selectedSupplier.email && <span className="me-4">{selectedSupplier.email}</span>}
-                  {selectedSupplier.phone && <span>{selectedSupplier.phone}</span>}
+                <div className="mt-1 text-sm text-pp-fg-muted flex flex-wrap gap-x-4 gap-y-1">
+                  {selectedSupplier.email && <bdi dir="ltr">{selectedSupplier.email}</bdi>}
+                  {selectedSupplier.phone && <bdi dir="ltr">{selectedSupplier.phone}</bdi>}
                 </div>
               </div>
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setSelectedSupplier(null)}
-                className="p-1.5 hover:bg-pp-surface-3 rounded transition-colors text-pp-fg-muted"
+                aria-label="Close supplier details"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-3 hover:text-pp-fg dark:hover:bg-pp-surface-3 dark:hover:text-pp-fg"
               >
                 <X size={18} />
-              </button>
+              </Button>
             </div>
 
             {/* Content */}
@@ -451,7 +471,7 @@ export default function SuppliersPage() {
                 ) : (
                   <>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
+                      <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
                             <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
@@ -479,14 +499,14 @@ export default function SuppliersPage() {
                                   </LabelBadge>
                                 </td>
                                 <td className={`px-3 py-2 text-end font-medium ${isIncrease ? 'text-pp-success' : 'text-pp-danger'}`}>
-                                  {isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}
+                                  <bdi>{isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}</bdi>
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="flex items-center justify-center gap-1 text-xs text-pp-fg-muted">
-                                    <span>{displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}</span>
-                                    <ArrowRight size={12} />
+                                    <bdi>{displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}</bdi>
+                                    <ArrowRight size={12} className="rtl:-scale-x-100" />
                                     <span className="font-medium text-pp-fg-soft">
-                                      {displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}
+                                      <bdi>{displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}</bdi>
                                     </span>
                                   </div>
                                 </td>
@@ -497,8 +517,8 @@ export default function SuppliersPage() {
                                       className="text-pp-primary hover:text-pp-primary hover:underline flex items-center gap-1"
                                       onClick={(e) => e.stopPropagation()}
                                     >
-                                      {record.referenceDetails.purchaseNo}
-                                      <ExternalLink size={12} />
+                                      <bdi dir="ltr">{record.referenceDetails.purchaseNo}</bdi>
+                                      <ExternalLink size={12} className="rtl:-scale-x-100" />
                                     </a>
                                   ) : record.notes ? (
                                     <span className="text-pp-fg-muted text-xs">{record.notes}</span>
@@ -526,18 +546,22 @@ export default function SuppliersPage() {
                         </span>
                         <div className="flex gap-2">
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
                             disabled={historyPage === 1}
+                            className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                           >
                             Previous
                           </Button>
                           <Button
+                            type="button"
                             variant="outline"
                             size="sm"
                             onClick={() => setHistoryPage((p) => Math.min(balanceHistory.pagination.totalPages, p + 1))}
                             disabled={historyPage === balanceHistory.pagination.totalPages}
+                            className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                           >
                             Next
                           </Button>
@@ -563,7 +587,7 @@ export default function SuppliersPage() {
                 ) : (
                   <>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
+                      <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
                             <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Item</th>
@@ -577,17 +601,17 @@ export default function SuppliersPage() {
                             <tr key={ic.id} className="hover:bg-pp-surface-2">
                               <td className="px-3 py-2">
                                 <div className="text-pp-fg">{ic.itemName}</div>
-                                {ic.itemSku && <div className="text-xs text-pp-fg-muted">{ic.itemSku}</div>}
+                                {ic.itemSku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{ic.itemSku}</bdi></div>}
                               </td>
                               <td className="px-3 py-2 text-end font-mono text-pp-fg">
-                                {displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}
+                                <bdi>{displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}</bdi>
                               </td>
                               <td className="px-3 py-2 text-end text-pp-fg-soft">
                                 {parseFloat(ic.totalPurchasedQty).toFixed(0)}
                               </td>
                               <td className="px-3 py-2 text-pp-fg-soft">
                                 {ic.lastPurchaseDate ? new Date(ic.lastPurchaseDate).toLocaleDateString() : '-'}
-                                {ic.lastPurchaseNo && <div className="text-xs text-pp-fg-muted">{ic.lastPurchaseNo}</div>}
+                                {ic.lastPurchaseNo && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{ic.lastPurchaseNo}</bdi></div>}
                               </td>
                             </tr>
                           ))}
@@ -601,8 +625,26 @@ export default function SuppliersPage() {
                           Page {itemCosts.pagination.page} of {itemCosts.pagination.totalPages}
                         </span>
                         <div className="flex gap-2">
-                          <Button variant="outline" size="sm" onClick={() => setItemCostPage(p => Math.max(1, p - 1))} disabled={itemCostPage === 1}>Previous</Button>
-                          <Button variant="outline" size="sm" onClick={() => setItemCostPage(p => Math.min(itemCosts.pagination.totalPages, p + 1))} disabled={itemCostPage === itemCosts.pagination.totalPages}>Next</Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setItemCostPage(p => Math.max(1, p - 1))}
+                            disabled={itemCostPage === 1}
+                            className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+                          >
+                            Previous
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setItemCostPage(p => Math.min(itemCosts.pagination.totalPages, p + 1))}
+                            disabled={itemCostPage === itemCosts.pagination.totalPages}
+                            className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
+                          >
+                            Next
+                          </Button>
                         </div>
                       </div>
                     )}

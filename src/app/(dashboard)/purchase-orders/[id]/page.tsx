@@ -15,6 +15,8 @@ import { CancellationReasonModal, ItemModal, SupplierModal, ReceiveItemsModal, R
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { formatDate } from '@/lib/utils/date-format'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
@@ -138,7 +140,7 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
   draft: { label: 'Draft', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
   submitted: { label: 'Submitted', color: 'text-pp-primary', bgColor: 'bg-pp-info-soft border-pp-primary', dotColor: 'bg-pp-primary' },
   confirmed: { label: 'To Receive', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  partially_received: { label: 'Partially Received', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+  partially_received: { label: 'Partially Received', color: 'text-pp-accent', bgColor: 'bg-pp-accent-soft border-pp-accent', dotColor: 'bg-pp-accent' },
   fully_received: { label: 'Fully Received', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
   invoice_created: { label: 'Completed', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
   cancelled: { label: 'Cancelled', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
@@ -868,31 +870,35 @@ export default function PurchaseOrderDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-          <div className="flex items-center gap-2 text-pp-fg-muted">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+          <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+            <Link
+              href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
+              aria-label="Dashboard"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
+            >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
             <span className="text-pp-fg-muted">Buying</span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-pp-primary">
               Purchase Order
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" />
             <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
 
         {/* Header */}
-        <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
+        <div className="bg-pp-surface border-b border-pp-border px-4 md:px-6 py-4">
           <h1 className="text-xl font-semibold text-pp-fg">New Purchase Order</h1>
         </div>
 
         {/* Form */}
-        <div className="p-6 max-w-4xl">
+        <div className="p-4 md:p-6 max-w-4xl">
           {/* Supplier Section */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
@@ -920,7 +926,7 @@ export default function PurchaseOrderDetailPage() {
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -930,28 +936,29 @@ export default function PurchaseOrderDetailPage() {
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
                   Required By Date
                 </label>
-                <input
+                <Input
                   type="date"
                   value={createFormData.expectedDeliveryDate}
                   onChange={(e) => setCreateFormData({ ...createFormData, expectedDeliveryDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 rounded-md text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-3">
-            <button
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
               onClick={handleCreate}
               disabled={saving}
-              className="px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+              className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving ? 'Creating...' : 'Create'}
-            </button>
+            </Button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'}
-              className="px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </Link>
@@ -981,29 +988,33 @@ export default function PurchaseOrderDetailPage() {
   const status = statusConfig[order.status] || statusConfig.draft
 
   return (
-    <div className="min-h-screen bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5">
       {/* ===== BREADCRUMB ===== */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
-        <div className="flex items-center gap-2 text-pp-fg-muted">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+        <div className="flex flex-wrap items-center gap-2 text-pp-fg-muted">
+          <Link
+            href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'}
+            aria-label="Dashboard"
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-primary"
+          >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
           <span className="text-pp-fg-muted">Buying</span>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/purchase-orders` : '/purchase-orders'} className="hover:text-pp-primary">
             Purchase Order
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-pp-fg font-medium">{order.orderNo}</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <span className="text-pp-fg font-medium"><bdi dir="ltr">{order.orderNo}</bdi></span>
         </div>
       </div>
 
       {/* ===== HEADER ===== */}
-      <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-pp-fg">{order.orderNo}</h1>
+      <div className="bg-pp-surface border-b border-pp-border px-4 md:px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 md:gap-4">
+            <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
@@ -1014,27 +1025,34 @@ export default function PurchaseOrderDetailPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setLiked(!liked)}
-              className={`p-2 rounded transition-colors ${liked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+              aria-label={liked ? 'Unlike purchase order' : 'Like purchase order'}
+              className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 ${liked ? 'text-pp-danger hover:text-pp-danger dark:hover:text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft dark:hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
-            </button>
+            </Button>
 
             <div className="relative">
-              <button
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
                 Menu <ChevronDown size={14} />
-              </button>
+              </Button>
               {showMenuDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMenuDropdown(false)} />
                   <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     <button
+                      type="button"
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
-                      className="w-full px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
                       <Printer size={14} /> Print
                     </button>
@@ -1043,25 +1061,37 @@ export default function PurchaseOrderDetailPage() {
               )}
             </div>
 
-            <button onClick={() => fetchOrder()} className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => fetchOrder()}
+              aria-label="Refresh purchase order"
+              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+            >
               <RotateCw size={16} />
-            </button>
+            </Button>
 
             <div className="relative">
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
+                aria-label="More options"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
               >
                 <MoreHorizontal size={16} />
-              </button>
+              </Button>
               {showMoreDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMoreDropdown(false)} />
                   <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     {isDraft && (
                       <button
+                        type="button"
                         onClick={() => { setShowMoreDropdown(false); setShowDeleteConfirm(true) }}
-                        className="w-full px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
+                        className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
                         <Trash2 size={14} /> Delete
                       </button>
@@ -1074,33 +1104,37 @@ export default function PurchaseOrderDetailPage() {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2 mt-4">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
           {isDraft && (
             <>
               {hasUnsavedChanges ? (
-                <button
+                <Button
+                  type="button"
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                  className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
                   {saving ? 'Saving...' : 'Save'}
-                </button>
+                </Button>
               ) : (
                 <>
-                  <button
+                  <Button
+                    type="button"
                     onClick={() => setShowSubmitConfirm(true)}
                     disabled={saving || editingItems.length === 0}
-                    className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     Submit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
                     onClick={() => setShowCancelModal(true)}
                     disabled={saving}
-                    className="px-4 py-1.5 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
+                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </>
               )}
             </>
@@ -1108,76 +1142,88 @@ export default function PurchaseOrderDetailPage() {
 
           {isSubmitted && (
             <>
-              <button
+              <Button
+                type="button"
                 onClick={() => setShowConfirmConfirm(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 Confirm
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 Cancel
-              </button>
+              </Button>
             </>
           )}
 
           {(isConfirmed || order?.status === 'partially_received') && (
             <>
-              <button
+              <Button
+                type="button"
+                variant="success"
                 onClick={() => setShowReceiveModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-success disabled:opacity-50 transition-colors flex items-center gap-1"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-success text-pp-primary-fg hover:bg-pp-success active:bg-pp-success"
               >
                 <TruckIcon size={14} />
                 Receive Items
-              </button>
+              </Button>
               {isConfirmed && (
-                <button
+                <Button
+                  type="button"
                   onClick={() => setShowCreateInvoiceModal(true)}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                  className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                 >
                   Create Purchase Invoice
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
               >
                 Cancel
-              </button>
+              </Button>
             </>
           )}
 
           {order?.status === 'fully_received' && (
             <>
-              <button
+              <Button
+                type="button"
                 onClick={() => setShowCreateInvoiceModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center gap-1"
+                className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 <PackageCheck size={14} />
                 Create Purchase Invoice
-              </button>
+              </Button>
             </>
           )}
 
           {isCancelled && (
-            <button className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors">
+            <Button
+              type="button"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
               Amend
-            </button>
+            </Button>
           )}
         </div>
       </div>
 
       {/* ===== CANCELLED BANNER ===== */}
       {isCancelled && (
-        <div className="bg-pp-danger-soft border-b border-pp-danger px-6 py-3">
+        <div className="bg-pp-danger-soft border-b border-pp-danger px-4 md:px-6 py-3">
           <div className="flex items-center gap-2 text-pp-danger">
             <X size={16} />
             <span className="font-medium">This document is cancelled.</span>
@@ -1187,16 +1233,16 @@ export default function PurchaseOrderDetailPage() {
       )}
 
       {/* ===== MAIN LAYOUT WITH SIDEBAR ===== */}
-      <div className="flex">
+      <div className="flex flex-col lg:flex-row">
         {/* LEFT SIDEBAR */}
-        <div className="w-64 flex-shrink-0 bg-pp-surface border-e border-pp-border p-4 space-y-6 min-h-[calc(100vh-128px)]">
+        <div className="w-full lg:w-64 flex-shrink-0 bg-pp-surface border-b lg:border-b-0 lg:border-e border-pp-border p-4 space-y-6 lg:min-h-[calc(100dvh-128px)]">
           {/* Document Info */}
           <div>
             <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Document Info</h3>
             <div className="space-y-3">
               <div>
                 <div className="text-xs text-pp-fg-muted">ID</div>
-                <div className="text-sm font-medium text-pp-fg">{order.orderNo}</div>
+                <div className="text-sm font-medium text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></div>
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">Owner</div>
@@ -1225,36 +1271,59 @@ export default function PurchaseOrderDetailPage() {
               {tags.map(tag => (
                 <span key={tag} className="inline-flex items-center gap-1 px-2 py-1 bg-pp-surface-2 text-xs text-pp-fg-soft rounded">
                   {tag}
-                  <button onClick={() => handleRemoveTag(tag)} className="hover:text-pp-danger">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleRemoveTag(tag)}
+                    aria-label={`Remove tag ${tag}`}
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-5 xl:w-5 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-danger dark:hover:bg-pp-surface-3 dark:hover:text-pp-danger"
+                  >
                     <X size={12} />
-                  </button>
+                  </Button>
                 </span>
               ))}
               {showTagInput ? (
                 <div className="flex items-center gap-1">
-                  <input
+                  <Input
                     type="text"
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleAddTag()}
-                    className="w-20 px-2 py-1 text-xs border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                    className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 w-24 px-2 py-1 text-[16px] sm:text-[16px] md:text-xs bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     placeholder="Tag..."
                     autoFocus
                   />
-                  <button onClick={handleAddTag} className="text-pp-primary hover:text-pp-primary">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleAddTag}
+                    aria-label="Save tag"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
+                  >
                     <Plus size={14} />
-                  </button>
-                  <button onClick={() => { setShowTagInput(false); setNewTag('') }} className="text-pp-fg-muted hover:text-pp-fg-soft">
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => { setShowTagInput(false); setNewTag('') }}
+                    aria-label="Cancel adding tag"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 p-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
+                  >
                     <X size={14} />
-                  </button>
+                  </Button>
                 </div>
               ) : (
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
                   onClick={() => setShowTagInput(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft rounded"
+                  className="h-auto min-h-[44px] xl:h-7 xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft hover:text-pp-primary dark:hover:bg-pp-info-soft dark:hover:text-pp-primary"
                 >
                   <Tag size={12} /> Add Tag
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1269,21 +1338,25 @@ export default function PurchaseOrderDetailPage() {
                     href={attachment.filePath}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2 text-pp-primary hover:underline truncate"
+                    className="flex items-center gap-2 text-pp-primary hover:underline truncate min-h-[44px] xl:min-h-0"
                   >
                     <FileIcon size={14} />
                     <span className="truncate">{attachment.fileName}</span>
                   </a>
-                  <button
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
-                    className="text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-opacity p-1"
+                    aria-label={`Delete ${attachment.fileName}`}
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
-            <label className={`inline-flex items-center gap-1 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft rounded cursor-pointer mt-2 ${uploadingAttachment ? 'opacity-50 cursor-not-allowed' : ''}`}>
+            <label className={`inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-primary hover:bg-pp-info-soft rounded cursor-pointer mt-2 ${uploadingAttachment ? 'opacity-50 cursor-not-allowed' : ''}`}>
               <input type="file" multiple className="hidden" onChange={handleAttachmentUpload} disabled={uploadingAttachment} />
               <Paperclip size={12} /> {uploadingAttachment ? 'Uploading...' : 'Attach File'}
             </label>
@@ -1300,7 +1373,7 @@ export default function PurchaseOrderDetailPage() {
                       href={tenantSlug ? `/c/${tenantSlug}/purchases/${inv.id}` : `/purchases/${inv.id}`}
                       className="text-pp-primary hover:underline"
                     >
-                      {inv.purchaseNo}
+                      <bdi dir="ltr">{inv.purchaseNo}</bdi>
                     </Link>
                     <span className={`text-xs px-1.5 py-0.5 rounded ${
                       inv.status === 'cancelled' ? 'bg-pp-surface-2 text-pp-fg-soft' :
@@ -1323,12 +1396,13 @@ export default function PurchaseOrderDetailPage() {
         </div>
 
         {/* MAIN CONTENT */}
-        <div className="flex-1 p-6 overflow-auto">
+        <div className="flex-1 min-w-0 p-4 md:p-6 overflow-auto">
           {/* Supplier & Warehouse */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('supplier')}
-              className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
               <span className="font-medium text-pp-fg">Supplier and Warehouse</span>
               {sectionsOpen.supplier ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
@@ -1348,7 +1422,7 @@ export default function PurchaseOrderDetailPage() {
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
                       <option value="">Select Warehouse</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -1367,8 +1441,9 @@ export default function PurchaseOrderDetailPage() {
           {/* Items */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
               <span className="font-medium text-pp-fg">Items</span>
               {sectionsOpen.items ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
@@ -1405,7 +1480,7 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                 )}
                 <div className="overflow-x-auto">
-                  <table className="w-full">
+                  <table className="w-full text-xs md:text-sm">
                     <thead className="bg-pp-surface-2">
                       <tr>
                         <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase w-10">No.</th>
@@ -1424,7 +1499,7 @@ export default function PurchaseOrderDetailPage() {
                         <tr>
                           <td colSpan={isDraft ? 6 : 6} className="px-3 py-8 text-center text-pp-fg-muted">
                             <Package size={24} className="mx-auto mb-2 text-pp-fg-muted" />
-                            <p className="text-sm">No items</p>
+                            <p className="text-xs md:text-sm">No items</p>
                           </td>
                         </tr>
                       ) : (
@@ -1436,7 +1511,7 @@ export default function PurchaseOrderDetailPage() {
 
                           return (
                             <tr key={item.id} className={`hover:bg-pp-surface-2 ${isFullyReceived ? 'bg-pp-success-soft/50' : ''}`}>
-                              <td className="px-3 py-2 text-sm text-pp-fg-muted">{index + 1}</td>
+                              <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-muted">{index + 1}</td>
                               <td className="px-3 py-2">
                                 {isDraft ? (
                                   <LinkField
@@ -1451,7 +1526,7 @@ export default function PurchaseOrderDetailPage() {
                                 ) : (
                                   <div className="flex items-center gap-2">
                                     <div>
-                                      <div className="text-sm font-medium text-pp-fg">
+                                      <div className="text-xs md:text-sm font-medium text-pp-fg">
                                         {formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                                       </div>
                                     </div>
@@ -1466,19 +1541,19 @@ export default function PurchaseOrderDetailPage() {
                               </td>
                               <td className="px-3 py-2 text-end">
                                 {isDraft ? (
-                                  <input
+                                  <Input
                                     type="number"
                                     value={item.quantity}
                                     onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                                    className="w-16 px-2 py-1 text-end text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-16 px-2 py-1 text-end text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                                   />
                                 ) : (
-                                  <span className="text-sm">{item.quantity}</span>
+                                  <span className="text-xs md:text-sm">{item.quantity}</span>
                                 )}
                               </td>
                               {!isDraft && (
                                 <td className="px-3 py-2 text-end">
-                                  <span className={`text-sm font-medium ${
+                                  <span className={`text-xs md:text-sm font-medium ${
                                     isFullyReceived ? 'text-pp-success' : receivedQty > 0 ? 'text-pp-warning' : 'text-pp-fg-muted'
                                   }`}>
                                     {receivedQty}
@@ -1487,24 +1562,31 @@ export default function PurchaseOrderDetailPage() {
                               )}
                               <td className="px-3 py-2 text-end">
                                 {isDraft ? (
-                                  <input
+                                  <Input
                                     type="number"
                                     value={item.unitPrice}
                                     onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
-                                    className="w-24 px-2 py-1 text-end text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                                    className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 w-24 px-2 py-1 text-end text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                                   />
                                 ) : (
-                                  <span className="text-sm">{displayMoney(item.unitPrice, currency)}</span>
+                                  <span className="text-xs md:text-sm"><bdi>{displayMoney(item.unitPrice, currency)}</bdi></span>
                                 )}
                               </td>
                               <td className="px-3 py-2 text-end">
-                                <span className="text-sm font-medium">{displayMoney(item.total, currency)}</span>
+                                <span className="text-xs md:text-sm font-medium"><bdi>{displayMoney(item.total, currency)}</bdi></span>
                               </td>
                               {isDraft && (
                                 <td className="px-3 py-2">
-                                  <button onClick={() => handleDeleteRow(index)} className="p-1 text-pp-fg-muted hover:text-pp-danger">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleDeleteRow(index)}
+                                    aria-label="Remove item row"
+                                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger"
+                                  >
                                     <Trash2 size={14} />
-                                  </button>
+                                  </Button>
                                 </td>
                               )}
                             </tr>
@@ -1516,9 +1598,14 @@ export default function PurchaseOrderDetailPage() {
                 </div>
                 {isDraft && (
                   <div className="px-3 py-2 border-t border-pp-border">
-                    <button onClick={handleAddRow} className="text-sm text-pp-primary hover:text-pp-primary flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={handleAddRow}
+                      className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-sm text-pp-primary hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary"
+                    >
                       <Plus size={14} /> Add Row
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1528,8 +1615,9 @@ export default function PurchaseOrderDetailPage() {
           {/* Totals */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('totals')}
-              className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
               <span className="font-medium text-pp-fg">Totals</span>
               {sectionsOpen.totals ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
@@ -1543,12 +1631,12 @@ export default function PurchaseOrderDetailPage() {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-pp-fg-muted">Total Amount</span>
-                    <span className="font-medium">{displayMoney(totalAmount, currency)}</span>
+                    <span className="font-medium"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
                   </div>
                   <hr className="border-pp-border" />
                   <div className="flex justify-between">
                     <span className="font-semibold">Grand Total</span>
-                    <span className="font-bold text-lg">{displayMoney(totalAmount, currency)}</span>
+                    <span className="font-bold text-lg"><bdi>{displayMoney(totalAmount, currency)}</bdi></span>
                   </div>
                 </div>
               </div>
@@ -1559,11 +1647,12 @@ export default function PurchaseOrderDetailPage() {
           {!isCreateMode && order && order.status !== 'draft' && (
             <div className="bg-pp-surface rounded border border-pp-border mb-4">
               <button
+                type="button"
                 onClick={() => {
                   toggleSection('receivingHistory')
                   if (!sectionsOpen.receivingHistory) fetchReceipts()
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
+                className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="flex items-center gap-2">
                   <PackageCheck size={16} className="text-pp-info" />
@@ -1588,9 +1677,9 @@ export default function PurchaseOrderDetailPage() {
                     <div className="divide-y divide-pp-border">
                       {receipts.map((receipt) => (
                         <div key={receipt.id} className="px-4 py-3">
-                          <div className="flex items-center justify-between mb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                             <div className="flex items-center gap-3">
-                              <span className="text-sm font-medium text-pp-primary">{receipt.receiptNo}</span>
+                              <span className="text-sm font-medium text-pp-primary"><bdi dir="ltr">{receipt.receiptNo}</bdi></span>
                               <span className={`text-xs px-2 py-0.5 rounded-full ${
                                 receipt.status === 'completed'
                                   ? 'bg-pp-success-soft text-pp-success'
@@ -1603,11 +1692,11 @@ export default function PurchaseOrderDetailPage() {
                             </div>
                             <span className="text-xs text-pp-fg-muted">{formatDate(receipt.receiptDate)}</span>
                           </div>
-                          <div className="flex items-center gap-4 text-xs text-pp-fg-muted">
+                          <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                             <span>{receipt.totalItems} item{receipt.totalItems !== 1 ? 's' : ''}</span>
                             <span>Qty: {receipt.totalQtyReceived}</span>
                             {receipt.receivedByName && <span>By: {receipt.receivedByName}</span>}
-                            {receipt.supplierInvoiceNo && <span>Invoice: {receipt.supplierInvoiceNo}</span>}
+                            {receipt.supplierInvoiceNo && <span>Invoice: <bdi dir="ltr">{receipt.supplierInvoiceNo}</bdi></span>}
                           </div>
                           {receipt.status === 'cancelled' && receipt.cancellationReason && (
                             <div className="mt-1 text-xs text-pp-danger">Reason: {receipt.cancellationReason}</div>
@@ -1639,8 +1728,9 @@ export default function PurchaseOrderDetailPage() {
           {/* More Information */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <button
+              type="button"
               onClick={() => toggleSection('moreInfo')}
-              className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
+              className="w-full min-h-[44px] xl:min-h-0 px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2 transition-colors"
             >
               <span className="font-medium text-pp-fg">More Information</span>
               {sectionsOpen.moreInfo ? <ChevronUp size={18} className="text-pp-fg-muted" /> : <ChevronDown size={18} className="text-pp-fg-muted" />}
@@ -1650,11 +1740,11 @@ export default function PurchaseOrderDetailPage() {
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Required By Date</label>
                   {isDraft ? (
-                    <input
+                    <Input
                       type="date"
                       value={headerForm.expectedDeliveryDate}
                       onChange={(e) => { setHeaderForm({ ...headerForm, expectedDeliveryDate: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                      className="h-auto min-h-[44px] xl:h-9 xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                     />
                   ) : (
                     <div className="flex items-center gap-2 px-3 py-2 bg-pp-surface-2 rounded">

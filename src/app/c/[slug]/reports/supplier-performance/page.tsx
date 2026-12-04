@@ -5,6 +5,8 @@ import { displayMoney } from '@/lib/utils/money-values'
 import Link from 'next/link'
 import { Home, ChevronRight, Loader2, TrendingUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface SupplierPerformance {
   id: string
@@ -53,9 +55,15 @@ export default function SupplierPerformancePage() {
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-foreground font-medium">Supplier Performance</span>
       </div>
 
@@ -65,19 +73,34 @@ export default function SupplierPerformancePage() {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3 items-end">
-        <div>
+      <div className="flex flex-wrap gap-3 items-end">
+        <div className="w-full sm:w-auto">
           <label className="text-xs text-muted-foreground">From</label>
-          <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+          <Input
+            type="date"
+            value={fromDate}
+            onChange={e => setFromDate(e.target.value)}
+            className="mt-1 w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+          />
         </div>
-        <div>
+        <div className="w-full sm:w-auto">
           <label className="text-xs text-muted-foreground">To</label>
-          <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground" />
+          <Input
+            type="date"
+            value={toDate}
+            onChange={e => setToDate(e.target.value)}
+            className="mt-1 w-full sm:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+          />
         </div>
         {(fromDate || toDate) && (
-          <button onClick={() => { setFromDate(''); setToDate('') }} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => { setFromDate(''); setToDate('') }}
+            className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
+          >
             Clear
-          </button>
+          </Button>
         )}
       </div>
 
@@ -104,7 +127,7 @@ export default function SupplierPerformancePage() {
       {/* Table */}
       <div className="bg-card rounded border">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
                 <th className="text-start px-4 py-3 font-medium text-muted-foreground">Supplier</th>

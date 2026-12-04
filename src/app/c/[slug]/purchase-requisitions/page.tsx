@@ -8,6 +8,8 @@ import { Home, ChevronRight, Plus, FileText, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
 
@@ -87,26 +89,33 @@ export default function PurchaseRequisitionsPage() {
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Link
+          href={`/c/${tenantSlug}/dashboard`}
+          aria-label="Dashboard"
+          className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+        >
+          <Home className="h-4 w-4" />
+        </Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-foreground font-medium">Purchase Requisitions</span>
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Purchase Requisitions</h1>
           <p className="text-sm text-muted-foreground mt-1">Request and track purchase approvals</p>
         </div>
-        <button
+        <Button
+          type="button"
           onClick={handleCreate}
           disabled={creating}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
           {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           New Requisition
-        </button>
+        </Button>
       </div>
 
       {/* Status tabs */}
@@ -114,8 +123,9 @@ export default function PurchaseRequisitionsPage() {
         {statusTabs.map(tab => (
           <button
             key={tab.value}
+            type="button"
             onClick={() => setStatusFilter(tab.value)}
-            className={`px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
+            className={`px-3 py-2 min-h-[44px] xl:min-h-0 text-sm font-medium whitespace-nowrap border-b-2 transition-colors ${
               statusFilter === tab.value
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -128,19 +138,19 @@ export default function PurchaseRequisitionsPage() {
 
       {/* Search */}
       <div>
-        <input
+        <Input
           type="text"
           placeholder="Search by requisition no, purpose, department..."
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="w-full max-w-md px-3 py-2 border rounded text-sm bg-background text-foreground"
+          className="w-full max-w-md h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
         />
       </div>
 
       {/* Table */}
       <div className="bg-card rounded border">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
                 <th className="text-start px-4 py-3 font-medium text-muted-foreground">Requisition No</th>
@@ -176,7 +186,7 @@ export default function PurchaseRequisitionsPage() {
                       onClick={() => router.push(`/c/${tenantSlug}/purchase-requisitions/${req.id}`)}
                       className="border-b hover:bg-muted/30 cursor-pointer transition-colors"
                     >
-                      <td className="px-4 py-3 font-medium text-foreground">{req.requisitionNo}</td>
+                      <td className="px-4 py-3 font-medium text-foreground"><bdi dir="ltr">{req.requisitionNo}</bdi></td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${status.color} ${status.bg}`}>
                           {status.label}
