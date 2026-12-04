@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRightLeft, ChevronLeft, Warehouse, Search, Plus, Minus, Trash2, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 
@@ -189,26 +191,30 @@ export default function NewStockTransferPage() {
   return (
     <div className="max-w-4xl mx-auto">
       <div className="flex items-center gap-4 mb-6">
-        <Link href={`/c/${tenantSlug}/stock-transfers`} className="p-2 hover:bg-gray-100 rounded">
-          <ChevronLeft size={20} />
+        <Link
+          href={`/c/${tenantSlug}/stock-transfers`}
+          aria-label="Back to stock transfers"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded"
+        >
+          <ChevronLeft size={20} className="rtl:-scale-x-100" />
         </Link>
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <ArrowRightLeft size={24} />
             New Stock Transfer
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-pp-fg-muted mt-1">
             Transfer inventory between warehouses
           </p>
         </div>
       </div>
 
-      <div className="bg-white rounded-md border p-6 space-y-6">
+      <div className="bg-pp-surface rounded-md border p-6 space-y-6">
         {/* Warehouse Selection */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              <Warehouse size={16} className="inline mr-1" />
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">
+              <Warehouse size={16} className="inline me-1" />
               From Warehouse *
             </label>
             <WarehouseSelector
@@ -225,8 +231,8 @@ export default function NewStockTransferPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              <Warehouse size={16} className="inline mr-1" />
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">
+              <Warehouse size={16} className="inline me-1" />
               To Warehouse *
             </label>
             <WarehouseSelector
@@ -240,26 +246,26 @@ export default function NewStockTransferPage() {
 
         {/* Notes */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             Notes
           </label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring"
             placeholder="Optional notes for this transfer..."
           />
         </div>
 
         {/* Item Search */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             Add Items *
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
-            <input
+            <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={20} />
+            <Input
               type="text"
               placeholder={fromWarehouseId ? "Search items by name or SKU..." : "Select source warehouse first"}
               value={search}
@@ -269,27 +275,27 @@ export default function NewStockTransferPage() {
               }}
               onFocus={() => setShowResults(true)}
               disabled={!fromWarehouseId}
-              className="w-full pl-10 pr-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 dark:disabled:bg-pp-surface-2 text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
             />
             {searching && (
-              <Loader2 size={20} className="absolute right-3 top-1/2 transform -translate-y-1/2 animate-spin text-gray-400" />
+              <Loader2 size={20} className="absolute end-3 top-1/2 transform -translate-y-1/2 animate-spin text-pp-fg-muted" />
             )}
           </div>
 
           {/* Search Results Dropdown */}
           {showResults && searchResults.length > 0 && (
-            <div className="absolute z-10 w-full mt-1 bg-white border rounded shadow-lg max-h-60 overflow-y-auto">
+            <div className="absolute z-10 w-full mt-1 bg-pp-surface border rounded shadow-pp-lg max-h-60 overflow-y-auto">
               {searchResults.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => addItem(item)}
-                  className="w-full px-4 py-3 text-left hover:bg-blue-50 flex justify-between items-center border-b last:border-b-0"
+                  className="w-full min-h-[44px] px-4 py-3 text-start hover:bg-pp-info-soft flex justify-between items-center border-b last:border-b-0"
                 >
                   <div>
                     <div className="font-medium">{item.name}</div>
-                    <div className="text-sm text-gray-500">{item.sku || 'No SKU'}</div>
+                    <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : 'No SKU'}</div>
                   </div>
-                  <div className="text-sm text-gray-500">
+                  <div className="text-sm text-pp-fg-muted">
                     Available: {parseFloat(item.availableStock).toFixed(0)}
                   </div>
                 </button>
@@ -301,13 +307,14 @@ export default function NewStockTransferPage() {
         {/* Items List */}
         {items.length > 0 && (
           <div className="border rounded overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-gray-50">
+            <div className="overflow-x-auto">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Item</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-600">Available</th>
-                  <th className="px-4 py-3 text-center text-sm font-medium text-gray-600 w-48">Quantity</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 w-20"></th>
+                  <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                  <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
+                  <th className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-48">Quantity</th>
+                  <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft w-20"></th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -315,82 +322,91 @@ export default function NewStockTransferPage() {
                   <tr key={item.itemId}>
                     <td className="px-4 py-3">
                       <div className="font-medium">{item.name}</div>
-                      <div className="text-sm text-gray-500">{item.sku || 'No SKU'}</div>
+                      <div className="text-sm text-pp-fg-muted">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : 'No SKU'}</div>
                     </td>
-                    <td className="px-4 py-3 text-right text-gray-600">
+                    <td className="px-4 py-3 text-end text-pp-fg-soft">
                       {item.availableStock.toFixed(0)}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-2">
-                        <button
+                        <Button
+                          variant="outline"
                           onClick={() => updateQuantity(index, -1)}
                           disabled={item.quantity <= 1}
-                          className="p-1 rounded border hover:bg-gray-100 disabled:opacity-50"
+                          aria-label={`Decrease quantity for ${item.name}`}
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Minus size={16} />
-                        </button>
-                        <input
+                        </Button>
+                        <Input
                           type="number"
                           value={item.quantity}
                           onChange={(e) => setQuantity(index, e.target.value)}
                           min={1}
                           max={item.availableStock}
-                          className="w-20 px-2 py-1 text-center border rounded"
+                          aria-label={`Quantity for ${item.name}`}
+                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                         />
-                        <button
+                        <Button
+                          variant="outline"
                           onClick={() => updateQuantity(index, 1)}
                           disabled={item.quantity >= item.availableStock}
-                          className="p-1 rounded border hover:bg-gray-100 disabled:opacity-50"
+                          aria-label={`Increase quantity for ${item.name}`}
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Plus size={16} />
-                        </button>
+                        </Button>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
+                    <td className="px-4 py-3 text-end">
+                      <Button
+                        variant="ghost"
                         onClick={() => removeItem(index)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                        aria-label={`Remove ${item.name}`}
+                        className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-danger hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger rounded"
                       >
                         <Trash2 size={18} />
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
         {items.length === 0 && fromWarehouseId && (
-          <div className="text-center py-8 text-gray-500 border-2 border-dashed rounded">
+          <div className="text-center py-8 text-pp-fg-muted border-2 border-dashed rounded">
             Search and add items to transfer
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-3 pt-4 border-t">
+        <div className="flex flex-wrap justify-end gap-3 pt-4 border-t">
           <Link
             href={`/c/${tenantSlug}/stock-transfers`}
-            className="px-4 py-2 border rounded hover:bg-gray-50"
+            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 px-4 py-2 border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </Link>
-          <button
+          <Button
+            variant="outline"
             onClick={() => handleSubmit(false)}
             disabled={submitting || items.length === 0}
-            className="px-4 py-2 border rounded hover:bg-gray-50 disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             {submitting && !submitAndRequest && <Loader2 size={16} className="animate-spin" />}
             Save as Draft
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={() => handleSubmit(true)}
             disabled={submitting || items.length === 0}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {submitting && submitAndRequest && <Loader2 size={16} className="animate-spin" />}
             Create & Request Approval
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -6,6 +6,8 @@ import { usePaginatedData, useTerminology } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -31,9 +33,9 @@ interface StockMovement {
 }
 
 const typeColors: Record<string, string> = {
-  in: 'bg-green-100 text-green-700',
-  out: 'bg-red-100 text-red-700',
-  adjustment: 'bg-blue-100 text-blue-700',
+  in: 'bg-pp-success-soft text-pp-success',
+  out: 'bg-pp-danger-soft text-pp-danger',
+  adjustment: 'bg-pp-info-soft text-pp-primary',
 }
 
 const typeLabels: Record<string, string> = {
@@ -162,13 +164,14 @@ export default function StockMovementsPage() {
       moduleHref="/stock"
       title="Stock Ledger"
       actionContent={
-        <button
+        <Button
+          variant="outline"
           onClick={openExport}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
         >
           <Download size={14} />
           Export
-        </button>
+        </Button>
       }
       search={search}
       setSearch={setSearch}
@@ -179,7 +182,7 @@ export default function StockMovementsPage() {
           <select
             value={typeFilter}
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             {typeOptions.map(([value, label]) => (
@@ -189,7 +192,7 @@ export default function StockMovementsPage() {
           <select
             value={referenceTypeFilter}
             onChange={(e) => { setReferenceTypeFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Sources</option>
             {referenceTypeOptions.map(([value, label]) => (
@@ -199,54 +202,60 @@ export default function StockMovementsPage() {
           <select
             value={warehouseFilter}
             onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Warehouses</option>
             {warehouseOptions.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
           </select>
-          <input
+          <Input
             type="date"
             value={startDate}
             onChange={(e) => { setStartDate(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
           />
-          <input
+          <Input
             type="date"
             value={endDate}
             onChange={(e) => { setEndDate(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
           />
           {hasFilters && (
-            <button onClick={clearAllFilters} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <Button
+              variant="ghost"
+              onClick={clearAllFilters}
+              aria-label="Clear filters"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5 dark:hover:text-pp-danger"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </>
       }
     >
       {/* Table */}
-      <div className="bg-white rounded border overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50">
+      <div className="bg-pp-surface rounded border overflow-hidden">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
+          <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Date</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Item</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Barcode</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">OEM Part #</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Warehouse</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Type</th>
-              <th className="px-4 py-3 text-right text-sm font-medium text-gray-600">Qty</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Reference</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Notes</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">By</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Date</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">OEM Part #</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Warehouse</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Type</th>
+              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Qty</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Reference</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Notes</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">By</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {movements.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={10} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || hasFilters ? 'No movements match your filters' : 'No stock movements yet'}
                 </td>
               </tr>
@@ -254,23 +263,23 @@ export default function StockMovementsPage() {
               movements.map((movement) => {
                 const refLink = getReferenceLink(movement.referenceType, movement.referenceId)
                 return (
-                  <tr key={movement.id} className="hover:bg-gray-50">
-                    <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                  <tr key={movement.id} className="hover:bg-pp-surface-2">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft whitespace-nowrap">
                       {formatDate(movement.createdAt)}
                     </td>
                     <td className="px-4 py-3">
                       <div className="text-sm font-medium">{movement.itemName || '-'}</div>
                       {movement.itemSku && (
-                        <div className="text-xs text-gray-500">{movement.itemSku}</div>
+                        <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{movement.itemSku}</bdi></div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {movement.itemBarcode || '-'}
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                      {movement.itemBarcode ? <bdi dir="ltr">{movement.itemBarcode}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
-                      {movement.itemOemPartNumber || '-'}
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                      {movement.itemOemPartNumber ? <bdi dir="ltr">{movement.itemOemPartNumber}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.warehouseName || '-'}
                     </td>
                     <td className="px-4 py-3">
@@ -278,28 +287,28 @@ export default function StockMovementsPage() {
                         {typeLabels[movement.type]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-sm text-right font-mono">
-                      {movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}
+                    <td className="px-4 py-3 text-xs md:text-sm text-end font-mono">
+                      <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}</bdi>
                     </td>
-                    <td className="px-4 py-3 text-sm">
+                    <td className="px-4 py-3 text-xs md:text-sm">
                       {refLink ? (
                         <a
                           href={refLink}
-                          className="text-blue-600 hover:underline inline-flex items-center gap-1"
+                          className="text-pp-primary hover:underline inline-flex items-center gap-1"
                         >
                           {referenceTypeLabels[movement.referenceType || ''] || movement.referenceType}
                           <ExternalLink size={12} />
                         </a>
                       ) : (
-                        <span className="text-gray-500">
+                        <span className="text-pp-fg-muted">
                           {referenceTypeLabels[movement.referenceType || ''] || movement.referenceType || '-'}
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 max-w-[200px] truncate" title={movement.notes || ''}>
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
                       {movement.notes || '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.createdByName || '-'}
                     </td>
                   </tr>
@@ -308,6 +317,7 @@ export default function StockMovementsPage() {
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}

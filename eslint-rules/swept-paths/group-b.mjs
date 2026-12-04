@@ -26,6 +26,27 @@ const sweptPaths = [
   'src/components/modals/POSProfileFormModal.tsx',
   'src/components/modals/CancellationReasonModal.tsx',
   'src/components/modals/ContactModal.tsx',
+  // P2.7 stock (items, categories, serial numbers, stock, takes, transfers)
+  'src/app/c/\\[slug\\]/items/**',
+  'src/app/c/\\[slug\\]/categories/**',
+  'src/app/c/\\[slug\\]/serial-numbers/**',
+  'src/app/c/\\[slug\\]/stock/**',
+  'src/app/c/\\[slug\\]/stock-movements/**',
+  'src/app/c/\\[slug\\]/stock-takes/**',
+  'src/app/c/\\[slug\\]/stock-transfers/**',
+  'src/components/modals/CategoryFormModal.tsx',
+  'src/components/modals/CategoryModal.tsx',
+  'src/components/modals/ItemFormModal.tsx',
+  'src/components/modals/ItemModal.tsx',
+  'src/components/modals/StockAdjustmentModal.tsx',
+  'src/components/modals/StockTransferDetailModal.tsx',
+  'src/components/modals/StockTransferFormModal.tsx',
+  'src/components/modals/WarehouseFormModal.tsx',
+  'src/components/import-export/ExportDialog.tsx',
+  'src/components/import-export/ImportWizard.tsx',
+  'src/components/auth/PermissionGuard.tsx',
+  'src/components/labels/PrintLabelsModal.tsx',
+  'src/components/ai/SmartWarningBanner.tsx',
 ]
 
 export default sweptPaths

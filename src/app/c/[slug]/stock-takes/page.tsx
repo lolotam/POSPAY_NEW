@@ -7,6 +7,8 @@ import { Home, ChevronRight, Plus, ClipboardCheck, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
 
@@ -32,11 +34,11 @@ interface WarehouseOption {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  in_progress: { label: 'In Progress', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  pending_review: { label: 'Pending Review', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  completed: { label: 'Completed', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  in_progress: { label: 'In Progress', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  pending_review: { label: 'Pending Review', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  completed: { label: 'Completed', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
 }
 
 export default function StockTakesPage() {
@@ -109,81 +111,84 @@ export default function StockTakesPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400"><Home size={14} /></Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-blue-600 dark:hover:text-blue-400">Stock</Link>
-        <ChevronRight size={14} />
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock</Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span>Stock Takes</span>
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-teal-100 dark:bg-teal-900/30 rounded">
-            <ClipboardCheck size={20} className="text-teal-600 dark:text-teal-400" />
+          <div className="p-2 bg-pp-info-soft rounded">
+            <ClipboardCheck size={20} className="text-pp-info" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white">Stock Takes</h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Physical inventory counts and reconciliation</p>
+            <h1 className="text-xl font-bold text-pp-fg">Stock Takes</h1>
+            <p className="text-sm text-pp-fg-muted">Physical inventory counts and reconciliation</p>
           </div>
         </div>
-        <button
+        <Button
           onClick={() => setShowCreateForm(!showCreateForm)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
           <Plus size={16} />
           New Stock Take
-        </button>
+        </Button>
       </div>
 
       {/* Create form */}
       {showCreateForm && (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-3">New Stock Take</h3>
-          <div className="flex items-end gap-4">
-            <div className="flex-1 max-w-xs">
-              <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">Warehouse</label>
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <h3 className="text-sm font-medium text-pp-fg mb-3">New Stock Take</h3>
+          <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+            <div className="w-full sm:flex-1 sm:max-w-xs">
+              <label className="block text-xs text-pp-fg-muted mb-1">Warehouse</label>
               <select
                 value={createWarehouseId}
                 onChange={(e) => setCreateWarehouseId(e.target.value)}
-                className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                className="w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
               >
                 <option value="">Select warehouse...</option>
                 {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
-            <button
-              onClick={handleCreate}
-              disabled={creating || !createWarehouseId}
-              className="px-4 py-2 bg-teal-600 text-white rounded text-sm hover:bg-teal-700 disabled:opacity-50 flex items-center gap-2"
-            >
-              {creating ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCheck size={16} />}
-              Create
-            </button>
-            <button
-              onClick={() => setShowCreateForm(false)}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded text-sm hover:bg-gray-50 dark:hover:bg-gray-700"
-            >
-              Cancel
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={handleCreate}
+                disabled={creating || !createWarehouseId}
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-info text-pp-primary-fg rounded text-sm hover:bg-pp-info active:bg-pp-info disabled:opacity-50 flex items-center gap-2"
+              >
+                {creating ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCheck size={16} />}
+                Create
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setShowCreateForm(false)}
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
+              >
+                Cancel
+              </Button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3">
-        <input
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <Input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by count number..."
-          className="flex-1 max-w-xs border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:flex-1 sm:max-w-xs border-pp-border rounded px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
         />
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          className="w-full sm:w-auto min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           {Object.entries(statusConfig).map(([key, cfg]) => (
@@ -193,55 +198,55 @@ export default function StockTakesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+      <div className="bg-pp-surface rounded border border-pp-border">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead>
-              <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Count No</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Warehouse</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Status</th>
-                <th className="text-center px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Progress</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Variance</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Created</th>
+              <tr className="border-b border-pp-border bg-pp-surface-2">
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Count No</th>
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Warehouse</th>
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Status</th>
+                <th className="text-center px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Progress</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Variance</th>
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Created</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {loading && stockTakes.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500"><Loader2 size={20} className="animate-spin mx-auto" /></td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted"><Loader2 size={20} className="animate-spin mx-auto" /></td></tr>
               ) : stockTakes.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">No stock takes found</td></tr>
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">No stock takes found</td></tr>
               ) : (
                 stockTakes.map((st) => {
                   const status = statusConfig[st.status] || statusConfig.draft
                   const progress = st.totalItems > 0 ? Math.round((st.itemsCounted / st.totalItems) * 100) : 0
                   return (
-                    <tr key={st.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer" onClick={() => router.push(`/c/${tenantSlug}/stock-takes/${st.id}`)}>
+                    <tr key={st.id} className="hover:bg-pp-surface-2 cursor-pointer" onClick={() => router.push(`/c/${tenantSlug}/stock-takes/${st.id}`)}>
                       <td className="px-4 py-3">
-                        <span className="text-blue-600 dark:text-blue-400 font-medium">{st.countNo}</span>
+                        <span className="text-pp-primary font-medium"><bdi dir="ltr">{st.countNo}</bdi></span>
                       </td>
-                      <td className="px-4 py-3 text-gray-900 dark:text-white">{st.warehouseName || '-'}</td>
+                      <td className="px-4 py-3 text-pp-fg">{st.warehouseName || '-'}</td>
                       <td className="px-4 py-3">
                         <span className={`text-xs px-2 py-0.5 rounded-full ${status.bg} ${status.color}`}>{status.label}</span>
                       </td>
                       <td className="px-4 py-3 text-center">
                         <div className="flex items-center gap-2 justify-center">
-                          <div className="w-20 bg-gray-200 dark:bg-gray-600 rounded-full h-1.5">
-                            <div className="bg-teal-500 h-1.5 rounded-full" style={{ width: `${progress}%` }} />
+                          <div className="w-20 bg-pp-surface-3 rounded-full h-1.5">
+                            <div className="bg-pp-info h-1.5 rounded-full" style={{ width: `${progress}%` }} />
                           </div>
-                          <span className="text-xs text-gray-500">{st.itemsCounted}/{st.totalItems}</span>
+                          <span className="text-xs text-pp-fg-muted">{st.itemsCounted}/{st.totalItems}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         {st.varianceCount > 0 ? (
-                          <span className="text-orange-600 dark:text-orange-400 text-xs">{st.varianceCount} items</span>
+                          <span className="text-pp-warning text-xs">{st.varianceCount} items</span>
                         ) : (
-                          <span className="text-gray-400 text-xs">-</span>
+                          <span className="text-pp-fg-muted text-xs">-</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
+                      <td className="px-4 py-3 text-xs text-pp-fg-muted">
                         {formatDate(st.createdAt)}
-                        {st.createdByName && <span className="block text-gray-400">{st.createdByName}</span>}
+                        {st.createdByName && <span className="block text-pp-fg-muted">{st.createdByName}</span>}
                       </td>
                     </tr>
                   )

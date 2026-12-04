@@ -99,18 +99,18 @@ export default function DepartmentsPage() {
       onRefresh={fetchItems}
     >
       {/* Summary Cards */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
-        <div className="bg-white dark:bg-gray-800 border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-gray-900 dark:text-white">{departments.length}</div>
-          <div className="text-sm text-gray-500 dark:text-gray-400">Departments</div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div className="bg-pp-surface border rounded p-4 text-center">
+          <div className="text-2xl font-bold text-pp-fg">{departments.length}</div>
+          <div className="text-sm text-pp-fg-muted">Departments</div>
         </div>
-        <div className="bg-white dark:bg-gray-800 border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-gray-900 dark:text-white">{totalItems}</div>
-          <div className="text-sm text-gray-500 dark:text-gray-400">Total Items</div>
+        <div className="bg-pp-surface border rounded p-4 text-center">
+          <div className="text-2xl font-bold text-pp-fg">{totalItems}</div>
+          <div className="text-sm text-pp-fg-muted">Total Items</div>
         </div>
-        <div className="bg-white dark:bg-gray-800 border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-blue-600">{displayMoney(totalValue, currency, { symbol: true })}</div>
-          <div className="text-sm text-gray-500 dark:text-gray-400">Total Stock Value</div>
+        <div className="bg-pp-surface border rounded p-4 text-center">
+          <div className="text-2xl font-bold text-pp-primary"><bdi>{displayMoney(totalValue, currency, { symbol: true })}</bdi></div>
+          <div className="text-sm text-pp-fg-muted">Total Stock Value</div>
         </div>
       </div>
 
@@ -126,40 +126,40 @@ export default function DepartmentsPage() {
                 router.push(`/c/${slug}/items`)
               }
             }}
-            className="bg-white dark:bg-gray-800 border rounded p-5 text-left hover:border-blue-400 transition-colors hover:shadow-sm"
+            className="min-h-[44px] bg-pp-surface border rounded p-5 text-start hover:border-pp-primary transition-colors hover:shadow-pp-sm"
           >
             <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-blue-50 dark:bg-blue-900/30 rounded">
-                <LayoutGrid size={20} className="text-blue-600" />
+              <div className="p-2 bg-pp-info-soft rounded">
+                <LayoutGrid size={20} className="text-pp-primary" />
               </div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">{dept.name}</h3>
+              <h3 className="font-semibold text-pp-fg">{dept.name}</h3>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <div className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                <div className="flex items-center gap-1 text-pp-fg-muted">
                   <Package size={14} />
                   <span className="text-xs">Items</span>
                 </div>
-                <div className="text-lg font-bold text-gray-900 dark:text-white">{dept.itemCount}</div>
+                <div className="text-lg font-bold text-pp-fg">{dept.itemCount}</div>
               </div>
               <div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Value</div>
-                <div className="text-lg font-bold text-blue-600">{displayMoney(dept.totalStockValue, currency, { symbol: true })}</div>
+                <div className="text-xs text-pp-fg-muted">Value</div>
+                <div className="text-lg font-bold text-pp-primary"><bdi>{displayMoney(dept.totalStockValue, currency, { symbol: true })}</bdi></div>
               </div>
               <div>
                 {dept.lowStockCount > 0 ? (
                   <>
-                    <div className="flex items-center gap-1 text-red-500">
+                    <div className="flex items-center gap-1 text-pp-danger">
                       <TrendingDown size={14} />
                       <span className="text-xs">Low Stock</span>
                     </div>
-                    <div className="text-lg font-bold text-red-600">{dept.lowStockCount}</div>
+                    <div className="text-lg font-bold text-pp-danger">{dept.lowStockCount}</div>
                   </>
                 ) : (
                   <>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">Low Stock</div>
-                    <div className="text-lg font-bold text-green-600">0</div>
+                    <div className="text-xs text-pp-fg-muted">Low Stock</div>
+                    <div className="text-lg font-bold text-pp-success">0</div>
                   </>
                 )}
               </div>
@@ -170,9 +170,9 @@ export default function DepartmentsPage() {
 
       {departments.length === 0 && (
         <div className="text-center py-12">
-          <LayoutGrid size={48} className="mx-auto text-gray-300 mb-4" />
-          <h3 className="text-lg font-medium text-gray-500">No departments yet</h3>
-          <p className="text-sm text-gray-400 mt-1">Add categories to organize items into departments</p>
+          <LayoutGrid size={48} className="mx-auto text-pp-fg-muted mb-4" />
+          <h3 className="text-lg font-medium text-pp-fg-muted">No departments yet</h3>
+          <p className="text-sm text-pp-fg-muted mt-1">Add categories to organize items into departments</p>
         </div>
       )}
     </ListPageLayout>

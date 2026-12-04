@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Eye, Warehouse, ArrowRight, X } from 'lucide-react'
 import { usePaginatedData, useTerminology } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -28,12 +29,12 @@ interface StockTransfer {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700',
-  pending_approval: 'bg-amber-100 text-amber-700',
-  approved: 'bg-blue-100 text-blue-700',
-  in_transit: 'bg-purple-100 text-purple-700',
-  completed: 'bg-green-100 text-green-700',
-  cancelled: 'bg-red-100 text-red-700',
+  draft: 'bg-pp-surface-2 text-pp-fg-soft',
+  pending_approval: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-primary',
+  in_transit: 'bg-pp-accent-soft text-pp-accent',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -105,7 +106,7 @@ export default function StockTransfersPage() {
           <select
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Statuses</option>
             {statusOptions.map(([value, label]) => (
@@ -113,45 +114,51 @@ export default function StockTransfersPage() {
             ))}
           </select>
           {statusFilter && (
-            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <Button
+              variant="ghost"
+              onClick={() => { setStatusFilter(''); setPage(1) }}
+              aria-label="Clear filter"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5 dark:hover:text-pp-danger"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </>
       }
     >
       {/* Table */}
-      <div className="bg-white rounded border overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-50">
+      <div className="bg-pp-surface rounded border overflow-hidden">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
+          <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Transfer #</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">From / To</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Status</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Requested By</th>
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Date</th>
-              <th className="px-4 py-3 text-right text-sm font-medium text-gray-600">Actions</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Transfer #</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">From / To</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Status</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Requested By</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Date</th>
+              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {transfers.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={6} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || statusFilter ? 'No transfers match your filters' : 'No transfers yet. Create your first transfer!'}
                 </td>
               </tr>
             ) : (
               transfers.map((transfer) => (
-                <tr key={transfer.id} className="hover:bg-gray-50">
+                <tr key={transfer.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <Link
                       href={`/c/${tenantSlug}/stock-transfers/${transfer.id}`}
-                      className="font-medium text-blue-600 hover:underline"
+                      className="font-medium text-pp-primary hover:underline"
                     >
-                      {transfer.transferNo}
+                      <bdi dir="ltr">{transfer.transferNo}</bdi>
                     </Link>
                     {transfer._itemCount !== undefined && (
-                      <span className="text-xs text-gray-500 ml-2">
+                      <span className="text-xs text-pp-fg-muted ms-2">
                         ({transfer._itemCount} items)
                       </span>
                     )}
@@ -159,13 +166,13 @@ export default function StockTransfersPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2 text-sm">
                       <span className="flex items-center gap-1">
-                        <Warehouse size={14} className="text-gray-400" />
-                        {transfer.fromWarehouse?.code || '-'}
+                        <Warehouse size={14} className="text-pp-fg-muted" />
+                        <bdi dir="ltr">{transfer.fromWarehouse?.code || '-'}</bdi>
                       </span>
-                      <ArrowRight size={14} className="text-gray-400" />
+                      <ArrowRight size={14} className="text-pp-fg-muted rtl:-scale-x-100" />
                       <span className="flex items-center gap-1">
-                        <Warehouse size={14} className="text-gray-400" />
-                        {transfer.toWarehouse?.code || '-'}
+                        <Warehouse size={14} className="text-pp-fg-muted" />
+                        <bdi dir="ltr">{transfer.toWarehouse?.code || '-'}</bdi>
                       </span>
                     </div>
                   </td>
@@ -174,16 +181,17 @@ export default function StockTransfersPage() {
                       {statusLabels[transfer.status]}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                     {transfer.requestedBy?.fullName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                     {formatDate(transfer.createdAt)}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <Link
                       href={`/c/${tenantSlug}/stock-transfers/${transfer.id}`}
-                      className="p-1.5 text-gray-500 hover:bg-gray-100 rounded inline-flex"
+                      aria-label="View Details"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded inline-flex"
                       title="View Details"
                     >
                       <Eye size={18} />
@@ -194,6 +202,7 @@ export default function StockTransfersPage() {
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}

@@ -8,11 +8,11 @@ import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
 import { useExport } from '@/hooks/useExport'
 import { useImport } from '@/hooks/useImport'
+import { Button } from '@/components/ui/button'
 import {
   Pagination,
   StatusBadge,
   EmptyState,
-  Button,
   ConfirmModal,
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
@@ -91,28 +91,33 @@ export default function CategoriesPage() {
       moduleHref="/stock"
       title={t.category}
       actionContent={
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Upload size={16} />
             Import
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Download size={16} />
             Export
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
             {t.addCategory}
-          </button>
+          </Button>
         </div>
       }
       search={search}
@@ -120,18 +125,19 @@ export default function CategoriesPage() {
       onRefresh={fetchCategories}
       searchPlaceholder="Search categories..."
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+        <div>
+          <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of categories</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Parent</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Parent</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {categories.length === 0 ? (
               <tr>
                 <td colSpan={4}>
@@ -141,8 +147,13 @@ export default function CategoriesPage() {
                     description={search ? 'Try adjusting your search terms' : 'Add your first category to organize your items'}
                     action={
                       !search && (
-                        <Button onClick={() => setShowModal(true)} size="sm">
-                          <Plus size={16} className="mr-1" />
+                        <Button
+                          type="button"
+                          onClick={() => setShowModal(true)}
+                          size="sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                        >
+                          <Plus size={16} className="me-1" />
                           {t.addCategory}
                         </Button>
                       )
@@ -152,44 +163,51 @@ export default function CategoriesPage() {
               </tr>
             ) : (
               categories.map((category) => (
-                <tr key={category.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                <tr key={category.id} className="hover:bg-pp-surface-2 transition-colors">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-white">{category.name}</div>
+                    <div className="font-medium text-pp-fg">{category.name}</div>
                   </td>
                   <td className="px-4 py-3">
                     {category.parent ? (
-                      <div className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                        <FolderTree size={14} className="text-gray-400" />
+                      <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                        <FolderTree size={14} className="text-pp-fg-muted" />
                         {category.parent.name}
                       </div>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">-</span>
+                      <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={category.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
+                  <td className="px-4 py-3 text-end">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => handleEdit(category)}
                       aria-label={`Edit ${category.name}`}
-                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft dark:hover:text-pp-primary"
                     >
                       <Pencil size={16} />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setDeleteConfirm({ open: true, id: category.id, name: category.name })}
                       aria-label={`Delete ${category.name}`}
-                      className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded ml-1 transition-colors"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft ms-1 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+        </div>
         <Pagination
           page={pagination.page}
           pageSize={pagination.pageSize}
@@ -197,7 +215,7 @@ export default function CategoriesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 

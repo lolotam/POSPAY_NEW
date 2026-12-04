@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { Home, ChevronRight, Loader2, CheckCircle, AlertCircle, Plus, Trash2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { AsyncCreatableSelect } from '@/components/ui/async-creatable-select'
 
 interface Warehouse {
@@ -138,8 +140,8 @@ export default function BulkStockAdjustmentPage() {
     <div className="space-y-4">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home className="h-4 w-4" /></Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-foreground font-medium">Bulk Stock Adjustment</span>
       </div>
 
@@ -154,7 +156,7 @@ export default function BulkStockAdjustmentPage() {
         <select
           value={warehouseId}
           onChange={e => { setWarehouseId(e.target.value); setPreview([]); setResult(null) }}
-          className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-full max-w-md"
+          className="block mt-1 min-h-[44px] xl:min-h-0 px-3 py-2 border rounded text-sm bg-background text-foreground w-full max-w-md"
         >
           <option value="">Select warehouse...</option>
           {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -182,15 +184,15 @@ export default function BulkStockAdjustmentPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">New Quantity</label>
-              <input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-full" />
+              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">Reason</label>
-              <input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-full" />
+              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
-            <button onClick={handleAddRow} disabled={!addItemId || !addQty} className="flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground rounded text-sm disabled:opacity-50 h-10">
+            <Button onClick={handleAddRow} disabled={!addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
               <Plus className="h-4 w-4" /> Add
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -198,24 +200,24 @@ export default function BulkStockAdjustmentPage() {
       {/* Items table */}
       {rows.length > 0 && (
         <div className="bg-card rounded border">
-          <div className="p-4 border-b flex items-center justify-between">
+          <div className="p-4 border-b flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-foreground">Items ({rows.length})</h3>
-            <div className="flex gap-2">
-              <button onClick={handlePreview} disabled={loading} className="flex items-center gap-1.5 px-3 py-1.5 text-sm border rounded hover:bg-muted disabled:opacity-50">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Preview
-              </button>
-              <button onClick={handleApply} disabled={applying} className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50">
+              </Button>
+              <Button onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50">
                 {applying && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Apply
-              </button>
+              </Button>
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">New Qty</th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">Reason</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New Qty</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Reason</th>
                   <th className="w-10"></th>
                 </tr>
               </thead>
@@ -223,12 +225,12 @@ export default function BulkStockAdjustmentPage() {
                 {rows.map((row, i) => (
                   <tr key={i} className="border-b">
                     <td className="px-4 py-3 font-medium text-foreground">{row.itemName}</td>
-                    <td className="px-4 py-3 text-right">{row.newQuantity}</td>
+                    <td className="px-4 py-3 text-end">{row.newQuantity}</td>
                     <td className="px-4 py-3 text-muted-foreground">{row.reason || '-'}</td>
                     <td className="px-2 py-3">
-                      <button onClick={() => removeRow(i)} className="p-1 hover:bg-red-100 dark:hover:bg-red-900/30 rounded">
-                        <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                      </button>
+                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={`Remove ${row.itemName}`} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-danger dark:hover:text-pp-danger">
+                        <Trash2 className="h-3.5 w-3.5 text-pp-danger" />
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -240,15 +242,15 @@ export default function BulkStockAdjustmentPage() {
 
       {/* Result */}
       {result && (
-        <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-orange-50 dark:bg-orange-900/20' : 'bg-green-50 dark:bg-green-900/20'}`}>
+        <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-pp-warning-soft' : 'bg-pp-success-soft'}`}>
           <div className="flex items-center gap-2">
-            <CheckCircle className="h-5 w-5 text-green-600" />
+            <CheckCircle className="h-5 w-5 text-pp-success" />
             <span className="font-medium text-foreground">Adjusted {result.adjusted} of {result.total} items</span>
           </div>
           {result.errors.length > 0 && (
             <div className="mt-2 space-y-1">
               {result.errors.map((err, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+                <div key={i} className="flex items-center gap-2 text-sm text-pp-warning">
                   <AlertCircle className="h-3.5 w-3.5" /> {err}
                 </div>
               ))}
@@ -264,14 +266,14 @@ export default function BulkStockAdjustmentPage() {
             <h3 className="text-sm font-medium text-foreground">Preview</h3>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">Current</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">New</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">Variance</th>
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">Reason</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Current</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Variance</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Reason</th>
                 </tr>
               </thead>
               <tbody>
@@ -279,16 +281,16 @@ export default function BulkStockAdjustmentPage() {
                   <tr key={i} className="border-b">
                     <td className="px-4 py-3">
                       {row.error ? (
-                        <span className="text-red-500">{row.itemId} - {row.error}</span>
+                        <span className="text-pp-danger">{row.itemId} - {row.error}</span>
                       ) : (
                         <span className="font-medium text-foreground">{row.name}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentQuantity ?? '-'}</td>
-                    <td className="px-4 py-3 text-right font-medium">{row.newQuantity ?? '-'}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentQuantity ?? '-'}</td>
+                    <td className="px-4 py-3 text-end font-medium">{row.newQuantity ?? '-'}</td>
+                    <td className="px-4 py-3 text-end">
                       {row.variance !== undefined && (
-                        <span className={row.variance > 0 ? 'text-green-600' : row.variance < 0 ? 'text-red-600' : 'text-muted-foreground'}>
+                        <span className={row.variance > 0 ? 'text-pp-success' : row.variance < 0 ? 'text-pp-danger' : 'text-muted-foreground'}>
                           {row.variance > 0 ? '+' : ''}{row.variance}
                         </span>
                       )}

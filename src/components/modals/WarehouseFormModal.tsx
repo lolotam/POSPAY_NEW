@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormTextarea, FormField } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
@@ -123,7 +124,7 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
@@ -185,28 +186,29 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
               type="checkbox"
               checked={formData.isDefault}
               onChange={(e) => setFormData({ ...formData, isDefault: e.target.checked })}
-              className="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500 touch-target h-5 w-5"
+              className="rounded border-pp-border text-pp-primary focus:ring-pp-ring touch-target h-5 w-5"
             />
-            <span className="text-sm dark:text-gray-300">Set as default warehouse</span>
+            <span className="text-sm">Set as default warehouse</span>
           </div>
         </FormField>
 
-        <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t dark:border-gray-700">
-          <button
+        <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t">
+          <Button
             type="button"
+            variant="outline"
             onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
             {editWarehouse ? 'Update' : 'Create'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

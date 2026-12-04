@@ -11,10 +11,10 @@ interface PermissionGuardProps {
 }
 
 const defaultFallback = (
-  <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
-    <ShieldX size={48} className="text-gray-400" />
-    <h2 className="text-xl font-semibold text-gray-700 dark:text-gray-300">Access Denied</h2>
-    <p className="text-gray-500 dark:text-gray-400 text-center max-w-md">
+  <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
+    <ShieldX size={48} className="text-pp-fg-muted" />
+    <h2 className="text-xl font-semibold text-pp-fg-soft">Access Denied</h2>
+    <p className="text-pp-fg-muted text-center max-w-md">
       You don&apos;t have permission to access this page. Contact your administrator if you believe this is an error.
     </p>
   </div>

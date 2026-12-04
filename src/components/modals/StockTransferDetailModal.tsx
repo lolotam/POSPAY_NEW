@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { ArrowRightLeft, Warehouse, ArrowRight, Loader2, Check, X, Truck, Package, FileText, ClipboardList, History } from 'lucide-react'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { CancellationReasonModal } from './CancellationReasonModal'
@@ -45,12 +47,12 @@ interface StockTransfer {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
-  pending_approval: 'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300',
-  approved: 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300',
-  in_transit: 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300',
-  completed: 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300',
-  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300',
+  draft: 'bg-pp-surface-2 text-pp-fg-soft',
+  pending_approval: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-primary',
+  in_transit: 'bg-pp-accent-soft text-pp-accent',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -309,7 +311,7 @@ export function StockTransferDetailModal({
         title={
           <div className="flex items-center gap-2">
             <ArrowRightLeft size={20} />
-            <span>{transfer?.transferNo || 'Loading...'}</span>
+            <span><bdi dir="ltr">{transfer?.transferNo || 'Loading...'}</bdi></span>
             {transfer && (
               <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColors[transfer.status]}`}>
                 {statusLabels[transfer.status]}
@@ -321,27 +323,27 @@ export function StockTransferDetailModal({
       >
         {loading ? (
           <div className="flex items-center justify-center py-12">
-            <Loader2 size={32} className="animate-spin text-blue-600" />
+            <Loader2 size={32} className="animate-spin text-pp-primary" />
           </div>
         ) : transfer ? (
           <div className="flex flex-col h-full">
             {/* Tabs */}
-            <div className="flex gap-1 mb-4 border-b dark:border-gray-700">
+            <div className="flex gap-1 mb-4 border-b overflow-x-auto">
               {tabs.map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition ${
+                  className={`min-h-[44px] xl:min-h-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition ${
                     activeTab === tab.key
-                      ? 'border-blue-600 text-blue-600'
-                      : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                      ? 'border-pp-primary text-pp-primary'
+                      : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
                   }`}
                 >
                   {tab.icon}
                   {tab.label}
                   {tab.key === 'items' && transfer.items && (
-                    <span className="ml-1 px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-700 rounded">
+                    <span className="ms-1 px-1.5 py-0.5 text-xs bg-pp-surface-2 rounded">
                       {transfer.items.length}
                     </span>
                   )}
@@ -350,81 +352,81 @@ export function StockTransferDetailModal({
             </div>
 
             {/* Tab Content */}
-            <div className="flex-1 overflow-y-auto min-h-[400px] max-h-[60vh]">
+            <div className="flex-1 overflow-y-auto min-h-[400px] max-h-[60dvh]">
               {/* Details Tab */}
               {activeTab === 'details' && (
                 <div className="space-y-4">
                   {/* Warehouses */}
-                  <div className="flex items-center gap-4 p-4 bg-gray-50 dark:bg-gray-800 rounded">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 bg-pp-surface-2 rounded">
                     <div className="flex-1">
-                      <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">From</div>
+                      <div className="text-xs text-pp-fg-muted mb-1">From</div>
                       <div className="flex items-center gap-2">
-                        <Warehouse size={18} className="text-gray-400" />
+                        <Warehouse size={18} className="text-pp-fg-muted" />
                         <div>
-                          <div className="font-medium dark:text-white">{transfer.fromWarehouse?.name}</div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">{transfer.fromWarehouse?.code}</div>
+                          <div className="font-medium">{transfer.fromWarehouse?.name}</div>
+                          <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{transfer.fromWarehouse?.code}</bdi></div>
                         </div>
                       </div>
                     </div>
-                    <ArrowRight size={24} className="text-gray-400" />
+                    <ArrowRight size={24} className="text-pp-fg-muted rtl:-scale-x-100 shrink-0" />
                     <div className="flex-1">
-                      <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">To</div>
+                      <div className="text-xs text-pp-fg-muted mb-1">To</div>
                       <div className="flex items-center gap-2">
-                        <Warehouse size={18} className="text-gray-400" />
+                        <Warehouse size={18} className="text-pp-fg-muted" />
                         <div>
-                          <div className="font-medium dark:text-white">{transfer.toWarehouse?.name}</div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">{transfer.toWarehouse?.code}</div>
+                          <div className="font-medium">{transfer.toWarehouse?.name}</div>
+                          <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{transfer.toWarehouse?.code}</bdi></div>
                         </div>
                       </div>
                     </div>
                   </div>
 
                   {/* Timeline */}
-                  <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded space-y-2 text-sm">
-                    <div className="font-medium dark:text-white mb-2">Timeline</div>
+                  <div className="p-4 bg-pp-surface-2 rounded space-y-2 text-sm">
+                    <div className="font-medium mb-2">Timeline</div>
                     <div className="flex justify-between">
-                      <span className="text-gray-500 dark:text-gray-400">Created:</span>
-                      <span className="dark:text-gray-300">{formatDate(transfer.createdAt)}</span>
+                      <span className="text-pp-fg-muted">Created:</span>
+                      <span className="">{formatDate(transfer.createdAt)}</span>
                     </div>
                     {transfer.requestedBy && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500 dark:text-gray-400">Requested by:</span>
-                        <span className="dark:text-gray-300">{transfer.requestedBy.fullName}</span>
+                        <span className="text-pp-fg-muted">Requested by:</span>
+                        <span className="">{transfer.requestedBy.fullName}</span>
                       </div>
                     )}
                     {transfer.approvedBy && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500 dark:text-gray-400">Approved by:</span>
-                        <span className="dark:text-gray-300">{transfer.approvedBy.fullName} ({formatDate(transfer.approvedAt)})</span>
+                        <span className="text-pp-fg-muted">Approved by:</span>
+                        <span className="">{transfer.approvedBy.fullName} ({formatDate(transfer.approvedAt)})</span>
                       </div>
                     )}
                     {transfer.shippedAt && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500 dark:text-gray-400">Shipped:</span>
-                        <span className="dark:text-gray-300">{formatDate(transfer.shippedAt)}</span>
+                        <span className="text-pp-fg-muted">Shipped:</span>
+                        <span className="">{formatDate(transfer.shippedAt)}</span>
                       </div>
                     )}
                     {transfer.receivedBy && (
                       <div className="flex justify-between">
-                        <span className="text-gray-500 dark:text-gray-400">Received by:</span>
-                        <span className="dark:text-gray-300">{transfer.receivedBy.fullName} ({formatDate(transfer.receivedAt)})</span>
+                        <span className="text-pp-fg-muted">Received by:</span>
+                        <span className="">{transfer.receivedBy.fullName} ({formatDate(transfer.receivedAt)})</span>
                       </div>
                     )}
                   </div>
 
                   {/* Notes */}
                   {transfer.notes && (
-                    <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded">
-                      <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">Notes</div>
-                      <div className="text-sm dark:text-gray-300">{transfer.notes}</div>
+                    <div className="p-4 bg-pp-surface-2 rounded">
+                      <div className="text-xs text-pp-fg-muted mb-1">Notes</div>
+                      <div className="text-sm">{transfer.notes}</div>
                     </div>
                   )}
 
                   {/* Cancellation Reason */}
                   {transfer.cancellationReason && (
-                    <div className="p-4 bg-red-50 dark:bg-red-900/20 rounded border border-red-200 dark:border-red-800">
-                      <div className="text-xs text-red-500 dark:text-red-400 mb-1">Cancellation Reason</div>
-                      <div className="text-sm text-red-700 dark:text-red-300">{transfer.cancellationReason}</div>
+                    <div className="p-4 bg-pp-danger-soft rounded border border-pp-danger">
+                      <div className="text-xs text-pp-danger mb-1">Cancellation Reason</div>
+                      <div className="text-sm text-pp-danger">{transfer.cancellationReason}</div>
                     </div>
                   )}
                 </div>
@@ -432,21 +434,22 @@ export function StockTransferDetailModal({
 
               {/* Items Tab */}
               {activeTab === 'items' && (
-                <div className="border dark:border-gray-700 rounded overflow-hidden">
-                  <table className="w-full">
-                    <thead className="bg-gray-50 dark:bg-gray-700">
+                <div className="border rounded overflow-hidden">
+                  <div className="overflow-x-auto">
+                  <table className="w-full text-xs md:text-sm">
+                    <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Item</th>
-                        <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Quantity</th>
+                        <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                        <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Quantity</th>
                         {transfer.status === 'completed' && (
-                          <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Received</th>
+                          <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Received</th>
                         )}
                       </tr>
                     </thead>
-                    <tbody className="divide-y dark:divide-gray-700">
+                    <tbody className="divide-y">
                       {transfer.items?.length === 0 ? (
                         <tr>
-                          <td colSpan={transfer.status === 'completed' ? 3 : 2} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                          <td colSpan={transfer.status === 'completed' ? 3 : 2} className="px-4 py-8 text-center text-pp-fg-muted">
                             No items in this transfer
                           </td>
                         </tr>
@@ -454,15 +457,15 @@ export function StockTransferDetailModal({
                         transfer.items?.map((item) => (
                           <tr key={item.id}>
                             <td className="px-4 py-3">
-                              <div className="font-medium dark:text-white">{item.item?.name}</div>
-                              <div className="text-sm text-gray-500 dark:text-gray-400">{item.item?.sku || 'No SKU'}</div>
+                              <div className="font-medium">{item.item?.name}</div>
+                              <div className="text-sm text-pp-fg-muted">{item.item?.sku ? <bdi dir="ltr">{item.item.sku}</bdi> : 'No SKU'}</div>
                             </td>
-                            <td className="px-4 py-3 text-right font-medium dark:text-white">
+                            <td className="px-4 py-3 text-end font-medium">
                               {parseFloat(item.quantity).toFixed(0)}
                             </td>
                             {transfer.status === 'completed' && (
-                              <td className="px-4 py-3 text-right">
-                                <span className={parseFloat(item.receivedQuantity || '0') < parseFloat(item.quantity) ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}>
+                              <td className="px-4 py-3 text-end">
+                                <span className={parseFloat(item.receivedQuantity || '0') < parseFloat(item.quantity) ? 'text-pp-warning' : 'text-pp-success'}>
                                   {parseFloat(item.receivedQuantity || '0').toFixed(0)}
                                 </span>
                               </td>
@@ -472,6 +475,7 @@ export function StockTransferDetailModal({
                       )}
                     </tbody>
                   </table>
+                  </div>
                 </div>
               )}
 
@@ -481,7 +485,7 @@ export function StockTransferDetailModal({
                   {timelineItems.length > 0 ? (
                     <Timeline items={timelineItems} />
                   ) : (
-                    <div className="text-center py-8 text-gray-500 dark:text-gray-400">
+                    <div className="text-center py-8 text-pp-fg-muted">
                       No activity recorded yet.
                     </div>
                   )}
@@ -491,73 +495,75 @@ export function StockTransferDetailModal({
 
             {/* Actions Footer */}
             {(canSubmitForApproval || canApprove || canShip || canReceive || canCancel) && (
-              <div className="flex flex-wrap gap-3 justify-end pt-4 mt-4 border-t dark:border-gray-700">
+              <div className="flex flex-wrap gap-3 justify-end pt-4 mt-4 border-t">
                 {canCancel && (
-                  <button
+                  <Button
+                    variant="outline"
                     onClick={() => setShowCancelModal(true)}
                     disabled={processing}
-                    className="px-4 py-2 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-900/30 disabled:opacity-50"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft hover:text-pp-danger disabled:opacity-50 dark:bg-transparent dark:border-pp-danger dark:text-pp-danger dark:hover:bg-pp-danger-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                   >
                     Cancel Transfer
-                  </button>
+                  </Button>
                 )}
 
                 {canSubmitForApproval && (
-                  <button
+                  <Button
                     onClick={() => openConfirmModal('submit_for_approval', 'Submit for Approval', 'This will submit the transfer for manager/owner approval.')}
                     disabled={processing}
-                    className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
                   >
                     {processing && actionType === 'submit_for_approval' && <Loader2 size={16} className="animate-spin" />}
                     Submit for Approval
-                  </button>
+                  </Button>
                 )}
 
                 {canApprove && (
                   <>
-                    <button
+                    <Button
+                      variant="outline"
                       onClick={() => openConfirmModal('reject', 'Reject Transfer', 'Are you sure you want to reject this transfer request?')}
                       disabled={processing}
-                      className="px-4 py-2 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-900/30 disabled:opacity-50 flex items-center gap-2"
+                      className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft hover:text-pp-danger disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:border-pp-danger dark:text-pp-danger dark:hover:bg-pp-danger-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                     >
                       {processing && actionType === 'reject' && <Loader2 size={16} className="animate-spin" />}
                       <X size={16} />
                       Reject
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       onClick={() => openConfirmModal('approve', 'Approve Transfer', 'Approve this transfer request? It can then be shipped.')}
                       disabled={processing}
-                      className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                      className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
                     >
                       {processing && actionType === 'approve' && <Loader2 size={16} className="animate-spin" />}
                       <Check size={16} />
                       Approve
-                    </button>
+                    </Button>
                   </>
                 )}
 
                 {canShip && (
-                  <button
+                  <Button
                     onClick={() => openConfirmModal('ship', 'Ship Transfer', 'Mark this transfer as shipped? Stock will be deducted from the source warehouse.')}
                     disabled={processing}
-                    className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 flex items-center gap-2"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-accent text-pp-primary-fg rounded hover:bg-pp-accent active:bg-pp-accent disabled:opacity-50 flex items-center gap-2"
                   >
                     {processing && actionType === 'ship' && <Loader2 size={16} className="animate-spin" />}
                     <Truck size={16} />
                     Ship
-                  </button>
+                  </Button>
                 )}
 
                 {canReceive && (
-                  <button
+                  <Button
                     onClick={() => setShowReceiveModal(true)}
                     disabled={processing}
-                    className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
                   >
                     {processing && actionType === 'receive' && <Loader2 size={16} className="animate-spin" />}
                     <Package size={16} />
                     Receive
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -600,27 +606,27 @@ export function StockTransferDetailModal({
         title="Receive Transfer"
         size="lg"
       >
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">Confirm the quantities received</p>
-        <div className="overflow-y-auto max-h-[50vh]">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-gray-700">
+        <p className="text-sm text-pp-fg-muted mb-4">Confirm the quantities received</p>
+        <div className="overflow-x-auto overflow-y-auto max-h-[50dvh]">
+          <table className="w-full text-xs md:text-sm">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Item</th>
-                <th className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Expected</th>
-                <th className="px-3 py-2 text-center text-sm font-medium text-gray-600 dark:text-gray-300 w-32">Received</th>
+                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Expected</th>
+                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Received</th>
               </tr>
             </thead>
-            <tbody className="divide-y dark:divide-gray-700">
+            <tbody className="divide-y">
               {transfer?.items?.map((item) => (
                 <tr key={item.id}>
                   <td className="px-3 py-2">
-                    <div className="font-medium dark:text-white">{item.item?.name}</div>
+                    <div className="font-medium">{item.item?.name}</div>
                   </td>
-                  <td className="px-3 py-2 text-right dark:text-gray-300">
+                  <td className="px-3 py-2 text-end">
                     {parseFloat(item.quantity).toFixed(0)}
                   </td>
                   <td className="px-3 py-2">
-                    <input
+                    <Input
                       type="number"
                       value={receivedQuantities[item.id] || ''}
                       onChange={(e) => setReceivedQuantities({
@@ -629,7 +635,8 @@ export function StockTransferDetailModal({
                       })}
                       min={0}
                       max={parseFloat(item.quantity)}
-                      className="w-full px-2 py-1 text-center border dark:border-gray-700 rounded dark:bg-gray-800 dark:text-white"
+                      aria-label={`Received quantity for ${item.item?.name || 'item'}`}
+                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                     />
                   </td>
                 </tr>
@@ -637,21 +644,22 @@ export function StockTransferDetailModal({
             </tbody>
           </table>
         </div>
-        <div className="pt-4 mt-4 border-t dark:border-gray-700 flex justify-end gap-3">
-          <button
+        <div className="pt-4 mt-4 border-t flex flex-wrap justify-end gap-3">
+          <Button
+            variant="outline"
             onClick={() => setShowReceiveModal(false)}
-            className="px-4 py-2 border dark:border-gray-700 rounded hover:bg-gray-100 dark:hover:bg-gray-800 dark:text-gray-300"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
-            onClick={handleReceive}
-            disabled={processing}
-            className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+          </Button>
+          <Button
+            onClick={() => { if (showReceiveModal) handleReceive() }}
+            disabled={processing || !showReceiveModal}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
           >
             {processing && <Loader2 size={16} className="animate-spin" />}
             Confirm Receipt
-          </button>
+          </Button>
         </div>
       </Modal>
     </>

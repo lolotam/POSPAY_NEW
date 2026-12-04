@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { useRealtimeData, useDebouncedValue } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -74,24 +76,24 @@ const STATUS_OPTIONS = [
 
 const statusStyles: Record<string, string> = {
   available:
-    'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
+    'bg-pp-success-soft text-pp-success',
   reserved:
-    'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
-  sold: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
+    'bg-pp-info-soft text-pp-info',
+  sold: 'bg-pp-info-soft text-pp-primary',
   returned:
-    'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
+    'bg-pp-accent-soft text-pp-accent',
   defective:
-    'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
+    'bg-pp-danger-soft text-pp-danger',
   scrapped:
-    'bg-gray-100 text-gray-700 dark:bg-gray-700/30 dark:text-gray-400',
-  lost: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
+    'bg-pp-surface-2 text-pp-fg-soft',
+  lost: 'bg-pp-warning-soft text-pp-warning',
 }
 
 function getStatusBadge(status: string) {
   return (
     <span
       className={`px-2 py-0.5 text-xs font-medium rounded-full capitalize ${
-        statusStyles[status] || 'bg-gray-100 text-gray-700'
+        statusStyles[status] || 'bg-pp-surface-2 text-pp-fg-soft'
       }`}
     >
       {status}
@@ -271,30 +273,32 @@ export default function SerialNumbersPage() {
   }
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="p-4 md:p-6 space-y-4">
       {/* Page Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-blue-50 dark:bg-blue-900/30 rounded">
-            <Hash className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+          <div className="p-2 bg-pp-info-soft rounded">
+            <Hash className="h-5 w-5 text-pp-primary" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+            <h1 className="text-xl font-semibold text-pp-fg">
               Serial Numbers
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-sm text-pp-fg-muted">
               Search and track serial numbers across all items
             </p>
           </div>
         </div>
         {hasSearched && (
-          <button
+          <Button
+            type="button"
+            variant="ghost"
             onClick={fetchData}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:text-pp-fg"
           >
             <RefreshCw size={14} />
             Refresh
-          </button>
+          </Button>
         )}
       </div>
 
@@ -302,13 +306,13 @@ export default function SerialNumbersPage() {
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Search Input */}
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-          <input
+          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={16} />
+          <Input
             type="text"
             placeholder="Search by serial number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
           />
         </div>
 
@@ -316,7 +320,7 @@ export default function SerialNumbersPage() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-white sm:w-44"
+          className="min-h-[44px] xl:min-h-0 w-full sm:w-44 px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg"
         >
           {STATUS_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -329,53 +333,53 @@ export default function SerialNumbersPage() {
       {/* Results */}
       {!hasSearched && !loading ? (
         /* Empty state before search */
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 py-16 flex flex-col items-center justify-center text-center">
-          <div className="p-3 bg-gray-100 dark:bg-gray-700 rounded-full mb-4">
-            <Package className="h-8 w-8 text-gray-400 dark:text-gray-500" />
+        <div className="bg-pp-surface rounded border border-pp-border py-16 flex flex-col items-center justify-center text-center">
+          <div className="p-3 bg-pp-surface-2 rounded-full mb-4">
+            <Package className="h-8 w-8 text-pp-fg-muted" />
           </div>
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-1">
+          <h3 className="text-sm font-medium text-pp-fg mb-1">
             Search for serial numbers
           </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 max-w-sm">
+          <p className="text-sm text-pp-fg-muted max-w-sm">
             Enter a serial number above to search across all items in your
             inventory. You can also filter by status.
           </p>
         </div>
       ) : (
         /* Results table */
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
           <div className="overflow-x-auto list-container-xl">
-            <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900/50">
+            <table className="w-full text-xs md:text-sm">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
                   <th className="w-8 px-3 py-3" />
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Serial Number
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Item
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider hidden md:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Warehouse
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Status
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider hidden lg:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Warranty Expiry
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider hidden lg:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Created
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody className="divide-y divide-pp-border">
                 {loading && results.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-12 text-center">
                       <div className="flex flex-col items-center gap-2">
-                        <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
-                        <span className="text-sm text-gray-500 dark:text-gray-400">
+                        <Loader2 className="h-6 w-6 animate-spin text-pp-primary" />
+                        <span className="text-sm text-pp-fg-muted">
                           Searching...
                         </span>
                       </div>
@@ -385,7 +389,7 @@ export default function SerialNumbersPage() {
                   <tr>
                     <td
                       colSpan={7}
-                      className="px-4 py-12 text-center text-sm text-gray-500 dark:text-gray-400"
+                      className="px-4 py-12 text-center text-xs md:text-sm text-pp-fg-muted"
                     >
                       No serial numbers found matching &quot;{debouncedSearch}&quot;
                       {statusFilter && ` with status "${statusFilter}"`}
@@ -398,40 +402,40 @@ export default function SerialNumbersPage() {
                       <tr
                         key={serial.id}
                         onClick={() => toggleRow(serial.id)}
-                        className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors"
+                        className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                       >
-                        <td className="px-3 py-3 text-gray-400 dark:text-gray-500">
+                        <td className="px-3 py-3 text-pp-fg-muted">
                           {expandedId === serial.id ? (
                             <ChevronDown size={16} />
                           ) : (
-                            <ChevronRight size={16} />
+                            <ChevronRight size={16} className="rtl:-scale-x-100" />
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="text-sm font-mono font-medium text-gray-900 dark:text-white">
-                            {serial.serialNumber}
+                          <span className="text-sm font-mono font-medium text-pp-fg">
+                            <bdi dir="ltr">{serial.serialNumber}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="text-sm font-medium text-gray-900 dark:text-white">
+                          <div className="text-sm font-medium text-pp-fg">
                             {serial.itemName || '-'}
                           </div>
                           {serial.itemSku && (
-                            <div className="text-xs text-gray-500 dark:text-gray-400">
-                              SKU: {serial.itemSku}
+                            <div className="text-xs text-pp-fg-muted">
+                              SKU: <bdi dir="ltr">{serial.itemSku}</bdi>
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden md:table-cell">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {serial.warehouseName || '-'}
                         </td>
                         <td className="px-4 py-3">
                           {getStatusBadge(serial.status)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden lg:table-cell">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {formatDate(serial.warrantyEndDate)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300 hidden lg:table-cell">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {formatDate(serial.createdAt)}
                         </td>
                       </tr>
@@ -441,22 +445,22 @@ export default function SerialNumbersPage() {
                         <tr key={`${serial.id}-movements`}>
                           <td
                             colSpan={7}
-                            className="bg-gray-50 dark:bg-gray-900/40 px-4 py-0"
+                            className="bg-pp-surface-2 px-4 py-0 whitespace-normal"
                           >
-                            <div className="py-3 pl-8">
-                              <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                            <div className="py-3 ps-8 sticky start-0 max-w-[calc(100dvw-3rem)] md:max-w-none">
+                              <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">
                                 Recent Movement History
                               </h4>
 
                               {movementsLoading === serial.id ? (
                                 <div className="flex items-center gap-2 py-3">
-                                  <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                                  <span className="text-sm text-gray-500 dark:text-gray-400">
+                                  <Loader2 className="h-4 w-4 animate-spin text-pp-primary" />
+                                  <span className="text-sm text-pp-fg-muted">
                                     Loading movements...
                                   </span>
                                 </div>
                               ) : (movements[serial.id] || []).length === 0 ? (
-                                <p className="text-sm text-gray-500 dark:text-gray-400 py-2">
+                                <p className="text-sm text-pp-fg-muted py-2">
                                   No movement history recorded.
                                 </p>
                               ) : (
@@ -465,10 +469,10 @@ export default function SerialNumbersPage() {
                                     (movement) => (
                                       <div
                                         key={movement.id}
-                                        className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-sm bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 px-3 py-2"
+                                        className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-sm bg-pp-surface rounded border border-pp-border px-3 py-2"
                                       >
                                         {/* Timestamp */}
-                                        <span className="text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap min-w-[140px]">
+                                        <span className="text-xs text-pp-fg-muted whitespace-nowrap min-w-[140px]">
                                           {formatDateTime(movement.createdAt)}
                                         </span>
 
@@ -479,7 +483,7 @@ export default function SerialNumbersPage() {
                                               {getStatusBadge(movement.fromStatus)}
                                               <ArrowRight
                                                 size={12}
-                                                className="text-gray-400"
+                                                className="text-pp-fg-muted rtl:-scale-x-100"
                                               />
                                             </>
                                           ) : null}
@@ -489,7 +493,7 @@ export default function SerialNumbersPage() {
                                         {/* Warehouse transition */}
                                         {(movement.fromWarehouseName ||
                                           movement.toWarehouseName) && (
-                                          <span className="text-xs text-gray-500 dark:text-gray-400">
+                                          <span className="text-xs text-pp-fg-muted">
                                             {movement.fromWarehouseName && movement.toWarehouseName
                                               ? `${movement.fromWarehouseName} \u2192 ${movement.toWarehouseName}`
                                               : movement.toWarehouseName
@@ -500,7 +504,7 @@ export default function SerialNumbersPage() {
 
                                         {/* Reference */}
                                         {movement.referenceType && (
-                                          <span className="text-xs px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded">
+                                          <span className="text-xs px-1.5 py-0.5 bg-pp-surface-2 text-pp-fg-soft rounded">
                                             {referenceTypeLabels[movement.referenceType] ||
                                               movement.referenceType}
                                           </span>
@@ -509,7 +513,7 @@ export default function SerialNumbersPage() {
                                         {/* Notes */}
                                         {movement.notes && (
                                           <span
-                                            className="text-xs text-gray-500 dark:text-gray-400 truncate max-w-[200px]"
+                                            className="text-xs text-pp-fg-muted truncate max-w-[200px]"
                                             title={movement.notes}
                                           >
                                             {movement.notes}
@@ -518,7 +522,7 @@ export default function SerialNumbersPage() {
 
                                         {/* Changed by - pushed to end */}
                                         {movement.changedByName && (
-                                          <span className="text-xs text-gray-400 dark:text-gray-500 sm:ml-auto">
+                                          <span className="text-xs text-pp-fg-muted sm:ms-auto">
                                             by {movement.changedByName}
                                           </span>
                                         )}
@@ -547,7 +551,7 @@ export default function SerialNumbersPage() {
               totalPages={pagination.totalPages}
               onPageChange={handlePageChange}
               onPageSizeChange={handlePageSizeChange}
-              className="border-t border-gray-200 dark:border-gray-700 px-4"
+              className="border-t border-pp-border px-4"
             />
           )}
         </div>
