@@ -191,9 +191,14 @@ What this PR builds, in one place (`offer` in the dictionaries) so it can be swa
 
 - No price numbers anywhere on the landing site. LKR prices cannot ship under the Gulf-only rule, and
   no KWD price list exists.
-- Offer card and `/pricing`: "Your first month is free. No card." then "After the first month your
-  company is paused, your data stays, and our team activates your yearly subscription." CTA "Start
-  free month" (register) and "Talk to us" (contact).
+- Offer card and `/pricing`: "Your first month is free. No card." then, as policy and not as a system
+  behaviour: continued use needs an active yearly subscription that our team activates; a company
+  without one may be paused; we aim to notify the account before the data of a paused company is
+  removed. No day counts. CTA "Start free month" (register) and "Talk to us" (contact).
+  Why not "your data stays": `src/app/api/cron/enforce-subscriptions/route.ts` locks a company whose
+  trial or paid period ended and deletes a locked company after its deletion date, and
+  `src/app/api/account/companies/route.ts` creates the first company active with no trial end. The
+  lifecycle is a later PR and an owner decision; the site must not promise more than the code does.
 - `/pricing` stops calling `/api/public/pricing-tiers` and stops converting currencies. The tier
   cards, the comparison table and `useCurrencyDisplay` leave the landing.
 - "Free Forever" and "first company free forever" are removed (they contradict the model above).
