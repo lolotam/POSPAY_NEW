@@ -408,10 +408,11 @@ D7). The squash itself is not started and waits for the owner's explicit go-ahea
 
 **F10** is guarded behind `--i-know` (§2); delete both scripts after the baseline.
 
-**F11. Snapshots are sparse.** `drizzle/meta` has snapshots up to `0117` only (and none for
-0005–0007, 0012, 0016–0108). `npm run db:generate` will diff against `0117` and re-emit the changes of
-0118–0120. *Plan:* regenerate a snapshot as part of the baseline; until then, write new migrations by
-hand and review any generated SQL.
+**F11. Snapshots are sparse.** Fixed 2026-12-04 (`specs/drizzle-snapshot-repair.md`). The broken stubs
+0109–0117 are replaced by one `0131_snapshot.json` built from `schema.ts`, and `npm run db:generate` now
+gives an empty diff. `schema.ts` still differs from the database built by the migrations in 427 places
+(follow-up: align `schema.ts` with the migrated database). Until that lands, read every generated
+migration by hand before committing it.
 
 F12 and F13 are fixed (§2).
 

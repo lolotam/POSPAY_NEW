@@ -49,6 +49,25 @@ describe('drizzle/migrations integrity', () => {
     })
   })
 
+  it('every snapshot has an id and a prevId and they form one unbroken chain', () => {
+    const metaDir = path.join(DRIZZLE_DIR, 'meta')
+    const snapshots = fs
+      .readdirSync(metaDir)
+      .filter((file) => /^\d{4}_snapshot\.json$/.test(file))
+      .sort()
+      .map((file) => ({ file, ...JSON.parse(fs.readFileSync(path.join(metaDir, file), 'utf8')) }))
+
+    // drizzle-kit rejects a snapshot without id/prevId as malformed (F11, 0109-0117).
+    expect(snapshots.filter((s) => !s.id || !s.prevId).map((s) => s.file)).toEqual([])
+
+    // Each snapshot points at the one before it, so generate diffs against the newest.
+    const ROOT_ID = '00000000-0000-0000-0000-000000000000'
+    expect(snapshots[0].prevId).toBe(ROOT_ID)
+    for (let i = 1; i < snapshots.length; i++) {
+      expect([snapshots[i].file, snapshots[i].prevId]).toEqual([snapshots[i].file, snapshots[i - 1].id])
+    }
+  })
+
   it('journal when timestamps are non-decreasing overall and strictly increasing for idx >= 109', () => {
     const entries = journal.entries
 
