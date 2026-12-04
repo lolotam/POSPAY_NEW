@@ -37,7 +37,7 @@ interface DeliveryOrder {
 const deliveryStatusColors: Record<string, string> = {
   pending: 'bg-pp-warning-soft text-pp-warning',
   dispatched: 'bg-pp-info-soft text-pp-info',
-  in_transit: 'bg-pp-info-soft text-pp-info',
+  in_transit: 'bg-pp-info text-pp-primary-fg',
   delivered: 'bg-pp-success-soft text-pp-success',
   failed: 'bg-pp-danger-soft text-pp-danger',
 }
@@ -309,7 +309,7 @@ export default function DeliveriesPage() {
               onChange={e => setDispatchForm(f => ({ ...f, driverName: e.target.value }))}
               placeholder="Enter driver name"
               required
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
           <div>
@@ -318,7 +318,7 @@ export default function DeliveriesPage() {
               value={dispatchForm.driverPhone}
               onChange={e => setDispatchForm(f => ({ ...f, driverPhone: e.target.value }))}
               placeholder="Enter driver phone"
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
           <div>
@@ -327,7 +327,7 @@ export default function DeliveriesPage() {
               type="datetime-local"
               value={dispatchForm.estimatedDeliveryTime}
               onChange={e => setDispatchForm(f => ({ ...f, estimatedDeliveryTime: e.target.value }))}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
         </div>

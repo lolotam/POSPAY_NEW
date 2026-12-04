@@ -82,7 +82,7 @@ const orderTypeLabels: Record<string, string> = {
 }
 
 const orderTypeColors: Record<string, string> = {
-  dine_in: 'bg-pp-info-soft text-pp-info',
+  dine_in: 'bg-pp-surface-2 text-pp-fg-soft border border-pp-border',
   takeaway: 'bg-pp-warning-soft text-pp-warning',
   delivery: 'bg-pp-info-soft text-pp-info',
 }

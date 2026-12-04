@@ -402,7 +402,7 @@ export function OrderDetailDrawer({
                 variant="ghost"
                 onClick={() => setShowCancellationModal(true)}
                 disabled={processingAction}
-                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft shadow-none rounded transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger shadow-none rounded transition-colors"
               >
                 Cancel Order
               </Button>

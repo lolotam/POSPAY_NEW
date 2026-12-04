@@ -597,7 +597,9 @@ export default function WaitstaffPage() {
       {/* New Order Modal */}
       <Modal
         isOpen={showNewOrder}
-        onClose={() => setShowNewOrder(false)}
+        onClose={() => {
+          if (!creatingOrder) setShowNewOrder(false)
+        }}
         title={<span className="text-lg font-bold text-pp-fg">New Order</span>}
         size="sm"
         closeOnBackdrop
@@ -698,8 +700,10 @@ export default function WaitstaffPage() {
       <Modal
         isOpen={Boolean(showAddItem && activeOrderForTable)}
         onClose={() => {
-          setShowAddItem(false)
-          setMenuSearch('')
+          if (!addingItem) {
+            setShowAddItem(false)
+            setMenuSearch('')
+          }
         }}
         title={
           <div>
@@ -736,7 +740,7 @@ export default function WaitstaffPage() {
               value={menuSearch}
               onChange={e => setMenuSearch(e.target.value)}
               placeholder="Search menu items..."
-              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2.5 bg-pp-surface-2 border border-pp-border rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2.5 bg-pp-surface-2 dark:bg-pp-surface-2 border border-pp-border rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
               autoFocus
             />
           </div>
@@ -748,7 +752,7 @@ export default function WaitstaffPage() {
               value={itemNotes}
               onChange={e => setItemNotes(e.target.value)}
               placeholder="Special instructions (optional)..."
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 bg-pp-warning-soft border border-pp-warning/40 rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 bg-pp-warning-soft dark:bg-pp-warning-soft border border-pp-warning/40 rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
             />
           </div>
 

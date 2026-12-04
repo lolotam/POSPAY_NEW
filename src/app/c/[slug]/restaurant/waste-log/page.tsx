@@ -309,13 +309,13 @@ export default function WasteLogPage() {
       case 'Expired':
         return 'bg-pp-danger-soft text-pp-danger'
       case 'Damaged':
-        return 'bg-pp-warning-soft text-pp-warning'
+        return 'bg-pp-warning text-pp-primary-fg'
       case 'Overproduction':
         return 'bg-pp-warning-soft text-pp-warning'
       case 'Preparation Waste':
         return 'bg-pp-info-soft text-pp-info'
       case 'Quality Issue':
-        return 'bg-pp-accent-soft text-pp-accent-soft-fg'
+        return 'bg-pp-info text-pp-primary-fg'
       default:
         return 'bg-pp-surface-2 text-pp-fg-soft'
     }
@@ -541,7 +541,7 @@ export default function WasteLogPage() {
               type="button"
               variant="outline"
               onClick={handleCloseLog}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
             </Button>

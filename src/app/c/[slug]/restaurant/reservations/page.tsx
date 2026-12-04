@@ -81,7 +81,7 @@ const statusColors: Record<ReservationStatus, string> = {
   seated: 'bg-pp-success-soft text-pp-success',
   completed: 'bg-pp-surface-2 text-pp-fg-soft',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
-  no_show: 'bg-pp-warning-soft text-pp-warning',
+  no_show: 'bg-pp-warning text-pp-primary-fg',
 }
 
 const statusLabels: Record<ReservationStatus, string> = {
@@ -106,7 +106,7 @@ const calendarStatusColors: Record<ReservationStatus, string> = {
   seated: 'bg-pp-success-soft border-pp-success text-pp-success',
   completed: 'bg-pp-surface-2 border-pp-border-strong text-pp-fg-soft',
   cancelled: 'bg-pp-danger-soft border-pp-danger text-pp-danger',
-  no_show: 'bg-pp-warning-soft border-pp-warning text-pp-warning',
+  no_show: 'bg-pp-warning border-pp-warning text-pp-primary-fg',
 }
 
 const defaultFormState: CreateReservationForm = {

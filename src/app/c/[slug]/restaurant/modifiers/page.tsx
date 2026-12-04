@@ -687,7 +687,7 @@ export default function ModifierGroupsPage() {
                                 <div className="flex items-center flex-wrap gap-3 text-xs text-pp-fg-muted mt-0.5">
                                   {parseFloat(modifier.price) > 0 && (
                                     <span className="font-medium text-pp-success tabular-nums">
-                                      +<bdi>{displayMoney(modifier.price, currency, { symbol: true })}</bdi>
+                                      <bdi>+{displayMoney(modifier.price, currency, { symbol: true })}</bdi>
                                     </span>
                                   )}
                                   {modifier.allergens && modifier.allergens.length > 0 && (
