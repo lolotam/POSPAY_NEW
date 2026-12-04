@@ -193,7 +193,7 @@ function EditableCell<T extends Record<string, unknown>>({
           disabled={disabled || column.editable === false}
           onCheckedChange={(next) => onChange(next === true)}
           aria-label={column.label}
-          className="size-4 relative after:content-[''] after:absolute after:-inset-[14px] xl:after:hidden"
+          className="size-[16px] relative after:content-[''] after:absolute after:-inset-[14px] xl:after:hidden"
         >
           <CheckboxIndicator>
             <Check aria-hidden="true" className="size-3" />

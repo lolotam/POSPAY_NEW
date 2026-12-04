@@ -229,7 +229,9 @@ describe('DetailPageActions', () => {
     // Jest's sandbox `process` is a deep copy that never receives Node's
     // unhandledRejection, so the listener has to go on the host process.
     const hostProcess = vm.runInThisContext('process') as NodeJS.Process
-    const onUnhandled = (_e: unknown, p: Promise<unknown>) => {
+    const onUnhandled = (reason: unknown, p: Promise<unknown>) => {
+      // Only the expected rejection is swallowed; any other one still fails the test.
+      if (!(reason instanceof Error && reason.message === 'action failed')) return
       p.catch(() => {})
     }
     hostProcess.on('unhandledRejection', onUnhandled)
