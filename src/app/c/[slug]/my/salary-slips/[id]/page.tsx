@@ -86,7 +86,7 @@ export default function MySalarySlipDetailPage({ params }: { params: Promise<{ s
       <div className="p-6 space-y-6 max-w-3xl mx-auto">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link href={`/c/${slug}/my/salary-slips`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+            <Link href={`/c/${slug}/my/salary-slips`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
               <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
             </Link>
             <Breadcrumb items={[
