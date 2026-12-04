@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -22,11 +23,24 @@ export function VehicleMismatchDialog({
   onUseVehicleOwner,
   onCancel,
 }: VehicleMismatchDialogProps) {
-  if (!mismatchInfo || !pendingVehicle) return null
+  // Keep the last values while the parent clears them, so the Modal can play
+  // its exit animation instead of unmounting abruptly.
+  const [lastMismatchInfo, setLastMismatchInfo] = useState(mismatchInfo)
+  if (mismatchInfo && mismatchInfo !== lastMismatchInfo) {
+    setLastMismatchInfo(mismatchInfo)
+  }
+  const shownMismatchInfo = mismatchInfo ?? lastMismatchInfo
+  const [lastPendingVehicle, setLastPendingVehicle] = useState(pendingVehicle)
+  if (pendingVehicle && pendingVehicle !== lastPendingVehicle) {
+    setLastPendingVehicle(pendingVehicle)
+  }
+  const shownPendingVehicle = pendingVehicle ?? lastPendingVehicle
+
+  if (!shownMismatchInfo || !shownPendingVehicle) return null
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen={isOpen && !!mismatchInfo && !!pendingVehicle}
       onClose={onCancel}
       title={
         <span className="flex items-center gap-3">
@@ -39,22 +53,21 @@ export function VehicleMismatchDialog({
       size="sm"
     >
       <p className="text-pp-fg-soft mb-6">
-        This vehicle belongs to <strong>{mismatchInfo.vehicleOwnerName}</strong>, not the selected customer.
+        This vehicle belongs to <strong>{shownMismatchInfo.vehicleOwnerName}</strong>, not the selected customer.
       </p>
       <div className="space-y-2">
-        <Button
+        <button
           type="button"
-          variant="default"
           onClick={onKeepCustomer}
-          className="min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning"
+          className="min-h-[44px] w-full py-3 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning"
         >
           Keep Selected Customer
-        </Button>
+        </button>
         <Button
           type="button"
           variant="default"
           onClick={onUseVehicleOwner}
-          className="min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover"
         >
           Use Vehicle Owner
         </Button>
@@ -62,7 +75,7 @@ export function VehicleMismatchDialog({
           type="button"
           variant="outline"
           onClick={onCancel}
-          className="min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2"
         >
           Cancel
         </Button>

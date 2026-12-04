@@ -54,7 +54,15 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
     }
   }
 
-  if (!item) return null
+  // Keep the last item while the parent clears it, so the Modal can play its
+  // exit animation instead of unmounting abruptly.
+  const [lastItem, setLastItem] = useState(item)
+  if (item && item !== lastItem) {
+    setLastItem(item)
+  }
+  const shownItem = item ?? lastItem
+
+  if (!shownItem) return null
 
   function toggleSerial(id: string) {
     setSelected(prev => {
@@ -75,7 +83,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen={isOpen && !!item}
       onClose={onClose}
       title={
         <span className="flex items-center gap-2">
@@ -90,7 +98,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             type="button"
             variant="outline"
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
           >
             Cancel
           </Button>
@@ -99,7 +107,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             variant="default"
             onClick={handleConfirm}
             disabled={selected.size !== quantity}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
           >
             Add to Cart
           </Button>
@@ -109,7 +117,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
       <div className="space-y-3">
         {/* Item info */}
         <div className="bg-pp-surface-2 rounded-md p-3">
-          <p className="font-semibold text-pp-fg">{item.name}</p>
+          <p className="font-semibold text-pp-fg">{shownItem.name}</p>
           <p className="text-sm text-pp-fg-muted mt-1">
             Selected {selected.size} of {quantity} required
           </p>
@@ -131,13 +139,12 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                 const isSelected = selected.has(serial.id)
                 const isDisabled = !isSelected && selected.size >= quantity
                 return (
-                  <Button
+                  <button
                     key={serial.id}
                     type="button"
-                    variant="outline"
                     onClick={() => toggleSerial(serial.id)}
                     disabled={isDisabled}
-                    className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 rounded-lg text-start transition-colors ${
+                    className={`min-h-[44px] w-full px-3 py-2.5 rounded-lg text-start transition-colors ${
                       isSelected
                         ? 'bg-pp-info-soft border border-pp-primary'
                         : isDisabled
@@ -153,7 +160,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                       </span>
                       <span className="font-mono text-sm">{serial.serialNumber}</span>
                     </span>
-                  </Button>
+                  </button>
                 )
               })}
             </div>

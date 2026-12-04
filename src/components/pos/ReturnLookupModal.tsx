@@ -3,7 +3,6 @@
 import { Search, Package, Loader2 } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { SaleForReturn } from './types'
@@ -39,18 +38,17 @@ export function ReturnLookupModal({
       size="lg"
     >
       <div className="grid grid-cols-2 gap-4 mb-6">
-        <Button
+        <button
           type="button"
-          variant="outline"
           onClick={onManualReturnMode}
-          className="min-h-[44px] xl:min-h-0 p-6 border-2 border-dashed border-pp-border rounded-2xl hover:border-pp-danger hover:bg-pp-danger-soft transition-colors text-center"
+          className="min-h-[44px] p-6 border-2 border-dashed border-pp-border rounded-2xl hover:border-pp-danger hover:bg-pp-danger-soft transition-colors text-center"
         >
           <span className="block w-full text-center">
             <Package size={40} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
             <span className="block font-semibold text-pp-fg">Manual Entry</span>
             <span className="block text-sm text-pp-fg-muted mt-1">Add return items manually</span>
           </span>
-        </Button>
+        </button>
         <div className="p-6 border-2 border-pp-danger bg-pp-danger-soft rounded-2xl text-center">
           <Search size={40} className="mx-auto mb-3 text-pp-danger" aria-hidden="true" />
           <div className="font-semibold text-pp-danger">Lookup Invoice</div>
@@ -88,12 +86,11 @@ export function ReturnLookupModal({
         ) : (
           <div className="space-y-2">
             {returnSearchResults.map((sale) => (
-              <Button
+              <button
                 key={sale.id}
                 type="button"
-                variant="outline"
                 onClick={() => onLoadSaleForReturn(sale)}
-                className="min-h-[44px] xl:min-h-0 w-full p-4 border-2 border-pp-border rounded-md hover:border-pp-danger hover:bg-pp-danger-soft text-start transition-colors"
+                className="min-h-[44px] w-full p-4 border-2 border-pp-border rounded-md hover:border-pp-danger hover:bg-pp-danger-soft text-start transition-colors"
               >
                 <span className="flex w-full justify-between items-start">
                   <span>
@@ -107,7 +104,7 @@ export function ReturnLookupModal({
                     <span className="block text-xs text-pp-fg-muted">{sale.items?.length || 0} items</span>
                   </span>
                 </span>
-              </Button>
+              </button>
             ))}
           </div>
         )}

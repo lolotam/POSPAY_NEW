@@ -166,16 +166,15 @@ export function POSPaymentModal({
             variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors"
           >
             Cancel
           </Button>
-          <Button
+          <button
             type="button"
-            variant="default"
             onClick={onCompleteSale}
             disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active'))}
-            className={`min-h-[44px] xl:min-h-0 flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
+            className={`min-h-[44px] flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
                 ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
                 : balanceDue > 0
@@ -193,7 +192,7 @@ export function POSPaymentModal({
             ) : (
               'Complete Sale'
             )}
-          </Button>
+          </button>
         </div>
       }
     >
@@ -227,13 +226,12 @@ export function POSPaymentModal({
                 const isCredit = methodId === 'credit'
                 const disabled = isCredit && !selectedCustomer
                 return (
-                  <Button
+                  <button
                     key={methodId}
                     type="button"
-                    variant="outline"
                     onClick={() => setRefundMethod(methodId)}
                     disabled={disabled}
-                    className={`min-h-[44px] xl:min-h-0 flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
+                    className={`min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                       refundMethod === methodId
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
@@ -245,7 +243,7 @@ export function POSPaymentModal({
                         {meta.label}
                       </span>
                     </span>
-                  </Button>
+                  </button>
                 )
               })}
             </div>
@@ -278,9 +276,8 @@ export function POSPaymentModal({
                     placeholder="Points to redeem"
                     className="flex-1 min-h-[44px] xl:min-h-0"
                   />
-                  <Button
+                  <button
                     type="button"
-                    variant="default"
                     onClick={() => {
                       const pts = parseInt(loyaltyPointsToRedeem) || 0
                       if (pts < loyaltyProgram.minRedemptionPoints) {
@@ -294,44 +291,41 @@ export function POSPaymentModal({
                       const newTotal = Math.max(0, total - value)
                       setAmountPaid(moneyText(Math.max(0, newTotal - (parseFloat(creditAmount) || 0)), currencyCode))
                     }}
-                    className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent text-sm"
+                    className="min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
                     Apply
-                  </Button>
+                  </button>
                 </div>
                 {loyaltyRedeemPoints > 0 && (
                   <p className="text-xs text-pp-accent">
                     = {currencyCode} {displayMoney(loyaltyRedeemValueCalc, currencyCode)} discount
                   </p>
                 )}
-                <Button
+                <button
                   type="button"
-                  variant="ghost"
                   onClick={() => { setLoyaltyPointsToRedeem(''); setShowLoyaltyRedeem(false) }}
-                  className="min-h-[44px] xl:min-h-0 text-xs text-pp-fg-muted hover:text-pp-fg-soft"
+                  className="min-h-[44px] text-xs text-pp-fg-muted hover:text-pp-fg-soft"
                 >
                   Cancel
-                </Button>
+                </button>
               </div>
             ) : (
               <div className="flex gap-2">
-                <Button
+                <button
                   type="button"
-                  variant="default"
                   onClick={() => setShowLoyaltyRedeem(true)}
-                  className="min-h-[44px] xl:min-h-0 flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent"
+                  className="min-h-[44px] flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent"
                 >
                   Redeem Points
-                </Button>
+                </button>
                 {loyaltyRedeemPoints > 0 && (
-                  <Button
+                  <button
                     type="button"
-                    variant="default"
                     onClick={() => { setLoyaltyPointsToRedeem(''); setAmountPaid(moneyText(total, currencyCode)) }}
-                    className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3"
+                    className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >
                     Clear
-                  </Button>
+                  </button>
                 )}
               </div>
             )}
@@ -349,30 +343,28 @@ export function POSPaymentModal({
               <span className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
             </div>
             <div className="flex gap-2">
-              <Button
+              <button
                 type="button"
-                variant="default"
                 onClick={() => {
                   const useAmount = Math.min(customerCredit, payableTotal)
                   setCreditAmount(moneyText(useAmount, currencyCode))
                   setAmountPaid(moneyText(Math.max(0, payableTotal - useAmount), currencyCode))
                 }}
-                className="min-h-[44px] xl:min-h-0 flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success"
+                className="min-h-[44px] flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success active:bg-pp-success"
               >
                 Use Credit
-              </Button>
+              </button>
               {creditUsed > 0 && (
-                <Button
+                <button
                   type="button"
-                  variant="default"
                   onClick={() => {
                     setCreditAmount('')
                     setAmountPaid(moneyText(payableTotal, currencyCode))
                   }}
-                  className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3"
+                  className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
                   Clear
-                </Button>
+                </button>
               )}
             </div>
           </div>
@@ -387,17 +379,16 @@ export function POSPaymentModal({
                 const meta = PAYMENT_METHOD_META[pm.paymentMethod] || { icon: Banknote, label: pm.paymentMethod }
                 const Icon = meta.icon
                 return (
-                  <Button
+                  <button
                     key={pm.paymentMethod}
                     type="button"
-                    variant="outline"
                     onClick={() => {
                       setPaymentMethod(pm.paymentMethod)
                       if (pm.paymentMethod !== 'cash' && cashCardPaid > remainingAfterCredit) {
                         setAmountPaid(moneyText(remainingAfterCredit, currencyCode))
                       }
                     }}
-                    className={`min-h-[44px] xl:min-h-0 flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
+                    className={`min-h-[44px] flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                       paymentMethod === pm.paymentMethod
                         ? 'border-pp-primary bg-pp-info-soft'
                         : 'border-pp-border bg-transparent hover:border-pp-border'
@@ -409,7 +400,7 @@ export function POSPaymentModal({
                         {meta.label}
                       </span>
                     </span>
-                  </Button>
+                  </button>
                 )
               })}
             </div>
@@ -434,17 +425,16 @@ export function POSPaymentModal({
                 className="flex-1 min-h-[44px] xl:min-h-0"
                 autoFocus
               />
-              <Button
+              <button
                 type="button"
-                variant="default"
                 onClick={onLookupGiftCard}
                 disabled={giftCardLookupLoading || !giftCardNumber.trim()}
                 aria-label="Look up gift card"
                 title="Look up gift card"
-                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning disabled:opacity-50"
+                className="min-h-[44px] min-w-[44px] px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning disabled:opacity-50"
               >
                 {giftCardLookupLoading ? <Loader2 className="animate-spin" size={18} aria-hidden="true" /> : <Search size={18} aria-hidden="true" />}
-              </Button>
+              </button>
             </div>
             {giftCardInfo && (
               <div className="mt-3 p-3 bg-pp-surface rounded-xl border border-pp-warning">
@@ -501,15 +491,14 @@ export function POSPaymentModal({
             />
             <div className="flex gap-2 mt-3">
               {quickAmounts.map((qa, i) => (
-                <Button
+                <button
                   key={i}
                   type="button"
-                  variant="default"
                   onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
-                  className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3"
+                  className="min-h-[44px] px-4 py-2 bg-pp-surface-2 text-pp-fg-soft rounded text-sm font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                 >
                   {qa.label}
-                </Button>
+                </button>
               ))}
             </div>
           </div>

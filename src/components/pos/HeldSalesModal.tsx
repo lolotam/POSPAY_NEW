@@ -4,7 +4,6 @@ import { Clock, Play, Trash2 } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
-import { Button } from '@/components/ui/button'
 import type { HeldSale } from './types'
 
 interface HeldSalesModalProps {
@@ -56,24 +55,22 @@ export function HeldSalesModal({ isOpen, onClose, heldSales, onRecall, onDelete 
                 </div>
               )}
               <div className="flex gap-2">
-                <Button
+                <button
                   type="button"
-                  variant="default"
                   onClick={() => onRecall(held)}
-                  className="min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning flex items-center justify-center gap-2"
+                  className="min-h-[44px] flex-1 py-2.5 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning flex items-center justify-center gap-2"
                 >
                   <Play size={16} aria-hidden="true" />
                   Recall
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  variant="destructive"
                   onClick={() => onDelete(held.id)}
                   aria-label="Delete held sale"
-                  className="min-h-[44px] xl:min-h-0 px-4 py-2.5 border-2 border-pp-danger text-pp-danger rounded-md hover:bg-pp-danger-soft"
+                  className="min-h-[44px] xl:min-h-0 px-4 py-2.5 bg-transparent border-2 border-pp-danger text-pp-danger rounded-md hover:bg-pp-danger-soft"
                 >
                   <Trash2 size={16} aria-hidden="true" />
-                </Button>
+                </button>
               </div>
             </div>
           ))}

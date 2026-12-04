@@ -49,11 +49,11 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
 
   useEffect(() => {
     if (isOpen && itemId) {
-      fetchModifierGroups()
-    }
-    if (!isOpen) {
+      // Clear on open, not on close: clearing on close made "No modifier groups"
+      // flash during the Modal exit animation.
       setGroups([])
       setSelections({})
+      fetchModifierGroups()
     }
   }, [isOpen, itemId, fetchModifierGroups])
 
@@ -142,7 +142,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
             variant="default"
             onClick={handleConfirm}
             disabled={!!validationError}
-            className="min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Add to Cart
           </Button>
@@ -186,12 +186,11 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                   const price = parseFloat(mod.price) || 0
 
                   return (
-                    <Button
+                    <button
                       key={mod.id}
                       type="button"
-                      variant="outline"
                       onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
-                      className={`min-h-[44px] xl:min-h-0 w-full p-3 rounded-md border-2 transition-all ${
+                      className={`min-h-[44px] w-full p-3 rounded-md border-2 transition-all ${
                         isSelected
                           ? 'border-pp-primary bg-pp-info-soft'
                           : 'border-pp-border hover:border-pp-border bg-pp-surface-2'
@@ -214,7 +213,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                           </span>
                         )}
                       </span>
-                    </Button>
+                    </button>
                   )
                 })}
               </div>

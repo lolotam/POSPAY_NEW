@@ -104,21 +104,20 @@ export function DiscountModal({
       footer={
         <div className="flex gap-3">
           {currentDiscount.value > 0 && (
-            <Button
+            <button
               type="button"
-              variant="destructive"
               onClick={handleRemove}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 border-2 border-pp-danger bg-transparent text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft"
             >
               <Trash2 size={16} aria-hidden="true" />
               Remove
-            </Button>
+            </button>
           )}
           <Button
             type="button"
             variant="outline"
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-2.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2"
           >
             Cancel
           </Button>
@@ -127,7 +126,7 @@ export function DiscountModal({
             variant="default"
             onClick={handleApply}
             disabled={!allowDiscount || numericValue <= 0}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50"
           >
             Apply
           </Button>
@@ -145,12 +144,11 @@ export function DiscountModal({
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">Discount Type</label>
           <div className="grid grid-cols-2 gap-2">
-            <Button
+            <button
               type="button"
-              variant="outline"
               onClick={() => { setType('percentage'); setValue(''); setError('') }}
               disabled={!allowDiscount}
-              className={`min-h-[44px] xl:min-h-0 flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
+              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
                 type === 'percentage'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border bg-pp-surface text-pp-fg-soft hover:border-pp-border'
@@ -158,13 +156,12 @@ export function DiscountModal({
             >
               <Percent size={18} aria-hidden="true" />
               Percentage
-            </Button>
-            <Button
+            </button>
+            <button
               type="button"
-              variant="outline"
               onClick={() => { setType('fixed'); setValue(''); setError('') }}
               disabled={!allowDiscount}
-              className={`min-h-[44px] xl:min-h-0 flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
+              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
                 type === 'fixed'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border bg-pp-surface text-pp-fg-soft hover:border-pp-border'
@@ -172,7 +169,7 @@ export function DiscountModal({
             >
               <DollarSign size={18} aria-hidden="true" />
               Fixed Amount
-            </Button>
+            </button>
           </div>
         </div>
 

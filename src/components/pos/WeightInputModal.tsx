@@ -21,6 +21,14 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
   const [weight, setWeight] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Keep the last item while the parent clears it, so the Modal can play its
+  // exit animation instead of unmounting abruptly.
+  const [lastItem, setLastItem] = useState(item)
+  if (item && item !== lastItem) {
+    setLastItem(item)
+  }
+  const shownItem = item ?? lastItem
+
   useEffect(() => {
     if (isOpen) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -29,9 +37,9 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
     }
   }, [isOpen])
 
-  if (!item) return null
+  if (!shownItem) return null
 
-  const unitPrice = parseFloat(item.sellingPrice)
+  const unitPrice = parseFloat(shownItem.sellingPrice)
   const weightNum = parseFloat(weight) || 0
   const total = weightNum * unitPrice
   const unit = 'kg'
@@ -44,7 +52,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
 
   return (
     <Modal
-      isOpen={isOpen}
+      isOpen={isOpen && !!item}
       onClose={onClose}
       title={
         <span className="flex items-center gap-2">
@@ -57,7 +65,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Item info */}
         <div className="bg-pp-surface-2 rounded-md p-3">
-          <p className="font-semibold text-pp-fg">{item.name}</p>
+          <p className="font-semibold text-pp-fg">{shownItem.name}</p>
           <p className="text-sm text-pp-fg-muted mt-1">
             {currencyCode} {displayMoney(unitPrice, currencyCode)} / {unit}
           </p>
@@ -100,7 +108,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
             type="button"
             variant="outline"
             onClick={onClose}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
           >
             Cancel
           </Button>
@@ -108,7 +116,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
             type="submit"
             variant="default"
             disabled={weightNum <= 0}
-            className="min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
           >
             Add to Cart
           </Button>
