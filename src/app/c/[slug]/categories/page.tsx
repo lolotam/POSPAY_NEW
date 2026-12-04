@@ -94,21 +94,21 @@ export default function CategoriesPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Upload size={16} />
             Import
           </button>
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             {t.addCategory}
@@ -120,18 +120,18 @@ export default function CategoriesPage() {
       onRefresh={fetchCategories}
       searchPlaceholder="Search categories..."
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
+      <div className="bg-pp-surface rounded border list-container-xl">
         <table className="w-full">
           <caption className="sr-only">List of categories</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Parent</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Parent</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {categories.length === 0 ? (
               <tr>
                 <td colSpan={4}>
@@ -142,7 +142,7 @@ export default function CategoriesPage() {
                     action={
                       !search && (
                         <Button onClick={() => setShowModal(true)} size="sm">
-                          <Plus size={16} className="mr-1" />
+                          <Plus size={16} className="me-1" />
                           {t.addCategory}
                         </Button>
                       )
@@ -152,35 +152,35 @@ export default function CategoriesPage() {
               </tr>
             ) : (
               categories.map((category) => (
-                <tr key={category.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                <tr key={category.id} className="hover:bg-pp-surface-2 transition-colors">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-white">{category.name}</div>
+                    <div className="font-medium text-pp-fg">{category.name}</div>
                   </td>
                   <td className="px-4 py-3">
                     {category.parent ? (
-                      <div className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                        <FolderTree size={14} className="text-gray-400" />
+                      <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                        <FolderTree size={14} className="text-pp-fg-muted" />
                         {category.parent.name}
                       </div>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">-</span>
+                      <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={category.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <button
                       onClick={() => handleEdit(category)}
                       aria-label={`Edit ${category.name}`}
-                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
+                      className="p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded transition-colors"
                     >
                       <Pencil size={16} />
                     </button>
                     <button
                       onClick={() => setDeleteConfirm({ open: true, id: category.id, name: category.name })}
                       aria-label={`Delete ${category.name}`}
-                      className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded ml-1 transition-colors"
+                      className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -197,7 +197,7 @@ export default function CategoriesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 

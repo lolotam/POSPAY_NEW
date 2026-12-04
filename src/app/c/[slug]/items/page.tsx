@@ -366,17 +366,17 @@ export default function ItemsPage() {
         <div className="flex items-center gap-2">
           {selectedItemIds.size > 0 && (
             <>
-              <span className="text-sm text-gray-500">{selectedItemIds.size} selected</span>
+              <span className="text-sm text-pp-fg-muted">{selectedItemIds.size} selected</span>
               <button
                 onClick={() => setShowPrintLabels(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-white bg-green-600 rounded hover:bg-green-700 font-medium"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success font-medium"
               >
                 <Barcode size={16} />
                 Print Labels
               </button>
               <button
                 onClick={() => setSelectedItemIds(new Set())}
-                className="text-sm text-gray-500 hover:text-gray-700 px-1"
+                className="text-sm text-pp-fg-muted hover:text-pp-fg-soft px-1"
               >
                 <X size={14} />
               </button>
@@ -384,21 +384,21 @@ export default function ItemsPage() {
           )}
           <button
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Upload size={16} />
             Import
           </button>
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={handleAdd}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             {t.addItem}
@@ -442,7 +442,7 @@ export default function ItemsPage() {
                 setInStockOnly(false)
               }
             }}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Items</option>
             <option value="in-stock">In Stock</option>
@@ -450,17 +450,17 @@ export default function ItemsPage() {
             {isSupermarket && <option value="expiring">Expiring Soon</option>}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white rounded border list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">List of items</caption>
-          <thead className="bg-gray-50 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
               <th scope="col" className="px-2 py-3 w-10" onClick={(e) => e.stopPropagation()}>
                 <input
@@ -477,31 +477,31 @@ export default function ItemsPage() {
                   aria-label="Select all items"
                 />
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">SKU</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">OEM Part #</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">{t.category}</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Cost</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Price</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Stock</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Reserved</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Available</th>
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">PLU</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Expiry</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Storage</th>}
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">SKU</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">OEM Part #</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">{t.category}</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Price</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Reserved</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Available</th>
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">PLU</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Expiry</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Storage</th>}
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filteredItems.length === 0 ? (
               <tr>
-                <td colSpan={isSupermarket ? 14 : 11} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={isSupermarket ? 14 : 11} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No items match your search' : 'No items yet. Add your first item!'}
                 </td>
               </tr>
             ) : (
               filteredItems.map((item) => (
-                <tr key={item.id} className={`border-t hover:bg-gray-50 cursor-pointer ${selectedItemIds.has(item.id) ? 'bg-blue-50' : ''}`} onClick={() => handleEdit(item)}>
+                <tr key={item.id} className={`border-t hover:bg-pp-surface-2 cursor-pointer ${selectedItemIds.has(item.id) ? 'bg-pp-info-soft' : ''}`} onClick={() => handleEdit(item)}>
                   <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
                     <input
                       type="checkbox"
@@ -521,62 +521,62 @@ export default function ItemsPage() {
                     {(item.isVegetarian || item.isVegan || item.isGlutenFree || (item.allergens && item.allergens.length > 0)) && (
                       <div className="flex flex-wrap gap-1 mt-1">
                         {item.isVegan && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-green-100 text-green-800">Vegan</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">Vegan</span>
                         )}
                         {item.isVegetarian && !item.isVegan && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800">Vegetarian</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-success-soft text-pp-success">Vegetarian</span>
                         )}
                         {item.isGlutenFree && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">GF</span>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-pp-warning-soft text-pp-warning">GF</span>
                         )}
                         {item.allergens && item.allergens.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-red-50 text-red-700" title={item.allergens.join(', ')}>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-danger-soft text-pp-danger" title={item.allergens.join(', ')}>
                             {item.allergens.join(', ')}
                           </span>
                         )}
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-600">{item.sku || '-'}</td>
-                  <td className="px-4 py-3 text-gray-600">{item.oemPartNumber || '-'}</td>
-                  <td className="px-4 py-3 text-gray-600">{item.category?.name || '-'}</td>
-                  <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.costPrice), currency)}</td>
-                  <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.sku || '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber || '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.category?.name || '-'}</td>
+                  <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.costPrice), currency)}</td>
+                  <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
+                  <td className="px-4 py-3 text-end">
                     {item.trackStock ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); viewWarehouseStock(item.id) }}
                         aria-label={`View warehouse stock for ${item.name}`}
-                        className="text-blue-600 font-medium hover:underline flex items-center gap-1 ml-auto"
+                        className="text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.currentStock).toFixed(0)}
                         <Warehouse size={14} />
                       </button>
                     ) : (
-                      <span className="text-gray-400">-</span>
+                      <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     {parseFloat(item.reservedStock) > 0 ? (
                       <button
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
                         aria-label={`View reservations for ${item.name}`}
-                        className="text-orange-600 font-medium hover:underline flex items-center gap-1 ml-auto"
+                        className="text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.reservedStock).toFixed(0)}
                         <Eye size={14} />
                       </button>
                     ) : (
-                      <span className="text-gray-400">0</span>
+                      <span className="text-pp-fg-muted">0</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-red-600 font-medium' : 'text-green-600 font-medium'}>
+                  <td className="px-4 py-3 text-end">
+                    <span className={parseFloat(item.availableStock) <= parseFloat(item.minStock) ? 'text-pp-danger font-medium' : 'text-pp-success font-medium'}>
                       {parseFloat(item.availableStock).toFixed(0)}
                     </span>
                   </td>
                   {isSupermarket && (
-                    <td className="px-4 py-3 text-gray-600">{item.pluCode || '-'}</td>
+                    <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode || '-'}</td>
                   )}
                   {isSupermarket && (
                     <td className="px-4 py-3">
@@ -584,37 +584,37 @@ export default function ItemsPage() {
                         const daysUntil = Math.ceil((new Date(item.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
                         return (
                           <span className={
-                            daysUntil < 0 ? 'text-red-700 font-semibold' :
-                            daysUntil <= 7 ? 'text-red-600 font-medium' :
-                            daysUntil <= 30 ? 'text-yellow-600 font-medium' :
-                            'text-gray-600'
+                            daysUntil < 0 ? 'text-pp-danger font-semibold' :
+                            daysUntil <= 7 ? 'text-pp-danger font-medium' :
+                            daysUntil <= 30 ? 'text-pp-warning font-medium' :
+                            'text-pp-fg-soft'
                           }>
                             {new Date(item.expiryDate).toLocaleDateString()}
                             {daysUntil < 0 && ' (expired)'}
                             {daysUntil >= 0 && daysUntil <= 7 && ` (${daysUntil}d)`}
                           </span>
                         )
-                      })() : <span className="text-gray-400">-</span>}
+                      })() : <span className="text-pp-fg-muted">-</span>}
                     </td>
                   )}
                   {isSupermarket && (
                     <td className="px-4 py-3">
                       {item.storageTemp ? (
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                          item.storageTemp === 'frozen' ? 'bg-blue-100 text-blue-800' :
-                          item.storageTemp === 'chilled' ? 'bg-cyan-100 text-cyan-800' :
-                          'bg-gray-100 text-gray-700'
+                          item.storageTemp === 'frozen' ? 'bg-pp-info-soft text-pp-info' :
+                          item.storageTemp === 'chilled' ? 'bg-pp-info-soft text-pp-info' :
+                          'bg-pp-surface-2 text-pp-fg-soft'
                         }`}>
                           {item.storageTemp.charAt(0).toUpperCase() + item.storageTemp.slice(1)}
                         </span>
-                      ) : <span className="text-gray-400">-</span>}
+                      ) : <span className="text-pp-fg-muted">-</span>}
                     </td>
                   )}
-                  <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                  <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => setDeleteId(item.id)}
                       aria-label={`Delete ${item.name}`}
-                      className="p-1 text-red-600 hover:bg-red-50 rounded"
+                      className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                     >
                       <Trash2 size={18} />
                     </button>
@@ -672,51 +672,51 @@ export default function ItemsPage() {
         title={`Stock Reservations ${reservationDetails?.item ? `- ${reservationDetails.item.name}` : ''}`}
         size="lg"
       >
-        <div className="overflow-y-auto max-h-[60vh]">
+        <div className="overflow-y-auto max-h-[60dvh]">
           {loadingReservations ? (
             <div className="flex items-center justify-center py-8">
-              <RefreshCw size={24} className="animate-spin text-blue-600" />
+              <RefreshCw size={24} className="animate-spin text-pp-primary" />
             </div>
           ) : reservationDetails ? (
             <>
               <div className="grid grid-cols-3 gap-4 mb-6">
-                <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded text-center">
-                  <div className="text-2xl font-bold dark:text-white">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">Current Stock</div>
+                <div className="bg-pp-surface-2 p-3 rounded text-center">
+                  <div className="text-2xl font-bold">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
+                  <div className="text-sm text-pp-fg-muted">Current Stock</div>
                 </div>
-                <div className="bg-orange-50 dark:bg-orange-900/20 p-3 rounded text-center">
-                  <div className="text-2xl font-bold text-orange-600 dark:text-orange-400">{reservationDetails.totalReserved.toFixed(0)}</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">Reserved</div>
+                <div className="bg-pp-warning-soft p-3 rounded text-center">
+                  <div className="text-2xl font-bold text-pp-warning">{reservationDetails.totalReserved.toFixed(0)}</div>
+                  <div className="text-sm text-pp-fg-muted">Reserved</div>
                 </div>
-                <div className="bg-green-50 dark:bg-green-900/20 p-3 rounded text-center">
-                  <div className={`text-2xl font-bold ${reservationDetails.availableStock < 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
+                <div className="bg-pp-success-soft p-3 rounded text-center">
+                  <div className={`text-2xl font-bold ${reservationDetails.availableStock < 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                     {reservationDetails.availableStock.toFixed(0)}
                   </div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">Available</div>
+                  <div className="text-sm text-pp-fg-muted">Available</div>
                 </div>
               </div>
 
               {reservationDetails.reservations.length === 0 ? (
-                <p className="text-center text-gray-500 dark:text-gray-400 py-4">No reservations found</p>
+                <p className="text-center text-pp-fg-muted py-4">No reservations found</p>
               ) : (
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-700">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Type</th>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Reference</th>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Customer</th>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Vehicle</th>
-                      <th className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Qty</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Reference</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Vehicle</th>
+                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty</th>
                     </tr>
                   </thead>
-                  <tbody className="dark:divide-gray-700">
+                  <tbody className="">
                     {reservationDetails.reservations.map((r) => (
-                      <tr key={r.id} className="border-t dark:border-gray-700">
+                      <tr key={r.id} className="border-t">
                         <td className="px-3 py-2">
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                            r.type === 'work_order' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300' :
-                            r.type === 'held_sale' ? 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300' :
-                            'bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300'
+                            r.type === 'work_order' ? 'bg-pp-info-soft text-pp-primary' :
+                            r.type === 'held_sale' ? 'bg-pp-accent-soft text-pp-accent' :
+                            'bg-pp-warning-soft text-pp-warning'
                           }`}>
                             {r.type === 'work_order' ? 'Work Order' :
                              r.type === 'held_sale' ? 'Held Sale' : 'Estimate'}
@@ -726,7 +726,7 @@ export default function ItemsPage() {
                           {r.type === 'work_order' ? (
                             <Link
                               href={`/c/${tenantSlug}/work-orders/${r.referenceId}`}
-                              className="text-blue-600 hover:underline font-medium"
+                              className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
                               {r.referenceNo}
@@ -734,18 +734,18 @@ export default function ItemsPage() {
                           ) : r.type === 'estimate' ? (
                             <Link
                               href={`/c/${tenantSlug}/insurance-estimates/${r.referenceId}`}
-                              className="text-blue-600 hover:underline font-medium"
+                              className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
                               {r.referenceNo}
                             </Link>
                           ) : (
-                            <span className="font-medium text-gray-700 dark:text-gray-300">{r.referenceNo}</span>
+                            <span className="font-medium text-pp-fg-soft">{r.referenceNo}</span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{r.customer}</td>
-                        <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{r.vehicle || '-'}</td>
-                        <td className="px-3 py-2 text-right font-medium text-orange-600 dark:text-orange-400">
+                        <td className="px-3 py-2 text-pp-fg-soft">{r.customer}</td>
+                        <td className="px-3 py-2 text-pp-fg-soft">{r.vehicle || '-'}</td>
+                        <td className="px-3 py-2 text-end font-medium text-pp-warning">
                           {r.quantity.toFixed(0)}
                         </td>
                       </tr>
@@ -757,14 +757,14 @@ export default function ItemsPage() {
           ) : null}
         </div>
 
-        <div className="pt-4 mt-4 border-t dark:border-gray-700">
+        <div className="pt-4 mt-4 border-t">
           <button
             onClick={() => {
               setShowReservations(false)
               setReservationDetails(null)
               currentReservationItemId.current = null
             }}
-            className="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 dark:text-gray-300"
+            className="px-4 py-2 bg-pp-surface-3 rounded hover:bg-pp-surface-3"
           >
             Close
           </button>
@@ -780,91 +780,91 @@ export default function ItemsPage() {
         }}
         title={
           <span className="flex items-center gap-2">
-            <Warehouse size={20} className="text-blue-600" />
+            <Warehouse size={20} className="text-pp-primary" />
             Stock by Warehouse {warehouseStockDetails?.item ? `- ${warehouseStockDetails.item.name}` : ''}
           </span>
         }
         size="lg"
       >
-        <div className="overflow-y-auto max-h-[60vh]">
+        <div className="overflow-y-auto max-h-[60dvh]">
           {loadingWarehouseStock ? (
             <div className="flex items-center justify-center py-8">
-              <RefreshCw size={24} className="animate-spin text-blue-600" />
+              <RefreshCw size={24} className="animate-spin text-pp-primary" />
             </div>
           ) : warehouseStockDetails ? (
             <>
               <div className="grid grid-cols-2 gap-4 mb-6">
-                <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded">
-                  <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">
+                <div className="bg-pp-info-soft p-3 rounded">
+                  <div className="text-2xl font-bold text-pp-primary">
                     {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
                   </div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">Total Stock</div>
+                  <div className="text-sm text-pp-fg-muted">Total Stock</div>
                 </div>
-                <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded">
-                  <div className="text-2xl font-bold dark:text-white">
+                <div className="bg-pp-surface-2 p-3 rounded">
+                  <div className="text-2xl font-bold">
                     {warehouseStockDetails.warehouses.filter(w => parseFloat(w.currentStock) > 0).length}
                   </div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">Warehouses with Stock</div>
+                  <div className="text-sm text-pp-fg-muted">Warehouses with Stock</div>
                 </div>
               </div>
 
               {warehouseStockDetails.item.sku && (
-                <div className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-                  SKU: <span className="font-medium text-gray-700 dark:text-gray-300">{warehouseStockDetails.item.sku}</span>
+                <div className="mb-4 text-sm text-pp-fg-muted">
+                  SKU: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.sku}</span>
                   <span className="mx-2">|</span>
-                  Unit: <span className="font-medium text-gray-700 dark:text-gray-300">{warehouseStockDetails.item.unit}</span>
+                  Unit: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.unit}</span>
                 </div>
               )}
 
               {warehouseStockDetails.warehouses.length === 0 ? (
-                <p className="text-center text-gray-500 dark:text-gray-400 py-4">No warehouses configured</p>
+                <p className="text-center text-pp-fg-muted py-4">No warehouses configured</p>
               ) : (
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-700">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Warehouse</th>
-                      <th className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Bin Location</th>
-                      <th className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Stock</th>
-                      <th className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Min Stock</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Warehouse</th>
+                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Bin Location</th>
+                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
+                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Min Stock</th>
                     </tr>
                   </thead>
                   <tbody>
                     {warehouseStockDetails.warehouses.map((ws) => (
-                      <tr key={ws.warehouseId} className="border-t dark:border-gray-700">
+                      <tr key={ws.warehouseId} className="border-t">
                         <td className="px-3 py-2">
-                          <span className="font-medium dark:text-white">{ws.warehouseName}</span>
+                          <span className="font-medium">{ws.warehouseName}</span>
                           {ws.warehouseCode && (
-                            <span className="ml-2 text-xs text-gray-400 dark:text-gray-500">({ws.warehouseCode})</span>
+                            <span className="ms-2 text-xs text-pp-fg-muted">({ws.warehouseCode})</span>
                           )}
                           {ws.isDefault && (
-                            <span className="ml-2 px-1.5 py-0.5 text-xs bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded">
+                            <span className="ms-2 px-1.5 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
                               Default
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
+                        <td className="px-3 py-2 text-pp-fg-soft">
                           {ws.binLocation || '-'}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-2 text-end">
                           <span className={parseFloat(ws.currentStock) <= parseFloat(ws.minStock) && parseFloat(ws.minStock) > 0
-                            ? 'text-red-600 dark:text-red-400 font-medium'
+                            ? 'text-pp-danger font-medium'
                             : parseFloat(ws.currentStock) > 0
-                              ? 'text-green-600 dark:text-green-400 font-medium'
-                              : 'text-gray-400 dark:text-gray-500'
+                              ? 'text-pp-success font-medium'
+                              : 'text-pp-fg-muted'
                           }>
                             {parseFloat(ws.currentStock).toFixed(0)}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">
+                        <td className="px-3 py-2 text-end text-pp-fg-muted">
                           {parseFloat(ws.minStock) > 0 ? parseFloat(ws.minStock).toFixed(0) : '-'}
                         </td>
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot className="bg-gray-50 dark:bg-gray-700 font-medium">
+                  <tfoot className="bg-pp-surface-2 font-medium">
                     <tr>
-                      <td colSpan={2} className="px-3 py-2 text-right dark:text-gray-300">Total:</td>
-                      <td className="px-3 py-2 text-right text-blue-600 dark:text-blue-400">
+                      <td colSpan={2} className="px-3 py-2 text-end">Total:</td>
+                      <td className="px-3 py-2 text-end text-pp-primary">
                         {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
                       </td>
                       <td></td>
@@ -876,13 +876,13 @@ export default function ItemsPage() {
           ) : null}
         </div>
 
-        <div className="pt-4 mt-4 border-t dark:border-gray-700">
+        <div className="pt-4 mt-4 border-t">
           <button
             onClick={() => {
               setShowWarehouseStock(false)
               setWarehouseStockDetails(null)
             }}
-            className="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600 dark:text-gray-300"
+            className="px-4 py-2 bg-pp-surface-3 rounded hover:bg-pp-surface-3"
           >
             Close
           </button>

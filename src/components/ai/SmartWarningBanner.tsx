@@ -16,28 +16,28 @@ interface SmartWarningBannerProps {
 
 const severityConfig = {
   info: {
-    bg: 'bg-blue-50 dark:bg-blue-950/30',
-    border: 'border-blue-200 dark:border-blue-800',
+    bg: 'bg-pp-info-soft',
+    border: 'border-pp-primary',
     icon: Info,
-    iconColor: 'text-blue-500',
-    titleColor: 'text-blue-800 dark:text-blue-300',
-    textColor: 'text-blue-700 dark:text-blue-400',
+    iconColor: 'text-pp-primary',
+    titleColor: 'text-pp-info',
+    textColor: 'text-pp-primary',
   },
   warning: {
-    bg: 'bg-amber-50 dark:bg-amber-950/30',
-    border: 'border-amber-200 dark:border-amber-800',
+    bg: 'bg-pp-warning-soft',
+    border: 'border-pp-warning',
     icon: AlertCircle,
-    iconColor: 'text-amber-500',
-    titleColor: 'text-amber-800 dark:text-amber-300',
-    textColor: 'text-amber-700 dark:text-amber-400',
+    iconColor: 'text-pp-warning',
+    titleColor: 'text-pp-warning',
+    textColor: 'text-pp-warning',
   },
   danger: {
-    bg: 'bg-red-50 dark:bg-red-950/30',
-    border: 'border-red-200 dark:border-red-800',
+    bg: 'bg-pp-danger-soft',
+    border: 'border-pp-danger',
     icon: AlertTriangle,
-    iconColor: 'text-red-500',
-    titleColor: 'text-red-800 dark:text-red-300',
-    textColor: 'text-red-700 dark:text-red-400',
+    iconColor: 'text-pp-danger',
+    titleColor: 'text-pp-danger',
+    textColor: 'text-pp-danger',
   },
 }
 
@@ -54,7 +54,7 @@ export function SmartWarningBanner({
 
   if (loading) {
     return (
-      <div className="border border-gray-200 dark:border-gray-700 rounded p-4 flex items-center gap-2 text-sm text-gray-500">
+      <div className="border border-pp-border rounded p-4 flex items-center gap-2 text-sm text-pp-fg-muted">
         <Loader2 size={16} className="animate-spin" />
         Checking for potential issues...
       </div>
@@ -67,17 +67,17 @@ export function SmartWarningBanner({
   const canProceed = !hasDanger || acknowledged
 
   return (
-    <div className="border border-amber-300 dark:border-amber-700 rounded overflow-hidden">
+    <div className="border border-pp-warning rounded overflow-hidden">
       {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800">
-        <Sparkles size={16} className="text-amber-600 dark:text-amber-400" />
-        <span className="text-sm font-medium text-amber-800 dark:text-amber-300">
+      <div className="flex items-center gap-2 px-4 py-2.5 bg-pp-warning-soft border-b border-pp-warning">
+        <Sparkles size={16} className="text-pp-warning" />
+        <span className="text-sm font-medium text-pp-warning">
           AI Smart Warnings ({warnings.length})
         </span>
       </div>
 
       {/* Warning list */}
-      <div className="divide-y divide-gray-100 dark:divide-gray-800 max-h-60 overflow-y-auto">
+      <div className="divide-y divide-pp-border max-h-60 overflow-y-auto">
         {warnings.map(warning => {
           const config = severityConfig[warning.severity]
           const Icon = config.icon
@@ -101,15 +101,15 @@ export function SmartWarningBanner({
 
       {/* Danger acknowledgment */}
       {hasDanger && (
-        <div className="px-4 py-2.5 bg-red-50 dark:bg-red-950/30 border-t border-red-200 dark:border-red-800">
+        <div className="px-4 py-2.5 bg-pp-danger-soft border-t border-pp-danger">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={acknowledged}
               onChange={e => setAcknowledged(e.target.checked)}
-              className="rounded border-red-300 text-red-600 focus:ring-red-500"
+              className="rounded border-pp-danger text-pp-danger focus:ring-pp-ring"
             />
-            <span className="text-red-700 dark:text-red-400">
+            <span className="text-pp-danger">
               I acknowledge the risks and want to proceed
             </span>
           </label>
@@ -117,12 +117,12 @@ export function SmartWarningBanner({
       )}
 
       {/* Actions */}
-      <div className="flex gap-2 justify-end px-4 py-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
+      <div className="flex gap-2 justify-end px-4 py-3 border-t border-pp-border bg-pp-surface-2">
         <button
           type="button"
           onClick={onCancel}
           disabled={processing}
-          className="px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+          className="px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2 disabled:opacity-50"
         >
           {cancelText}
         </button>
@@ -130,7 +130,7 @@ export function SmartWarningBanner({
           type="button"
           onClick={onProceed}
           disabled={!canProceed || processing}
-          className="px-3 py-1.5 text-sm font-medium text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/50 border border-amber-300 dark:border-amber-700 rounded-md hover:bg-amber-200 dark:hover:bg-amber-900 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-3 py-1.5 text-sm font-medium text-pp-warning bg-pp-warning-soft border border-pp-warning rounded-md hover:bg-pp-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {processing ? (
             <span className="flex items-center gap-1.5">

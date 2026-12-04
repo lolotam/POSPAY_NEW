@@ -194,22 +194,22 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       size="lg"
       footer={
         <div className="flex items-center justify-between w-full">
-          <div className="text-sm text-gray-500 dark:text-gray-400">
+          <div className="text-sm text-pp-fg-muted">
             {loading ? (
               <span className="flex items-center gap-1.5">
-                <div className="w-3 h-3 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
+                <div className="w-3 h-3 border-2 border-pp-border border-t-pp-border-strong rounded-full animate-spin" />
                 Counting...
               </span>
             ) : rowCount !== null ? (
               isFiltered && totalCount !== null && totalCount !== rowCount ? (
                 <span>
-                  <strong className="text-gray-900 dark:text-white">{rowCount.toLocaleString()}</strong>
+                  <strong className="text-pp-fg">{rowCount.toLocaleString()}</strong>
                   {' '}of {totalCount.toLocaleString()} records
-                  <span className="ml-1 text-xs text-blue-600 dark:text-blue-400">(filtered)</span>
+                  <span className="ms-1 text-xs text-pp-primary">(filtered)</span>
                 </span>
               ) : (
                 <span>
-                  <strong className="text-gray-900 dark:text-white">{rowCount.toLocaleString()}</strong> records
+                  <strong className="text-pp-fg">{rowCount.toLocaleString()}</strong> records
                 </span>
               )
             ) : ''}
@@ -217,18 +217,18 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
           <div className="flex gap-2">
             <button
               onClick={onClose}
-              className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+              className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
             >
               Cancel
             </button>
             <button
               onClick={handleExport}
               disabled={exporting || selectedFields.size === 0}
-              className="flex items-center gap-2 px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-2 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {exporting ? (
                 <>
-                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-pp-surface border-t-pp-surface rounded-full animate-spin" />
                   Exporting...
                 </>
               ) : (
@@ -245,37 +245,37 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       <div className="space-y-4">
         {/* Format Selection */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Format</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">Format</label>
           <div className="flex gap-3">
             <button
               onClick={() => setFormat('xlsx')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'xlsx'
-                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
-                  : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                  ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                  : 'border-pp-border hover:border-pp-border'
               }`}
             >
               <FileSpreadsheet size={18} />
-              <div className="text-left">
+              <div className="text-start">
                 <div className="text-sm font-medium">Excel (.xlsx)</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Formatted with filters</div>
+                <div className="text-xs text-pp-fg-muted">Formatted with filters</div>
               </div>
-              {format === 'xlsx' && <Check size={16} className="ml-2 text-blue-500" />}
+              {format === 'xlsx' && <Check size={16} className="ms-2 text-pp-primary" />}
             </button>
             <button
               onClick={() => setFormat('csv')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'csv'
-                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300'
-                  : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                  ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                  : 'border-pp-border hover:border-pp-border'
               }`}
             >
               <FileText size={18} />
-              <div className="text-left">
+              <div className="text-start">
                 <div className="text-sm font-medium">CSV (.csv)</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Universal format</div>
+                <div className="text-xs text-pp-fg-muted">Universal format</div>
               </div>
-              {format === 'csv' && <Check size={16} className="ml-2 text-blue-500" />}
+              {format === 'csv' && <Check size={16} className="ms-2 text-pp-primary" />}
             </button>
           </div>
         </div>
@@ -283,27 +283,27 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         {/* Column Selection */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+            <label className="text-sm font-medium text-pp-fg-soft">
               Columns ({selectedFields.size} of {exportFields.length})
             </label>
             <div className="flex gap-2">
-              <button onClick={selectAll} className="text-xs text-blue-600 dark:text-blue-400 hover:underline">Select All</button>
-              <button onClick={clearAll} className="text-xs text-gray-500 dark:text-gray-400 hover:underline">Clear All</button>
+              <button onClick={selectAll} className="text-xs text-pp-primary hover:underline">Select All</button>
+              <button onClick={clearAll} className="text-xs text-pp-fg-muted hover:underline">Clear All</button>
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-gray-50 dark:bg-gray-800/50 rounded border border-gray-200 dark:border-gray-700">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
             {exportFields.map(field => (
               <label
                 key={field.key}
-                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-white dark:hover:bg-gray-700 cursor-pointer"
+                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-pp-surface cursor-pointer"
               >
                 <input
                   type="checkbox"
                   checked={selectedFields.has(field.key)}
                   onChange={() => toggleField(field.key)}
-                  className="w-3.5 h-3.5 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-xs text-gray-700 dark:text-gray-300 truncate">{field.label}</span>
+                <span className="text-xs text-pp-fg-soft truncate">{field.label}</span>
               </label>
             ))}
           </div>
@@ -312,10 +312,10 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         {/* Filters Section */}
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Filter size={14} className="text-gray-500" />
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Filters</label>
+            <Filter size={14} className="text-pp-fg-muted" />
+            <label className="text-sm font-medium text-pp-fg-soft">Filters</label>
             {isFiltered && (
-              <span className="px-1.5 py-0.5 text-[10px] font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full">
+              <span className="px-1.5 py-0.5 text-[10px] font-medium bg-pp-info-soft text-pp-primary rounded-full">
                 Active
               </span>
             )}
@@ -323,20 +323,20 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
 
           {/* Page filters toggle */}
           {hasPageFilters && (
-            <div className="p-3 bg-gray-50 dark:bg-gray-800/50 rounded border border-gray-200 dark:border-gray-700">
+            <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={applyFilters}
                   onChange={(e) => setApplyFilters(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-sm text-gray-700 dark:text-gray-300">Apply current page filters</span>
+                <span className="text-sm text-pp-fg-soft">Apply current page filters</span>
               </label>
               {applyFilters && (
-                <div className="mt-2 ml-6 flex flex-wrap gap-1.5">
+                <div className="mt-2 ms-6 flex flex-wrap gap-1.5">
                   {activePageFilters.map(([key, value]) => (
-                    <span key={key} className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded">
+                    <span key={key} className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
                       <span className="font-medium">{FILTER_LABELS[key] || key}:</span>
                       <span>{value}</span>
                     </span>
@@ -348,14 +348,14 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
 
           {/* Date Range */}
           {hasDateField && (
-            <div className="p-3 bg-gray-50 dark:bg-gray-800/50 rounded border border-gray-200 dark:border-gray-700">
+            <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
               <div className="flex items-center gap-2 mb-2">
-                <Calendar size={14} className="text-gray-500" />
-                <span className="text-sm text-gray-700 dark:text-gray-300">Date Range</span>
+                <Calendar size={14} className="text-pp-fg-muted" />
+                <span className="text-sm text-pp-fg-soft">Date Range</span>
                 {(startDate || endDate) && (
                   <button
                     onClick={() => { setStartDate(''); setEndDate('') }}
-                    className="ml-auto text-xs text-gray-500 hover:text-red-500 dark:text-gray-400 dark:hover:text-red-400"
+                    className="ms-auto text-xs text-pp-fg-muted hover:text-pp-danger"
                   >
                     Clear
                   </button>
@@ -366,27 +366,27 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="flex-1 px-2.5 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                   placeholder="Start date"
                 />
-                <span className="text-xs text-gray-400">to</span>
+                <span className="text-xs text-pp-fg-muted">to</span>
                 <input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="flex-1 px-2.5 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                   placeholder="End date"
                 />
               </div>
               {!startDate && !endDate && (
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">Leave empty to export all dates</p>
+                <p className="text-xs text-pp-fg-muted mt-1.5">Leave empty to export all dates</p>
               )}
             </div>
           )}
 
           {/* No filters message */}
           {!hasPageFilters && !hasDateField && (
-            <p className="text-xs text-gray-400 dark:text-gray-500 pl-5">No filters available — all records will be exported</p>
+            <p className="text-xs text-pp-fg-muted ps-5">No filters available — all records will be exported</p>
           )}
         </div>
       </div>

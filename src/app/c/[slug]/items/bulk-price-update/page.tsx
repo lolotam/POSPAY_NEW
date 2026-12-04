@@ -193,7 +193,7 @@ export default function BulkPriceUpdatePage() {
           <button onClick={handlePreview} disabled={loading} className="flex items-center gap-2 px-4 py-2 border rounded text-sm hover:bg-muted disabled:opacity-50">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />} Preview Changes
           </button>
-          <button onClick={handleApply} disabled={applying} className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:opacity-50">
+          <button onClick={handleApply} disabled={applying} className="flex items-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded text-sm hover:bg-pp-success disabled:opacity-50">
             {applying && <Loader2 className="h-4 w-4 animate-spin" />} Apply Updates
           </button>
           <button onClick={() => { setUpdates([]); setPreview([]); setResult(null) }} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
@@ -204,15 +204,15 @@ export default function BulkPriceUpdatePage() {
 
       {/* Result */}
       {result && (
-        <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-orange-50 dark:bg-orange-900/20 border-orange-200' : 'bg-green-50 dark:bg-green-900/20 border-green-200'}`}>
+        <div className={`rounded border p-4 ${result.errors.length > 0 ? 'bg-pp-warning-soft border-pp-warning' : 'bg-pp-success-soft border-pp-success'}`}>
           <div className="flex items-center gap-2">
-            <CheckCircle className="h-5 w-5 text-green-600" />
+            <CheckCircle className="h-5 w-5 text-pp-success" />
             <span className="font-medium text-foreground">Updated {result.updated} of {result.total} items</span>
           </div>
           {result.errors.length > 0 && (
             <div className="mt-2 space-y-1">
               {result.errors.map((err, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+                <div key={i} className="flex items-center gap-2 text-sm text-pp-warning">
                   <AlertCircle className="h-3.5 w-3.5" /> {err}
                 </div>
               ))}
@@ -231,11 +231,11 @@ export default function BulkPriceUpdatePage() {
             <table className="w-full text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">Current Cost</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">New Cost</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">Current Selling</th>
-                  <th className="text-right px-4 py-3 font-medium text-muted-foreground">New Selling</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Current Cost</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New Cost</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">Current Selling</th>
+                  <th className="text-end px-4 py-3 font-medium text-muted-foreground">New Selling</th>
                 </tr>
               </thead>
               <tbody>
@@ -243,20 +243,20 @@ export default function BulkPriceUpdatePage() {
                   <tr key={i} className="border-b">
                     <td className="px-4 py-3">
                       {row.error ? (
-                        <span className="text-red-500">{row.itemId} - {row.error}</span>
+                        <span className="text-pp-danger">{row.itemId} - {row.error}</span>
                       ) : (
                         <div>
                           <span className="font-medium text-foreground">{row.name}</span>
-                          {row.sku && <span className="text-xs text-muted-foreground ml-2">{row.sku}</span>}
+                          {row.sku && <span className="text-xs text-muted-foreground ms-2">{row.sku}</span>}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentCostPrice ? displayMoney(parseFloat(row.currentCostPrice), currency, { symbol: true }) : '-'}</td>
-                    <td className={`px-4 py-3 text-right font-medium ${row.costPriceChanged ? 'text-blue-600' : 'text-muted-foreground'}`}>
+                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentCostPrice ? displayMoney(parseFloat(row.currentCostPrice), currency, { symbol: true }) : '-'}</td>
+                    <td className={`px-4 py-3 text-end font-medium ${row.costPriceChanged ? 'text-pp-primary' : 'text-muted-foreground'}`}>
                       {row.newCostPrice ? displayMoney(parseFloat(row.newCostPrice), currency, { symbol: true }) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right text-muted-foreground">{row.currentSellingPrice ? displayMoney(parseFloat(row.currentSellingPrice), currency, { symbol: true }) : '-'}</td>
-                    <td className={`px-4 py-3 text-right font-medium ${row.sellingPriceChanged ? 'text-blue-600' : 'text-muted-foreground'}`}>
+                    <td className="px-4 py-3 text-end text-muted-foreground">{row.currentSellingPrice ? displayMoney(parseFloat(row.currentSellingPrice), currency, { symbol: true }) : '-'}</td>
+                    <td className={`px-4 py-3 text-end font-medium ${row.sellingPriceChanged ? 'text-pp-primary' : 'text-muted-foreground'}`}>
                       {row.newSellingPrice ? displayMoney(parseFloat(row.newSellingPrice), currency, { symbol: true }) : '-'}
                     </td>
                   </tr>

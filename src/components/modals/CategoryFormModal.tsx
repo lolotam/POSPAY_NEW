@@ -182,7 +182,7 @@ export function CategoryFormModal({
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         {error && (
-          <div className="p-3 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded text-sm flex items-center gap-2">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm flex items-center gap-2">
             <AlertTriangle size={16} />
             {error}
           </div>
@@ -190,15 +190,15 @@ export function CategoryFormModal({
 
         {/* Category Name */}
         <div>
-          <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-            <Folder size={14} className="inline mr-1" />
-            {t.category} Name <span className="text-red-500">*</span>
+          <label className="block text-sm font-medium mb-1">
+            <Folder size={14} className="inline me-1" />
+            {t.category} Name <span className="text-pp-danger">*</span>
           </label>
           <input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-            className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             placeholder="e.g., Engine Parts, Brake Parts, Accessories"
             autoFocus
           />
@@ -206,14 +206,14 @@ export function CategoryFormModal({
 
         {/* Parent Category */}
         <div>
-          <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-            <FolderTree size={14} className="inline mr-1" />
+          <label className="block text-sm font-medium mb-1">
+            <FolderTree size={14} className="inline me-1" />
             Parent {t.category}
           </label>
           <select
             value={formData.parentId}
             onChange={(e) => setFormData(prev => ({ ...prev, parentId: e.target.value }))}
-            className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
           >
             <option value="">-- No Parent (Top Level) --</option>
             {categoryTree.map(({ category, level }) => (
@@ -223,7 +223,7 @@ export function CategoryFormModal({
             ))}
           </select>
           {selectedParent && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-xs text-pp-fg-muted mt-1">
               This will be a sub-category of &quot;{selectedParent.name}&quot;
             </p>
           )}
@@ -231,10 +231,10 @@ export function CategoryFormModal({
 
         {/* Status (in edit mode or for advanced creation) */}
         {editCategory && (
-          <div className="flex items-center justify-between p-4 border dark:border-gray-700 rounded">
+          <div className="flex items-center justify-between p-4 border rounded">
             <div>
-              <label className="block text-sm font-medium dark:text-gray-200">{t.category} Status</label>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <label className="block text-sm font-medium">{t.category} Status</label>
+              <p className="text-xs text-pp-fg-muted">
                 Inactive {t.categories.toLowerCase()} will not appear in dropdowns
               </p>
             </div>
@@ -245,8 +245,8 @@ export function CategoryFormModal({
                 onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                 className="sr-only peer"
               />
-              <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
-              <span className="ml-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+              <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
+              <span className="ms-3 text-sm font-medium text-pp-fg-soft">
                 {formData.isActive ? 'Active' : 'Inactive'}
               </span>
             </label>
@@ -255,28 +255,28 @@ export function CategoryFormModal({
 
         {/* Hierarchy Preview */}
         {formData.parentId && (
-          <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded">
-            <p className="text-sm text-blue-700 dark:text-blue-300 font-medium">{t.category} Hierarchy</p>
-            <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
+          <div className="p-3 bg-pp-info-soft rounded">
+            <p className="text-sm text-pp-primary font-medium">{t.category} Hierarchy</p>
+            <p className="text-xs text-pp-primary mt-1">
               {selectedParent?.name} → {formData.name || '(new category)'}
             </p>
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 border-t">
           <button
             type="button"
             onClick={handleClose}
             disabled={saving}
-            className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200 disabled:opacity-50"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
           >
             {saving ? 'Saving...' : editCategory ? `Update ${t.category}` : `Create ${t.category}`}
           </button>

@@ -141,15 +141,15 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
       title="Print Barcode Labels"
       size="3xl"
     >
-      <div className="flex flex-col gap-4 max-h-[70vh] overflow-y-auto">
+      <div className="flex flex-col gap-4 max-h-[70dvh] overflow-y-auto">
         {/* Template selector */}
         <div className="flex items-center gap-4">
           <div className="flex-1">
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Template</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Template</label>
             <select
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">Select a template</option>
               {templates.map(t => (
@@ -161,11 +161,11 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
             </select>
           </div>
           <div>
-            <label className="text-sm font-medium text-gray-700 mb-1 block">Page Size</label>
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Page Size</label>
             <select
               value={config.pageSize}
               onChange={(e) => setConfig({ ...config, pageSize: e.target.value as 'Label' | 'A4' | 'Letter' })}
-              className="px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="Label">
                 Label{selectedTemplate ? ` (${parseFloat(String(selectedTemplate.widthMm))} x ${parseFloat(String(selectedTemplate.heightMm))} mm)` : ''}
@@ -176,12 +176,12 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
           </div>
           {config.pageSize !== 'Label' && (
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Gap (mm)</label>
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Gap (mm)</label>
               <input
                 type="number"
                 value={config.gapMm}
                 onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                className="w-20 px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-20 px-3 py-2 border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 min={0}
                 max={20}
               />
@@ -192,41 +192,41 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         {/* Items table */}
         <div className="border rounded">
           <table className="w-full">
-            <thead className="bg-gray-50">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-left text-sm font-medium text-gray-600">Item</th>
-                <th className="px-3 py-2 text-left text-sm font-medium text-gray-600">Barcode</th>
-                <th className="px-3 py-2 text-right text-sm font-medium text-gray-600">Price</th>
-                <th className="px-3 py-2 text-center text-sm font-medium text-gray-600 w-32">Quantity</th>
+                <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
+                <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Barcode</th>
+                <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Price</th>
+                <th className="px-3 py-2 text-center text-sm font-medium text-pp-fg-soft w-32">Quantity</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-gray-500">Loading items...</td>
+                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">Loading items...</td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-gray-500">No items selected</td>
+                  <td colSpan={4} className="px-3 py-6 text-center text-pp-fg-muted">No items selected</td>
                 </tr>
               ) : (
                 items.map((row, idx) => (
                   <tr key={row.item.id} className="border-t">
                     <td className="px-3 py-2">
                       <div className="font-medium text-sm">{row.item.name}</div>
-                      {row.item.sku && <div className="text-xs text-gray-500">SKU: {row.item.sku}</div>}
+                      {row.item.sku && <div className="text-xs text-pp-fg-muted">SKU: {row.item.sku}</div>}
                     </td>
-                    <td className="px-3 py-2 text-sm text-gray-600 font-mono">
+                    <td className="px-3 py-2 text-sm text-pp-fg-soft font-mono">
                       {row.item.barcode || '-'}
                     </td>
-                    <td className="px-3 py-2 text-right text-sm font-medium">
+                    <td className="px-3 py-2 text-end text-sm font-medium">
                       {currencySymbol}{displayMoney(parseFloat(row.item.sellingPrice), currency)}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => updateQuantity(idx, row.quantity - 1)}
-                          className="p-1 text-gray-500 hover:text-gray-700 border rounded"
+                          className="p-1 text-pp-fg-muted hover:text-pp-fg-soft border rounded"
                           disabled={row.quantity <= 1}
                         >
                           <Minus size={12} />
@@ -235,13 +235,13 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           type="number"
                           value={row.quantity}
                           onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                          className="w-14 px-2 py-1 text-sm text-center border rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          className="w-14 px-2 py-1 text-sm text-center border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                           min={1}
                           max={999}
                         />
                         <button
                           onClick={() => updateQuantity(idx, row.quantity + 1)}
-                          className="p-1 text-gray-500 hover:text-gray-700 border rounded"
+                          className="p-1 text-pp-fg-muted hover:text-pp-fg-soft border rounded"
                         >
                           <Plus size={12} />
                         </button>
@@ -257,7 +257,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
         {/* Preview */}
         {selectedTemplate && items.length > 0 && (
           <div>
-            <h4 className="text-sm font-medium text-gray-700 mb-2">Preview (first item)</h4>
+            <h4 className="text-sm font-medium text-pp-fg-soft mb-2">Preview (first item)</h4>
             <LabelPreview
               template={selectedTemplate}
               item={items[0]?.item}
@@ -272,20 +272,20 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
 
       {/* Footer */}
       <div className="flex items-center justify-between pt-4 mt-4 border-t">
-        <span className="text-sm text-gray-500">
+        <span className="text-sm text-pp-fg-muted">
           Total: {totalLabels} label{totalLabels !== 1 ? 's' : ''} for {items.length} item{items.length !== 1 ? 's' : ''}
         </span>
         <div className="flex gap-2">
           <button
             onClick={onClose}
-            className="px-4 py-2 text-sm text-gray-700 bg-white border rounded hover:bg-gray-50"
+            className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             onClick={handlePrint}
             disabled={!selectedTemplate || items.length === 0}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-green-600 rounded hover:bg-green-700 disabled:opacity-50 font-medium"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success disabled:opacity-50 font-medium"
           >
             <Printer size={16} />
             Print Labels

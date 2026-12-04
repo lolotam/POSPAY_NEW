@@ -441,15 +441,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {steps.map((s, i) => (
           <div key={s.key} className="flex items-center">
             <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-              i < currentIdx ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300' :
-              i === currentIdx ? 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300' :
-              'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
+              i < currentIdx ? 'bg-pp-success-soft text-pp-success' :
+              i === currentIdx ? 'bg-pp-info-soft text-pp-primary' :
+              'bg-pp-surface-2 text-pp-fg-muted'
             }`}>
               {i < currentIdx ? <Check size={12} /> : <span>{i + 1}</span>}
               {s.label}
             </div>
             {i < steps.length - 1 && (
-              <ChevronRight size={14} className="mx-0.5 text-gray-400" />
+              <ChevronRight size={14} className="mx-0.5 text-pp-fg-muted" />
             )}
           </div>
         ))}
@@ -464,11 +464,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {!defaultEntity && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Data Type</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">Data Type</label>
             <select
               value={entity}
               onChange={(e) => setEntity(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             >
               <option value="">Select data type...</option>
               {importableEntities.map(e => (
@@ -479,12 +479,12 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         )}
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">Import Mode</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">Import Mode</label>
           <div className="space-y-2">
             <label className={`flex items-start gap-3 p-3 rounded border-2 cursor-pointer transition-all ${
               mode === 'insert'
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                ? 'border-pp-primary bg-pp-info-soft'
+                : 'border-pp-border hover:border-pp-border'
             }`}>
               <input
                 type="radio"
@@ -493,14 +493,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="mt-0.5"
               />
               <div>
-                <div className="text-sm font-medium text-gray-900 dark:text-white">Insert new records</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">Create new records from the file data</div>
+                <div className="text-sm font-medium text-pp-fg">Insert new records</div>
+                <div className="text-xs text-pp-fg-muted">Create new records from the file data</div>
               </div>
             </label>
             <label className={`flex items-start gap-3 p-3 rounded border-2 cursor-pointer transition-all ${
               mode === 'update'
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                ? 'border-pp-primary bg-pp-info-soft'
+                : 'border-pp-border hover:border-pp-border'
             }`}>
               <input
                 type="radio"
@@ -509,8 +509,8 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="mt-0.5"
               />
               <div>
-                <div className="text-sm font-medium text-gray-900 dark:text-white">Update existing records</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">
+                <div className="text-sm font-medium text-pp-fg">Update existing records</div>
+                <div className="text-xs text-pp-fg-muted">
                   Match by {entityConfig?.uniqueMatchFields?.join(' or ') || 'ID'} and update fields
                 </div>
               </div>
@@ -519,19 +519,19 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         </div>
 
         {entity && (
-          <div className="p-3 bg-gray-50 dark:bg-gray-800/50 rounded border border-gray-200 dark:border-gray-700">
-            <div className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Download Template</div>
+          <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
+            <div className="text-sm font-medium text-pp-fg-soft mb-2">Download Template</div>
             <div className="flex gap-2">
               <button
                 onClick={() => downloadTemplate('xlsx')}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
               >
                 <FileSpreadsheet size={14} />
                 Excel Template
               </button>
               <button
                 onClick={() => downloadTemplate('csv')}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
               >
                 <FileText size={14} />
                 CSV Template
@@ -553,34 +553,34 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           onDragOver={(e) => e.preventDefault()}
           className={`border-2 border-dashed rounded p-8 text-center transition-colors ${
             file
-              ? 'border-green-300 dark:border-green-600 bg-green-50 dark:bg-green-900/10'
-              : 'border-gray-300 dark:border-gray-600 hover:border-blue-400 dark:hover:border-blue-500'
+              ? 'border-pp-success bg-pp-success-soft'
+              : 'border-pp-border hover:border-pp-primary'
           }`}
         >
           {file ? (
             <div className="space-y-2">
-              <CheckCircle size={40} className="mx-auto text-green-500" />
-              <div className="text-sm font-medium text-gray-900 dark:text-white">{file.name}</div>
-              <div className="text-xs text-gray-500 dark:text-gray-400">
+              <CheckCircle size={40} className="mx-auto text-pp-success" />
+              <div className="text-sm font-medium text-pp-fg">{file.name}</div>
+              <div className="text-xs text-pp-fg-muted">
                 {(file.size / 1024).toFixed(1)} KB
               </div>
               <button
                 onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-                className="text-xs text-red-600 dark:text-red-400 hover:underline"
+                className="text-xs text-pp-danger hover:underline"
               >
                 Remove
               </button>
             </div>
           ) : (
             <div className="space-y-2">
-              <Upload size={40} className="mx-auto text-gray-400" />
-              <div className="text-sm text-gray-600 dark:text-gray-300">
+              <Upload size={40} className="mx-auto text-pp-fg-muted" />
+              <div className="text-sm text-pp-fg-soft">
                 Drag & drop a CSV or Excel file here
               </div>
-              <div className="text-xs text-gray-400 dark:text-gray-500">or</div>
+              <div className="text-xs text-pp-fg-muted">or</div>
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-1.5 text-sm text-blue-600 dark:text-blue-400 border border-blue-300 dark:border-blue-600 rounded hover:bg-blue-50 dark:hover:bg-blue-900/20"
+                className="px-4 py-1.5 text-sm text-pp-primary border border-pp-primary rounded hover:bg-pp-info-soft"
               >
                 Browse files
               </button>
@@ -595,7 +595,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           />
         </div>
 
-        <div className="text-xs text-gray-500 dark:text-gray-400">
+        <div className="text-xs text-pp-fg-muted">
           Accepted formats: .csv, .xlsx | Max: 30,000 rows per file
         </div>
       </div>
@@ -616,20 +616,20 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {renderStepIndicator()}
 
         {/* Summary bar */}
-        <div className="flex items-center justify-between text-xs text-gray-600 dark:text-gray-400">
+        <div className="flex items-center justify-between text-xs text-pp-fg-soft">
           <span>{headerData.rowCount.toLocaleString()} rows detected</span>
-          <span className="font-medium text-blue-600 dark:text-blue-400">
+          <span className="font-medium text-pp-primary">
             {mappedCount}/{totalHeaders} columns mapped
           </span>
         </div>
 
         {/* Warnings */}
         {unmappedRequired.length > 0 && mode === 'insert' && (
-          <div className="flex items-start gap-2 p-2.5 bg-amber-50 dark:bg-amber-900/15 border border-amber-200 dark:border-amber-800 rounded text-xs">
-            <AlertCircle size={14} className="text-amber-500 mt-0.5 shrink-0" />
+          <div className="flex items-start gap-2 p-2.5 bg-pp-warning-soft border border-pp-warning rounded text-xs">
+            <AlertCircle size={14} className="text-pp-warning mt-0.5 shrink-0" />
             <div>
-              <span className="font-medium text-amber-700 dark:text-amber-300">Required fields not mapped: </span>
-              <span className="text-amber-600 dark:text-amber-400">
+              <span className="font-medium text-pp-warning">Required fields not mapped: </span>
+              <span className="text-pp-warning">
                 {unmappedRequired.map(f => f.label).join(', ')}
               </span>
             </div>
@@ -637,11 +637,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         )}
 
         {duplicates.length > 0 && (
-          <div className="flex items-start gap-2 p-2.5 bg-red-50 dark:bg-red-900/15 border border-red-200 dark:border-red-800 rounded text-xs">
-            <AlertCircle size={14} className="text-red-500 mt-0.5 shrink-0" />
+          <div className="flex items-start gap-2 p-2.5 bg-pp-danger-soft border border-pp-danger rounded text-xs">
+            <AlertCircle size={14} className="text-pp-danger mt-0.5 shrink-0" />
             <div>
-              <span className="font-medium text-red-700 dark:text-red-300">Duplicate mappings: </span>
-              <span className="text-red-600 dark:text-red-400">
+              <span className="font-medium text-pp-danger">Duplicate mappings: </span>
+              <span className="text-pp-danger">
                 {duplicates.map(k => headerData.fields.find(f => f.key === k)?.label || k).join(', ')}
               </span>
             </div>
@@ -649,16 +649,16 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         )}
 
         {/* Mapping table */}
-        <div className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden">
+        <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-[360px] overflow-auto">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0 z-10">
+              <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-400 w-[40%]">
+                  <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft w-[40%]">
                     File Column
                   </th>
-                  <th className="px-1 py-2 text-center text-xs font-medium text-gray-400 w-[24px]"></th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-400 w-[45%]">
+                  <th className="px-1 py-2 text-center text-xs font-medium text-pp-fg-muted w-[24px]"></th>
+                  <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft w-[45%]">
                     Maps To
                   </th>
                 </tr>
@@ -673,38 +673,38 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                   return (
                     <tr
                       key={header}
-                      className={`border-t border-gray-100 dark:border-gray-700 ${
-                        isDuplicate ? 'bg-red-50 dark:bg-red-900/10' :
-                        isSkipped ? 'bg-gray-50/50 dark:bg-gray-800/30' : ''
+                      className={`border-t border-pp-border ${
+                        isDuplicate ? 'bg-pp-danger-soft' :
+                        isSkipped ? 'bg-pp-surface-2/50' : ''
                       }`}
                     >
                       <td className="px-3 py-2">
-                        <div className="font-medium text-gray-900 dark:text-white text-xs truncate" title={header}>
+                        <div className="font-medium text-pp-fg text-xs truncate" title={header}>
                           {header}
                         </div>
                         {samples.length > 0 && (
-                          <div className="text-[10px] text-gray-400 dark:text-gray-500 truncate mt-0.5" title={samples.join(', ')}>
+                          <div className="text-[10px] text-pp-fg-muted truncate mt-0.5" title={samples.join(', ')}>
                             e.g. {samples.slice(0, 2).join(', ')}
                           </div>
                         )}
                       </td>
                       <td className="px-1 py-2 text-center">
                         {isSkipped ? (
-                          <Link2Off size={12} className="text-gray-300 dark:text-gray-600 mx-auto" />
+                          <Link2Off size={12} className="text-pp-fg-muted mx-auto" />
                         ) : (
-                          <ArrowRight size={12} className="text-blue-400 mx-auto" />
+                          <ArrowRight size={12} className="text-pp-primary mx-auto" />
                         )}
                       </td>
                       <td className="px-3 py-2">
                         <select
                           value={fieldKey}
                           onChange={(e) => updateMapping(header, e.target.value)}
-                          className={`w-full px-2 py-1.5 text-xs border rounded focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+                          className={`w-full px-2 py-1.5 text-xs border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring ${
                             isDuplicate
-                              ? 'border-red-300 dark:border-red-600 bg-red-50 dark:bg-red-900/20'
+                              ? 'border-pp-danger bg-pp-danger-soft'
                               : isSkipped
-                              ? 'border-gray-200 dark:border-gray-600 text-gray-400 dark:text-gray-500 bg-white dark:bg-gray-700'
-                              : 'border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 dark:text-white'
+                              ? 'border-pp-border text-pp-fg-muted bg-pp-surface'
+                              : 'border-pp-border bg-pp-surface'
                           }`}
                         >
                           <option value="">-- Skip (do not import) --</option>
@@ -730,7 +730,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           </div>
         </div>
 
-        <div className="text-[10px] text-gray-400 dark:text-gray-500">
+        <div className="text-[10px] text-pp-fg-muted">
           * = required field for insert mode. Unmapped columns will be skipped.
         </div>
       </div>
@@ -747,30 +747,30 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {/* Summary */}
         <div className="flex gap-3">
-          <div className="flex-1 p-3 bg-green-50 dark:bg-green-900/20 rounded text-center">
-            <div className="text-xl font-bold text-green-700 dark:text-green-300">{previewData.validRows}</div>
-            <div className="text-xs text-green-600 dark:text-green-400">Valid</div>
+          <div className="flex-1 p-3 bg-pp-success-soft rounded text-center">
+            <div className="text-xl font-bold text-pp-success">{previewData.validRows}</div>
+            <div className="text-xs text-pp-success">Valid</div>
           </div>
-          <div className="flex-1 p-3 bg-red-50 dark:bg-red-900/20 rounded text-center">
-            <div className="text-xl font-bold text-red-700 dark:text-red-300">{previewData.errorRows}</div>
-            <div className="text-xs text-red-600 dark:text-red-400">Errors</div>
+          <div className="flex-1 p-3 bg-pp-danger-soft rounded text-center">
+            <div className="text-xl font-bold text-pp-danger">{previewData.errorRows}</div>
+            <div className="text-xs text-pp-danger">Errors</div>
           </div>
-          <div className="flex-1 p-3 bg-gray-50 dark:bg-gray-800 rounded text-center">
-            <div className="text-xl font-bold text-gray-700 dark:text-gray-300">{previewData.totalRows}</div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Total</div>
+          <div className="flex-1 p-3 bg-pp-surface-2 rounded text-center">
+            <div className="text-xl font-bold text-pp-fg-soft">{previewData.totalRows}</div>
+            <div className="text-xs text-pp-fg-muted">Total</div>
           </div>
         </div>
 
         {/* Preview Table */}
-        <div className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden">
+        <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-64 overflow-auto">
             <table className="w-full text-xs">
-              <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0">
+              <thead className="bg-pp-surface-2 sticky top-0">
                 <tr>
-                  <th className="px-2 py-1.5 text-left font-medium text-gray-600 dark:text-gray-400">Row</th>
-                  <th className="px-2 py-1.5 text-left font-medium text-gray-600 dark:text-gray-400">Status</th>
+                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">Row</th>
+                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">Status</th>
                   {importFields.slice(0, 5).map(f => (
-                    <th key={f.key} className="px-2 py-1.5 text-left font-medium text-gray-600 dark:text-gray-400 max-w-[120px] truncate">
+                    <th key={f.key} className="px-2 py-1.5 text-start font-medium text-pp-fg-soft max-w-[120px] truncate">
                       {f.label}
                     </th>
                   ))}
@@ -778,15 +778,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               </thead>
               <tbody>
                 {previewData.preview.slice(0, 50).map((row) => (
-                  <tr key={row.row} className={`border-t border-gray-100 dark:border-gray-700 ${
-                    row.status === 'error' ? 'bg-red-50 dark:bg-red-900/10' : ''
+                  <tr key={row.row} className={`border-t border-pp-border ${
+                    row.status === 'error' ? 'bg-pp-danger-soft' : ''
                   }`}>
-                    <td className="px-2 py-1.5 text-gray-500">{row.row}</td>
+                    <td className="px-2 py-1.5 text-pp-fg-muted">{row.row}</td>
                     <td className="px-2 py-1.5">
                       {row.status === 'valid' ? (
-                        <CheckCircle size={14} className="text-green-500" />
+                        <CheckCircle size={14} className="text-pp-success" />
                       ) : (
-                        <AlertCircle size={14} className="text-red-500" />
+                        <AlertCircle size={14} className="text-pp-danger" />
                       )}
                     </td>
                     {importFields.slice(0, 5).map(f => (
@@ -803,18 +803,18 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {/* Errors */}
         {previewData.errors.length > 0 && (
-          <div className="border border-red-200 dark:border-red-800 rounded p-3 bg-red-50 dark:bg-red-900/10">
-            <div className="text-xs font-medium text-red-700 dark:text-red-300 mb-1.5">
+          <div className="border border-pp-danger rounded p-3 bg-pp-danger-soft">
+            <div className="text-xs font-medium text-pp-danger mb-1.5">
               Errors ({previewData.errors.length})
             </div>
             <div className="max-h-24 overflow-y-auto space-y-0.5">
               {previewData.errors.slice(0, 20).map((err, i) => (
-                <div key={i} className="text-xs text-red-600 dark:text-red-400">
+                <div key={i} className="text-xs text-pp-danger">
                   Row {err.row}: {err.column} — {err.message}
                 </div>
               ))}
               {previewData.errors.length > 20 && (
-                <div className="text-xs text-red-500 italic">...and {previewData.errors.length - 20} more</div>
+                <div className="text-xs text-pp-danger italic">...and {previewData.errors.length - 20} more</div>
               )}
             </div>
           </div>
@@ -822,13 +822,13 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {/* Warnings */}
         {previewData.warnings.length > 0 && (
-          <div className="border border-amber-200 dark:border-amber-800 rounded p-3 bg-amber-50 dark:bg-amber-900/10">
-            <div className="text-xs font-medium text-amber-700 dark:text-amber-300 mb-1.5">
+          <div className="border border-pp-warning rounded p-3 bg-pp-warning-soft">
+            <div className="text-xs font-medium text-pp-warning mb-1.5">
               Warnings ({previewData.warnings.length})
             </div>
             <div className="max-h-16 overflow-y-auto space-y-0.5">
               {previewData.warnings.slice(0, 10).map((warn, i) => (
-                <div key={i} className="text-xs text-amber-600 dark:text-amber-400">
+                <div key={i} className="text-xs text-pp-warning">
                   Row {warn.row}: {warn.column} — {warn.message}
                 </div>
               ))}
@@ -843,9 +843,9 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               type="checkbox"
               checked={skipErrors}
               onChange={(e) => setSkipErrors(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600"
+              className="w-4 h-4 rounded border-pp-border text-pp-primary"
             />
-            <span className="text-sm text-gray-700 dark:text-gray-300">
+            <span className="text-sm text-pp-fg-soft">
               Skip invalid rows and import valid ones only
             </span>
           </label>
@@ -863,42 +863,42 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {renderStepIndicator()}
 
         <div className="text-center space-y-2">
-          <Loader2 size={40} className="mx-auto text-blue-500 animate-spin" />
-          <div className="text-base font-medium text-gray-900 dark:text-white">
+          <Loader2 size={40} className="mx-auto text-pp-primary animate-spin" />
+          <div className="text-base font-medium text-pp-fg">
             Importing...
           </div>
-          <div className="text-sm text-gray-500 dark:text-gray-400">
+          <div className="text-sm text-pp-fg-muted">
             {processed.toLocaleString()} / {total.toLocaleString()} rows ({pct}%)
           </div>
         </div>
 
         {/* Progress bar */}
-        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3 overflow-hidden">
+        <div className="w-full bg-pp-surface-3 rounded-full h-3 overflow-hidden">
           <div
-            className="bg-blue-500 h-3 rounded-full transition-all duration-500 ease-out"
+            className="bg-pp-primary h-3 rounded-full transition-all duration-500 ease-out"
             style={{ width: `${pct}%` }}
           />
         </div>
 
         {/* Live counters */}
         <div className="flex gap-3 text-sm">
-          <div className="flex-1 text-center p-2 bg-green-50 dark:bg-green-900/20 rounded">
-            <div className="font-semibold text-green-700 dark:text-green-300">{imported.toLocaleString()}</div>
-            <div className="text-xs text-green-600 dark:text-green-400">Imported</div>
+          <div className="flex-1 text-center p-2 bg-pp-success-soft rounded">
+            <div className="font-semibold text-pp-success">{imported.toLocaleString()}</div>
+            <div className="text-xs text-pp-success">Imported</div>
           </div>
-          <div className="flex-1 text-center p-2 bg-amber-50 dark:bg-amber-900/20 rounded">
-            <div className="font-semibold text-amber-700 dark:text-amber-300">{skipped.toLocaleString()}</div>
-            <div className="text-xs text-amber-600 dark:text-amber-400">Skipped</div>
+          <div className="flex-1 text-center p-2 bg-pp-warning-soft rounded">
+            <div className="font-semibold text-pp-warning">{skipped.toLocaleString()}</div>
+            <div className="text-xs text-pp-warning">Skipped</div>
           </div>
           {autoCreated > 0 && (
-            <div className="flex-1 text-center p-2 bg-blue-50 dark:bg-blue-900/20 rounded">
-              <div className="font-semibold text-blue-700 dark:text-blue-300">{autoCreated.toLocaleString()}</div>
-              <div className="text-xs text-blue-600 dark:text-blue-400">Auto-created</div>
+            <div className="flex-1 text-center p-2 bg-pp-info-soft rounded">
+              <div className="font-semibold text-pp-primary">{autoCreated.toLocaleString()}</div>
+              <div className="text-xs text-pp-primary">Auto-created</div>
             </div>
           )}
         </div>
 
-        <div className="text-xs text-center text-gray-400 dark:text-gray-500">
+        <div className="text-xs text-center text-pp-fg-muted">
           Please keep this window open. You can minimize the browser tab.
         </div>
       </div>
@@ -911,28 +911,28 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     return (
       <div className="space-y-4 text-center py-4">
         {importResult.imported > 0 ? (
-          <CheckCircle size={48} className="mx-auto text-green-500" />
+          <CheckCircle size={48} className="mx-auto text-pp-success" />
         ) : (
-          <AlertCircle size={48} className="mx-auto text-red-500" />
+          <AlertCircle size={48} className="mx-auto text-pp-danger" />
         )}
 
         <div>
-          <div className="text-lg font-semibold text-gray-900 dark:text-white">
+          <div className="text-lg font-semibold text-pp-fg">
             {importResult.imported > 0 ? 'Import Complete' : 'Import Failed'}
           </div>
-          <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <div className="text-sm text-pp-fg-muted mt-1">
             {importResult.imported > 0 && (
-              <span className="text-green-600 dark:text-green-400 font-medium">
+              <span className="text-pp-success font-medium">
                 {importResult.imported} records imported
               </span>
             )}
             {importResult.autoCreated ? (
-              <span className="text-blue-600 dark:text-blue-400 ml-2">
+              <span className="text-pp-primary ms-2">
                 {importResult.autoCreated} lookups auto-created
               </span>
             ) : null}
             {importResult.skipped > 0 && (
-              <span className="text-red-600 dark:text-red-400 ml-2">
+              <span className="text-pp-danger ms-2">
                 {importResult.skipped} skipped
               </span>
             )}
@@ -940,11 +940,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         </div>
 
         {importResult.errors.length > 0 && (
-          <div className="text-left border border-red-200 dark:border-red-800 rounded p-3 bg-red-50 dark:bg-red-900/10">
-            <div className="text-xs font-medium text-red-700 dark:text-red-300 mb-1">Errors</div>
+          <div className="text-start border border-pp-danger rounded p-3 bg-pp-danger-soft">
+            <div className="text-xs font-medium text-pp-danger mb-1">Errors</div>
             <div className="max-h-32 overflow-y-auto space-y-0.5">
               {importResult.errors.map((err, i) => (
-                <div key={i} className="text-xs text-red-600 dark:text-red-400">
+                <div key={i} className="text-xs text-pp-danger">
                   Row {err.row}: {err.message}
                 </div>
               ))}
@@ -953,13 +953,13 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         )}
 
         {importResult.warnings.length > 0 && (
-          <div className="text-left border border-amber-200 dark:border-amber-800 rounded p-3 bg-amber-50 dark:bg-amber-900/10">
-            <div className="text-xs font-medium text-amber-700 dark:text-amber-300 mb-1.5">
+          <div className="text-start border border-pp-warning rounded p-3 bg-pp-warning-soft">
+            <div className="text-xs font-medium text-pp-warning mb-1.5">
               Warnings ({importResult.warnings.length})
             </div>
             <div className="max-h-32 overflow-y-auto space-y-0.5">
               {importResult.warnings.map((warn, i) => (
-                <div key={i} className="text-xs text-amber-600 dark:text-amber-400">
+                <div key={i} className="text-xs text-pp-warning">
                   Row {warn.row}: {warn.message}
                 </div>
               ))}
@@ -975,13 +975,13 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       case 'select':
         return (
           <div className="flex justify-end gap-2">
-            <button onClick={handleClose} className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600">
+            <button onClick={handleClose} className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3">
               Cancel
             </button>
             <button
               onClick={() => setStep('upload')}
               disabled={!entity}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Next <ChevronRight size={16} />
             </button>
@@ -992,14 +992,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex justify-between">
             <button
               onClick={() => setStep('select')}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
             >
               <ChevronLeft size={16} /> Back
             </button>
             <button
               onClick={handleParseHeaders}
               disabled={!file || loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
               {loading ? 'Analyzing...' : 'Next'} {!loading && <ChevronRight size={16} />}
@@ -1011,14 +1011,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex justify-between">
             <button
               onClick={() => { setStep('upload'); setHeaderData(null); setColumnMapping({}) }}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
             >
               <ChevronLeft size={16} /> Back
             </button>
             <button
               onClick={handlePreview}
               disabled={!canProceedFromMapping() || loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
               {loading ? 'Validating...' : 'Next'} {!loading && <ChevronRight size={16} />}
@@ -1030,14 +1030,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex justify-between">
             <button
               onClick={() => { setStep('mapping'); setPreviewData(null) }}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
             >
               <ChevronLeft size={16} /> Back
             </button>
             <button
               onClick={handleImport}
               disabled={loading || (previewData?.validRows === 0)}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
               {loading ? 'Starting...' : `Import ${previewData?.validRows || 0} Records`}
@@ -1049,9 +1049,9 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex justify-end">
             <button
               disabled
-              className="px-4 py-2 text-sm text-white bg-blue-400 rounded cursor-not-allowed opacity-60"
+              className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded cursor-not-allowed opacity-60"
             >
-              <Loader2 size={16} className="inline animate-spin mr-1.5" />
+              <Loader2 size={16} className="inline animate-spin me-1.5" />
               Importing...
             </button>
           </div>
@@ -1061,7 +1061,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex justify-end">
             <button
               onClick={handleClose}
-              className="px-4 py-2 text-sm text-white bg-blue-600 rounded hover:bg-blue-700"
+              className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover"
             >
               Done
             </button>
