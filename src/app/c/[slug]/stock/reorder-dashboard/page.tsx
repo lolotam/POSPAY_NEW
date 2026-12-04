@@ -200,29 +200,29 @@ export default function ReorderDashboardPage() {
             <div className="space-y-3">
               {data.supplierGroups.map((group) => (
                 <div key={group.supplierId} className="bg-pp-surface rounded border border-pp-border">
-                  <div className="flex flex-wrap items-center gap-2 pe-4 hover:bg-pp-surface-2">
+                  <div className={`flex flex-wrap items-center gap-2 hover:bg-pp-surface-2 ${group.supplierId !== 'no-supplier' ? 'pe-4 pb-3 sm:pb-0' : ''}`}>
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.supplierId)}
                       aria-expanded={expandedGroups.has(group.supplierId)}
-                      className="flex-1 min-w-0 min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-start"
+                      className="flex-1 basis-60 min-w-0 min-h-[44px] px-4 py-3 flex items-center justify-between gap-2 text-start"
                     >
                       <div className="flex flex-wrap items-center gap-3">
                         <Truck size={16} className="text-pp-fg-muted" />
-                        <span className="font-medium text-pp-fg">{group.supplierName}</span>
+                        <span className="font-medium text-pp-fg wrap-anywhere min-w-0">{group.supplierName}</span>
                         <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded-full">
                           {group.items.length} item{group.items.length !== 1 ? 's' : ''}
                         </span>
                         <span className="text-xs text-pp-fg-muted">Est: <bdi>{displayMoney(group.totalCost, currency, { symbol: true })}</bdi></span>
                       </div>
-                      {expandedGroups.has(group.supplierId) ? <ChevronUp size={16} className="text-pp-fg-muted" /> : <ChevronDown size={16} className="text-pp-fg-muted" />}
+                      {expandedGroups.has(group.supplierId) ? <ChevronUp size={16} className="shrink-0 text-pp-fg-muted" /> : <ChevronDown size={16} className="shrink-0 text-pp-fg-muted" />}
                     </button>
                       {group.supplierId !== 'no-supplier' && (
                         <Button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); handleCreatePO(group) }}
                           disabled={creatingPO === group.supplierId}
-                          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-1"
+                          className="ms-4 sm:ms-0 h-auto min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-1"
                         >
                           {creatingPO === group.supplierId ? <Loader2 size={12} className="animate-spin" /> : <ShoppingCart size={12} />}
                           Create PO

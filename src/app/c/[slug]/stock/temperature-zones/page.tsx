@@ -244,7 +244,6 @@ export default function TemperatureZonesPage() {
                 <p className="text-sm text-pp-fg-muted">No items in this zone</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
               <table className="w-full text-xs md:text-sm">
                 <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
@@ -330,7 +329,6 @@ export default function TemperatureZonesPage() {
                   })}
                 </tbody>
               </table>
-              </div>
             )}
           </div>
         </div>

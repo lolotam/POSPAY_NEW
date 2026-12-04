@@ -233,7 +233,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             >
               {exporting ? (
                 <>
-                  <div className="w-4 h-4 border-2 border-pp-surface border-t-pp-surface rounded-full animate-spin" />
+                  <div className="w-4 h-4 border-2 border-pp-primary-fg/30 border-t-pp-primary-fg rounded-full animate-spin" />
                   Exporting...
                 </>
               ) : (

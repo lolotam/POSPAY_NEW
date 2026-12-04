@@ -558,7 +558,7 @@ export default function ItemsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 text-pp-fg-soft">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : '-'}</td>
-                  <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber ? <bdi>{item.oemPartNumber}</bdi> : '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber ? <bdi dir="ltr">{item.oemPartNumber}</bdi> : '-'}</td>
                   <td className="px-4 py-3 text-pp-fg-soft">{item.category?.name || '-'}</td>
                   <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.costPrice), currency)}</td>
                   <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>

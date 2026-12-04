@@ -1429,7 +1429,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               <td className="px-3 py-2 text-end text-pp-fg-soft">{parseFloat(sc.totalPurchasedQty).toFixed(0)}</td>
                               <td className="px-3 py-2 text-pp-fg-soft">
                                 {sc.lastPurchaseDate ? new Date(sc.lastPurchaseDate).toLocaleDateString() : '-'}
-                                {sc.lastPurchaseNo && <span className="ms-1 text-xs text-pp-fg-muted">(<bdi>{sc.lastPurchaseNo}</bdi>)</span>}
+                                {sc.lastPurchaseNo && <span className="ms-1 text-xs text-pp-fg-muted">(<bdi dir="ltr">{sc.lastPurchaseNo}</bdi>)</span>}
                               </td>
                             </tr>
                           ))}

@@ -246,7 +246,7 @@ export default function BulkPriceUpdatePage() {
                   <tr key={i} className="border-b">
                     <td className="px-4 py-3">
                       {row.error ? (
-                        <span className="text-pp-danger"><bdi>{row.itemId}</bdi> - {row.error}</span>
+                        <span className="text-pp-danger"><bdi dir="ltr">{row.itemId}</bdi> - {row.error}</span>
                       ) : (
                         <div>
                           <span className="font-medium text-foreground">{row.name}</span>
