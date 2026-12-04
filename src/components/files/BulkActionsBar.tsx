@@ -82,7 +82,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
   return (
     <>
       <div
-        className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-gray-900 dark:bg-gray-700 text-white rounded shadow-xl px-4 py-3 flex items-center gap-3 animate-in slide-in-from-bottom-2"
+        className="fixed bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100dvw-1rem)] z-40 bg-pp-surface text-pp-fg border border-pp-border rounded-pp-md shadow-pp-lg px-3 sm:px-4 py-2 sm:py-3 flex flex-wrap items-center justify-center gap-2 sm:gap-3 animate-in slide-in-from-bottom-2"
         role="toolbar"
         aria-label="Bulk file actions"
       >
@@ -92,14 +92,15 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
         </span>
 
         {/* Divider */}
-        <div className="w-px h-5 bg-gray-600 dark:bg-gray-500" />
+        <div className="w-px h-5 bg-pp-border" />
 
         {/* Clipboard actions */}
         {onCopy && (
           <button
+            type="button"
             onClick={() => onCopy(selectedIds)}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Copy (Ctrl+C)"
           >
             <Copy size={14} />
@@ -109,9 +110,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
 
         {onCut && (
           <button
+            type="button"
             onClick={() => onCut(selectedIds)}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Cut (Ctrl+X)"
           >
             <Scissors size={14} />
@@ -121,9 +123,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
 
         {onMove && (
           <button
+            type="button"
             onClick={onMove}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Move to folder"
           >
             <FolderInput size={14} />
@@ -132,15 +135,16 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
         )}
 
         {(onCopy || onCut || onMove) && (
-          <div className="w-px h-5 bg-gray-600 dark:bg-gray-500" />
+          <div className="w-px h-5 bg-pp-border" />
         )}
 
         {/* Actions */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
+            type="button"
             onClick={handleStar}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Star selected"
           >
             {processing && currentAction === 'star' ? (
@@ -152,9 +156,10 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
           </button>
 
           <button
+            type="button"
             onClick={handleUnstar}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Unstar selected"
           >
             {processing && currentAction === 'unstar' ? (
@@ -180,31 +185,34 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
                   }
                 }}
                 placeholder="tag1, tag2..."
-                className="w-32 px-2 py-1 text-xs bg-gray-700 dark:bg-gray-600 border border-gray-500 rounded text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-32 px-2 py-1 text-xs bg-pp-surface border border-pp-border-strong rounded text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 autoFocus
               />
               <button
+                type="button"
                 onClick={handleAddTags}
                 disabled={processing || !tagValue.trim()}
-                className="px-2 py-1 text-xs bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50"
               >
                 Add
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setShowTagInput(false)
                   setTagValue('')
                 }}
-                className="p-1 text-gray-400 hover:text-white transition-colors"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg transition-colors"
               >
                 <X size={12} />
               </button>
             </div>
           ) : (
             <button
+              type="button"
               onClick={() => setShowTagInput(true)}
               disabled={processing}
-              className="flex items-center gap-1.5 px-2 py-1.5 text-xs rounded hover:bg-gray-700 dark:hover:bg-gray-600 transition-colors disabled:opacity-50"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
               title="Add tags"
             >
               {processing && currentAction === 'addTags' ? (
@@ -217,12 +225,13 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
           )}
 
           {/* Divider */}
-          <div className="w-px h-5 bg-gray-600 dark:bg-gray-500 mx-1" />
+          <div className="w-px h-5 bg-pp-border mx-1" />
 
           <button
+            type="button"
             onClick={handleDelete}
             disabled={processing}
-            className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-red-400 hover:bg-red-900/30 rounded transition-colors disabled:opacity-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
             title="Delete selected"
           >
             {processing && currentAction === 'delete' ? (
@@ -235,13 +244,14 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
         </div>
 
         {/* Divider */}
-        <div className="w-px h-5 bg-gray-600 dark:bg-gray-500" />
+        <div className="w-px h-5 bg-pp-border" />
 
         {/* Clear selection */}
         <button
+          type="button"
           onClick={onClear}
           disabled={processing}
-          className="p-1 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg transition-colors disabled:opacity-50"
           title="Clear selection"
           aria-label="Clear selection"
         >

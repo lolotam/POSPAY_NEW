@@ -176,21 +176,22 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
   }, [activeCollectionId, onSelectCollection, fetchCollections, onRefresh])
 
   return (
-    <div className="w-56 border-r border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex flex-col h-full overflow-hidden flex-shrink-0">
+    <div className="w-full max-h-48 md:max-h-none md:w-56 border-b md:border-b-0 md:border-e border-pp-border bg-pp-surface flex flex-col md:h-full overflow-hidden flex-shrink-0">
       {/* Header */}
-      <div className="flex items-center justify-between px-3 py-2.5 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center justify-between px-3 py-2.5 border-b border-pp-border">
         <div className="flex items-center gap-1.5">
-          <FolderHeart size={14} className="text-gray-500 dark:text-gray-400" />
-          <span className="text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+          <FolderHeart size={14} className="text-pp-fg-muted" />
+          <span className="text-xs font-semibold text-pp-fg-soft uppercase tracking-wide">
             Collections
           </span>
         </div>
         <button
+          type="button"
           onClick={() => {
             setCreating(true)
             setNewName('')
           }}
-          className="p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-surface-2 rounded transition-colors"
           title="New collection"
           aria-label="Create new collection"
         >
@@ -202,14 +203,15 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
       <div className="flex-1 overflow-y-auto py-1">
         {/* "All Files" option */}
         <button
+          type="button"
           onClick={() => onSelectCollection(null)}
-          className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
             activeCollectionId === null
-              ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 font-medium'
-              : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+              ? 'bg-pp-accent-soft text-pp-accent-soft-fg font-medium'
+              : 'text-pp-fg-soft hover:bg-pp-surface-2'
           }`}
         >
-          <div className="w-2.5 h-2.5 rounded-full bg-gray-300 dark:bg-gray-600 flex-shrink-0" />
+          <div className="w-2.5 h-2.5 rounded-full bg-pp-surface-3 flex-shrink-0" />
           <span className="truncate">All Files</span>
         </button>
 
@@ -229,7 +231,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                 }
               }}
               placeholder="Collection name..."
-              className="w-full px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
               disabled={savingNew}
             />
             {/* Color picker */}
@@ -237,11 +239,12 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
               {PRESET_COLORS.map((color) => (
                 <button
                   key={color}
+                  type="button"
                   onClick={() => setNewColor(color)}
                   className={`w-4 h-4 rounded-full border-2 transition-all ${
                     newColor === color
-                      ? 'border-gray-900 dark:border-white scale-110'
-                      : 'border-transparent hover:border-gray-400'
+                      ? 'border-pp-fg scale-110'
+                      : 'border-transparent hover:border-pp-border-strong'
                   }`}
                   style={{ backgroundColor: color }}
                   title={color}
@@ -250,18 +253,20 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
             </div>
             <div className="flex items-center gap-1 justify-end">
               <button
+                type="button"
                 onClick={() => {
                   setCreating(false)
                   setNewName('')
                 }}
-                className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleCreateCollection}
                 disabled={savingNew || !newName.trim()}
-                className="px-2 py-0.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50 flex items-center gap-1"
+                className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 flex items-center gap-1"
               >
                 {savingNew && <Loader2 size={10} className="animate-spin" />}
                 Create
@@ -273,7 +278,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         {/* Loading */}
         {loading && (
           <div className="flex items-center justify-center py-6">
-            <Loader2 size={16} className="animate-spin text-gray-400" />
+            <Loader2 size={16} className="animate-spin text-pp-fg-muted" />
           </div>
         )}
 
@@ -294,52 +299,56 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                       setEditName('')
                     }
                   }}
-                  className="flex-1 px-1.5 py-0.5 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="flex-1 min-w-0 px-1.5 py-0.5 text-xs border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 />
                 <button
+                  type="button"
                   onClick={() => handleRenameCollection(collection.id)}
-                  className="p-0.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-success hover:bg-pp-success-soft rounded"
                 >
                   <Check size={12} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setEditingId(null)
                     setEditName('')
                   }}
-                  className="p-0.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                 >
                   <X size={12} />
                 </button>
               </div>
             ) : (
               <button
+                type="button"
                 onClick={() => onSelectCollection(collection.id)}
-                className={`w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
+                className={`min-h-[44px] xl:min-h-0 w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors ${
                   activeCollectionId === collection.id
-                    ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 font-medium'
-                    : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                    ? 'bg-pp-accent-soft text-pp-accent-soft-fg font-medium'
+                    : 'text-pp-fg-soft hover:bg-pp-surface-2'
                 }`}
               >
                 <div
                   className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                   style={{ backgroundColor: collection.color || '#6B7280' }}
                 />
-                <span className="truncate flex-1 text-left">{collection.name}</span>
-                <span className="text-[10px] text-gray-400 dark:text-gray-500 flex-shrink-0">
+                <span className="truncate flex-1 text-start">{collection.name}</span>
+                <span className="text-[10px] text-pp-fg-muted flex-shrink-0">
                   {collection.fileCount}
                 </span>
                 {/* Inline context menu button */}
                 <div
-                  className="relative opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="relative sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation()
                       setMenuOpenId(menuOpenId === collection.id ? null : collection.id)
                     }}
-                    className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded transition-colors"
+                    className="p-0.5 text-pp-fg-muted hover:text-pp-fg rounded transition-colors"
                     aria-label="Collection options"
                   >
                     <MoreVertical size={12} />
@@ -349,27 +358,29 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                   {menuOpenId === collection.id && (
                     <div
                       ref={menuRef}
-                      className="absolute right-0 top-full mt-0.5 w-32 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg py-1 z-50"
+                      className="absolute end-0 top-full mt-0.5 w-32 max-w-[calc(100dvw-1rem)] bg-pp-surface border border-pp-border rounded-md shadow-pp-md py-1 z-50"
                     >
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation()
                           setEditingId(collection.id)
                           setEditName(collection.name)
                           setMenuOpenId(null)
                         }}
-                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                        className="min-h-[44px] xl:min-h-0 w-full flex items-center gap-2 px-3 py-1.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 transition-colors"
                       >
                         <Pencil size={12} />
                         Rename
                       </button>
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation()
                           handleDeleteCollection(collection.id)
                         }}
                         disabled={deletingId === collection.id}
-                        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
+                        className="min-h-[44px] xl:min-h-0 w-full flex items-center gap-2 px-3 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft transition-colors disabled:opacity-50"
                       >
                         {deletingId === collection.id ? (
                           <Loader2 size={12} className="animate-spin" />
@@ -389,11 +400,12 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
         {/* Empty state */}
         {!loading && collections.length === 0 && !creating && (
           <div className="px-3 py-6 text-center">
-            <FolderHeart size={24} className="mx-auto mb-2 text-gray-300 dark:text-gray-600" />
-            <p className="text-xs text-gray-400 dark:text-gray-500">No collections yet</p>
+            <FolderHeart size={24} className="mx-auto mb-2 text-pp-fg-muted" />
+            <p className="text-xs text-pp-fg-muted">No collections yet</p>
             <button
+              type="button"
               onClick={() => setCreating(true)}
-              className="mt-2 text-xs text-blue-600 dark:text-blue-400 hover:underline"
+              className="min-h-[44px] xl:min-h-0 mt-2 text-xs text-pp-accent hover:text-pp-accent-hover hover:underline"
             >
               Create one
             </button>

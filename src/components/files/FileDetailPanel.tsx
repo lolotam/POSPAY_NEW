@@ -112,12 +112,12 @@ function getFileTypeLabel(fileType: string | null): string {
 }
 
 function getFileIcon(fileType: string | null, size = 18) {
-  if (!fileType) return <File size={size} className="text-gray-400" />
-  if (fileType.startsWith('image/')) return <ImageIcon size={size} className="text-blue-500" />
-  if (fileType === 'application/pdf') return <FileText size={size} className="text-red-500" />
+  if (!fileType) return <File size={size} className="text-pp-fg-muted" />
+  if (fileType.startsWith('image/')) return <ImageIcon size={size} className="text-pp-info" />
+  if (fileType === 'application/pdf') return <FileText size={size} className="text-pp-danger" />
   if (fileType.includes('spreadsheet') || fileType.includes('excel') || fileType.includes('csv'))
-    return <FileSpreadsheet size={size} className="text-green-500" />
-  return <File size={size} className="text-gray-400" />
+    return <FileSpreadsheet size={size} className="text-pp-success" />
+  return <File size={size} className="text-pp-fg-muted" />
 }
 
 function getAuditActionLabel(action: string): string {
@@ -371,15 +371,16 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
     : (file.isPrivate ? `/api/files/${file.id}/thumbnail` : file.fileUrl)
 
   return (
-    <div className="w-80 border-l border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 flex flex-col h-full overflow-hidden flex-shrink-0">
+    <div className="fixed inset-0 z-40 md:static md:z-auto w-full md:w-80 border-s border-pp-border bg-pp-surface flex flex-col h-full overflow-hidden flex-shrink-0">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border flex-shrink-0">
+        <h3 className="text-sm font-semibold text-pp-fg truncate">
           File Details
         </h3>
         <button
+          type="button"
           onClick={onClose}
-          className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded transition-colors"
           aria-label="Close details panel"
         >
           <X size={16} />
@@ -389,7 +390,7 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
       {/* Scrollable content */}
       <div className="flex-1 overflow-y-auto">
         {/* Preview */}
-        <div className="h-40 flex items-center justify-center bg-gray-50 dark:bg-gray-900/50 border-b border-gray-200 dark:border-gray-700">
+        <div className="h-40 flex items-center justify-center bg-pp-surface-2 border-b border-pp-border">
           {isImage ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
@@ -399,14 +400,14 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
               decoding="async"
             />
           ) : file.isFolder ? (
-            <Folder size={48} className="text-amber-400" />
+            <Folder size={48} className="text-pp-warning" />
           ) : (
             getFileIcon(file.fileType, 48)
           )}
         </div>
 
         {/* File name */}
-        <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+        <div className="px-4 py-3 border-b border-pp-border">
           {editingName ? (
             <div className="flex items-center gap-1">
               <input
@@ -421,23 +422,25 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                     setEditName(file.fileName)
                   }
                 }}
-                className="flex-1 text-sm font-medium text-gray-900 dark:text-white bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="flex-1 min-w-0 text-sm font-medium text-pp-fg bg-pp-surface border border-pp-border-strong rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 disabled={saving}
               />
               <button
+                type="button"
                 onClick={handleSaveName}
                 disabled={saving}
-                className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded transition-colors"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
                 aria-label="Save name"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setEditingName(false)
                   setEditName(file.fileName)
                 }}
-                className="p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
                 aria-label="Cancel rename"
               >
                 <X size={14} />
@@ -445,16 +448,17 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
             </div>
           ) : (
             <div className="flex items-center gap-2 group">
-              <span className="text-sm font-medium text-gray-900 dark:text-white truncate flex-1" title={file.fileName}>
+              <span className="text-sm font-medium text-pp-fg truncate flex-1" title={file.fileName}>
                 {file.fileName}
               </span>
               {!file.isFolder && (
                 <button
+                  type="button"
                   onClick={() => {
                     setEditName(file.fileName)
                     setEditingName(true)
                   }}
-                  className="p-1 text-gray-400 opacity-0 group-hover:opacity-100 hover:text-gray-600 dark:hover:text-gray-300 transition-all"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted opacity-100 md:opacity-0 md:group-hover:opacity-100 hover:text-pp-fg transition-all"
                   aria-label="Rename file"
                 >
                   <Edit2 size={12} />
@@ -466,14 +470,15 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
         {/* Quick actions */}
         {!file.isFolder && (
-          <div className="flex items-center gap-1 px-4 py-2 border-b border-gray-200 dark:border-gray-700">
+          <div className="flex flex-wrap items-center gap-1 px-4 py-2 border-b border-pp-border">
             <button
+              type="button"
               onClick={handleToggleStar}
               disabled={togglingStarred}
-              className={`flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-xs rounded transition-colors ${
                 file.isStarred
-                  ? 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20'
-                  : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
+                  ? 'text-pp-warning bg-pp-warning-soft'
+                  : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
               title={file.isStarred ? 'Unstar' : 'Star'}
             >
@@ -481,8 +486,9 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
               {file.isStarred ? 'Starred' : 'Star'}
             </button>
             <button
+              type="button"
               onClick={handleDownload}
-              className="flex items-center gap-1.5 px-2 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-xs text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
               title="Download"
             >
               <Download size={14} />
@@ -490,8 +496,9 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
             </button>
             {onDelete && (
               <button
+                type="button"
                 onClick={() => onDelete(file)}
-                className="flex items-center gap-1.5 px-2 py-1 text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                 title="Delete"
               >
                 <Trash2 size={14} />
@@ -502,42 +509,42 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
         )}
 
         {/* Metadata */}
-        <div className="px-4 py-3 space-y-2 border-b border-gray-200 dark:border-gray-700">
+        <div className="px-4 py-3 space-y-2 border-b border-pp-border">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Type</span>
-            <span className="text-gray-900 dark:text-white flex items-center gap-1">
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">Type</span>
+            <span className="text-pp-fg flex items-center gap-1">
               {getFileIcon(file.fileType, 12)}
               {file.isFolder ? 'Folder' : getFileTypeLabel(file.fileType)}
             </span>
           </div>
           {!file.isFolder && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Size</span>
-              <span className="text-gray-900 dark:text-white">{formatSize(file.fileSize)}</span>
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">Size</span>
+              <span className="text-pp-fg">{formatSize(file.fileSize)}</span>
             </div>
           )}
           {file.versionNumber && file.versionNumber > 0 && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Version</span>
-              <span className="text-gray-900 dark:text-white">v{file.versionNumber}</span>
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">Version</span>
+              <span className="text-pp-fg">v{file.versionNumber}</span>
             </div>
           )}
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Uploaded by</span>
-            <span className="text-gray-900 dark:text-white">{file.uploadedByUser?.fullName || '-'}</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">Uploaded by</span>
+            <span className="text-pp-fg">{file.uploadedByUser?.fullName || '-'}</span>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Created</span>
-            <span className="text-gray-900 dark:text-white">{formatDateTime(file.createdAt)}</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">Created</span>
+            <span className="text-pp-fg">{formatDateTime(file.createdAt)}</span>
           </div>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Updated</span>
-            <span className="text-gray-900 dark:text-white">{formatDateTime(file.updatedAt)}</span>
+            <span className="text-pp-fg-muted w-20 flex-shrink-0">Updated</span>
+            <span className="text-pp-fg">{formatDateTime(file.updatedAt)}</span>
           </div>
           {file.category && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-gray-500 dark:text-gray-400 w-20 flex-shrink-0">Category</span>
-              <span className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded text-xs">
+              <span className="text-pp-fg-muted w-20 flex-shrink-0">Category</span>
+              <span className="px-1.5 py-0.5 bg-pp-surface-2 text-pp-fg-soft rounded text-xs">
                 {file.category}
               </span>
             </div>
@@ -546,16 +553,17 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
         {/* Description */}
         {!file.isFolder && (
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <div className="px-4 py-3 border-b border-pp-border">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Description</span>
+              <span className="text-xs font-medium text-pp-fg-muted">Description</span>
               {!editingDescription && (
                 <button
+                  type="button"
                   onClick={() => {
                     setEditDescription(file.description || '')
                     setEditingDescription(true)
                   }}
-                  className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg transition-colors"
                   aria-label="Edit description"
                 >
                   <Edit2 size={11} />
@@ -568,24 +576,26 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   rows={3}
-                  className="w-full text-xs text-gray-900 dark:text-white bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none"
+                  className="w-full text-xs text-pp-fg bg-pp-surface border border-pp-border-strong rounded px-2 py-1.5 placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring resize-none"
                   placeholder="Add a description..."
                   disabled={saving}
                 />
                 <div className="flex items-center gap-1 justify-end">
                   <button
+                    type="button"
                     onClick={() => {
                       setEditingDescription(false)
                       setEditDescription(file.description || '')
                     }}
-                    className="px-2 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                   >
                     Cancel
                   </button>
                   <button
+                    type="button"
                     onClick={handleSaveDescription}
                     disabled={saving}
-                    className="px-2 py-0.5 text-xs text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50 flex items-center gap-1"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 flex items-center gap-1"
                   >
                     {saving && <Loader2 size={10} className="animate-spin" />}
                     Save
@@ -593,8 +603,8 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
                 </div>
               </div>
             ) : (
-              <p className="text-xs text-gray-700 dark:text-gray-300">
-                {file.description || <span className="text-gray-400 dark:text-gray-500 italic">No description</span>}
+              <p className="text-xs text-pp-fg-soft">
+                {file.description || <span className="text-pp-fg-muted italic">No description</span>}
               </p>
             )}
           </div>
@@ -602,10 +612,10 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
         {/* Tags */}
         {!file.isFolder && (
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+          <div className="px-4 py-3 border-b border-pp-border">
             <div className="flex items-center gap-1.5 mb-1.5">
-              <Tag size={12} className="text-gray-400" />
-              <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Tags</span>
+              <Tag size={12} className="text-pp-fg-muted" />
+              <span className="text-xs font-medium text-pp-fg-muted">Tags</span>
             </div>
             <FileTagInput
               tags={file.tags || []}
@@ -616,24 +626,26 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
         {/* Version History */}
         {!file.isFolder && (
-          <div className="border-b border-gray-200 dark:border-gray-700">
+          <div className="border-b border-pp-border">
             <button
+              type="button"
               onClick={() => setVersionsExpanded(!versionsExpanded)}
-              className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="min-h-[44px] xl:min-h-0 w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-pp-fg-muted hover:bg-pp-surface-2 transition-colors"
             >
               <div className="flex items-center gap-1.5">
                 <History size={12} />
                 Version History
               </div>
-              {versionsExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {versionsExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} className="rtl:-scale-x-100" />}
             </button>
             {versionsExpanded && (
               <div className="px-4 pb-3">
                 {/* Upload new version button */}
                 <button
+                  type="button"
                   onClick={() => versionInputRef.current?.click()}
                   disabled={uploadingVersion}
-                  className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 rounded border border-blue-200 dark:border-blue-800 transition-colors mb-2 disabled:opacity-50"
+                  className="min-h-[44px] xl:min-h-0 w-full flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-pp-accent-soft-fg bg-pp-accent-soft hover:bg-pp-accent-soft/80 rounded border border-pp-accent/30 transition-colors mb-2 disabled:opacity-50"
                 >
                   {uploadingVersion ? (
                     <Loader2 size={12} className="animate-spin" />
@@ -651,24 +663,24 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
                 {loadingVersions ? (
                   <div className="flex items-center justify-center py-4">
-                    <Loader2 size={16} className="animate-spin text-gray-400" />
+                    <Loader2 size={16} className="animate-spin text-pp-fg-muted" />
                   </div>
                 ) : versions.length === 0 ? (
-                  <p className="text-xs text-gray-400 dark:text-gray-500 text-center py-2">No version history</p>
+                  <p className="text-xs text-pp-fg-muted text-center py-2">No version history</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {versions.map((v) => (
-                      <div key={v.id} className="flex items-start gap-2 text-xs p-1.5 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                        <div className="w-5 h-5 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0 mt-0.5">
-                          <span className="text-[10px] font-medium text-gray-600 dark:text-gray-400">v{v.versionNumber}</span>
+                      <div key={v.id} className="flex items-start gap-2 text-xs p-1.5 rounded hover:bg-pp-surface-2">
+                        <div className="w-5 h-5 rounded-full bg-pp-surface-2 flex items-center justify-center flex-shrink-0 mt-0.5">
+                          <span className="text-[10px] font-medium text-pp-fg-soft">v{v.versionNumber}</span>
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-gray-900 dark:text-white">
+                          <p className="text-pp-fg">
                             {v.changeDescription || `Version ${v.versionNumber}`}
                           </p>
-                          <p className="text-gray-400 dark:text-gray-500">
+                          <p className="text-pp-fg-muted">
                             {v.uploadedByUser?.fullName || 'Unknown'} &middot; {formatDate(v.createdAt)}
-                            {v.fileSize ? ` &middot; ${formatSize(v.fileSize)}` : ''}
+                            {v.fileSize ? ` · ${formatSize(v.fileSize)}` : ''}
                           </p>
                         </div>
                       </div>
@@ -682,38 +694,39 @@ export function FileDetailPanel({ file, onClose, onRefresh, onDelete }: FileDeta
 
         {/* Audit Log */}
         {!file.isFolder && (
-          <div className="border-b border-gray-200 dark:border-gray-700">
+          <div className="border-b border-pp-border">
             <button
+              type="button"
               onClick={() => setAuditExpanded(!auditExpanded)}
-              className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+              className="min-h-[44px] xl:min-h-0 w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-pp-fg-muted hover:bg-pp-surface-2 transition-colors"
             >
               <div className="flex items-center gap-1.5">
                 <Shield size={12} />
                 Activity Log
               </div>
-              {auditExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {auditExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} className="rtl:-scale-x-100" />}
             </button>
             {auditExpanded && (
               <div className="px-4 pb-3">
                 {loadingAudit ? (
                   <div className="flex items-center justify-center py-4">
-                    <Loader2 size={16} className="animate-spin text-gray-400" />
+                    <Loader2 size={16} className="animate-spin text-pp-fg-muted" />
                   </div>
                 ) : auditLogs.length === 0 ? (
-                  <p className="text-xs text-gray-400 dark:text-gray-500 text-center py-2">No activity recorded</p>
+                  <p className="text-xs text-pp-fg-muted text-center py-2">No activity recorded</p>
                 ) : (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {auditLogs.map((log) => (
                       <div key={log.id} className="flex items-start gap-2 text-xs p-1.5">
-                        <div className="w-1.5 h-1.5 rounded-full bg-gray-300 dark:bg-gray-600 mt-1.5 flex-shrink-0" />
+                        <div className="w-1.5 h-1.5 rounded-full bg-pp-border-strong mt-1.5 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
-                          <p className="text-gray-900 dark:text-white">
+                          <p className="text-pp-fg">
                             <span className="font-medium">{getAuditActionLabel(log.action)}</span>
                             {log.user && (
-                              <span className="text-gray-500 dark:text-gray-400"> by {log.user.fullName}</span>
+                              <span className="text-pp-fg-muted"> by {log.user.fullName}</span>
                             )}
                           </p>
-                          <p className="text-gray-400 dark:text-gray-500">
+                          <p className="text-pp-fg-muted">
                             {formatDateTime(log.createdAt)}
                           </p>
                         </div>

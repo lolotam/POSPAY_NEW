@@ -58,15 +58,15 @@ export function FileTagInput({ tags, onChange, readOnly = false, maxTags = 20 }:
     <div
       className={`flex flex-wrap items-center gap-1.5 min-h-[32px] p-1.5 rounded-md border transition-colors ${
         isFocused
-          ? 'border-blue-500 ring-1 ring-blue-500'
-          : 'border-gray-300 dark:border-gray-600'
-      } bg-white dark:bg-gray-700`}
+          ? 'border-pp-accent ring-1 ring-pp-ring'
+          : 'border-pp-border-strong'
+      } bg-pp-surface`}
       onClick={() => inputRef.current?.focus()}
     >
       {tags.map((tag, i) => (
         <span
           key={`${tag}-${i}`}
-          className="inline-flex items-center gap-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs px-2 py-0.5 rounded-full"
+          className="inline-flex items-center gap-0.5 bg-pp-info-soft text-pp-info text-xs px-2 py-0.5 rounded-full"
         >
           {tag}
           {!readOnly && (
@@ -76,7 +76,7 @@ export function FileTagInput({ tags, onChange, readOnly = false, maxTags = 20 }:
                 e.stopPropagation()
                 removeTag(i)
               }}
-              className="ml-0.5 p-0.5 rounded-full hover:bg-blue-200 dark:hover:bg-blue-800 transition-colors"
+              className="ms-0.5 p-0.5 rounded-full hover:bg-pp-info/20 transition-colors"
               aria-label={`Remove tag ${tag}`}
             >
               <X size={10} />
@@ -101,12 +101,12 @@ export function FileTagInput({ tags, onChange, readOnly = false, maxTags = 20 }:
             }
           }}
           placeholder={tags.length === 0 ? 'Add tags...' : ''}
-          className="flex-1 min-w-[60px] border-0 bg-transparent text-xs text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-0 p-0.5"
+          className="flex-1 min-w-[60px] border-0 bg-transparent text-xs text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-0 p-0.5"
         />
       )}
 
       {!readOnly && tags.length === 0 && inputValue === '' && (
-        <Plus size={12} className="text-gray-400 ml-0.5" />
+        <Plus size={12} className="text-pp-fg-muted ms-0.5" />
       )}
     </div>
   )
