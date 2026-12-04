@@ -132,12 +132,12 @@ export default function StockTransfersPage() {
         <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Transfer #</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">From / To</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Status</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Requested By</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Transfer #</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">From / To</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Status</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Requested By</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Date</th>
+              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -181,10 +181,10 @@ export default function StockTransfersPage() {
                       {statusLabels[transfer.status]}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                     {transfer.requestedBy?.fullName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                     {formatDate(transfer.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-end">

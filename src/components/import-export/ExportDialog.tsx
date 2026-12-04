@@ -374,7 +374,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
                   placeholder="Start date"
                 />
                 <span className="text-xs text-pp-fg-muted">to</span>
@@ -382,7 +382,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
                   placeholder="End date"
                 />
               </div>

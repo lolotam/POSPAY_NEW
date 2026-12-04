@@ -125,8 +125,8 @@ export default function CategoriesPage() {
       onRefresh={fetchCategories}
       searchPlaceholder="Search categories..."
     >
-      <div className="bg-pp-surface rounded border list-container-xl">
-        <div className="overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+        <div>
           <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of categories</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">

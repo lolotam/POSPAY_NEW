@@ -312,7 +312,7 @@ export default function SerialNumbersPage() {
             placeholder="Search by serial number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
           />
         </div>
 
@@ -389,7 +389,7 @@ export default function SerialNumbersPage() {
                   <tr>
                     <td
                       colSpan={7}
-                      className="px-4 py-12 text-center text-sm text-pp-fg-muted"
+                      className="px-4 py-12 text-center text-xs md:text-sm text-pp-fg-muted"
                     >
                       No serial numbers found matching &quot;{debouncedSearch}&quot;
                       {statusFilter && ` with status "${statusFilter}"`}
@@ -413,7 +413,7 @@ export default function SerialNumbersPage() {
                         </td>
                         <td className="px-4 py-3">
                           <span className="text-sm font-mono font-medium text-pp-fg">
-                            <bdi>{serial.serialNumber}</bdi>
+                            <bdi dir="ltr">{serial.serialNumber}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -422,20 +422,20 @@ export default function SerialNumbersPage() {
                           </div>
                           {serial.itemSku && (
                             <div className="text-xs text-pp-fg-muted">
-                              SKU: <bdi>{serial.itemSku}</bdi>
+                              SKU: <bdi dir="ltr">{serial.itemSku}</bdi>
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {serial.warehouseName || '-'}
                         </td>
                         <td className="px-4 py-3">
                           {getStatusBadge(serial.status)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {formatDate(serial.warrantyEndDate)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                        <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                           {formatDate(serial.createdAt)}
                         </td>
                       </tr>
@@ -445,9 +445,9 @@ export default function SerialNumbersPage() {
                         <tr key={`${serial.id}-movements`}>
                           <td
                             colSpan={7}
-                            className="bg-pp-surface-2 px-4 py-0"
+                            className="bg-pp-surface-2 px-4 py-0 whitespace-normal"
                           >
-                            <div className="py-3 ps-8">
+                            <div className="py-3 ps-8 sticky start-0 max-w-[calc(100dvw-3rem)] md:max-w-none">
                               <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">
                                 Recent Movement History
                               </h4>

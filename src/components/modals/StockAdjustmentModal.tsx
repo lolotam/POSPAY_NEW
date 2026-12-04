@@ -162,7 +162,7 @@ export function StockAdjustmentModal({
                             max={item.availableStock}
                             value={adj.quantity}
                             onChange={(e) => handleQuantityChange(item.itemId, parseInt(e.target.value) || 0, item.availableStock)}
-                            className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border bg-pp-surface text-pp-fg rounded text-[16px] md:text-sm text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                            className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border bg-pp-surface text-pp-fg rounded text-[16px] sm:text-[16px] md:text-sm text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
                           />
                         )}
                       </>

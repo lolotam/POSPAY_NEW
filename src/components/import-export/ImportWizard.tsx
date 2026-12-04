@@ -574,7 +574,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 variant="ghost"
                 size="sm"
                 onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-                className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-fg dark:hover:text-pp-fg"
+                className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:text-pp-danger"
               >
                 Remove
               </Button>
@@ -1075,7 +1075,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
             <Button
               type="button"
               disabled
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary active:bg-pp-primary-hover"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Loader2 size={16} className="animate-spin" />
               Importing...

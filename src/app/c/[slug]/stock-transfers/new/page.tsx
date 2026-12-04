@@ -275,7 +275,7 @@ export default function NewStockTransferPage() {
               }}
               onFocus={() => setShowResults(true)}
               disabled={!fromWarehouseId}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 text-[16px] md:text-sm"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 dark:disabled:bg-pp-surface-2 text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
             />
             {searching && (
               <Loader2 size={20} className="absolute end-3 top-1/2 transform -translate-y-1/2 animate-spin text-pp-fg-muted" />
@@ -311,10 +311,10 @@ export default function NewStockTransferPage() {
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                  <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Available</th>
-                  <th className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-48">Quantity</th>
-                  <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft w-20"></th>
+                  <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                  <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
+                  <th className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-48">Quantity</th>
+                  <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft w-20"></th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -345,7 +345,7 @@ export default function NewStockTransferPage() {
                           min={1}
                           max={item.availableStock}
                           aria-label={`Quantity for ${item.name}`}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] md:text-sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                         />
                         <Button
                           variant="outline"

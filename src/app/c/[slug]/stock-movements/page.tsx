@@ -213,13 +213,13 @@ export default function StockMovementsPage() {
             type="date"
             value={startDate}
             onChange={(e) => { setStartDate(e.target.value); setPage(1) }}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
           />
           <Input
             type="date"
             value={endDate}
             onChange={(e) => { setEndDate(e.target.value); setPage(1) }}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
           />
           {hasFilters && (
             <Button
@@ -240,16 +240,16 @@ export default function StockMovementsPage() {
         <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Date</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Barcode</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">OEM Part #</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Warehouse</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Type</th>
-              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Qty</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Reference</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Notes</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">By</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Date</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">OEM Part #</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Warehouse</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Type</th>
+              <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Qty</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Reference</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Notes</th>
+              <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">By</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -264,7 +264,7 @@ export default function StockMovementsPage() {
                 const refLink = getReferenceLink(movement.referenceType, movement.referenceId)
                 return (
                   <tr key={movement.id} className="hover:bg-pp-surface-2">
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft whitespace-nowrap">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft whitespace-nowrap">
                       {formatDate(movement.createdAt)}
                     </td>
                     <td className="px-4 py-3">
@@ -273,13 +273,13 @@ export default function StockMovementsPage() {
                         <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{movement.itemSku}</bdi></div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.itemBarcode ? <bdi dir="ltr">{movement.itemBarcode}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.itemOemPartNumber ? <bdi dir="ltr">{movement.itemOemPartNumber}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.warehouseName || '-'}
                     </td>
                     <td className="px-4 py-3">
@@ -287,10 +287,10 @@ export default function StockMovementsPage() {
                         {typeLabels[movement.type]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-sm text-end font-mono">
+                    <td className="px-4 py-3 text-xs md:text-sm text-end font-mono">
                       <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}</bdi>
                     </td>
-                    <td className="px-4 py-3 text-sm">
+                    <td className="px-4 py-3 text-xs md:text-sm">
                       {refLink ? (
                         <a
                           href={refLink}
@@ -305,10 +305,10 @@ export default function StockMovementsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft max-w-[200px] truncate" title={movement.notes || ''}>
                       {movement.notes || '-'}
                     </td>
-                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                    <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
                       {movement.createdByName || '-'}
                     </td>
                   </tr>

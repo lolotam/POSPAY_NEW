@@ -280,13 +280,13 @@ export default function TemperatureZonesPage() {
                           <div className="font-medium text-sm text-pp-fg">{item.name}</div>
                           {item.sku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{item.sku}</bdi></div>}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
+                        <td className="px-4 py-2.5 text-xs md:text-sm text-pp-fg-soft">
                           {item.category?.name || '-'}
                         </td>
                         <td className={`px-4 py-2.5 text-end text-sm font-medium ${isLow ? 'text-pp-danger' : 'text-pp-fg-soft'}`}>
                           {stock.toFixed(0)}
                         </td>
-                        <td className="px-4 py-2.5 text-sm">
+                        <td className="px-4 py-2.5 text-xs md:text-sm">
                           {item.expiryDate ? (
                             <span className={
                               daysUntil !== null && daysUntil < 0 ? 'text-pp-danger font-semibold' :

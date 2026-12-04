@@ -183,7 +183,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                 type="number"
                 value={config.gapMm}
                 onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring text-[16px] md:text-sm"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
                 min={0}
                 max={20}
               />
@@ -196,10 +196,10 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
           <table className="w-full text-xs md:text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Barcode</th>
-                <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Price</th>
-                <th className="px-3 py-2 text-center text-sm font-medium text-pp-fg-soft w-32">Quantity</th>
+                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Barcode</th>
+                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
+                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Quantity</th>
               </tr>
             </thead>
             <tbody>
@@ -216,12 +216,12 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                   <tr key={row.item.id} className="border-t">
                     <td className="px-3 py-2">
                       <div className="font-medium text-sm">{row.item.name}</div>
-                      {row.item.sku && <div className="text-xs text-pp-fg-muted">SKU: <bdi>{row.item.sku}</bdi></div>}
+                      {row.item.sku && <div className="text-xs text-pp-fg-muted">SKU: <bdi dir="ltr">{row.item.sku}</bdi></div>}
                     </td>
-                    <td className="px-3 py-2 text-sm text-pp-fg-soft font-mono">
-                      {row.item.barcode ? <bdi>{row.item.barcode}</bdi> : '-'}
+                    <td className="px-3 py-2 text-xs md:text-sm text-pp-fg-soft font-mono">
+                      {row.item.barcode ? <bdi dir="ltr">{row.item.barcode}</bdi> : '-'}
                     </td>
-                    <td className="px-3 py-2 text-end text-sm font-medium">
+                    <td className="px-3 py-2 text-end text-xs md:text-sm font-medium">
                       {currencySymbol}{displayMoney(parseFloat(row.item.sellingPrice), currency)}
                     </td>
                     <td className="px-3 py-2">
@@ -241,7 +241,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           type="number"
                           value={row.quantity}
                           onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-[16px] sm:text-[16px] md:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
                           min={1}
                           max={999}
                           aria-label={`Quantity for ${row.item.name}`}

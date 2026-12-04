@@ -102,7 +102,7 @@ function getStatusIcon(status: string) {
     case 'available':
       return <CheckCircle {...iconProps} className="text-pp-success" />
     case 'reserved':
-      return <Clock {...iconProps} className="text-pp-warning" />
+      return <Clock {...iconProps} className="text-pp-info" />
     case 'sold':
       return <Package {...iconProps} className="text-pp-primary" />
     case 'returned':
@@ -112,7 +112,7 @@ function getStatusIcon(status: string) {
     case 'scrapped':
       return <Trash2 {...iconProps} className="text-pp-fg-muted" />
     case 'lost':
-      return <XCircle {...iconProps} className="text-pp-danger" />
+      return <XCircle {...iconProps} className="text-pp-warning" />
     default:
       return <Hash {...iconProps} className="text-pp-fg-muted" />
   }
@@ -427,7 +427,7 @@ export default function ItemSerialNumbersPage({
                 {item.name}
                 {item.sku && (
                   <span className="ms-2 text-pp-fg-muted">
-                    SKU: <bdi>{item.sku}</bdi>
+                    SKU: <bdi dir="ltr">{item.sku}</bdi>
                   </span>
                 )}
               </p>
@@ -498,7 +498,7 @@ export default function ItemSerialNumbersPage({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by serial number..."
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
           />
         </div>
 
@@ -606,8 +606,8 @@ export default function ItemSerialNumbersPage({
       )}
 
       {/* Serial Numbers Table */}
-      <div className="bg-pp-surface rounded border border-pp-border list-container-xl">
-        <div className="overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
+        <div>
         <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">
             Serial numbers for {item?.name || 'item'}
@@ -616,43 +616,43 @@ export default function ItemSerialNumbersPage({
             <tr>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Serial Number
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Status
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Warehouse
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Warranty Expiry
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Notes
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Created
               </th>
               <th
                 scope="col"
-                className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft"
+                className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft"
               >
                 Actions
               </th>
@@ -700,7 +700,7 @@ export default function ItemSerialNumbersPage({
                         className="text-pp-fg-muted flex-shrink-0"
                       />
                       <span className="font-mono text-sm font-medium text-pp-fg">
-                        <bdi>{serial.serialNumber}</bdi>
+                        <bdi dir="ltr">{serial.serialNumber}</bdi>
                       </span>
                     </div>
                   </td>
@@ -747,7 +747,7 @@ export default function ItemSerialNumbersPage({
                       {serial.notes || '-'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-muted whitespace-nowrap">
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-muted whitespace-nowrap">
                     {formatDate(serial.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-end">
@@ -757,7 +757,7 @@ export default function ItemSerialNumbersPage({
                       size="icon"
                       onClick={() => openEditModal(serial)}
                       aria-label={`Edit serial number ${serial.serialNumber}`}
-                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft hover:text-pp-fg dark:hover:text-pp-fg"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft hover:text-pp-primary dark:hover:text-pp-primary"
                     >
                       <Pencil size={16} />
                     </Button>
@@ -845,7 +845,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyStart}
                 onChange={(e) => setWarrantyStart(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
               />
             </div>
             <div>
@@ -857,7 +857,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyEnd}
                 onChange={(e) => setWarrantyEnd(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
               />
             </div>
           </div>
@@ -872,7 +872,7 @@ export default function ItemSerialNumbersPage({
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
               placeholder="Optional notes for all serial numbers..."
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
             />
           </div>
         </div>
@@ -889,8 +889,8 @@ export default function ItemSerialNumbersPage({
           </Button>
           <Button
             type="button"
-            onClick={handleBulkAdd}
-            disabled={adding || !bulkInput.trim()}
+            onClick={() => { if (showAddModal) handleBulkAdd() }}
+            disabled={adding || !bulkInput.trim() || !showAddModal}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {adding && (
@@ -924,7 +924,7 @@ export default function ItemSerialNumbersPage({
                   Serial Number
                 </label>
                 <div className="px-3 py-2 text-sm font-mono bg-pp-surface-2 border border-pp-border rounded-md text-pp-fg">
-                  <bdi>{editSerial.serialNumber}</bdi>
+                  <bdi dir="ltr">{editSerial.serialNumber}</bdi>
                 </div>
               </div>
 
@@ -978,7 +978,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyStart(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
                   />
                 </div>
                 <div>
@@ -992,7 +992,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyEnd(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted"
                   />
                 </div>
               </div>
@@ -1009,7 +1009,7 @@ export default function ItemSerialNumbersPage({
                     setEditWarrantyNotes(e.target.value)
                   }
                   placeholder="Warranty details or terms..."
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface"
                 />
               </div>
 

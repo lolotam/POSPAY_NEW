@@ -439,10 +439,10 @@ export function StockTransferDetailModal({
                   <table className="w-full text-xs md:text-sm">
                     <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                        <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Quantity</th>
+                        <th className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                        <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Quantity</th>
                         {transfer.status === 'completed' && (
-                          <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Received</th>
+                          <th className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Received</th>
                         )}
                       </tr>
                     </thead>
@@ -611,9 +611,9 @@ export function StockTransferDetailModal({
           <table className="w-full text-xs md:text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Expected</th>
-                <th className="px-3 py-2 text-center text-sm font-medium text-pp-fg-soft w-32">Received</th>
+                <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Item</th>
+                <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Expected</th>
+                <th className="px-3 py-2 text-center text-xs md:text-sm font-medium text-pp-fg-soft w-32">Received</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -636,7 +636,7 @@ export function StockTransferDetailModal({
                       min={0}
                       max={parseFloat(item.quantity)}
                       aria-label={`Received quantity for ${item.item?.name || 'item'}`}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] md:text-sm"
+                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted"
                     />
                   </td>
                 </tr>
@@ -653,8 +653,8 @@ export function StockTransferDetailModal({
             Cancel
           </Button>
           <Button
-            onClick={handleReceive}
-            disabled={processing}
+            onClick={() => { if (showReceiveModal) handleReceive() }}
+            disabled={processing || !showReceiveModal}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
           >
             {processing && <Loader2 size={16} className="animate-spin" />}

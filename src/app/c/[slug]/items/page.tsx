@@ -476,8 +476,8 @@ export default function ItemsPage() {
         </>
       }
     >
-      <div className="bg-pp-surface rounded border list-container-xl">
-        <div className="overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+        <div>
         <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of items</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
@@ -497,19 +497,19 @@ export default function ItemsPage() {
                   aria-label="Select all items"
                 />
               </th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">SKU</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">OEM Part #</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">{t.category}</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Price</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Reserved</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Available</th>
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">PLU</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Expiry</th>}
-              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Storage</th>}
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">SKU</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">OEM Part #</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">{t.category}</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Cost</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Price</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Stock</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Reserved</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Available</th>
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">PLU</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Expiry</th>}
+              {isSupermarket && <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Storage</th>}
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -557,7 +557,7 @@ export default function ItemsPage() {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">{item.sku ? <bdi>{item.sku}</bdi> : '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.sku ? <bdi dir="ltr">{item.sku}</bdi> : '-'}</td>
                   <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber ? <bdi>{item.oemPartNumber}</bdi> : '-'}</td>
                   <td className="px-4 py-3 text-pp-fg-soft">{item.category?.name || '-'}</td>
                   <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.costPrice), currency)}</td>
@@ -598,7 +598,7 @@ export default function ItemsPage() {
                     </span>
                   </td>
                   {isSupermarket && (
-                    <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode ? <bdi>{item.pluCode}</bdi> : '-'}</td>
+                    <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode ? <bdi dir="ltr">{item.pluCode}</bdi> : '-'}</td>
                   )}
                   {isSupermarket && (
                     <td className="px-4 py-3">
@@ -639,7 +639,7 @@ export default function ItemsPage() {
                       size="icon"
                       onClick={() => setDeleteId(item.id)}
                       aria-label={`Delete ${item.name}`}
-                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-fg dark:hover:text-pp-fg"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:text-pp-danger"
                     >
                       <Trash2 size={18} />
                     </Button>
@@ -729,11 +729,11 @@ export default function ItemsPage() {
                   <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Reference</th>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Vehicle</th>
-                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Type</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Reference</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Customer</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Vehicle</th>
+                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Qty</th>
                     </tr>
                   </thead>
                   <tbody className="">
@@ -756,7 +756,7 @@ export default function ItemsPage() {
                               className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
-                              <bdi>{r.referenceNo}</bdi>
+                              <bdi dir="ltr">{r.referenceNo}</bdi>
                             </Link>
                           ) : r.type === 'estimate' ? (
                             <Link
@@ -764,10 +764,10 @@ export default function ItemsPage() {
                               className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
-                              <bdi>{r.referenceNo}</bdi>
+                              <bdi dir="ltr">{r.referenceNo}</bdi>
                             </Link>
                           ) : (
-                            <span className="font-medium text-pp-fg-soft"><bdi>{r.referenceNo}</bdi></span>
+                            <span className="font-medium text-pp-fg-soft"><bdi dir="ltr">{r.referenceNo}</bdi></span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-pp-fg-soft">{r.customer}</td>
@@ -840,7 +840,7 @@ export default function ItemsPage() {
 
               {warehouseStockDetails.item.sku && (
                 <div className="mb-4 text-sm text-pp-fg-muted">
-                  SKU: <span className="font-medium text-pp-fg-soft"><bdi>{warehouseStockDetails.item.sku}</bdi></span>
+                  SKU: <span className="font-medium text-pp-fg-soft"><bdi dir="ltr">{warehouseStockDetails.item.sku}</bdi></span>
                   <span className="mx-2">|</span>
                   Unit: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.unit}</span>
                 </div>
@@ -853,10 +853,10 @@ export default function ItemsPage() {
                   <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Warehouse</th>
-                      <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Bin Location</th>
-                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
-                      <th className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft">Min Stock</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Warehouse</th>
+                      <th className="px-3 py-2 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Bin Location</th>
+                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Stock</th>
+                      <th className="px-3 py-2 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Min Stock</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -865,7 +865,7 @@ export default function ItemsPage() {
                         <td className="px-3 py-2">
                           <span className="font-medium">{ws.warehouseName}</span>
                           {ws.warehouseCode && (
-                            <span className="ms-2 text-xs text-pp-fg-muted">(<bdi>{ws.warehouseCode}</bdi>)</span>
+                            <span className="ms-2 text-xs text-pp-fg-muted">(<bdi dir="ltr">{ws.warehouseCode}</bdi>)</span>
                           )}
                           {ws.isDefault && (
                             <span className="ms-2 px-1.5 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">

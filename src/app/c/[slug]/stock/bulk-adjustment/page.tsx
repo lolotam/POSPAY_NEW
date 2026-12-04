@@ -184,11 +184,11 @@ export default function BulkStockAdjustmentPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">New Quantity</label>
-              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">Reason</label>
-              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary dark:bg-pp-surface placeholder:text-pp-fg-muted" />
             </div>
             <Button onClick={handleAddRow} disabled={!addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
               <Plus className="h-4 w-4" /> Add
@@ -228,7 +228,7 @@ export default function BulkStockAdjustmentPage() {
                     <td className="px-4 py-3 text-end">{row.newQuantity}</td>
                     <td className="px-4 py-3 text-muted-foreground">{row.reason || '-'}</td>
                     <td className="px-2 py-3">
-                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={`Remove ${row.itemName}`} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-fg dark:hover:text-pp-fg">
+                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={`Remove ${row.itemName}`} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-danger dark:hover:text-pp-danger">
                         <Trash2 className="h-3.5 w-3.5 text-pp-danger" />
                       </Button>
                     </td>

@@ -1481,7 +1481,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                 <span className="text-pp-fg">{displayMoney(parseFloat(ch.newCostPrice), currency)}</span>
                               </td>
                               <td className="px-3 py-2 text-end text-pp-fg-soft">{ch.quantity ? parseFloat(ch.quantity).toFixed(0) : '-'}</td>
-                              <td className="px-3 py-2 text-pp-fg-soft">{ch.referenceNo ? <bdi>{ch.referenceNo}</bdi> : '-'}</td>
+                              <td className="px-3 py-2 text-pp-fg-soft">{ch.referenceNo ? <bdi dir="ltr">{ch.referenceNo}</bdi> : '-'}</td>
                             </tr>
                           ))}
                         </tbody>
