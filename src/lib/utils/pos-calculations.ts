@@ -4,7 +4,198 @@
  */
 
 import type { PaymentMethod } from '@/lib/db/schema'
-import { displayMoney } from '@/lib/utils/money-values'
+import {
+  absMoney,
+  addMoney,
+  compareMoney,
+  isZeroMoney,
+  roundMoney,
+  subMoney,
+  sumMoney,
+} from '@/lib/money'
+import { displayMoney, toAmountText } from '@/lib/utils/money-values'
+
+export interface ShiftPaymentRowInput {
+  method: string
+  amount: string
+  voidedAt?: Date | string | null
+}
+
+export interface ShiftSaleInput {
+  status: string
+  isReturn: boolean
+  total: string
+  paidAmount: string
+  paymentMethod: string | null
+  payments: readonly ShiftPaymentRowInput[]
+  creditedOverpayment?: string | null
+}
+
+export interface ComputeShiftKeptInput {
+  sales: readonly ShiftSaleInput[]
+  currency: string
+}
+
+export interface ShiftMethodTotals {
+  sales: string
+  returns: string
+  netSales: string
+  transactionCount: number
+}
+
+export interface ShiftKeptResult {
+  keptByMethod: Record<string, string>
+  methodTotals: Record<string, ShiftMethodTotals>
+  totalSales: string
+  totalReturns: string
+  netSales: string
+  transactionCount: number
+}
+
+const ALL_SHIFT_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+]
+
+/**
+ * Compute the money actually kept in the drawer per payment method for a POS shift,
+ * along with shift-level sales/returns/net totals and non-void transaction count.
+ *
+ * All arithmetic uses exact decimal strings via `@/lib/money` at the tenant currency's decimals.
+ */
+export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKeptResult {
+  const { sales, currency } = input
+  const zero = roundMoney('0', currency)
+
+  const keptByMethod: Record<string, string> = {}
+  const methodTotals: Record<string, ShiftMethodTotals> = {}
+
+  const ensureMethod = (method: string) => {
+    if (!(method in keptByMethod)) {
+      keptByMethod[method] = zero
+    }
+    if (!(method in methodTotals)) {
+      methodTotals[method] = {
+        sales: zero,
+        returns: zero,
+        netSales: zero,
+        transactionCount: 0,
+      }
+    }
+  }
+
+  for (const method of ALL_SHIFT_PAYMENT_METHODS) {
+    ensureMethod(method)
+  }
+
+  let totalSales = zero
+  let totalReturns = zero
+  let transactionCount = 0
+
+  for (const sale of sales) {
+    if (sale.status === 'void') {
+      continue
+    }
+
+    transactionCount += 1
+
+    if (sale.isReturn) {
+      totalReturns = addMoney(totalReturns, absMoney(sale.total, currency), currency)
+    } else {
+      totalSales = addMoney(totalSales, roundMoney(sale.total, currency), currency)
+    }
+
+    const saleKeptByMethod: Record<string, string> = {}
+    const addSaleKept = (method: string, amount: string) => {
+      // Store credit is not money in the drawer
+      if (method === 'credit') return
+      ensureMethod(method)
+      saleKeptByMethod[method] = addMoney(saleKeptByMethod[method] ?? zero, amount, currency)
+    }
+
+    if (sale.payments.length > 0) {
+      const activePayments = sale.payments.filter((p) => !p.voidedAt)
+
+      for (const payment of activePayments) {
+        addSaleKept(payment.method, roundMoney(payment.amount, currency))
+      }
+
+      if (!sale.isReturn) {
+        const totalPaymentRows = sumMoney(
+          activePayments.map((p) => roundMoney(p.amount, currency)),
+          currency
+        )
+        const creditedOverpayment = sale.creditedOverpayment
+          ? roundMoney(sale.creditedOverpayment, currency)
+          : zero
+        const rawChange = subMoney(
+          subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
+          creditedOverpayment,
+          currency
+        )
+        if (compareMoney(rawChange, zero, currency) > 0) {
+          addSaleKept('cash', subMoney(zero, rawChange, currency))
+        }
+      }
+    } else if (!sale.isReturn && sale.paymentMethod && sale.paymentMethod !== 'credit') {
+      addSaleKept(sale.paymentMethod, roundMoney(sale.paidAmount, currency))
+    }
+
+    for (const [method, amount] of Object.entries(saleKeptByMethod)) {
+      keptByMethod[method] = addMoney(keptByMethod[method], amount, currency)
+
+      const cmp = compareMoney(amount, zero, currency)
+      if (cmp > 0) {
+        methodTotals[method].sales = addMoney(methodTotals[method].sales, amount, currency)
+      } else if (cmp < 0) {
+        methodTotals[method].returns = addMoney(
+          methodTotals[method].returns,
+          absMoney(amount, currency),
+          currency
+        )
+      }
+      methodTotals[method].netSales = addMoney(methodTotals[method].netSales, amount, currency)
+      if (!isZeroMoney(amount, currency)) {
+        methodTotals[method].transactionCount += 1
+      }
+    }
+  }
+
+  return {
+    keptByMethod,
+    methodTotals,
+    totalSales,
+    totalReturns,
+    netSales: subMoney(totalSales, totalReturns, currency),
+    transactionCount,
+  }
+}
+
+/**
+ * Group credited overpayment rows by sale ID and sum each sale's overpayment
+ * using exact decimal arithmetic.
+ */
+export function sumCreditedOverpaymentsBySaleId(
+  rows: ReadonlyArray<{ referenceId: string | null; amount: string | number }>,
+  currency: string
+): Map<string, string> {
+  const grouped = new Map<string, string[]>()
+  for (const row of rows) {
+    if (!row.referenceId) continue
+    const list = grouped.get(row.referenceId) ?? []
+    list.push(toAmountText(row.amount))
+    grouped.set(row.referenceId, list)
+  }
+
+  const result = new Map<string, string>()
+  for (const [saleId, amounts] of grouped) {
+    result.set(saleId, sumMoney(amounts, currency))
+  }
+  return result
+}
 
 export interface PaymentMethodTotal {
   paymentMethod: PaymentMethod

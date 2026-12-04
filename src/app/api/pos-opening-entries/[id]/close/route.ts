@@ -7,25 +7,25 @@ import {
   posOpeningEntries,
   posClosingEntries,
   posClosingReconciliation,
+  customerCreditTransactions,
 } from '@/lib/db/schema'
-import { eq, and } from 'drizzle-orm'
+import { eq, and, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { postPosShiftVarianceToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import type { PaymentMethod } from '@/lib/db/schema'
 import {
-  calculateExpectedAmount,
-  validatePaymentBreakdown,
+  computeShiftKeptByMethod,
   getPaymentMethodLabel,
-  type PaymentMethodTotal,
+  sumCreditedOverpaymentsBySaleId,
 } from '@/lib/utils/pos-calculations'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { formatMoneyPlain, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { addMoney, formatMoneyPlain, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -88,26 +88,29 @@ export async function POST(
         return NextResponse.json({ error: 'You can only close your own shifts' }, { status: 403 })
       }
 
-      // Validate all payment methods from opening balances are accounted for
+      // Load opening balances in exact decimal text
+      const openingBalanceTextMap: Record<string, string> = {}
       const openingBalanceMap: Record<PaymentMethod, number> = {} as Record<PaymentMethod, number>
       const openingPaymentMethods: PaymentMethod[] = []
-      
+
       for (const balance of openingEntry.balances) {
         const method = balance.paymentMethod as PaymentMethod
         if (method) {
-          openingBalanceMap[method] = parseFloat(balance.openingAmount.toString())
+          const openingText = roundMoney(toAmountText(balance.openingAmount), currency)
+          openingBalanceTextMap[method] = openingText
+          openingBalanceMap[method] = Number(openingText)
           openingPaymentMethods.push(method)
         }
       }
 
       // Validate that all opening payment methods are present in closing
-      const actualAmountsMap: Record<PaymentMethod, number> = {} as Record<PaymentMethod, number>
+      const actualAmountsTextMap: Record<string, string> = {}
       const closingPaymentMethods: PaymentMethod[] = []
-      
+
       for (const item of actualAmounts) {
         const method = item.paymentMethod as PaymentMethod
         if (method) {
-          actualAmountsMap[method] = item.amount
+          actualAmountsTextMap[method] = roundMoney(toAmountText(item.amount), currency)
           closingPaymentMethods.push(method)
         }
       }
@@ -124,124 +127,79 @@ export async function POST(
         }, { status: 400 })
       }
 
-      // Calculate sales by payment method from both sales.paymentMethod and payments table
-      const salesByPaymentMethod: Record<PaymentMethod, {
-        totalSales: number
-        totalReturns: number
-        netSales: number
-        transactionCount: number
-      }> = {} as Record<PaymentMethod, {
+      // Load credited overpayments for this shift's sales (tenant-scoped, same transaction)
+      const saleIds = openingEntry.sales.map((s) => s.id)
+      const overpaymentRows = saleIds.length > 0
+        ? await db
+            .select({
+              referenceId: customerCreditTransactions.referenceId,
+              amount: customerCreditTransactions.amount,
+            })
+            .from(customerCreditTransactions)
+            .where(and(
+              eq(customerCreditTransactions.tenantId, session.user.tenantId),
+              eq(customerCreditTransactions.type, 'overpayment'),
+              eq(customerCreditTransactions.referenceType, 'sale'),
+              inArray(customerCreditTransactions.referenceId, saleIds),
+            ))
+        : []
+
+      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(overpaymentRows, currency)
+
+      const shiftResult = computeShiftKeptByMethod({
+        currency,
+        sales: openingEntry.sales.map((sale) => ({
+          status: sale.status,
+          isReturn: sale.isReturn,
+          total: toAmountText(sale.total),
+          paidAmount: toAmountText(sale.paidAmount),
+          paymentMethod: sale.paymentMethod,
+          payments: (sale.payments ?? []).map((payment) => ({
+            method: payment.method,
+            amount: toAmountText(payment.amount),
+            voidedAt: payment.voidedAt,
+          })),
+          creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
+        })),
+      })
+
+      const salesByPaymentMethod = Object.fromEntries(
+        Object.entries(shiftResult.methodTotals).map(([method, data]) => [
+          method,
+          {
+            totalSales: Number(data.sales),
+            totalReturns: Number(data.returns),
+            netSales: Number(data.netSales),
+            transactionCount: data.transactionCount,
+          },
+        ])
+      ) as Record<PaymentMethod, {
         totalSales: number
         totalReturns: number
         netSales: number
         transactionCount: number
       }>
 
-      // Initialize all payment methods from opening
-      openingPaymentMethods.forEach(method => {
-        salesByPaymentMethod[method] = {
-          totalSales: 0,
-          totalReturns: 0,
-          netSales: 0,
-          transactionCount: 0,
-        }
-      })
+      const totalSales = Number(shiftResult.totalSales)
+      const totalReturns = Number(shiftResult.totalReturns)
+      const netSales = Number(shiftResult.netSales)
+      const totalTransactions = shiftResult.transactionCount
 
-      // Process sales
-      for (const sale of openingEntry.sales) {
-        const saleAmount = parseFloat(sale.total)
-        
-        // First, use the sale's paymentMethod if available
-        const salePaymentMethod = sale.paymentMethod as PaymentMethod
-        if (salePaymentMethod && salesByPaymentMethod[salePaymentMethod]) {
-          if (sale.isReturn) {
-            salesByPaymentMethod[salePaymentMethod].totalReturns += Math.abs(saleAmount)
-            salesByPaymentMethod[salePaymentMethod].netSales -= Math.abs(saleAmount)
-          } else {
-            salesByPaymentMethod[salePaymentMethod].totalSales += saleAmount
-            salesByPaymentMethod[salePaymentMethod].netSales += saleAmount
-          }
-          salesByPaymentMethod[salePaymentMethod].transactionCount++
-        }
-        
-        // Also process payments if they exist (for split payments or legacy data)
-        for (const payment of sale.payments) {
-          const paymentMethod = payment.method as PaymentMethod
-          const paymentAmount = parseFloat(payment.amount)
-          
-          if (paymentMethod && salesByPaymentMethod[paymentMethod]) {
-            // If we already counted this sale via sale.paymentMethod, adjust for split payments
-            // For returns, payments are negative
-            const amount = sale.isReturn ? -paymentAmount : paymentAmount
-            salesByPaymentMethod[paymentMethod].netSales += amount
-            if (sale.isReturn) {
-              salesByPaymentMethod[paymentMethod].totalReturns += Math.abs(paymentAmount)
-            } else {
-              salesByPaymentMethod[paymentMethod].totalSales += paymentAmount
-            }
-          }
-        }
-      }
-
-      // Calculate totals
-      let totalSales = 0
-      let totalReturns = 0
-      
-      Object.values(salesByPaymentMethod).forEach(breakdown => {
-        totalSales += breakdown.totalSales
-        totalReturns += breakdown.totalReturns
-      })
-
-      const netSales = totalSales - totalReturns
-
-      // Validate payment breakdown matches overall totals
-      const validation = validatePaymentBreakdown(
-        {
-          openingBalances: openingBalanceMap,
-          salesByMethod: Object.fromEntries(
-            Object.entries(salesByPaymentMethod).map(([method, data]) => [
-              method as PaymentMethod,
-              {
-                paymentMethod: method as PaymentMethod,
-                totalSales: data.totalSales,
-                totalReturns: data.totalReturns,
-                netSales: data.netSales,
-                transactionCount: data.transactionCount,
-              }
-            ])
-          ) as Record<PaymentMethod, PaymentMethodTotal>,
-          expectedAmounts: {} as Record<PaymentMethod, number>,
-          varianceByMethod: {} as Record<PaymentMethod, number>,
-          totalVariance: 0,
-        },
-        {
-          totalSales,
-          totalReturns,
-          netSales,
-          totalTransactions: openingEntry.sales.length,
-        }
-      )
-
-      if (!validation.isValid) {
-        return NextResponse.json({
-          error: 'Payment breakdown validation failed',
-          discrepancies: validation.discrepancies,
-        }, { status: 400 })
-      }
-
-      // Calculate expected amounts and variances
+      // Calculate expected amounts and variances for opening payment methods
+      const zeroText = roundMoney('0', currency)
       const reconciliationValues = openingPaymentMethods.map(method => {
-        const openingAmount = openingBalanceMap[method] || 0
-        const expectedAmount = calculateExpectedAmount(openingAmount, salesByPaymentMethod[method]?.totalSales || 0, salesByPaymentMethod[method]?.totalReturns || 0)
-        const actualAmount = actualAmountsMap[method] || 0
+        const openingText = openingBalanceTextMap[method] ?? zeroText
+        const keptText = shiftResult.keptByMethod[method] ?? zeroText
+        const expectedText = addMoney(openingText, keptText, currency)
+        const actualText = actualAmountsTextMap[method] ?? zeroText
 
         return {
           tenantId: session.user.tenantId,
           closingEntryId: '', // Will be set after closing entry is created
           paymentMethod: method,
-          openingAmount: toDbAmount(toAmountText(openingAmount), currency, { integerDigits: 11 }),
-          expectedAmount: toDbAmount(toAmountText(expectedAmount), currency, { integerDigits: 11 }),
-          actualAmount: toDbAmount(toAmountText(actualAmount), currency, { integerDigits: 11 }),
+          openingAmount: toDbAmount(openingText, currency, { integerDigits: 11 }),
+          expectedAmount: toDbAmount(expectedText, currency, { integerDigits: 11 }),
+          actualAmount: toDbAmount(actualText, currency, { integerDigits: 11 }),
         }
       })
 
@@ -267,10 +225,10 @@ export async function POST(
         userId: session.user.id,
         openingTime: openingEntry.openingTime,
         closingTime: new Date(),
-        totalSales: String(totalSales),
-        totalReturns: String(totalReturns),
-        netSales: String(netSales),
-        totalTransactions: openingEntry.sales.length,
+        totalSales: toDbAmount(shiftResult.totalSales, currency, { integerDigits: 13 }),
+        totalReturns: toDbAmount(shiftResult.totalReturns, currency, { integerDigits: 13 }),
+        netSales: toDbAmount(shiftResult.netSales, currency, { integerDigits: 13 }),
+        totalTransactions,
         status: 'submitted', // Use submitted instead of draft for completed closures
         submittedAt: new Date(),
         submittedBy: session.user.id,
@@ -336,11 +294,20 @@ export async function POST(
 
       // Calculate variances for response. The difference is exact: the counted cash
       // and the expected cash are compared at the currency's decimals, not as floats.
-      const reconciliationWithVariance = completeClosing?.reconciliation.map(rec => ({
-        ...rec,
-        difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
-        variance: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
-      }))
+      const reconciliationWithVariance = completeClosing?.reconciliation.map(rec => {
+        const openingAmount = roundMoney(toAmountText(rec.openingAmount), currency)
+        const expectedAmount = roundMoney(toAmountText(rec.expectedAmount), currency)
+        const actualAmount = roundMoney(toAmountText(rec.actualAmount), currency)
+        const diff = Number(subMoney(actualAmount, expectedAmount, currency))
+        return {
+          ...rec,
+          openingAmount,
+          expectedAmount,
+          actualAmount,
+          difference: diff,
+          variance: diff,
+        }
+      })
 
       logAndBroadcast(session.user.tenantId, 'pos-shift', 'updated', id)
       logAndBroadcast(session.user.tenantId, 'pos-closing', 'created', closingEntry.id)
@@ -353,7 +320,7 @@ export async function POST(
           totalSales,
           totalReturns,
           netSales,
-          totalTransactions: openingEntry.sales.length,
+          totalTransactions,
           totalVariance,
         },
         paymentMethodBreakdown: {

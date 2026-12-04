@@ -1,0 +1,326 @@
+/**
+ * Unit tests for computeShiftKeptByMethod (F3 shift expected-cash rule).
+ */
+
+import { computeShiftKeptByMethod, type ShiftSaleInput } from '../pos-calculations'
+
+interface RuleCase {
+  name: string
+  currency: string
+  sales: ShiftSaleInput[]
+  expectedKept: Partial<Record<string, string>>
+  expectedTotals: {
+    totalSales: string
+    totalReturns: string
+    netSales: string
+    transactionCount: number
+  }
+}
+
+describe('computeShiftKeptByMethod', () => {
+  const cases: RuleCase[] = [
+    {
+      name: 'change: subtracts change handed back from cash',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '3.250',
+          paidAmount: '3.250',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '5.000' }],
+        },
+      ],
+      expectedKept: { cash: '3.250', card: '0.000', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '3.250',
+        totalReturns: '0.000',
+        netSales: '3.250',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'change with mixed store credit + cash over-tender: counts credit row in total paid before computing cash change',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '4.000',
+          paidAmount: '4.000',
+          paymentMethod: 'cash',
+          payments: [
+            { method: 'credit', amount: '1.500' },
+            { method: 'cash', amount: '3.000' },
+          ],
+        },
+      ],
+      expectedKept: { cash: '2.500', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '4.000',
+        totalReturns: '0.000',
+        netSales: '4.000',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'credited overpayment: keeps credited cash in the drawer',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '2.000',
+          paidAmount: '2.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '3.000' }],
+          creditedOverpayment: '1.000',
+        },
+      ],
+      expectedKept: { cash: '3.000', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '2.000',
+        totalReturns: '0.000',
+        netSales: '2.000',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'partial credited overpayment + partial change: keeps credited part and subtracts remaining change',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '2.000',
+          paidAmount: '2.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '5.000' }],
+          creditedOverpayment: '1.000',
+        },
+      ],
+      expectedKept: { cash: '3.000' },
+      expectedTotals: {
+        totalSales: '2.000',
+        totalReturns: '0.000',
+        netSales: '2.000',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'refund rows: adds negative refund rows as stored without subtracting change',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '5.000',
+          paidAmount: '5.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '5.000' }],
+        },
+        {
+          status: 'completed',
+          isReturn: true,
+          total: '5.000',
+          paidAmount: '0.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '-5.000' }],
+        },
+      ],
+      expectedKept: { cash: '0.000' },
+      expectedTotals: {
+        totalSales: '5.000',
+        totalReturns: '5.000',
+        netSales: '0.000',
+        transactionCount: 2,
+      },
+    },
+    {
+      name: 'void: skips voided sales from kept amounts, totals, and transaction count',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '5.000',
+          paidAmount: '5.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '5.000' }],
+        },
+        {
+          status: 'void',
+          isReturn: false,
+          total: '1.111',
+          paidAmount: '1.111',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '1.111' }],
+        },
+      ],
+      expectedKept: { cash: '5.000' },
+      expectedTotals: {
+        totalSales: '5.000',
+        totalReturns: '0.000',
+        netSales: '5.000',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'header-only non-return sale: falls back to paidAmount under paymentMethod (credit ignored)',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'partial',
+          isReturn: false,
+          total: '12.239',
+          paidAmount: '4.125',
+          paymentMethod: 'cash',
+          payments: [],
+        },
+        {
+          status: 'pending',
+          isReturn: false,
+          total: '7.000',
+          paidAmount: '7.000',
+          paymentMethod: 'credit',
+          payments: [],
+        },
+      ],
+      expectedKept: { cash: '4.125', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '19.239',
+        totalReturns: '0.000',
+        netSales: '19.239',
+        transactionCount: 2,
+      },
+    },
+    {
+      name: 'header-only return: adds nothing (store-credit return without payment rows)',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '6.125',
+          paidAmount: '6.125',
+          paymentMethod: 'card',
+          payments: [{ method: 'card', amount: '6.125' }],
+        },
+        {
+          status: 'completed',
+          isReturn: true,
+          total: '2.125',
+          paidAmount: '0.000',
+          paymentMethod: 'cash',
+          payments: [],
+        },
+      ],
+      expectedKept: { cash: '0.000', card: '6.125', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '6.125',
+        totalReturns: '2.125',
+        netSales: '4.000',
+        transactionCount: 2,
+      },
+    },
+    {
+      name: 'method without opening balance: accumulates kept amount for bank_transfer and gift_card',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '10.000',
+          paidAmount: '10.000',
+          paymentMethod: 'bank_transfer',
+          payments: [{ method: 'bank_transfer', amount: '10.000' }],
+        },
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '3.500',
+          paidAmount: '3.500',
+          paymentMethod: 'gift_card',
+          payments: [{ method: 'gift_card', amount: '3.500' }],
+        },
+      ],
+      expectedKept: {
+        cash: '0.000',
+        bank_transfer: '10.000',
+        gift_card: '3.500',
+      },
+      expectedTotals: {
+        totalSales: '13.500',
+        totalReturns: '0.000',
+        netSales: '13.500',
+        transactionCount: 2,
+      },
+    },
+    {
+      name: 'later payment: includes additional payment row across methods on the same sale',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'partial',
+          isReturn: false,
+          total: '8.000',
+          paidAmount: '5.000',
+          paymentMethod: 'cash',
+          payments: [
+            { method: 'cash', amount: '3.000' },
+            { method: 'card', amount: '2.000' },
+          ],
+        },
+      ],
+      expectedKept: { cash: '3.000', card: '2.000' },
+      expectedTotals: {
+        totalSales: '8.000',
+        totalReturns: '0.000',
+        netSales: '8.000',
+        transactionCount: 1,
+      },
+    },
+    {
+      name: 'exact decimal arithmetic at 2dp (SAR): avoids binary float drift on 0.10 + 0.20',
+      currency: 'SAR',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '0.10',
+          paidAmount: '0.10',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '0.10' }],
+        },
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '0.20',
+          paidAmount: '0.20',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '0.20' }],
+        },
+      ],
+      expectedKept: { cash: '0.30', card: '0.00', credit: '0.00' },
+      expectedTotals: {
+        totalSales: '0.30',
+        totalReturns: '0.00',
+        netSales: '0.30',
+        transactionCount: 2,
+      },
+    },
+  ]
+
+  it.each(cases)('$name', ({ currency, sales, expectedKept, expectedTotals }) => {
+    const result = computeShiftKeptByMethod({ currency, sales })
+
+    for (const [method, amount] of Object.entries(expectedKept)) {
+      expect(result.keptByMethod[method]).toBe(amount)
+    }
+    expect(result.totalSales).toBe(expectedTotals.totalSales)
+    expect(result.totalReturns).toBe(expectedTotals.totalReturns)
+    expect(result.netSales).toBe(expectedTotals.netSales)
+    expect(result.transactionCount).toBe(expectedTotals.transactionCount)
+  })
+})

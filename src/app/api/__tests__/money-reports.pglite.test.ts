@@ -199,7 +199,8 @@ async function seedShiftSale(options: {
   paymentMethod: PaymentMethod
   isReturn?: boolean
 }) {
-  await testDb.insert(schema.sales).values({
+  const isReturn = options.isReturn ?? false
+  const [sale] = await testDb.insert(schema.sales).values({
     tenantId: TENANT_ID,
     invoiceNo: options.invoiceNo,
     warehouseId: WAREHOUSE_ID,
@@ -208,12 +209,24 @@ async function seedShiftSale(options: {
     discountAmount: '0.000',
     taxAmount: '0.000',
     total: options.total,
-    paidAmount: options.total,
+    // The sale route stores no paid amount on a return.
+    paidAmount: isReturn ? '0.000' : options.total,
     paymentMethod: options.paymentMethod,
     status: 'completed',
-    isReturn: options.isReturn ?? false,
+    isReturn,
     createdBy: USER_ID,
-  })
+  }).returning()
+
+  // The sale route writes a negative payment row for every cash or card refund.
+  if (isReturn && (options.paymentMethod === 'cash' || options.paymentMethod === 'card')) {
+    await testDb.insert(schema.payments).values({
+      tenantId: TENANT_ID,
+      saleId: sale.id,
+      amount: `-${options.total}`,
+      method: options.paymentMethod,
+      receivedBy: USER_ID,
+    })
+  }
 }
 
 /** Closes a shift with the cash that was counted. */

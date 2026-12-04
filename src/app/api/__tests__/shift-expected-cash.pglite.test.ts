@@ -1,8 +1,8 @@
 /** @jest-environment node */
 
 /**
- * F3 Task A: records today's ("before") shift expected-cash behavior across a
- * realistic POS shift built through the real route handlers.
+ * F3: verifies the owner-approved shift expected-cash rule across a realistic POS shift
+ * built through the real route handlers (and records the before/after comparison).
  */
 
 import fs from 'node:fs'
@@ -713,31 +713,51 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     expect(step11Sale.status).toBe(200)
     expect(step11Void.status).toBe(200)
 
+    // Before -> After (owner-approved F3 rule, KWD, recorded on 8ec9954 before this change):
+    // | Figure               | Before                                                         | After                                  |
+    // | Shift screen, cash   | 26.236                                                         | 21.750                                 |
+    // | Shift screen, card   | 6.125                                                          | 8.125                                  |
+    // | Shift screen, credit | 7.000                                                          | 0.000                                  |
+    // | Close                | 400: "Net sales mismatch", "Transaction count mismatch: 9 vs 10" | 200; expected cash 21.750, card 8.125  |
+
     // Shift screen GET /api/pos-opening-entries/[id]
     expect(shiftScreen.status).toBe(200)
     expect(shiftScreen.body.paymentMethodBreakdown.expectedAmounts).toEqual({
-      // Opening 10.000 + step 1 (5.000) + step 2 (3.250) + step 3 (2.000) + step 4 (4.000) + step 7 (8.000) - step 9 (5.000) - step 10 (2.125) + step 11 voided (1.111)
-      cash: 26.236,
-      // Opening 0.000 + step 5 (6.125); step 8 later card payment (2.000) is not included
-      card: 6.125,
+      // Opening 10.000 + step 1 (5.000) + step 2 (3.250) + step 3 (3.000) + step 4 (2.500) + step 7 (3.000) - step 9 (5.000); step 10 credit refund = 0; step 11 voided = 0
+      cash: 21.75,
+      // Opening 0.000 + step 5 (6.125) + step 8 later card payment (2.000)
+      card: 8.125,
       // No bank transfer sales in shift
       bank_transfer: 0,
-      // Step 6 credit sale (7.000); step 10 credit refund not tracked under credit
-      credit: 7,
+      // Store credit is not drawer money: shows opening amount (0)
+      credit: 0,
       // No gift card sales in shift
       gift_card: 0,
     })
 
-    // Shift close POST /api/pos-opening-entries/[id]/close refuses due to double-negated return payment + credit count mismatch
-    expect(closeResult.status).toBe(400)
-    // Close validation error message
-    expect(closeResult.body.error).toBe('Payment breakdown validation failed')
-    expect(closeResult.body.discrepancies).toEqual([
-      // Step 9 negative payment row (-5.000) negated twice in netSales vs totalReturns (+10.000 diff)
-      'Net sales mismatch: 55.096999999999994 vs 45.096999999999994',
-      // 9 cash/card sales (steps 1-5, 7, 9, 10, 11) vs 10 total shift sales (includes step 6 credit sale)
-      'Transaction count mismatch: 9 vs 10',
-    ])
+    // Shift close POST /api/pos-opening-entries/[id]/close succeeds with exact kept amounts
+    expect(closeResult.status).toBe(200)
+    expect(closeResult.body.reconciliation).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ paymentMethod: 'cash', expectedAmount: '21.750' }),
+        expect.objectContaining({ paymentMethod: 'card', expectedAmount: '8.125' }),
+      ])
+    )
+
+    // Stored pos_closing_reconciliation.expected_amount rows match exact decimal text
+    const storedReconciliation = await testDb
+      .select({
+        paymentMethod: schema.posClosingReconciliation.paymentMethod,
+        expectedAmount: schema.posClosingReconciliation.expectedAmount,
+      })
+      .from(schema.posClosingReconciliation)
+    expect(storedReconciliation).toHaveLength(2)
+    expect(storedReconciliation).toEqual(
+      expect.arrayContaining([
+        { paymentMethod: 'cash', expectedAmount: '21.750' },
+        { paymentMethod: 'card', expectedAmount: '8.125' },
+      ])
+    )
   })
 
   it('refuses a POS-shaped return request with negative subtotal and total (follow-up)', async () => {
