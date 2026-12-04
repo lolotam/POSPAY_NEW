@@ -870,7 +870,7 @@ export default function SalesInvoiceDetailPage() {
           {canVoid && (
             <button
               onClick={() => setShowVoidModal(true)}
-              className="px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft transition-colors flex items-center gap-1.5"
+              className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft transition-colors flex items-center gap-1.5"
             >
               <Ban size={14} />
               Void
@@ -883,14 +883,14 @@ export default function SalesInvoiceDetailPage() {
       </div>
 
       {/* Main Content */}
-      <div className="flex gap-6 p-6">
+      <div className="flex flex-col lg:flex-row gap-6 p-4 md:p-6">
         {/* Left Column */}
-        <div className="flex-1 space-y-4">
+        <div className="flex-1 min-w-0 space-y-4">
           {/* Items Section */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><Package size={16} /> Items ({sale.items.length})</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -970,7 +970,7 @@ export default function SalesInvoiceDetailPage() {
             <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('payments')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><CreditCard size={16} /> Payments ({sale.payments.filter(p => !p.voidedAt).length + paymentEntriesData.length + jeAllocationsData.length})</span>
                 {sectionsOpen.payments ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1037,7 +1037,7 @@ export default function SalesInvoiceDetailPage() {
             <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('refunds')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><RotateCcw size={16} /> Refunds ({refundsData.length})</span>
                 {sectionsOpen.refunds ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1120,7 +1120,7 @@ export default function SalesInvoiceDetailPage() {
         </div>
 
         {/* Right Column - Summary */}
-        <div className="w-72 space-y-4 flex-shrink-0">
+        <div className="w-full lg:w-72 space-y-4 flex-shrink-0">
           <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">
               <span className="text-pp-fg-muted">Customer</span>

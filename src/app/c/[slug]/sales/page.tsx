@@ -275,14 +275,14 @@ export default function SalesPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={() => router.push(`/c/${tenantSlug}/sales/new`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             {t.newSale}
@@ -435,7 +435,7 @@ export default function SalesPage() {
                               setShowVoidModal(true)
                             }}
                             aria-label={`Void sale ${sale.invoiceNo}`}
-                            className="px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
+                            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger-soft text-pp-danger text-sm rounded hover:bg-pp-danger-soft flex items-center gap-1 border border-pp-danger"
                           >
                             <Ban size={14} />
                             Void

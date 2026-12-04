@@ -278,7 +278,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
   return (
     <div>
       <div className="flex items-center gap-4 mb-6">
-        <Link href={`/c/${tenantSlug}/layaways`} className="p-2 hover:bg-pp-surface-2 rounded-pp-sm" aria-label="Back to layaways">
+        <Link href={`/c/${tenantSlug}/layaways`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded-pp-sm" aria-label="Back to layaways">
           <ArrowLeft size={20} className="text-pp-fg-soft" />
         </Link>
         <div className="flex-1">

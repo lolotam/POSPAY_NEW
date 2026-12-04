@@ -260,7 +260,8 @@ export function CartPanel({
                   </div>
                   <button
                     onClick={() => onRemoveFromCart(item.cartLineId)}
-                    className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+                    aria-label="Remove item"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                   >
                     <Trash2 size={18} />
                   </button>
@@ -271,7 +272,8 @@ export function CartPanel({
                   <div className="flex items-center gap-1 bg-pp-surface rounded border p-1">
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, -1)}
-                      className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
+                      aria-label="Decrease quantity"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Minus size={16} />
                     </button>
@@ -289,7 +291,8 @@ export function CartPanel({
                     />
                     <button
                       onClick={() => onUpdateQuantity(item.cartLineId, 1)}
-                      className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
+                      aria-label="Increase quantity"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 w-8 h-8 flex items-center justify-center rounded-md hover:bg-pp-surface-2 transition-colors"
                     >
                       <Plus size={16} />
                     </button>

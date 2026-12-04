@@ -233,7 +233,7 @@ export default function SalesOrdersPage() {
           <h1 className="text-xl font-semibold text-pp-fg">Sales Order</h1>
           <button
             onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/sales-orders/new` : '/sales-orders/new')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Sales Order
@@ -294,14 +294,14 @@ export default function SalesOrdersPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => refresh()}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
             >
               <RefreshCw size={14} />
               Refresh
             </button>
             <button
               onClick={openExport}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
             >
               <Download size={14} />
               Export
@@ -367,14 +367,14 @@ export default function SalesOrdersPage() {
               </div>
               <button
                 onClick={() => handleSort('orderNo')}
-                className="flex-1 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
+                className="min-h-[44px] xl:min-h-0 flex-1 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
                 Name
                 <SortIcon field="orderNo" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
                 onClick={() => handleSort('status')}
-                className="w-44 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
+                className="min-h-[44px] xl:min-h-0 w-44 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
                 Status
                 <SortIcon field="status" sortField={sortField} sortOrder={sortOrder} />
@@ -408,7 +408,7 @@ export default function SalesOrdersPage() {
                 {!search && !hasFilters && (
                   <button
                     onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/sales-orders/new` : '/sales-orders/new')}
-                    className="flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                   >
                     <Plus size={18} />
                     Create Sales Order

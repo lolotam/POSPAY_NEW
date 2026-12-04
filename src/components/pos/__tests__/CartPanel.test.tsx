@@ -185,12 +185,16 @@ describe('CartPanel', () => {
 
     await screen.findByText('Brake Pad')
 
-    // Cart item icon buttons (Remove, Minus, Plus) have no accessible name;
-    // all other buttons in CartPanel & CreatableSelect have explicit names or text.
-    const iconButtons = screen.getAllByRole('button', { name: '' })
-    expect(iconButtons).toHaveLength(6)
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove item' })
+    const minusButtons = screen.getAllByRole('button', { name: 'Decrease quantity' })
+    const plusButtons = screen.getAllByRole('button', { name: 'Increase quantity' })
+    expect(removeButtons).toHaveLength(2)
+    expect(minusButtons).toHaveLength(2)
+    expect(plusButtons).toHaveLength(2)
 
-    const [removeLine1, minusLine1, plusLine1, removeLine2] = iconButtons
+    const [removeLine1, removeLine2] = removeButtons
+    const [minusLine1] = minusButtons
+    const [plusLine1] = plusButtons
 
     await user.click(minusLine1)
     await waitFor(() => {

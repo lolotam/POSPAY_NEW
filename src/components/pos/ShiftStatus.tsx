@@ -65,7 +65,8 @@ export function ShiftStatus({ shift, hasOpenShift, onOpenShift, onCloseShift, co
         </div>
         <button
           onClick={onCloseShift}
-          className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
+          aria-label="Close Shift"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
           title="Close Shift"
         >
           <X size={16} />

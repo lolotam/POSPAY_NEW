@@ -66,7 +66,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
   }
 
   const pillClasses = (active: boolean) =>
-    `px-4 py-2 rounded text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
+    `min-h-[44px] xl:min-h-0 px-4 py-2 rounded text-sm font-medium whitespace-nowrap transition-colors flex-shrink-0 ${
       active ? 'bg-pp-primary text-pp-primary-fg shadow-pp-md' : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3'
     }`
 
@@ -186,7 +186,7 @@ export function ProductGrid({
           {!isReturnMode && (
             <button
               onClick={() => cartHasItems ? onReturnModeConfirm() : onOpenReturnLookup()}
-              className="flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-3 bg-pp-danger-soft text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft transition-colors flex-shrink-0"
             >
               <RotateCcw size={18} />
               Return
