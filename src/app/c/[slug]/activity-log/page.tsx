@@ -43,18 +43,18 @@ interface Pagination {
 
 const actionColors: Record<string, string> = {
   create: 'bg-pp-success-soft text-pp-success',
-  update: 'bg-pp-info-soft text-pp-primary',
+  update: 'bg-pp-info-soft text-pp-info',
   delete: 'bg-pp-danger-soft text-pp-danger',
   status_change: 'bg-pp-warning-soft text-pp-warning',
-  submit: 'bg-pp-accent-soft text-pp-accent',
+  submit: 'bg-pp-accent-soft text-pp-accent-soft-fg',
   approve: 'bg-pp-success-soft text-pp-success',
   reject: 'bg-pp-danger-soft text-pp-danger',
   cancel: 'bg-pp-warning-soft text-pp-warning',
   convert: 'bg-pp-info-soft text-pp-info',
-  login: 'bg-pp-surface-2 text-pp-fg-soft',
-  logout: 'bg-pp-surface-2 text-pp-fg-soft',
-  print: 'bg-pp-info-soft text-pp-primary',
-  export: 'bg-pp-info-soft text-pp-primary',
+  login: 'bg-pp-surface-3 text-pp-fg-soft',
+  logout: 'bg-pp-surface-3 text-pp-fg-soft',
+  print: 'bg-pp-info-soft text-pp-info',
+  export: 'bg-pp-info-soft text-pp-info',
 }
 
 const entityIcons: Record<string, React.ReactNode> = {
@@ -231,7 +231,7 @@ export default function ActivityLogPage() {
             aria-label="Filter by entity type"
             value={filters.entityType}
             onChange={(e) => handleFilterChange('entityType', e.target.value)}
-            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             <option value="work_order">Work Orders</option>
@@ -266,7 +266,7 @@ export default function ActivityLogPage() {
             aria-label="Filter by action"
             value={filters.action}
             onChange={(e) => handleFilterChange('action', e.target.value)}
-            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Actions</option>
             <option value="create">Create</option>
@@ -283,7 +283,7 @@ export default function ActivityLogPage() {
             aria-label="Filter by user"
             value={filters.userId}
             onChange={(e) => handleFilterChange('userId', e.target.value)}
-            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full md:w-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Users</option>
             {users.map(u => (
@@ -295,14 +295,14 @@ export default function ActivityLogPage() {
             aria-label="Start date"
             value={filters.startDate}
             onChange={(e) => handleFilterChange('startDate', e.target.value)}
-            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           <Input
             type="date"
             aria-label="End date"
             value={filters.endDate}
             onChange={(e) => handleFilterChange('endDate', e.target.value)}
-            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="w-full md:w-auto h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-1.5 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           {hasFilters && (
             <Button
@@ -335,7 +335,7 @@ export default function ActivityLogPage() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
+                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-pp-surface-3 text-pp-fg-soft'}`}>
                         {log.action.replace(/_/g, ' ')}
                       </span>
                       <span className="text-sm font-medium text-pp-fg">
@@ -343,7 +343,7 @@ export default function ActivityLogPage() {
                       </span>
                       {log.entityName && (
                         <span className="text-sm text-pp-fg-soft">
-                          <bdi>- {log.entityName}</bdi>
+                          - <bdi>{log.entityName}</bdi>
                         </span>
                       )}
                     </div>

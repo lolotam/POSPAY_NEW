@@ -66,6 +66,7 @@ const sweptPaths = [
   // P2.11 reports and activity log
   'src/app/c/\\[slug\\]/activity-log/**',
   'src/components/reports/**',
+  'src/app/c/\\[slug\\]/reports/page.tsx',
 ]
 
 export default sweptPaths

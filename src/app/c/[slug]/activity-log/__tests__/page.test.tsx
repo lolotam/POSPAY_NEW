@@ -252,13 +252,13 @@ describe('ActivityLogPage', () => {
     // Formatted action, entityType, entityName, description, user, and frozen relative time
     expect(screen.getByText('status change')).toBeInTheDocument()
     expect(screen.getByText('work order')).toBeInTheDocument()
-    expect(screen.getByText('- WO-1001')).toBeInTheDocument()
+    expect(screen.getByText('WO-1001')).toBeInTheDocument()
     expect(screen.getByText('Moved work order to completed')).toBeInTheDocument()
     expect(screen.getByText('2 hours ago')).toBeInTheDocument()
 
     expect(screen.getByText('create')).toBeInTheDocument()
     expect(screen.getByText('customer')).toBeInTheDocument()
-    expect(screen.getByText('- Gulf Motors')).toBeInTheDocument()
+    expect(screen.getByText('Gulf Motors')).toBeInTheDocument()
     expect(screen.getByText('yesterday')).toBeInTheDocument()
 
     // User dropdown populated (including fallback to email when fullName is missing)

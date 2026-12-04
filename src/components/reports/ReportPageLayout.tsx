@@ -167,16 +167,16 @@ export function SummaryCard({
   color?: 'blue' | 'green' | 'red' | 'amber' | 'purple'
 }) {
   const colorMap = {
-    blue: 'bg-pp-info-soft text-pp-primary',
+    blue: 'bg-pp-info-soft text-pp-info',
     green: 'bg-pp-success-soft text-pp-success',
     red: 'bg-pp-danger-soft text-pp-danger',
     amber: 'bg-pp-warning-soft text-pp-warning',
-    purple: 'bg-pp-accent-soft text-pp-accent',
+    purple: 'bg-pp-accent-soft text-pp-accent-soft-fg',
   }
 
   return (
     <div className={`rounded border border-pp-border p-4 min-w-0 ${colorMap[color]}`}>
-      <p className="text-sm font-medium opacity-80">{label}</p>
+      <p className="text-sm font-medium">{label}</p>
       <p className="text-xl font-bold font-mono tabular-nums mt-1">{value}</p>
     </div>
   )
