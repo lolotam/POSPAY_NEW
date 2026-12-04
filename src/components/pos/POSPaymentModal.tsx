@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useMemo } from 'react'
-import { moneyInputStep } from '@/lib/money'
-import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { addMoney, compareMoney, moneyInputStep, mulMoney, roundMoney, subMoney } from '@/lib/money'
+import { displayMoney, moneyNumber, moneyText, toAmountText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -99,7 +99,13 @@ export function POSPaymentModal({
   onLookupGiftCard,
 }: POSPaymentModalProps) {
   const { currency: currencyCode } = useCurrency()
-  const payableTotal = Math.max(0, total - loyaltyRedeemValue + (tipAmount || 0))
+  const rawPayableText = addMoney(
+    subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
+    toAmountText(tipAmount || 0),
+    currencyCode,
+  )
+  const payableTotalText = compareMoney(rawPayableText, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawPayableText
+  const payableTotal = moneyNumber(payableTotalText, currencyCode)
   const creditUsed = parseFloat(creditAmount) || 0
   const remainingAfterCredit = Math.max(0, payableTotal - creditUsed)
   const cashCardPaid = parseFloat(amountPaid) || 0
@@ -108,8 +114,16 @@ export function POSPaymentModal({
   const change = paymentMethod === 'cash' ? Math.max(0, totalPaid - payableTotal) : 0
   const balanceDue = Math.max(0, payableTotal - totalPaid)
 
-  const loyaltyConversionFactor = loyaltyProgram ? parseFloat(loyaltyProgram.conversionFactor) : 0
-  const loyaltyRedeemValueCalc = loyaltyRedeemPoints * loyaltyConversionFactor * tierRedeemRate
+  const loyaltyRedeemValueCalc = loyaltyProgram && loyaltyRedeemPoints > 0
+    ? moneyNumber(
+        mulMoney(
+          loyaltyProgram.conversionFactor,
+          mulMoney(String(loyaltyRedeemPoints), toAmountText(tierRedeemRate), currencyCode),
+          currencyCode,
+        ),
+        currencyCode,
+      )
+    : 0
 
   // Smart quick amount buttons — suggest banknote combinations based on currency
   const quickAmounts = useMemo(() => {
@@ -283,13 +297,25 @@ export function POSPaymentModal({
                       if (pts < loyaltyProgram.minRedemptionPoints) {
                         return
                       }
-                      const value = pts * loyaltyConversionFactor * tierRedeemRate
-                      if (value > total) {
+                      const valueText = mulMoney(
+                        loyaltyProgram.conversionFactor,
+                        mulMoney(String(pts), toAmountText(tierRedeemRate), currencyCode),
+                        currencyCode,
+                      )
+                      if (compareMoney(valueText, toAmountText(total), currencyCode) > 0) {
                         return
                       }
                       setShowLoyaltyRedeem(false)
-                      const newTotal = Math.max(0, total - value)
-                      setAmountPaid(moneyText(Math.max(0, newTotal - (parseFloat(creditAmount) || 0)), currencyCode))
+                      const newTotalRaw = addMoney(
+                        subMoney(toAmountText(total), valueText, currencyCode),
+                        toAmountText(tipAmount || 0),
+                        currencyCode,
+                      )
+                      const newTotalText = compareMoney(newTotalRaw, '0', currencyCode) < 0
+                        ? roundMoney('0', currencyCode)
+                        : newTotalRaw
+                      const remainingRaw = subMoney(newTotalText, toAmountText(creditUsed), currencyCode)
+                      setAmountPaid(compareMoney(remainingRaw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : remainingRaw)
                     }}
                     className="min-h-[44px] px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent active:bg-pp-accent text-sm"
                   >
@@ -321,7 +347,14 @@ export function POSPaymentModal({
                 {loyaltyRedeemPoints > 0 && (
                   <button
                     type="button"
-                    onClick={() => { setLoyaltyPointsToRedeem(''); setAmountPaid(moneyText(total, currencyCode)) }}
+                    onClick={() => {
+                      setLoyaltyPointsToRedeem('')
+                      const clearedRaw = addMoney(toAmountText(total), toAmountText(tipAmount || 0), currencyCode)
+                      const clearedText = compareMoney(clearedRaw, '0', currencyCode) < 0
+                        ? roundMoney('0', currencyCode)
+                        : clearedRaw
+                      setAmountPaid(clearedText)
+                    }}
                     className="min-h-[44px] px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 active:bg-pp-surface-3"
                   >
                     Clear

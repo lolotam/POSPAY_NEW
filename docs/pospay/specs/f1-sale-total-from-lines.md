@@ -44,9 +44,10 @@ serverTotal   = max(0, linesSum − discount + exclusiveTax − loyaltyValue + t
   computes its subtotal with the same money module from the same line totals, so a valid cart
   matches. `sales.subtotal` stores `linesSum`.
 - **Stored breakdown.** It is the request's `taxBreakdown` when sent, otherwise the server
-  recalculation (`recalculateDocumentTax`), as today. The exclusive tax is read from that same
-  breakdown (`computePosExclusiveTax` in `src/lib/pos/cart-money.ts`), so the stored total, tax and
-  breakdown agree with each other.
+  recalculation (`recalculateDocumentTax`), as today. `sales.tax_amount` stores the request's `tax`
+  (validated within the 0.50 tolerance against the breakdown or server recalculation until F2), while
+  the computed total (`computePosExclusiveTax` in `src/lib/pos/cart-money.ts`) and the GL tax lines
+  use the stored breakdown.
 - **Tax-exempt customer.** The POS sends no breakdown and a zero tax. The server recalculation now
   passes `taxExempt` from the customer row, so it also gives zero tax. Today it ignores the flag and
   can store a breakdown the customer never paid.
@@ -92,7 +93,12 @@ serverTotal   = max(0, linesSum − discount + exclusiveTax − loyaltyValue + t
   - a total one minor unit off;
   - a subtotal one minor unit off;
   - more points than the customer holds;
-  - points with no active program.
+  - points with no active program;
+  - a negative `taxBreakdown` amount;
+  - non-zero `tax` with a tax-exempt customer (or no tax template) and no breakdown;
+  - amounts with more decimals than the currency allows (`tipAmount`, `discount`,
+    `cartItems[].discount`, `taxBreakdown[].amount`);
+  - a sale line with no `itemId` or an `itemId` outside the tenant.
 
 ## Done when
 

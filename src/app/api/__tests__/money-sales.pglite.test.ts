@@ -339,19 +339,24 @@ async function expectNoSaleWrites() {
   expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
 }
 
-async function seedLoyalty(conversionFactor = '0.3333', redeemRate = '1.50') {
+async function seedLoyalty(
+  conversionFactor = '0.3333',
+  redeemRate = '1.50',
+  collectionFactor = '0',
+  earnRate = '1',
+) {
   await testDb.insert(schema.loyaltyPrograms).values({
     tenantId: KWD_TENANT_ID,
     name: 'Fil rewards',
     conversionFactor,
-    collectionFactor: '0',
+    collectionFactor,
     status: 'active',
   })
   await testDb.insert(schema.loyaltyTiers).values({
     tenantId: KWD_TENANT_ID,
     name: 'Silver',
     tier: 'silver',
-    earnRate: '1',
+    earnRate,
     redeemRate,
   })
   await testDb.update(schema.customers).set({ loyaltyPoints: 100, loyaltyTier: 'silver' })
@@ -614,6 +619,96 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       `receivable 0.000/${total}`,
       `receivable ${total}/0.000`,
     ])
+  })
+
+  it('earns loyalty points from the server total when collectionFactor > 0 (F1)', async () => {
+    await seedLoyalty('0.3333', '1.50', '1', '2')
+    const response = await postFilSale({
+      customerId: CUSTOMER_ID,
+      loyaltyPointsRedeemed: 3,
+      total: 10.739,
+      amountPaid: 10.739,
+    })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { id: string; total: string }
+    expect(body.total).toBe('10.739')
+
+    const [payment] = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, body.id))
+    expect(payment.amount).toBe('10.739')
+
+    // 10.739 * collectionFactor (1) * earnRate (2) = 21.478 -> floor = 21 earned; 100 - 3 + 21 = 118
+    const [customer] = await testDb.select().from(schema.customers).where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customer.loyaltyPoints).toBe(118)
+
+    const loyaltyTxns = await testDb
+      .select()
+      .from(schema.loyaltyTransactions)
+      .where(eq(schema.loyaltyTransactions.saleId, body.id))
+    expect(loyaltyTxns.map((t) => `${t.type}:${t.points}`).sort()).toEqual(['earn:21', 'redeem:-3'])
+  })
+
+  it('refuses a negative tax breakdown amount and writes nothing (F1)', async () => {
+    const response = await postFilSale({
+      tax: 0,
+      taxBreakdown: [
+        { taxName: 'Exclusive', rate: 5, amount: -0.5, includedInPrice: false, accountId: KWD_LEDGER.accounts.payable },
+        { taxName: 'Inclusive', rate: 5, amount: 0.5, includedInPrice: true, accountId: KWD_LEDGER.accounts.payable },
+      ],
+    })
+    expect(response.status).toBe(400)
+    await expectNoSaleWrites()
+  })
+
+  it('refuses non-zero tax with a tax-exempt customer and no breakdown (F1)', async () => {
+    await testDb.update(schema.customers).set({ taxExempt: true }).where(eq(schema.customers.id, CUSTOMER_ID))
+    const response = await postFilSale({ customerId: CUSTOMER_ID, tax: 50 })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Tax calculation mismatch. Please refresh and try again.')
+    await expectNoSaleWrites()
+  })
+
+  it.each([
+    { scenario: 'a tip with 4 decimals', overrides: { tipAmount: 0.0001 } },
+    { scenario: 'a discount with 4 decimals', overrides: { discount: 0.0001 } },
+  ])('refuses $scenario in KWD and writes nothing (F1)', async ({ overrides }) => {
+    const response = await postFilSale(overrides)
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain('KWD')
+    await expectNoSaleWrites()
+  })
+
+  it('refuses a sale line with no itemId and writes nothing (F1)', async () => {
+    const response = await postFilSale({
+      cartItems: [{ name: 'Missing item', quantity: 1, unitPrice: 12.239 }],
+    })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Invalid items in cart')
+    await expectNoSaleWrites()
+  })
+
+  it('accepts a cart with two lines of the same item (F1)', async () => {
+    const response = await postFilSale({
+      cartItems: [
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1a', quantity: 1, unitPrice: 0.005 },
+        { itemId: KWD_ITEM_IDS[0], name: 'Line 1b', quantity: 2, unitPrice: 1.235 },
+      ],
+      subtotal: 2.475,
+      total: 2.475,
+      amountPaid: 2.475,
+    })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { id: string; total: string }
+    expect(body.total).toBe('2.475')
+
+    const lines = await testDb
+      .select()
+      .from(schema.saleItems)
+      .where(eq(schema.saleItems.saleId, body.id))
+      .orderBy(schema.saleItems.total)
+    expect(lines.map((line) => line.total)).toEqual(['0.005', '2.470'])
   })
 
   it('includes a tip in the stored total and GL (F1)', async () => {

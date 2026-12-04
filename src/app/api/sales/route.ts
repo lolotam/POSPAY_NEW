@@ -281,24 +281,38 @@ export async function POST(request: NextRequest) {
       // against the column again.
       const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
 
-      // A money amount must fit the decimals of the currency of the tenant. The
-      // discount is not checked here: its type (amount or percentage) is only known
-      // with the discount type of the request.
+      // A money amount must fit the decimals of the currency of the tenant.
       const moneyInputs: Array<[string, number | string]> = [
         ['subtotal', subtotal],
+        ['discount', discount],
         ['tax', tax],
         ['total', total],
         ['amountPaid', amountPaid ?? 0],
         ['creditAmount', creditAmount ?? 0],
       ]
       if (refundAmount !== undefined) moneyInputs.push(['refundAmount', refundAmount])
+      if (tipAmount !== undefined) moneyInputs.push(['tipAmount', tipAmount])
       for (const [name, value] of moneyInputs) {
         const error = moneyError(name, value, currency)
         if (error) return NextResponse.json({ error }, { status: 400 })
       }
       for (const [index, cartItem] of cartItems.entries()) {
-        const error = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
-        if (error) return NextResponse.json({ error }, { status: 400 })
+        const priceError = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
+        if (priceError) return NextResponse.json({ error: priceError }, { status: 400 })
+        const discountError = moneyError(`Cart item ${index + 1} discount`, cartItem.discount, currency)
+        if (discountError) return NextResponse.json({ error: discountError }, { status: 400 })
+        if (cartItem.taxBreakdown) {
+          for (const [tbIndex, tb] of cartItem.taxBreakdown.entries()) {
+            const tbError = moneyError(`Cart item ${index + 1} tax breakdown ${tbIndex + 1} amount`, tb.amount, currency)
+            if (tbError) return NextResponse.json({ error: tbError }, { status: 400 })
+          }
+        }
+      }
+      if (bodyTaxBreakdown) {
+        for (const [index, tb] of bodyTaxBreakdown.entries()) {
+          const error = moneyError(`Tax breakdown ${index + 1} amount`, tb.amount, currency)
+          if (error) return NextResponse.json({ error }, { status: 400 })
+        }
       }
 
       // Get warehouse ID - use provided or default warehouse (RLS scopes the query)
@@ -386,18 +400,24 @@ export async function POST(request: NextRequest) {
       // the transaction under a row lock on the original sale so concurrent returns cannot
       // race or under-refund the remainder.
 
+      if (!isReturn && cartItems.some((item) => !item.itemId || item.itemId.trim() === '')) {
+        return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
+      }
+
       // Verify all items belong to this tenant before processing (RLS scopes)
       // Issue #3: For returns, skip validation for items with null/empty itemId (deleted items)
-      const itemIds = cartItems
-        .map((item) => item.itemId)
-        .filter((id): id is string => !!id && id.trim() !== '')
-      const tenantItems = itemIds.length > 0
+      const uniqueItemIds = Array.from(new Set(
+        cartItems
+          .map((item) => item.itemId)
+          .filter((id): id is string => !!id && id.trim() !== ''),
+      ))
+      const tenantItems = uniqueItemIds.length > 0
         ? await db.query.items.findMany({
-            where: sql`${items.id} IN (${sql.join(itemIds.map((id: string) => sql`${id}`), sql`, `)})`,
+            where: sql`${items.id} IN (${sql.join(uniqueItemIds.map((id: string) => sql`${id}`), sql`, `)})`,
           })
         : []
 
-    if (!isReturn && tenantItems.length !== itemIds.length) {
+    if (!isReturn && tenantItems.length !== uniqueItemIds.length) {
       return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
     }
 
@@ -512,13 +532,11 @@ export async function POST(request: NextRequest) {
           type: 'sales',
           taxExempt: customer?.taxExempt === true,
         })
-        if (serverTaxResult.taxBreakdown && serverTaxResult.taxBreakdown.length > 0) {
-          // Validate server-computed tax vs client tax (allow small rounding diff)
-          if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
-            return NextResponse.json({
-              error: 'Tax calculation mismatch. Please refresh and try again.',
-            }, { status: 400 })
-          }
+        // Validate server-computed tax vs client tax (allow small rounding diff)
+        if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
+          return NextResponse.json({
+            error: 'Tax calculation mismatch. Please refresh and try again.',
+          }, { status: 400 })
         }
       }
 
@@ -532,7 +550,10 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ error: 'A customer is required to redeem loyalty points' }, { status: 400 })
         }
         const activeLoyalty = await db.query.loyaltyPrograms.findFirst({
-          where: eq(loyaltyPrograms.status, 'active'),
+          where: and(
+            eq(loyaltyPrograms.tenantId, session.user.tenantId),
+            eq(loyaltyPrograms.status, 'active'),
+          ),
         })
         if (!activeLoyalty) {
           return NextResponse.json({ error: 'No active loyalty program' }, { status: 400 })
@@ -1474,7 +1495,10 @@ export async function POST(request: NextRequest) {
         if (customerId && !isReturn) {
           // Fetch active loyalty program
           const activeLoyalty = await tx.query.loyaltyPrograms.findFirst({
-            where: eq(loyaltyPrograms.status, 'active'),
+            where: and(
+              eq(loyaltyPrograms.tenantId, session.user.tenantId),
+              eq(loyaltyPrograms.status, 'active'),
+            ),
           })
 
           if (activeLoyalty) {
