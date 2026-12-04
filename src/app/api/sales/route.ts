@@ -292,11 +292,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Discount cannot be negative' }, { status: 400 })
     }
 
-    // A return with no original sale would be stored with a negative total and post negative
-    // ledger rows from client amounts, so it is refused until that path is designed.
-    if (isReturn && !returnAgainst && (subtotal < 0 || total < 0)) {
+    // An unlinked return would trust client-supplied totals and refund amounts, so refuse it.
+    if (isReturn && !returnAgainst) {
       return NextResponse.json(
         { error: 'Load the original invoice to process a return' },
+        { status: 400 }
+      )
+    }
+
+    const effectiveRefundMethod = refundMethod ?? 'cash'
+
+    if (isReturn && effectiveRefundMethod === 'credit' && !customerId) {
+      return NextResponse.json(
+        { error: 'A customer is required for a credit refund' },
+        { status: 400 }
+      )
+    }
+
+    if (isReturn && ((amountPaid ?? 0) > 0 || creditAmount > 0 || Boolean(giftCardId))) {
+      return NextResponse.json(
+        { error: 'A return cannot carry a payment' },
         { status: 400 }
       )
     }
@@ -632,6 +647,9 @@ export async function POST(request: NextRequest) {
       // Note: This check uses a snapshot of reserved quantities and may be slightly stale.
       // The authoritative check happens INSIDE the transaction with FOR UPDATE locks.
       // This pre-check provides early validation and better error messages.
+      // Skip for returns (they add stock back; reservations could otherwise make available < negative return qty).
+      const reservedMap = new Map<string, number>()
+      if (!isReturn) {
       // Get reserved quantities from multiple sources (RLS scopes all queries)
 
       // 1. Reserved from draft work orders (warehouse-scoped)
@@ -675,7 +693,6 @@ export async function POST(request: NextRequest) {
         .groupBy(insuranceEstimateItems.itemId)
 
     // Combine all sources into reservedMap
-    const reservedMap = new Map<string, number>()
 
     // Add work order reservations
     for (const r of reservedFromWorkOrders) {
@@ -728,6 +745,7 @@ export async function POST(request: NextRequest) {
           error: `Insufficient stock for: ${insufficientStockItems.join(', ')}`,
           insufficientStockItems,
         }, { status: 400 })
+      }
       }
 
       // Calculate payment amounts using final totals
@@ -1486,7 +1504,7 @@ export async function POST(request: NextRequest) {
 
         // For returns, handle refund based on method using server-derived txRefundAmountText
         if (isReturn && compareMoney(txRefundAmountText, '0', currency) > 0) {
-          if (refundMethod === 'credit' && customerId) {
+          if (effectiveRefundMethod === 'credit' && customerId) {
             // Add refund amount to customer credit
             // Use row lock to prevent race conditions on credit balance update - RLS scopes
             const [customer] = await tx
@@ -1519,14 +1537,14 @@ export async function POST(request: NextRequest) {
               })
               .where(eq(customers.id, customerId))
           }
-        } else if (refundMethod === 'cash' || refundMethod === 'card') {
+        } else if (effectiveRefundMethod === 'cash' || effectiveRefundMethod === 'card') {
           // Issue 7: Create payment record for cash/card refunds (negative amount for audit trail)
           await tx.insert(payments).values({
             tenantId: session.user.tenantId,
             saleId: newSale.id,
             // Negative to indicate money out
             amount: toDbAmount(subMoney('0', txRefundAmountText, currency), currency, { integerDigits: 11 }),
-            method: refundMethod,
+            method: effectiveRefundMethod,
             receivedBy: userId,
           })
         }
@@ -1537,7 +1555,7 @@ export async function POST(request: NextRequest) {
             saleId: newSale.id,
             originalSaleId: returnAgainst || null,
             amount: toDbAmount(txRefundAmountText, currency, { integerDigits: 11 }),
-            method: refundMethod || 'cash',
+            method: effectiveRefundMethod,
             processedBy: userId,
             reason: `Return ${newSale.invoiceNo}${returnAgainst ? ' against original sale' : ''}`,
           })
@@ -1719,7 +1737,7 @@ export async function POST(request: NextRequest) {
                 : undefined,
               costOfGoodsSold: totalCOGS,
               paymentMethod: paymentMethod || 'cash',
-              refundMethod: isReturn ? (refundMethod || 'cash') : undefined,
+              refundMethod: isReturn ? effectiveRefundMethod : undefined,
               customerId: customerId || null,
               isReturn,
               costCenterId: costCenterId || null,
@@ -1852,7 +1870,7 @@ export async function POST(request: NextRequest) {
             saleId: result.id,
             invoiceNo: result.invoiceNo,
             refundAmount: txResult.refundAmount,
-            refundMethod: refundMethod || 'cash',
+            refundMethod: effectiveRefundMethod,
             originalSaleTotal: txResult.originalSaleTotal,
             originalSaleDate: new Date().toISOString(),
             originalPaymentMethod: paymentMethod,

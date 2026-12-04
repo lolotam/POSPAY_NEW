@@ -56,7 +56,7 @@ interface LedgerFixture {
   currency: 'KWD'
   settingsId: string
   fiscalYearId: string
-  accounts: Record<'receivable' | 'income' | 'cash' | 'bank' | 'stock' | 'cogs', string>
+  accounts: Record<'receivable' | 'income' | 'cash' | 'bank' | 'stock' | 'cogs' | 'tax', string>
 }
 
 const KWD_LEDGER: LedgerFixture = {
@@ -71,6 +71,7 @@ const KWD_LEDGER: LedgerFixture = {
     bank: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc5',
     stock: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc6',
     cogs: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc7',
+    tax: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc8',
   },
 }
 
@@ -141,6 +142,7 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { compareMoney, sumMoney } from '@/lib/money'
+import { createSaleSchema } from '@/lib/validation/schemas/sales'
 import { POST as createSale } from '@/app/api/sales/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
@@ -176,7 +178,7 @@ async function seedLedger(ledger: LedgerFixture) {
     isClosed: false,
   })
 
-  const { receivable, income, cash, bank, stock, cogs } = ledger.accounts
+  const { receivable, income, cash, bank, stock, cogs, tax } = ledger.accounts
   const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
     { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
     { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
@@ -184,6 +186,7 @@ async function seedLedger(ledger: LedgerFixture) {
     { id: bank, name: 'Bank / Card', accountNumber: '1210', rootType: 'asset', accountType: 'bank' },
     { id: stock, name: 'Inventory', accountNumber: '1400', rootType: 'asset', accountType: 'stock' },
     { id: cogs, name: 'Cost of Goods Sold', accountNumber: '5100', rootType: 'expense', accountType: 'cost_of_goods_sold' },
+    { id: tax, name: 'Sales Tax Payable', accountNumber: '2110', rootType: 'liability', accountType: 'tax' },
   ]
   await testDb
     .insert(schema.chartOfAccounts)
@@ -198,6 +201,7 @@ async function seedLedger(ledger: LedgerFixture) {
     defaultBankAccountId: bank,
     defaultStockAccountId: stock,
     defaultCOGSAccountId: cogs,
+    defaultTaxAccountId: tax,
     currentFiscalYearId: ledger.fiscalYearId,
     autoPostSales: true,
   })
@@ -425,6 +429,10 @@ describe('POS returns API reproduction (PGlite)', () => {
 
     await testDb.delete(schema.glEntries)
     await testDb.update(schema.chartOfAccounts).set({ balance: '0.000' })
+    await testDb.update(schema.accountingSettings).set({ defaultTaxTemplateId: null })
+    await testDb.delete(schema.taxTemplateItems)
+    await testDb.delete(schema.taxTemplates)
+    await testDb.delete(schema.heldSales)
     await testDb.delete(schema.refunds)
     await testDb.delete(schema.customerCreditTransactions)
     await testDb.delete(schema.payments)
@@ -619,7 +627,72 @@ describe('POS returns API reproduction (PGlite)', () => {
     })
 
     expect(response.status).toBe(400)
+    const body = (await response.json()) as {
+      error: string
+      details: Array<{ field: string; message: string }>
+    }
+    expect(body.error).toBe('Validation failed')
+    expect(body.details.map((d) => d.field)).toEqual(expect.arrayContaining(['subtotal', 'total']))
     await expectNothingWritten()
+  })
+
+  it.each([
+    {
+      label: 'isReturn false with negative subtotal only',
+      isReturn: false as boolean | undefined,
+      subtotal: -1,
+      total: 1,
+      expectedFields: ['subtotal'],
+    },
+    {
+      label: 'isReturn false with negative total only',
+      isReturn: false as boolean | undefined,
+      subtotal: 1,
+      total: -1,
+      expectedFields: ['total'],
+    },
+    {
+      label: 'isReturn omitted with both negative',
+      isReturn: undefined,
+      subtotal: -1,
+      total: -1,
+      expectedFields: ['subtotal', 'total'],
+    },
+    {
+      label: 'isReturn true with both negative',
+      isReturn: true as boolean | undefined,
+      subtotal: -1,
+      total: -1,
+      expectedFields: [],
+    },
+  ])('T1 schema: $label', ({ isReturn, subtotal, total, expectedFields }) => {
+    const candidate: Record<string, unknown> = {
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: isReturn ? -1 : 1,
+          unitPrice: 1,
+        },
+      ],
+      subtotal,
+      total,
+    }
+    if (isReturn !== undefined) {
+      candidate.isReturn = isReturn
+    }
+
+    const result = createSaleSchema.safeParse(candidate)
+    if (expectedFields.length === 0) {
+      expect(result.success).toBe(true)
+    } else {
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path.join('.'))).toEqual(
+          expect.arrayContaining(expectedFields)
+        )
+      }
+    }
   })
 
   it('P3b: rejects a normal sale with a negative header tax breakdown amount and writes nothing', async () => {
@@ -759,5 +832,430 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(refundRows[0].amount).toBe('1.235')
     expect(returnPayments).toHaveLength(1)
     expect(returnPayments[0].amount).toBe('-1.235')
+  })
+
+  it.each([
+    {
+      label: 'negative header (POS shape)',
+      body: () =>
+        posReturnBody({
+          store: KWD_STORE,
+          refundMethod: 'cash',
+          lines: [
+            {
+              itemId: ITEM_ID,
+              name: 'Returnable Item',
+              quantity: 1,
+              unitPrice: 1.235,
+            },
+          ],
+        }),
+    },
+    {
+      label: '0/0 header with negative unit price and refundAmount 5000',
+      body: () => ({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: -1,
+          },
+        ],
+        paymentMethod: 'cash',
+        subtotal: 0,
+        discount: 0,
+        tax: 0,
+        total: 0,
+        amountPaid: 0,
+        creditAmount: 0,
+        isReturn: true,
+        refundAmount: 5000,
+        refundMethod: 'cash',
+      }),
+    },
+    {
+      label: 'positive header with negative quantity and credit refundAmount 5000',
+      body: () => ({
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        cartItems: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: -1,
+            unitPrice: 1.235,
+          },
+        ],
+        paymentMethod: 'credit',
+        subtotal: 1.235,
+        discount: 0,
+        tax: 0,
+        total: 1.235,
+        amountPaid: 0,
+        creditAmount: 0,
+        isReturn: true,
+        refundAmount: 5000,
+        refundMethod: 'credit',
+      }),
+    },
+  ])('T2: refuses unlinked return ($label) and leaves balances and stock untouched', async ({ body }) => {
+    const response = await postSalesRoute(body())
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Load the original invoice to process a return')
+    await expectNothingWritten()
+    const [customer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customer.balance).toBe('5.000')
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
+
+  it('T3: defaults linked return without refundMethod to cash across refunds, negative payment row, and GL', async () => {
+    const originalSale = await createOriginalSale(KWD_STORE)
+    const response = await postSalesRoute({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: -1,
+          unitPrice: 1.235,
+        },
+      ],
+      subtotal: -1.235,
+      discount: 0,
+      tax: 0,
+      total: -1.235,
+      amountPaid: 0,
+      creditAmount: 0,
+      isReturn: true,
+      returnAgainst: originalSale.id,
+      refundAmount: 1.235,
+    })
+
+    expect(response.status).toBe(200)
+    const created = (await response.json()) as { id: string }
+
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, created.id))
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].method).toBe('cash')
+    expect(refundRows[0].amount).toBe('1.235')
+
+    const returnPayments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, created.id))
+    expect(returnPayments).toHaveLength(1)
+    expect(returnPayments[0].amount).toBe('-1.235')
+    expect(returnPayments[0].method).toBe('cash')
+
+    const glRows = await testDb
+      .select()
+      .from(schema.glEntries)
+      .where(
+        and(
+          eq(schema.glEntries.voucherType, 'refund'),
+          eq(schema.glEntries.voucherId, created.id),
+        )
+      )
+    const cashRow = glRows.find((r) => r.accountId === KWD_LEDGER.accounts.cash)
+    expect(cashRow).toBeDefined()
+    expect(cashRow?.debit).toBe('0.000')
+    expect(cashRow?.credit).toBe('1.235')
+  })
+
+  it('T4: refuses a credit refund without a customer and leaves returnable quantity untouched', async () => {
+    const [anonSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: TENANT_ID,
+        invoiceNo: 'INV-000002',
+        customerId: null,
+        warehouseId: WAREHOUSE_ID,
+        subtotal: '1.235',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        total: '1.235',
+        paidAmount: '1.235',
+        paymentMethod: 'cash',
+        status: 'completed',
+        isReturn: false,
+        createdBy: USER_ID,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: TENANT_ID,
+      saleId: anonSale.id,
+      itemId: ITEM_ID,
+      itemName: 'Returnable Item',
+      quantity: '1.000',
+      unitPrice: '1.235',
+      discount: '0.000',
+      taxAmount: '0.000',
+      taxRate: '0',
+      total: '1.235',
+    })
+
+    const creditRes = await postSalesRoute({
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: -1,
+          unitPrice: 1.235,
+        },
+      ],
+      subtotal: -1.235,
+      discount: 0,
+      tax: 0,
+      total: -1.235,
+      amountPaid: 0,
+      creditAmount: 0,
+      isReturn: true,
+      returnAgainst: anonSale.id,
+      refundAmount: 1.235,
+      refundMethod: 'credit',
+    })
+
+    expect(creditRes.status).toBe(400)
+    expect((await creditRes.json()).error).toBe('A customer is required for a credit refund')
+    expect(await testDb.select().from(schema.sales)).toHaveLength(1)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+    expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+
+    const cashRes = await postSalesRoute({
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: -1,
+          unitPrice: 1.235,
+        },
+      ],
+      subtotal: -1.235,
+      discount: 0,
+      tax: 0,
+      total: -1.235,
+      amountPaid: 0,
+      creditAmount: 0,
+      isReturn: true,
+      returnAgainst: anonSale.id,
+      refundAmount: 1.235,
+      refundMethod: 'cash',
+    })
+
+    expect(cashRes.status).toBe(200)
+  })
+
+  it.each([
+    { label: 'amountPaid: 1', overrides: { amountPaid: 1, creditAmount: 0 } },
+    { label: 'creditAmount: 1', overrides: { amountPaid: 0, creditAmount: 1 } },
+  ])('T5: refuses a linked return carrying $label and writes nothing', async ({ overrides }) => {
+    const originalSale = await createOriginalSale(KWD_STORE)
+    const response = await postSalesRoute({
+      ...posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: originalSale.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      }),
+      ...overrides,
+    })
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('A return cannot carry a payment')
+    expect(await testDb.select().from(schema.sales)).toHaveLength(1)
+    expect(await testDb.select().from(schema.saleItems)).toHaveLength(1)
+    expect(await testDb.select().from(schema.payments)).toHaveLength(1)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+    expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+  })
+
+  it('T6: derives tax-inclusive refund total and GL from an original sale with 10% exclusive tax', async () => {
+    const [template] = await testDb
+      .insert(schema.taxTemplates)
+      .values({ tenantId: TENANT_ID, name: 'Standard 10%' })
+      .returning()
+    await testDb.insert(schema.taxTemplateItems).values({
+      tenantId: TENANT_ID,
+      taxTemplateId: template.id,
+      taxName: 'VAT',
+      rate: '10',
+      includedInPrice: false,
+      accountId: KWD_LEDGER.accounts.tax,
+    })
+    await testDb
+      .update(schema.accountingSettings)
+      .set({ defaultTaxTemplateId: template.id })
+      .where(eq(schema.accountingSettings.id, KWD_LEDGER.settingsId))
+
+    const saleRes = await postSalesRoute({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: 1,
+          unitPrice: 1.0,
+        },
+      ],
+      paymentMethod: 'cash',
+      subtotal: 1.0,
+      discount: 0,
+      tax: 0.1,
+      total: 1.1,
+      amountPaid: 1.1,
+      creditAmount: 0,
+      isReturn: false,
+    })
+    expect(saleRes.status).toBe(200)
+    const originalSale = (await saleRes.json()) as { id: string }
+
+    const returnRes = await postSalesRoute(
+      posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: originalSale.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.0,
+          },
+        ],
+      })
+    )
+    expect(returnRes.status).toBe(200)
+    const created = (await returnRes.json()) as { id: string; total: string }
+    expect(created.total).toBe('1.100')
+
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    expect(returnSale.total).toBe('1.100')
+    expect(returnSale.taxAmount).toBe('0.100')
+
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, created.id))
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('1.100')
+
+    const returnPayments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, created.id))
+    expect(returnPayments).toHaveLength(1)
+    expect(returnPayments[0].amount).toBe('-1.100')
+    expect(returnPayments[0].method).toBe('cash')
+
+    const glRows = await testDb
+      .select()
+      .from(schema.glEntries)
+      .where(
+        and(
+          eq(schema.glEntries.voucherType, 'refund'),
+          eq(schema.glEntries.voucherId, created.id),
+        )
+      )
+    const totalDebits = sumMoney(glRows.map((row) => row.debit), 'KWD')
+    const totalCredits = sumMoney(glRows.map((row) => row.credit), 'KWD')
+    expect(compareMoney(totalDebits, totalCredits, 'KWD')).toBe(0)
+    for (const row of glRows) {
+      expect(compareMoney(row.debit, '0', 'KWD')).toBeGreaterThanOrEqual(0)
+      expect(compareMoney(row.credit, '0', 'KWD')).toBeGreaterThanOrEqual(0)
+    }
+
+    const accountNames = new Map(
+      Object.entries(KWD_LEDGER.accounts).map(([name, id]) => [id, name] as const),
+    )
+    expect(
+      glRows.map((row) => `${accountNames.get(row.accountId)} ${row.debit}/${row.credit}`).sort()
+    ).toEqual(
+      [
+        'cash 0.000/1.100',
+        'cogs 0.000/0.100',
+        'income 1.000/0.000',
+        'stock 0.100/0.000',
+        'tax 0.100/0.000',
+      ].sort()
+    )
+  })
+
+  it('T7: skips pre-transaction stock check on returns even when currentStock is 0 with reservations', async () => {
+    const originalSale = await createOriginalSale(KWD_STORE)
+    await testDb
+      .update(schema.warehouseStock)
+      .set({ currentStock: '0.000' })
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    await testDb.insert(schema.heldSales).values({
+      tenantId: TENANT_ID,
+      holdNumber: 'HOLD-001',
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: 2,
+          unitPrice: 1.235,
+          total: 2.47,
+        },
+      ],
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    })
+
+    const response = await postSalesRoute(
+      posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: originalSale.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      })
+    )
+
+    expect(response.status).toBe(200)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('1.000')
   })
 })

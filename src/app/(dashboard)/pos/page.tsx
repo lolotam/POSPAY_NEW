@@ -819,7 +819,7 @@ export default function POSPage() {
 
         if (res.ok) {
           const sale = await res.json()
-          setLastSale({ invoiceNo: sale.invoiceNo, total: refundAmount, isReturn: true })
+          setLastSale({ invoiceNo: sale.invoiceNo, total: Number.isFinite(Math.abs(parseFloat(sale.total))) ? Math.abs(parseFloat(sale.total)) : refundAmount, isReturn: true })
           clearCart()
           setShowPayment(false)
           setAmountPaid('')

@@ -1270,7 +1270,7 @@ export default function POSPage() {
           setAmountPaid('')
           setCreditAmount('')
           fetchItems(debouncedItemSearch || undefined, posWarehouse?.id, selectedCategory)
-          setLastSale({ invoiceNo: sale.invoiceNo, total: refundAmount, isReturn: true })
+          setLastSale({ invoiceNo: sale.invoiceNo, total: Number.isFinite(Math.abs(parseFloat(sale.total))) ? Math.abs(parseFloat(sale.total)) : refundAmount, isReturn: true })
           setLastSaleId(sale.id)
         } else {
           const error = await res.json()
