@@ -165,7 +165,7 @@ export default function BalanceSheetPage() {
     borderClass: string
   ) {
     return (
-      <div className="bg-pp-surface rounded border">
+      <div className="bg-pp-surface rounded border border-pp-border">
         <div className={`px-4 py-3 border-b ${bgClass} rounded-t-lg`}>
           <h2 className={`text-sm font-semibold ${colorClass}`}>{title}</h2>
         </div>
@@ -318,7 +318,7 @@ export default function BalanceSheetPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
@@ -396,8 +396,8 @@ export default function BalanceSheetPage() {
           )}
 
           {/* Equity */}
-          <div className="bg-pp-surface rounded border">
-            <div className="px-4 py-3 border-b bg-pp-accent-soft rounded-t-lg">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
               <h2 className="text-sm font-semibold text-pp-accent">Equity</h2>
             </div>
             <div className="overflow-x-auto">
@@ -539,7 +539,7 @@ export default function BalanceSheetPage() {
           </div>
 
           {/* Summary */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="space-y-2">
               <div className="flex justify-between items-center text-sm">
                 <span className="font-medium text-pp-fg-soft">Total Assets</span>
@@ -554,7 +554,7 @@ export default function BalanceSheetPage() {
                   )}
                 </div>
               </div>
-              <div className="border-t" />
+              <div className="border-t border-pp-border" />
               <div className="flex justify-between items-center text-sm">
                 <span className="font-medium text-pp-fg-soft">Total Liabilities</span>
                 <div className="flex items-center gap-4">
@@ -610,7 +610,7 @@ export default function BalanceSheetPage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
             Select an as-of date and click Generate to view the balance sheet.

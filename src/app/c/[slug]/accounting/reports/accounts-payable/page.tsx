@@ -157,7 +157,7 @@ export default function AccountsPayablePage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
@@ -183,7 +183,7 @@ export default function AccountsPayablePage() {
 
       {/* Report Content */}
       {data && (
-        <div className="bg-pp-surface rounded border overflow-x-auto">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Accounts Payable Aging Report</caption>
             <thead className="bg-pp-surface-2">
@@ -372,7 +372,7 @@ export default function AccountsPayablePage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Truck size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
             Select an as-of date and click Generate to view the accounts payable aging report.

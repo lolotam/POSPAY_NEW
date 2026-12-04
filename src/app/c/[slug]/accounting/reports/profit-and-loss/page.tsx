@@ -191,7 +191,7 @@ export default function ProfitAndLossPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
@@ -259,8 +259,8 @@ export default function ProfitAndLossPage() {
       {data && (
         <div className="space-y-4">
           {/* Income Section */}
-          <div className="bg-pp-surface rounded border">
-            <div className="px-4 py-3 border-b bg-pp-success-soft rounded-t-lg">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft rounded-t-lg">
               <h2 className="text-sm font-semibold text-pp-success">Income</h2>
             </div>
             <div className="overflow-x-auto">
@@ -373,8 +373,8 @@ export default function ProfitAndLossPage() {
           </div>
 
           {/* Expenses Section */}
-          <div className="bg-pp-surface rounded border">
-            <div className="px-4 py-3 border-b bg-pp-danger-soft rounded-t-lg">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border bg-pp-danger-soft rounded-t-lg">
               <h2 className="text-sm font-semibold text-pp-danger">Expenses</h2>
             </div>
             <div className="overflow-x-auto">
@@ -539,7 +539,7 @@ export default function ProfitAndLossPage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <TrendingUp size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
             Select a date range and click Generate to view the profit and loss report.

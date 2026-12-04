@@ -139,7 +139,7 @@ export function PaymentModal({
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--pp-overlay)]">
       <div className="bg-pp-surface rounded shadow-xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b">
+        <div className="flex items-center justify-between p-4 border-b border-pp-border">
           <h2 className="text-lg font-semibold">{title}</h2>
           <button
             onClick={onClose}
@@ -295,7 +295,7 @@ export function PaymentModal({
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             />
           </div>
 
@@ -310,7 +310,7 @@ export function PaymentModal({
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 placeholder={method === 'card' ? 'Card approval code...' : 'Bank reference...'}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               />
             </div>
           )}
@@ -362,7 +362,7 @@ export function PaymentModal({
                 <span>{displayMoney(overpayment, currency)}</span>
               </div>
             )}
-            <div className="flex justify-between font-bold pt-1 border-t">
+            <div className="flex justify-between font-bold pt-1 border-t border-pp-border">
               <span>{balanceDue > 0 ? 'Remaining Balance:' : 'Fully Paid'}</span>
               <span className={balanceDue > 0 ? 'text-pp-danger' : 'text-pp-success'}>
                 {balanceDue > 0 ? displayMoney(balanceDue, currency) : displayMoney(totalPayment, currency)}
@@ -372,10 +372,10 @@ export function PaymentModal({
         </div>
 
         {/* Footer */}
-        <div className="flex gap-2 justify-end p-4 border-t">
+        <div className="flex gap-2 justify-end p-4 border-t border-pp-border">
           <button
             onClick={onClose}
-            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+            className="px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>

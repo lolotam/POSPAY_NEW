@@ -148,7 +148,7 @@ export function MatchBankTransactionModal({
     <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
       <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl max-h-[90dvh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b">
+        <div className="flex items-center justify-between p-4 border-b border-pp-border">
           <h2 className="text-lg font-semibold text-pp-fg">
             Match Bank Transaction
           </h2>
@@ -161,7 +161,7 @@ export function MatchBankTransactionModal({
         </div>
 
         {/* Transaction details */}
-        <div className="p-4 bg-pp-surface-2 border-b">
+        <div className="p-4 bg-pp-surface-2 border-b border-pp-border">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div>
               <span className="text-pp-fg-muted text-xs">Date</span>
@@ -221,7 +221,7 @@ export function MatchBankTransactionModal({
               </div>
 
               {/* Candidates list */}
-              <div className="flex-1 overflow-y-auto border rounded list-container-lg">
+              <div className="flex-1 overflow-y-auto border border-pp-border rounded list-container-lg">
                 {loading ? (
                   <div className="flex items-center justify-center py-12">
                     <Loader2 size={24} className="animate-spin text-pp-primary" />
@@ -235,7 +235,7 @@ export function MatchBankTransactionModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="divide-y">
+                  <div className="divide-y divide-pp-border">
                     {candidates.map((c) => {
                       const exact = isExactMatch(c)
                       const isSelected = selectedCandidate?.voucherId === c.voucherId
@@ -298,7 +298,7 @@ export function MatchBankTransactionModal({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-2 p-4 border-t">
+        <div className="flex justify-end gap-2 p-4 border-t border-pp-border">
           <button
             type="button"
             onClick={onClose}

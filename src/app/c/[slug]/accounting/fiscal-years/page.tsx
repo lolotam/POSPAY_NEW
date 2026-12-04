@@ -184,7 +184,7 @@ export default function FiscalYearsPage() {
         </button>
       }
     >
-      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">List of fiscal years</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
@@ -284,7 +284,7 @@ export default function FiscalYearsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
 

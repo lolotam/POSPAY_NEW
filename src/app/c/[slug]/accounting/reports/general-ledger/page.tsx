@@ -143,8 +143,8 @@ export default function GeneralLedgerPage() {
       </> : undefined}
     >
       {data && (
-        <div className="bg-pp-surface rounded border">
-          <div className="px-4 py-3 border-b">
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border">
             <p className="text-sm font-medium text-pp-fg">
               {data.account.accountNumber} - {data.account.name}
               <span className="ms-2 text-xs text-pp-fg-muted">({data.account.rootType})</span>

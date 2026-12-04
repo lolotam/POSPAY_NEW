@@ -171,7 +171,7 @@ export default function JournalEntryDetailPage() {
       </div>
 
       {/* Header */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 mb-2">
@@ -235,8 +235,8 @@ export default function JournalEntryDetailPage() {
       </div>
 
       {/* Line Items */}
-      <div className="bg-pp-surface rounded border">
-        <div className="px-4 py-3 border-b">
+      <div className="bg-pp-surface rounded border border-pp-border">
+        <div className="px-4 py-3 border-b border-pp-border">
           <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
         </div>
         <div className="overflow-x-auto">

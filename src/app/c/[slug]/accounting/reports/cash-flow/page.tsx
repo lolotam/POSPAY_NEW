@@ -107,7 +107,7 @@ export default function CashFlowPage() {
           </div>
         )}
         {/* Filter Bar */}
-        <div className="bg-pp-surface rounded border p-4">
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
           <div className="flex items-end gap-4 flex-wrap">
             <div className="flex-1 min-w-[180px]">
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
@@ -146,8 +146,8 @@ export default function CashFlowPage() {
         {data && (
           <div className="space-y-4">
             {/* Operating Activities */}
-            <div className="bg-pp-surface rounded border">
-              <div className="px-4 py-3 border-b bg-pp-info-soft rounded-t-lg">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-info-soft rounded-t-lg">
                 <h2 className="text-sm font-semibold text-pp-info">
                   A. Cash Flow from Operating Activities
                 </h2>
@@ -208,8 +208,8 @@ export default function CashFlowPage() {
             </div>
 
             {/* Investing Activities */}
-            <div className="bg-pp-surface rounded border">
-              <div className="px-4 py-3 border-b bg-pp-accent-soft rounded-t-lg">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
                 <h2 className="text-sm font-semibold text-pp-accent">
                   B. Cash Flow from Investing Activities
                 </h2>
@@ -270,8 +270,8 @@ export default function CashFlowPage() {
             </div>
 
             {/* Financing Activities */}
-            <div className="bg-pp-surface rounded border">
-              <div className="px-4 py-3 border-b bg-pp-warning-soft rounded-t-lg">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-warning-soft rounded-t-lg">
                 <h2 className="text-sm font-semibold text-pp-warning">
                   C. Cash Flow from Financing Activities
                 </h2>
@@ -356,7 +356,7 @@ export default function CashFlowPage() {
             </div>
 
             {/* Cash Balance Summary */}
-            <div className="bg-pp-surface rounded border">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <caption className="sr-only">Cash balance summary</caption>
@@ -397,7 +397,7 @@ export default function CashFlowPage() {
         )}
 
         {!data && !loading && (
-          <div className="bg-pp-surface rounded border p-12 text-center">
+          <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
             <DollarSign size={40} className="mx-auto mb-3 text-pp-fg-muted" />
             <p className="text-pp-fg-muted">
               Select a date range and click Generate to view the cash flow statement.

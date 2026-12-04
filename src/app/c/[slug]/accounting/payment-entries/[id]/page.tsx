@@ -180,7 +180,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
       <div className="flex-1 overflow-y-auto bg-pp-surface-2 p-4">
         <div className="max-w-4xl mx-auto space-y-4">
           {/* Details Card */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
               <div>
                 <span className="text-pp-fg-muted block">Posting Date</span>
@@ -220,7 +220,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
           </div>
 
           {/* Amounts Card */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="text-center p-3 bg-pp-surface-2 rounded">
                 <div className="text-xs text-pp-fg-muted mb-1">Paid Amount</div>
@@ -245,7 +245,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* References */}
           {entry.references && entry.references.length > 0 && (
-            <div className="bg-pp-surface rounded border">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <div className="px-4 py-3 border-b border-pp-border">
                 <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
               </div>
@@ -276,7 +276,7 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* Remarks */}
           {entry.remarks && (
-            <div className="bg-pp-surface rounded border p-4">
+            <div className="bg-pp-surface rounded border border-pp-border p-4">
               <h3 className="text-sm font-medium text-pp-fg-soft mb-1">Remarks</h3>
               <p className="text-sm text-pp-fg-soft">{entry.remarks}</p>
             </div>

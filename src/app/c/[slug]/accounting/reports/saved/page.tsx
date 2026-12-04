@@ -128,25 +128,25 @@ export default function SavedReportsPage() {
       </div>
 
       {loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Loader2 size={32} className="mx-auto mb-3 text-pp-primary animate-spin" />
           <p className="text-pp-fg-muted">Loading saved reports...</p>
         </div>
       )}
 
       {!loading && reports.length === 0 && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Bookmark size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">No saved reports yet. Use the Save button on any report to save filter configurations.</p>
         </div>
       )}
 
       {!loading && Object.entries(grouped).map(([reportLabel, items]) => (
-        <div key={reportLabel} className="bg-pp-surface rounded border">
-          <div className="px-4 py-3 border-b">
+        <div key={reportLabel} className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border">
             <h3 className="text-sm font-semibold text-pp-fg-soft">{reportLabel}</h3>
           </div>
-          <div className="divide-y">
+          <div className="divide-y divide-pp-border">
             {items.map((report) => (
               <div key={report.id} className="px-4 py-3 flex items-center justify-between hover:bg-pp-surface-2 transition-colors">
                 <div>

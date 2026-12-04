@@ -122,8 +122,8 @@ export default function DayBookPage() {
         <>
           {/* Voucher Type Summary */}
           {data.voucherSummary.length > 0 && (
-            <div className="bg-pp-surface rounded border">
-              <div className="px-4 py-3 border-b">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border">
                 <p className="text-sm font-semibold text-pp-fg">Summary by Voucher Type</p>
               </div>
               <div className="overflow-x-auto">
@@ -152,8 +152,8 @@ export default function DayBookPage() {
           )}
 
           {/* Detailed Entries */}
-          <div className="bg-pp-surface rounded border">
-            <div className="px-4 py-3 border-b">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
               <p className="text-sm font-semibold text-pp-fg">All Entries</p>
             </div>
             <div className="overflow-x-auto list-container-xl">

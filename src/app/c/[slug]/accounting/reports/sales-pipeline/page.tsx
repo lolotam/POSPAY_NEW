@@ -112,8 +112,8 @@ export default function SalesPipelinePage() {
       {data && (
         <>
           {/* Funnel Table */}
-          <div className="bg-pp-surface rounded border mb-4">
-            <div className="p-4 border-b">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="p-4 border-b border-pp-border">
               <h3 className="text-sm font-semibold text-pp-fg">Conversion Funnel</h3>
             </div>
             <div className="overflow-x-auto">
@@ -147,8 +147,8 @@ export default function SalesPipelinePage() {
           {/* Breakdown Tables */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Test Drives by Status */}
-            <div className="bg-pp-surface rounded border">
-              <div className="p-4 border-b">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="p-4 border-b border-pp-border">
                 <h3 className="text-sm font-semibold text-pp-fg">Test Drives by Status</h3>
               </div>
               <div className="overflow-x-auto">
@@ -177,8 +177,8 @@ export default function SalesPipelinePage() {
             </div>
 
             {/* Current Inventory by Status */}
-            <div className="bg-pp-surface rounded border">
-              <div className="p-4 border-b">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="p-4 border-b border-pp-border">
                 <h3 className="text-sm font-semibold text-pp-fg">Current Inventory by Status</h3>
               </div>
               <div className="overflow-x-auto">

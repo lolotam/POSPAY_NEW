@@ -572,31 +572,31 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
             <>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Metric</label>
-                <select value={metricKey} onChange={(e) => setMetricKey(e.target.value)} className="w-full px-3 py-2 border rounded text-sm">
+                <select value={metricKey} onChange={(e) => setMetricKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm">
                   <option value="">Select metric...</option>
                   {metricOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Label</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="Card label" />
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="Card label" />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Color</label>
-                  <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     {colorOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Icon</label>
-                  <select value={icon} onChange={(e) => setIcon(e.target.value)} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={icon} onChange={(e) => setIcon(e.target.value)} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     {iconOptions.map((i) => <option key={i} value={i}>{i}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
-                  <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     <option value={3}>3 cols</option>
                     <option value={4}>4 cols</option>
                     <option value={6}>6 cols</option>
@@ -606,7 +606,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Link (href)</label>
-                <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="/items" />
+                <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="/items" />
               </div>
             </>
           )}
@@ -616,19 +616,19 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
             <>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Chart Data</label>
-                <select value={chartKey} onChange={(e) => setChartKey(e.target.value)} className="w-full px-3 py-2 border rounded text-sm">
+                <select value={chartKey} onChange={(e) => setChartKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm">
                   <option value="">Select chart...</option>
                   {chartOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="Chart title" />
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="Chart title" />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Type</label>
-                  <select value={chartType} onChange={(e) => setChartType(e.target.value as typeof chartType)} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={chartType} onChange={(e) => setChartType(e.target.value as typeof chartType)} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     <option value="bar">Bar</option>
                     <option value="line">Line</option>
                     <option value="pie">Pie</option>
@@ -637,13 +637,13 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Color</label>
-                  <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     {colorOptions.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
-                  <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border rounded text-sm">
+                  <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                     <option value={4}>4 cols</option>
                     <option value={6}>6 cols</option>
                     <option value={8}>8 cols</option>
@@ -659,22 +659,22 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
             <>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">List Data</label>
-                <select value={listKey} onChange={(e) => setListKey(e.target.value)} className="w-full px-3 py-2 border rounded text-sm">
+                <select value={listKey} onChange={(e) => setListKey(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm">
                   <option value="">Select list...</option>
                   {listOptions.map((k) => <option key={k} value={k}>{k.replace(/_/g, ' ')}</option>)}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="List title" />
+                <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="List title" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">View All Link</label>
-                <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="/sales" />
+                <input value={href} onChange={(e) => setHref(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="/sales" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-soft mb-1">Width</label>
-                <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border rounded text-sm">
+                <select value={colSpan} onChange={(e) => setColSpan(Number(e.target.value))} className="w-full px-2 py-2 border border-pp-border rounded text-sm">
                   <option value={6}>6 cols</option>
                   <option value={12}>Full</option>
                 </select>
@@ -686,7 +686,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           {(selectedType === 'heading' || selectedType === 'paragraph') && (
             <div>
               <label className="block text-xs font-medium text-pp-fg-soft mb-1">Text</label>
-              <input value={text} onChange={(e) => setText(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="Enter text..." />
+              <input value={text} onChange={(e) => setText(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="Enter text..." />
             </div>
           )}
 
@@ -705,7 +705,7 @@ function AddBlockPanel({ onAdd, onClose }: AddBlockPanelProps) {
           {selectedType === 'card' && (
             <div>
               <label className="block text-xs font-medium text-pp-fg-soft mb-1">Title</label>
-              <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border rounded text-sm" placeholder="Group title" />
+              <input value={label} onChange={(e) => setLabel(e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded text-sm" placeholder="Group title" />
             </div>
           )}
 

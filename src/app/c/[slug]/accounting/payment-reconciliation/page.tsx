@@ -289,7 +289,7 @@ export default function PaymentReconciliationPage() {
       <div className="flex-1 overflow-y-auto p-4">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Payments Panel */}
-          <div className="bg-pp-surface rounded border">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
               <h3 className="text-sm font-medium text-pp-fg-soft">Unallocated Payments ({payments.length})</h3>
               {payments.length > 0 && (
@@ -358,7 +358,7 @@ export default function PaymentReconciliationPage() {
           </div>
 
           {/* Invoices Panel */}
-          <div className="bg-pp-surface rounded border">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
               <h3 className="text-sm font-medium text-pp-fg-soft">Outstanding Invoices & Returns ({invoices.length})</h3>
               {invoices.length > 0 && (
@@ -473,7 +473,7 @@ export default function PaymentReconciliationPage() {
 
         {/* Allocations */}
         {(payments.length > 0 || invoices.length > 0) && (
-          <div className="mt-4 bg-pp-surface rounded border">
+          <div className="mt-4 bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
               <h3 className="text-sm font-medium text-pp-fg-soft">
                 Allocations {allocations.length > 0 && `(${allocations.length})`}

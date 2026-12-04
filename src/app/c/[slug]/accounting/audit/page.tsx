@@ -119,7 +119,7 @@ export default function AccountingAuditPage() {
 
       {/* No result yet */}
       {!result && !loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Shield size={48} className="mx-auto text-pp-fg-muted mb-4" />
           <h2 className="text-lg font-semibold text-pp-fg-soft mb-2">Run an Audit</h2>
           <p className="text-pp-fg-muted max-w-md mx-auto mb-4">
@@ -130,7 +130,7 @@ export default function AccountingAuditPage() {
 
       {/* Loading */}
       {loading && !result && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <Loader2 size={32} className="animate-spin mx-auto text-pp-primary mb-4" />
           <p className="text-pp-fg-muted">Running audit checks...</p>
         </div>
@@ -163,8 +163,8 @@ export default function AccountingAuditPage() {
           </div>
 
           {/* Individual Checks */}
-          <div className="bg-pp-surface rounded border overflow-hidden">
-            <div className="px-4 py-3 bg-pp-surface-2 border-b">
+          <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
+            <div className="px-4 py-3 bg-pp-surface-2 border-b border-pp-border">
               <h3 className="text-sm font-semibold text-pp-fg-soft">Audit Checks ({result.checks.length})</h3>
             </div>
             <div className="divide-y divide-pp-border">

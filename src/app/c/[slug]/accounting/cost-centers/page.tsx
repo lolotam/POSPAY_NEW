@@ -315,7 +315,7 @@ export default function CostCentersPage() {
         </button>
       }
     >
-      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Cost Centers</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">

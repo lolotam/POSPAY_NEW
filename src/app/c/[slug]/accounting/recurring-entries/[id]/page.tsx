@@ -539,7 +539,7 @@ export default function RecurringEntryDetailPage() {
       )}
 
       {/* Header */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-start justify-between">
           <div className="flex-1">
             {editing ? (
@@ -704,8 +704,8 @@ export default function RecurringEntryDetailPage() {
       </div>
 
       {/* Line Items */}
-      <div className="bg-pp-surface rounded border">
-        <div className="px-4 py-3 border-b flex items-center justify-between">
+      <div className="bg-pp-surface rounded border border-pp-border">
+        <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
           <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
           {editing && (
             <button

@@ -132,7 +132,7 @@ export default function TrialBalancePage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
@@ -184,24 +184,24 @@ export default function TrialBalancePage() {
 
       {/* Report Content */}
       {data && (
-        <div className="bg-pp-surface rounded border overflow-x-auto">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Trial Balance Report</caption>
             <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b">
+                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Account Number
                 </th>
-                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b">
+                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Account Name
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Opening
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Period
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Closing
                 </th>
               </tr>
@@ -299,7 +299,7 @@ export default function TrialBalancePage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-pp-surface rounded border p-12 text-center">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
           <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
           <p className="text-pp-fg-muted">
             Select a date range and click Generate to view the trial balance.

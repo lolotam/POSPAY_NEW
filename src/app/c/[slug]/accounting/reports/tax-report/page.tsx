@@ -103,7 +103,7 @@ export default function TaxReportPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-pp-surface rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-pp-surface-2">

@@ -98,7 +98,7 @@ export default function RecurringEntriesPage() {
         )}
       </div>
 
-      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Recurring journal entry templates</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
@@ -192,7 +192,7 @@ export default function RecurringEntriesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </ListPageLayout>

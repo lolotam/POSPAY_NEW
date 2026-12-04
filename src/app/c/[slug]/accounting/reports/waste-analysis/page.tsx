@@ -111,7 +111,7 @@ export default function WasteAnalysisPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-pp-surface rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
               <thead className="table-sticky-header bg-pp-surface-2">

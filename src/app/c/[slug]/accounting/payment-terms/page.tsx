@@ -356,7 +356,7 @@ export default function PaymentTermsPage() {
       </div>
 
       {activeTab === 'terms' ? (
-        <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+        <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Payment Terms</caption>
             <thead className="bg-pp-surface-2 table-sticky-header">
@@ -417,11 +417,11 @@ export default function PaymentTermsPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t px-4 pagination-sticky"
+            className="border-t border-pp-border px-4 pagination-sticky"
           />
         </div>
       ) : (
-        <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+        <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Payment Terms Templates</caption>
             <thead className="bg-pp-surface-2 table-sticky-header">

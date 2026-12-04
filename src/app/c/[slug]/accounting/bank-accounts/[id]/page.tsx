@@ -483,7 +483,7 @@ export default function BankAccountDetailPage() {
       </div>
 
       {/* Header */}
-      <div className="bg-pp-surface rounded border p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 mb-3">
@@ -535,7 +535,7 @@ export default function BankAccountDetailPage() {
               </div>
             </div>
             {(account.branchCode || account.swiftCode || account.iban) && (
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm mt-3 pt-3 border-t">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm mt-3 pt-3 border-t border-pp-border">
                 {account.branchCode && (
                   <div>
                     <span className="text-pp-fg-muted">Branch Code</span>
@@ -569,7 +569,7 @@ export default function BankAccountDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b">
+      <div className="border-b border-pp-border">
         <nav className="flex gap-6" aria-label="Bank account sections">
           <button
             onClick={() => handleTabChange('transactions')}
@@ -604,7 +604,7 @@ export default function BankAccountDetailPage() {
       {activeTab === 'transactions' && (
         <div className="space-y-4">
           {/* Filters toolbar */}
-          <div className="bg-pp-surface rounded border p-3">
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted mb-1">Status</label>
@@ -657,7 +657,7 @@ export default function BankAccountDetailPage() {
           </div>
 
           {/* Transactions table */}
-          <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
+          <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
             <table className="w-full">
               <caption className="sr-only">Bank Transactions</caption>
               <thead className="bg-pp-surface-2 table-sticky-header">
@@ -786,7 +786,7 @@ export default function BankAccountDetailPage() {
       {activeTab === 'reconciliation' && (
         <div className="space-y-4">
           {loadingReconciliation ? (
-            <div className="bg-pp-surface rounded border p-12 text-center">
+            <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
               <Loader2 size={24} className="animate-spin text-pp-primary mx-auto mb-2" />
               <p className="text-sm text-pp-fg-muted">Loading reconciliation data...</p>
             </div>
@@ -794,13 +794,13 @@ export default function BankAccountDetailPage() {
             <>
               {/* Summary stats */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-                <div className="bg-pp-surface rounded border p-4">
+                <div className="bg-pp-surface rounded border border-pp-border p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">Book Balance</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true })}
                   </div>
                 </div>
-                <div className="bg-pp-surface rounded border p-4">
+                <div className="bg-pp-surface rounded border border-pp-border p-4">
                   <div className="text-sm text-pp-fg-muted mb-1">Statement Balance</div>
                   <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true })}
@@ -827,7 +827,7 @@ export default function BankAccountDetailPage() {
               </div>
 
               {/* Unmatched totals */}
-              <div className="bg-pp-surface rounded border p-4">
+              <div className="bg-pp-surface rounded border border-pp-border p-4">
                 <h3 className="text-sm font-semibold text-pp-fg mb-3">Unmatched Totals</h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="bg-pp-danger-soft rounded p-3">
@@ -847,7 +847,7 @@ export default function BankAccountDetailPage() {
 
               {/* Reconcile button */}
               {reconciliation.matchedCount > 0 && (
-                <div className="bg-pp-surface rounded border p-4">
+                <div className="bg-pp-surface rounded border border-pp-border p-4">
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-semibold text-pp-fg">
@@ -874,7 +874,7 @@ export default function BankAccountDetailPage() {
               )}
             </>
           ) : (
-            <div className="bg-pp-surface rounded border p-12 text-center">
+            <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
               <ListChecks size={40} className="mx-auto mb-3 text-pp-fg-muted" />
               <p className="text-pp-fg-muted font-medium">No reconciliation data available</p>
               <p className="text-sm text-pp-fg-muted mt-1">
@@ -1113,7 +1113,7 @@ export default function BankAccountDetailPage() {
                       {importTotalRows} row{importTotalRows !== 1 ? 's' : ''} found
                     </span>
                   </div>
-                  <div className="overflow-x-auto border rounded">
+                  <div className="overflow-x-auto border border-pp-border rounded">
                     <table className="w-full text-xs">
                       <thead className="bg-pp-surface-2">
                         <tr>

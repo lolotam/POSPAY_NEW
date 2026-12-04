@@ -140,8 +140,8 @@ export default function VehicleAgingPage() {
       {data && (
         <>
           {/* Aging Buckets Summary Table */}
-          <div className="bg-pp-surface rounded border mb-4">
-            <div className="p-4 border-b">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="p-4 border-b border-pp-border">
               <h3 className="text-sm font-semibold text-pp-fg">Aging Summary</h3>
             </div>
             <div className="overflow-x-auto">
@@ -167,7 +167,7 @@ export default function VehicleAgingPage() {
           </div>
 
           {/* Detail Table */}
-          <div className="bg-pp-surface rounded border">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <div className="overflow-x-auto list-container-xl">
               <table className="w-full">
                 <thead className="table-sticky-header bg-pp-surface-2">

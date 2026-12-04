@@ -462,7 +462,7 @@ export default function NewPaymentEntryPage() {
       <div className="flex-1 overflow-y-auto bg-pp-surface-2 p-4">
         <div className="max-w-4xl mx-auto space-y-6">
           {/* Payment Type Selection */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <label className="block text-sm font-medium text-pp-fg-soft mb-3">Payment Type *</label>
             <div className="grid grid-cols-3 gap-3">
               {([
@@ -488,7 +488,7 @@ export default function NewPaymentEntryPage() {
           </div>
 
           {/* Party & Account Details */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">Posting Date *</label>
@@ -570,7 +570,7 @@ export default function NewPaymentEntryPage() {
 
           {/* Invoice References */}
           {form.paymentType !== 'internal_transfer' && (
-            <div className="bg-pp-surface rounded border p-4">
+            <div className="bg-pp-surface rounded border border-pp-border p-4">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
                 <div className="flex items-center gap-2">
@@ -662,7 +662,7 @@ export default function NewPaymentEntryPage() {
           )}
 
           {/* Remarks */}
-          <div className="bg-pp-surface rounded border p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">Remarks</label>
             <textarea value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputClass} rows={2} placeholder="Optional notes..." />
           </div>
