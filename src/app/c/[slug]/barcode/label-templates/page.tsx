@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import Link from 'next/link'
 import { Plus, Star, Trash2, MoreHorizontal } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { Button } from '@/components/ui/button'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -93,7 +94,7 @@ export default function BarcodeLabelTemplatesPage() {
       actionContent={
         <Link
           href={`/c/${tenantSlug}/barcode/label-templates/new`}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+          className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Template
@@ -104,16 +105,16 @@ export default function BarcodeLabelTemplatesPage() {
       onRefresh={fetchTemplates}
       searchPlaceholder="Search templates..."
     >
-      <div className="bg-pp-surface rounded border list-container-xl">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto max-h-[70dvh]">
+        <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of label templates</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
-              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Size</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Elements</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Default</th>
-              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Size</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Elements</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Default</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -125,8 +126,8 @@ export default function BarcodeLabelTemplatesPage() {
               </tr>
             ) : (
               filtered.map((t) => (
-                <tr key={t.id} className="border-t hover:bg-pp-surface-2">
-                  <td className="px-4 py-3">
+                <tr key={t.id} className="border-t border-pp-border hover:bg-pp-surface-2">
+                  <td className="px-4 py-3 text-xs md:text-sm">
                     <Link
                       href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
                       className="text-pp-primary hover:underline font-medium"
@@ -137,41 +138,50 @@ export default function BarcodeLabelTemplatesPage() {
                       <div className="text-xs text-pp-fg-muted mt-0.5">{t.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                    {parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <bdi dir="ltr">{parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm</bdi>
                   </td>
-                  <td className="px-4 py-3 text-center text-sm text-pp-fg-soft">
+                  <td className="px-4 py-3 text-center text-xs md:text-sm text-pp-fg-soft tabular-nums">
                     {Array.isArray(t.elements) ? t.elements.length : 0}
                   </td>
                   <td className="px-4 py-3 text-center">
                     {t.isDefault ? (
                       <Star size={16} className="text-pp-warning fill-pp-warning inline" />
                     ) : (
-                      <button
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => handleSetDefault(t.id)}
-                        className="text-pp-fg-muted hover:text-pp-warning"
+                        className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-warning dark:hover:bg-pp-surface-2 dark:hover:text-pp-warning rounded"
                         title="Set as default"
+                        aria-label="Set as default"
                       >
                         <Star size={16} className="inline" />
-                      </button>
+                      </Button>
                     )}
                   </td>
                   <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <Link
                         href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
-                        className="p-1 text-pp-fg-muted hover:text-pp-primary rounded"
+                        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary rounded"
                         title="Edit"
+                        aria-label="Edit"
                       >
                         <MoreHorizontal size={18} />
                       </Link>
-                      <button
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => setDeleteId(t.id)}
-                        className="p-1 text-pp-fg-muted hover:text-pp-danger rounded"
+                        className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger rounded"
                         title="Delete"
+                        aria-label="Delete"
                       >
                         <Trash2 size={18} />
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>

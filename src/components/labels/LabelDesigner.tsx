@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect } from 'react'
 import { Save, ZoomIn, ZoomOut, Grid3x3, Eye, Undo2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import type { LabelElement, LabelTemplate, LabelShape } from '@/lib/labels/types'
 import { ElementToolbox } from './ElementToolbox'
 import { LabelCanvas } from './LabelCanvas'
@@ -184,91 +186,114 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
   const zoomIndex = ZOOM_LEVELS.indexOf(zoom)
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)]">
+    <div className="flex flex-col min-h-[calc(100dvh-8rem)] lg:h-[calc(100dvh-8rem)]">
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2 border-b bg-pp-surface">
-        <div className="flex items-center gap-3">
-          <input
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 px-4 py-2 border-b border-pp-border bg-pp-surface">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
+          <Input
             type="text"
             value={name}
             onChange={(e) => { setName(e.target.value); setIsDirty(true) }}
-            className="text-lg font-semibold border-none focus:outline-none focus:ring-0 bg-transparent w-64"
+            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] md:text-lg font-semibold border-none shadow-none focus-visible:ring-0 bg-transparent dark:bg-transparent text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-64 px-1"
             placeholder="Template name"
+            aria-label="Template name"
           />
-          <input
+          <Input
             type="text"
             value={description}
             onChange={(e) => { setDescription(e.target.value); setIsDirty(true) }}
-            className="text-sm text-pp-fg-muted border-none focus:outline-none focus:ring-0 bg-transparent w-48"
+            className="h-auto min-h-[44px] xl:min-h-0 text-[16px] md:text-sm text-pp-fg-muted border-none shadow-none focus-visible:ring-0 bg-transparent dark:bg-transparent placeholder:text-pp-fg-muted w-full sm:w-48 px-1"
             placeholder="Description (optional)"
+            aria-label="Description (optional)"
           />
         </div>
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={undo}
             disabled={history.length === 0}
-            className="p-1.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 rounded"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30 rounded"
             title="Undo (Ctrl+Z)"
+            aria-label="Undo (Ctrl+Z)"
           >
             <Undo2 size={16} />
-          </button>
-          <div className="flex items-center gap-1 border rounded px-1">
-            <button
+          </Button>
+          <div className="flex items-center gap-1 border border-pp-border rounded px-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => { if (zoomIndex > 0) setZoom(ZOOM_LEVELS[zoomIndex - 1]) }}
               disabled={zoomIndex <= 0}
-              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
+              aria-label="Zoom out"
+              title="Zoom out"
             >
               <ZoomOut size={14} />
-            </button>
-            <span className="text-xs text-pp-fg-soft w-10 text-center">{Math.round(zoom * 100)}%</span>
-            <button
+            </Button>
+            <span className="text-xs text-pp-fg-soft w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => { if (zoomIndex < ZOOM_LEVELS.length - 1) setZoom(ZOOM_LEVELS[zoomIndex + 1]) }}
               disabled={zoomIndex >= ZOOM_LEVELS.length - 1}
-              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg-soft dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft disabled:opacity-30"
+              aria-label="Zoom in"
+              title="Zoom in"
             >
               <ZoomIn size={14} />
-            </button>
+            </Button>
           </div>
           <button
+            type="button"
             onClick={() => setShowGrid(!showGrid)}
-            className={`p-1.5 rounded ${showGrid ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showGrid ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle grid"
+            aria-label="Toggle grid"
           >
             <Grid3x3 size={16} />
           </button>
           <button
+            type="button"
             onClick={() => setShowPreview(!showPreview)}
-            className={`p-1.5 rounded ${showPreview ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+            className={`inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 rounded ${showPreview ? 'text-pp-primary bg-pp-info-soft' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             title="Toggle preview"
+            aria-label="Toggle preview"
           >
             <Eye size={16} />
           </button>
-          <button
+          <Button
+            type="button"
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             <Save size={14} />
             {saving ? 'Saving...' : 'Save'}
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Main content */}
-      <div className="flex flex-1 overflow-hidden">
-        <ElementToolbox
-          widthMm={widthMm}
-          heightMm={heightMm}
-          labelShape={labelShape}
-          cornerRadius={cornerRadius}
-          onWidthChange={(w) => { setWidthMm(w); setIsDirty(true) }}
-          onHeightChange={(h) => { setHeightMm(h); setIsDirty(true) }}
-          onShapeChange={(s) => { setLabelShape(s); setIsDirty(true) }}
-          onCornerRadiusChange={(r) => { setCornerRadius(r); setIsDirty(true) }}
-          onAddElement={handleAddElement}
-        />
+      <div className="flex flex-col lg:flex-row flex-1 lg:overflow-hidden">
+        <div className="order-2 lg:order-1 lg:flex lg:overflow-hidden">
+          <ElementToolbox
+            widthMm={widthMm}
+            heightMm={heightMm}
+            labelShape={labelShape}
+            cornerRadius={cornerRadius}
+            onWidthChange={(w) => { setWidthMm(w); setIsDirty(true) }}
+            onHeightChange={(h) => { setHeightMm(h); setIsDirty(true) }}
+            onShapeChange={(s) => { setLabelShape(s); setIsDirty(true) }}
+            onCornerRadiusChange={(r) => { setCornerRadius(r); setIsDirty(true) }}
+            onAddElement={handleAddElement}
+          />
+        </div>
 
-        <div className="flex-1 flex flex-col overflow-hidden">
+        <div className="order-1 lg:order-2 flex-1 flex flex-col min-w-0 lg:overflow-hidden">
           <LabelCanvas
             widthMm={widthMm}
             heightMm={heightMm}
@@ -285,7 +310,7 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
 
           {/* Preview panel */}
           {showPreview && (
-            <div className="border-t p-4 bg-pp-surface-2">
+            <div className="border-t border-pp-border p-4 bg-pp-surface-2 overflow-x-auto">
               <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-2">Preview (sample data)</h4>
               <LabelPreview
                 template={{ widthMm, heightMm, elements, labelShape, cornerRadius }}
@@ -296,13 +321,15 @@ export function LabelDesigner({ templateId, initialData, presetData, tenantSlug 
           )}
         </div>
 
-        <ElementProperties
-          element={selectedElement}
-          onChange={handleChangeElement}
-          onDelete={handleDeleteElement}
-          onDuplicate={handleDuplicateElement}
-          codeWord={codeWord}
-        />
+        <div className="order-3 lg:flex lg:overflow-hidden">
+          <ElementProperties
+            element={selectedElement}
+            onChange={handleChangeElement}
+            onDelete={handleDeleteElement}
+            onDuplicate={handleDuplicateElement}
+            codeWord={codeWord}
+          />
+        </div>
       </div>
     </div>
   )

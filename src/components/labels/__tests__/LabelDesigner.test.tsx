@@ -117,8 +117,9 @@ describe('LabelDesigner', () => {
     await user.click(undoButton)
     expect(undoButton).toBeDisabled()
 
-    // Zoom in and zoom out around 100% (only the two zoom icon buttons have empty accessible names)
-    const [zoomOutBtn, zoomInBtn] = screen.getAllByRole('button', { name: '' })
+    // Zoom in and zoom out around 100% 
+    const zoomOutBtn = screen.getByRole('button', { name: 'Zoom out' })
+    const zoomInBtn = screen.getByRole('button', { name: 'Zoom in' })
 
     await user.click(zoomInBtn)
     expect(screen.getByText('150%')).toBeInTheDocument()

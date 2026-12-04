@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { Tag, Loader2 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { SectionCard } from '@/components/ui/section-card'
-import { FormInput, FormField } from '@/components/ui/form-elements'
+import { FormField } from '@/components/ui/form-elements'
+import { Input } from '@/components/ui/input'
 import { useDebounce } from '@/hooks/useDebounce'
 import { toast } from '@/components/ui/toast'
 
@@ -83,16 +84,15 @@ export default function BarcodeLabelSettingsPage() {
                 Used to encode cost and selling prices on barcode labels so only staff who know the code word can read them.
               </p>
               <FormField label="Code Word (10 unique letters)">
-                <FormInput
+                <Input
                   type="text"
                   value={codeWord}
                   onChange={(e) => updateCodeWord(e.target.value)}
                   placeholder="e.g. MAKEPROFIT"
                   maxLength={10}
-                  inputSize="sm"
-                  className={`w-64 uppercase ${
+                  className={`h-auto min-h-[44px] xl:min-h-0 w-full md:w-64 uppercase text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary ${
                     codeWord.length > 0 && new Set(codeWord).size < codeWord.length
-                      ? 'border-pp-danger focus:ring-pp-ring'
+                      ? 'border-pp-danger focus-visible:ring-pp-ring'
                       : ''
                   }`}
                 />
@@ -101,8 +101,8 @@ export default function BarcodeLabelSettingsPage() {
                 <p className="text-xs text-pp-danger mt-1">Each letter must be unique</p>
               )}
               {codeWord.length === 10 && new Set(codeWord).size === 10 && (
-                <div className="mt-2 p-2 bg-pp-surface-2 rounded text-xs text-pp-fg-soft font-mono">
-                  {[1,2,3,4,5,6,7,8,9,0].map((d, i) => `${codeWord[i]}=${d}`).join('  ')}
+                <div className="mt-2 p-2 bg-pp-surface-2 rounded text-xs text-pp-fg-soft font-mono overflow-x-auto">
+                  <bdi dir="ltr">{[1,2,3,4,5,6,7,8,9,0].map((d, i) => `${codeWord[i]}=${d}`).join('  ')}</bdi>
                 </div>
               )}
               {!codeWord && (

@@ -253,9 +253,9 @@ describe('BarcodePrintPage', () => {
 
     expect(screen.queryByText('No items added yet')).not.toBeInTheDocument()
     const row = screen.getByRole('row', { name: /Brake Pad/ })
-    expect(within(row).getByText('SKU: BP-01')).toBeInTheDocument()
+    expect(within(row).getByText('BP-01').parentElement).toHaveTextContent('SKU: BP-01')
     expect(within(row).getByText('1234567890128')).toBeInTheDocument()
-    expect(within(row).getByText('د.ك12.500')).toBeInTheDocument()
+    expect(within(row).getByText('12.500').parentElement).toHaveTextContent('د.ك12.500')
     expect(within(row).getByRole('spinbutton')).toHaveValue(1)
     expect(screen.getByText(/1 item/)).toBeInTheDocument()
     expect(screen.getByText(/1 label total/)).toBeInTheDocument()

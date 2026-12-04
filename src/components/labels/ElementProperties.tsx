@@ -1,6 +1,8 @@
 'use client'
 
 import { Trash2, Copy } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import type { LabelElement, BarcodeFormat } from '@/lib/labels/types'
 import { BARCODE_FORMATS, DYNAMIC_FIELDS } from '@/lib/labels/types'
 
@@ -15,7 +17,7 @@ interface ElementPropertiesProps {
 export function ElementProperties({ element, onChange, onDelete, onDuplicate, codeWord }: ElementPropertiesProps) {
   if (!element) {
     return (
-      <div className="w-[280px] border-s bg-pp-surface-2 p-4 flex items-center justify-center">
+      <div className="w-full lg:w-[280px] border-t lg:border-t-0 lg:border-s border-pp-border bg-pp-surface-2 p-4 flex items-center justify-center">
         <p className="text-sm text-pp-fg-muted">Select an element to edit its properties</p>
       </div>
     )
@@ -26,7 +28,7 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
   }
 
   return (
-    <div className="w-[280px] border-s bg-pp-surface-2 p-3 overflow-y-auto">
+    <div className="w-full lg:w-[280px] border-t lg:border-t-0 lg:border-s border-pp-border bg-pp-surface-2 p-3 lg:overflow-y-auto">
       <div className="flex items-center justify-between mb-3">
         <h3 className="text-xs font-semibold text-pp-fg-muted uppercase">
           {element.type === 'barcode' ? 'Barcode' :
@@ -34,12 +36,28 @@ export function ElementProperties({ element, onChange, onDelete, onDuplicate, co
            element.type === 'image' ? 'Image' : 'Shape'}
         </h3>
         <div className="flex gap-1">
-          <button onClick={onDuplicate} className="p-1 text-pp-fg-muted hover:text-pp-primary rounded" title="Duplicate">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onDuplicate}
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-primary dark:hover:bg-pp-surface-2 dark:hover:text-pp-primary rounded"
+            title="Duplicate"
+            aria-label="Duplicate"
+          >
             <Copy size={14} />
-          </button>
-          <button onClick={onDelete} className="p-1 text-pp-fg-muted hover:text-pp-danger rounded" title="Delete">
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onDelete}
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger rounded"
+            title="Delete"
+            aria-label="Delete"
+          >
             <Trash2 size={14} />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -146,12 +164,12 @@ function NumField({ label, value, onChange, min, max, step }: {
   return (
     <div>
       <label className="text-[10px] text-pp-fg-muted">{label}</label>
-      <input
+      <Input
         type="number"
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         min={min} max={max} step={step}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
       />
     </div>
   )
@@ -163,12 +181,12 @@ function TextField({ label, value, onChange, placeholder }: {
   return (
     <div>
       <label className="text-[10px] text-pp-fg-muted">{label}</label>
-      <input
+      <Input
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+        className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
       />
     </div>
   )
@@ -183,7 +201,7 @@ function SelectField({ label, value, options, onChange }: {
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+        className="min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
       >
         {options.map(o => (
           <option key={o.value} value={o.value}>{o.label}</option>
@@ -197,7 +215,7 @@ function CheckboxField({ label, checked, onChange }: {
   label: string; checked: boolean; onChange: (v: boolean) => void
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-pp-fg-soft cursor-pointer">
+    <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0 text-sm text-pp-fg-soft cursor-pointer">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="rounded" />
       {label}
     </label>
@@ -215,14 +233,14 @@ function ColorField({ label, value, onChange }: {
           type="color"
           value={value || '#000000'}
           onChange={(e) => onChange(e.target.value)}
-          className="w-8 h-8 p-0 border rounded cursor-pointer"
+          className="w-11 h-11 xl:w-8 xl:h-8 p-0 border border-pp-border rounded cursor-pointer"
         />
-        <input
+        <Input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="#000000"
-          className="flex-1 px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+          className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
         />
       </div>
     </div>
