@@ -107,28 +107,28 @@ export default function AccountsReceivablePage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRightIcon size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRightIcon size={14} />
-        <span className="text-gray-500 dark:text-gray-400">Reports</span>
+        <span className="text-pp-fg-muted">Reports</span>
         <ChevronRightIcon size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Accounts Receivable</span>
+        <span className="text-pp-fg font-medium">Accounts Receivable</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Accounts Receivable Aging</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">Accounts Receivable Aging</h1>
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.flatMap(row => [
             { customerName: row.customerName, type: '', ref: '', date: '', amount: '', paid: '', outstanding: '', status: '', current: row.current, days31to60: row.days31to60, days61to90: row.days61to90, over90: row.over90, total: row.total },
@@ -155,10 +155,10 @@ export default function AccountsReceivablePage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               As of Date
             </label>
             <input
@@ -171,7 +171,7 @@ export default function AccountsReceivablePage() {
           <button
             onClick={handleGenerate}
             disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Users size={14} />}
             Generate
@@ -181,28 +181,28 @@ export default function AccountsReceivablePage() {
 
       {/* Report Content */}
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
+        <div className="bg-pp-surface rounded border overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Accounts Receivable Aging Report</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900">
+            <thead className="bg-pp-surface-2">
               <tr>
                 <th scope="col" className="w-8 px-2 py-3"></th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                   Customer Name
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   Current (0-30)
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   31-60
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   61-90
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   Over 90
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   Net Total
                 </th>
               </tr>
@@ -210,7 +210,7 @@ export default function AccountsReceivablePage() {
             <tbody>
               {data.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                     No outstanding receivables as of the selected date.
                   </td>
                 </tr>
@@ -222,108 +222,108 @@ export default function AccountsReceivablePage() {
                   return (
                     <React.Fragment key={key}>
                       <tr
-                        className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                        className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                         onClick={() => toggleRow(key)}
                       >
                         <td className="w-8 px-2 py-2.5 text-center">
                           {isExpanded
-                            ? <ChevronDown size={14} className="inline text-gray-500 dark:text-gray-400" />
-                            : <ChevronRightIcon size={14} className="inline text-gray-500 dark:text-gray-400" />
+                            ? <ChevronDown size={14} className="inline text-pp-fg-muted" />
+                            : <ChevronRightIcon size={14} className="inline text-pp-fg-muted" />
                           }
                         </td>
-                        <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white">
+                        <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">
                           {row.customerName}
                           {hasCredits && (
-                            <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400">
+                            <span className="ms-2 text-[10px] px-1.5 py-0.5 rounded bg-pp-success-soft text-pp-success">
                               has credits
                             </span>
                           )}
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.current < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${row.current < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                           {row.current !== 0 ? formatNetAmount(row.current, currency) : '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.days31to60 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${row.days31to60 < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                           {row.days31to60 !== 0 ? formatNetAmount(row.days31to60, currency) : '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.days61to90 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${row.days61to90 < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                           {row.days61to90 !== 0 ? formatNetAmount(row.days61to90, currency) : '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${row.over90 < 0 ? 'text-green-600 dark:text-green-400' : row.over90 > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${row.over90 < 0 ? 'text-pp-success' : row.over90 > 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                           {row.over90 !== 0 ? formatNetAmount(row.over90, currency) : '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.total < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.total < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                           {formatNetAmount(row.total, currency)}
                         </td>
                       </tr>
                       {isExpanded && (
                         <tr>
                           <td colSpan={7} className="px-0 py-0">
-                            <div className="bg-gray-50 dark:bg-gray-900/50 px-8 py-3 border-t border-gray-100 dark:border-gray-700">
+                            <div className="bg-pp-surface-2 px-8 py-3 border-t border-pp-border">
                               <table className="w-full">
                                 <thead>
-                                  <tr className="text-xs text-gray-500 dark:text-gray-400">
-                                    <th className="text-left py-1.5 px-3 font-medium">Type</th>
-                                    <th className="text-left py-1.5 px-3 font-medium">Reference #</th>
-                                    <th className="text-left py-1.5 px-3 font-medium">Date</th>
-                                    <th className="text-left py-1.5 px-3 font-medium">Aging</th>
-                                    <th className="text-right py-1.5 px-3 font-medium">Amount</th>
-                                    <th className="text-right py-1.5 px-3 font-medium">Paid / Allocated</th>
-                                    <th className="text-right py-1.5 px-3 font-medium">Outstanding</th>
-                                    <th className="text-left py-1.5 px-3 font-medium">Status</th>
+                                  <tr className="text-xs text-pp-fg-muted">
+                                    <th className="text-start py-1.5 px-3 font-medium">Type</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">Reference #</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">Date</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">Aging</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">Amount</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">Paid / Allocated</th>
+                                    <th className="text-end py-1.5 px-3 font-medium">Outstanding</th>
+                                    <th className="text-start py-1.5 px-3 font-medium">Status</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {/* Invoice rows */}
                                   {row.invoices.map((inv) => (
-                                    <tr key={inv.id} className="border-t border-gray-200 dark:border-gray-700/50 text-xs">
-                                      <td className="py-1.5 px-3 text-gray-700 dark:text-gray-300">Invoice</td>
-                                      <td className="py-1.5 px-3 text-gray-700 dark:text-gray-300">{inv.invoiceNo || '-'}</td>
-                                      <td className="py-1.5 px-3 text-gray-700 dark:text-gray-300">{inv.date}</td>
+                                    <tr key={inv.id} className="border-t border-pp-border text-xs">
+                                      <td className="py-1.5 px-3 text-pp-fg-soft">Invoice</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft">{inv.invoiceNo || '-'}</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft">{inv.date}</td>
                                       <td className="py-1.5 px-3">
                                         <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                                          inv.agingBucket === 'current' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                                          inv.agingBucket === '31-60' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                                          inv.agingBucket === '61-90' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400' :
-                                          'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                                          inv.agingBucket === 'current' ? 'bg-pp-success-soft text-pp-success' :
+                                          inv.agingBucket === '31-60' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          inv.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          'bg-pp-danger-soft text-pp-danger'
                                         }`}>
                                           {inv.agingBucket === 'current' ? '0-30' : inv.agingBucket === 'over90' ? '90+' : inv.agingBucket}
                                         </span>
                                       </td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.total, currency)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(inv.paidAmount, currency)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-gray-900 dark:text-white">{formatCurrency(inv.outstanding, currency)}</td>
-                                      <td className="py-1.5 px-3 text-gray-700 dark:text-gray-300 capitalize">{inv.status || '-'}</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(inv.total, currency)}</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(inv.paidAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums font-medium text-pp-fg">{formatCurrency(inv.outstanding, currency)}</td>
+                                      <td className="py-1.5 px-3 text-pp-fg-soft capitalize">{inv.status || '-'}</td>
                                     </tr>
                                   ))}
                                   {/* Payment credit rows */}
                                   {row.payments.map((pmt) => (
-                                    <tr key={pmt.id} className="border-t border-gray-200 dark:border-gray-700/50 text-xs bg-green-50/50 dark:bg-green-900/10">
-                                      <td className="py-1.5 px-3 text-green-700 dark:text-green-400 font-medium">Credit</td>
-                                      <td className="py-1.5 px-3 text-green-700 dark:text-green-400">
+                                    <tr key={pmt.id} className="border-t border-pp-border text-xs bg-pp-success-soft/50">
+                                      <td className="py-1.5 px-3 text-pp-success font-medium">Credit</td>
+                                      <td className="py-1.5 px-3 text-pp-success">
                                         {pmt.entryNumber}
-                                        <span className={`ml-1.5 inline-block px-1 py-0.5 rounded text-[10px] font-medium ${
+                                        <span className={`ms-1.5 inline-block px-1 py-0.5 rounded text-[10px] font-medium ${
                                           pmt.sourceType === 'journal_entry'
-                                            ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
-                                            : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
+                                            ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                                            : 'bg-pp-info-soft text-pp-info'
                                         }`}>
                                           {pmt.sourceType === 'journal_entry' ? 'JE' : 'PE'}
                                         </span>
                                       </td>
-                                      <td className="py-1.5 px-3 text-green-700 dark:text-green-400">{pmt.date}</td>
+                                      <td className="py-1.5 px-3 text-pp-success">{pmt.date}</td>
                                       <td className="py-1.5 px-3">
                                         <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                                          pmt.agingBucket === 'current' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                                          pmt.agingBucket === '31-60' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400' :
-                                          pmt.agingBucket === '61-90' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400' :
-                                          'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                                          pmt.agingBucket === 'current' ? 'bg-pp-success-soft text-pp-success' :
+                                          pmt.agingBucket === '31-60' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          pmt.agingBucket === '61-90' ? 'bg-pp-warning-soft text-pp-warning' :
+                                          'bg-pp-danger-soft text-pp-danger'
                                         }`}>
                                           {pmt.agingBucket === 'current' ? '0-30' : pmt.agingBucket === 'over90' ? '90+' : pmt.agingBucket}
                                         </span>
                                       </td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.totalAmount, currency)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-green-700 dark:text-green-400">{formatCurrency(pmt.allocatedAmount, currency)}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-green-700 dark:text-green-400">({formatCurrency(pmt.unallocated, currency)})</td>
-                                      <td className="py-1.5 px-3 text-green-600 dark:text-green-400 text-[10px]">Unallocated</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-success">{formatCurrency(pmt.totalAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums text-pp-success">{formatCurrency(pmt.allocatedAmount, currency)}</td>
+                                      <td className="py-1.5 px-3 text-end font-mono tabular-nums font-medium text-pp-success">({formatCurrency(pmt.unallocated, currency)})</td>
+                                      <td className="py-1.5 px-3 text-pp-success text-[10px]">Unallocated</td>
                                     </tr>
                                   ))}
                                 </tbody>
@@ -339,24 +339,24 @@ export default function AccountsReceivablePage() {
             </tbody>
             {data.rows.length > 0 && (
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
                   <td className="w-8 px-2 py-3"></td>
-                  <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg">
                     Net Totals
                   </td>
-                  <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.current < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                  <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${data.totals.current < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.current, currency)}
                   </td>
-                  <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.days31to60 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                  <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${data.totals.days31to60 < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.days31to60, currency)}
                   </td>
-                  <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.days61to90 < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                  <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${data.totals.days61to90 < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.days61to90, currency)}
                   </td>
-                  <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${data.totals.over90 < 0 ? 'text-green-600 dark:text-green-400' : data.totals.over90 > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                  <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${data.totals.over90 < 0 ? 'text-pp-success' : data.totals.over90 > 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.over90, currency)}
                   </td>
-                  <td className={`px-4 py-3 text-sm font-bold text-right font-mono tabular-nums ${data.totals.total < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-white'}`}>
+                  <td className={`px-4 py-3 text-sm font-bold text-end font-mono tabular-nums ${data.totals.total < 0 ? 'text-pp-success' : 'text-pp-fg'}`}>
                     {formatNetAmount(data.totals.total, currency)}
                   </td>
                 </tr>
@@ -367,9 +367,9 @@ export default function AccountsReceivablePage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <Users size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <Users size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">
             Select an as-of date and click Generate to view the accounts receivable aging report.
           </p>
         </div>

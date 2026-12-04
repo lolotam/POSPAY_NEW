@@ -63,10 +63,10 @@ export default function StockBalancePage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-gray-300 dark:border-gray-600" />
-            <span className="text-sm text-gray-700 dark:text-gray-300">Below reorder level only</span>
+            <input type="checkbox" checked={belowReorder} onChange={(e) => setBelowReorder(e.target.checked)} className="rounded border-pp-border" />
+            <span className="text-sm text-pp-fg-soft">Below reorder level only</span>
           </label>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} />}
             Generate
           </button>
@@ -87,35 +87,35 @@ export default function StockBalancePage() {
       </> : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Item</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">SKU</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Category</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Stock</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Reorder Lvl</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Cost Price</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Stock Value</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">SKU</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Category</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Reorder Lvl</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost Price</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Stock Value</th>
                 </tr>
               </thead>
               <tbody>
                 {data.map((row, i) => (
-                  <tr key={i} className={`border-t border-gray-100 dark:border-gray-700 ${row.belowReorder ? 'bg-red-50 dark:bg-red-900/10' : ''}`}>
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                  <tr key={i} className={`border-t border-pp-border ${row.belowReorder ? 'bg-pp-danger-soft' : ''}`}>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">
                       <div className="flex items-center gap-1.5">
-                        {row.belowReorder && <AlertTriangle size={14} className="text-red-500 flex-shrink-0" />}
+                        {row.belowReorder && <AlertTriangle size={14} className="text-pp-danger flex-shrink-0" />}
                         {row.itemName}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400 font-mono">{row.sku}</td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">{row.categoryName}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.belowReorder ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{row.currentStock}</td>
-                    <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">{row.minStock}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.costPrice, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.stockValue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted font-mono">{row.sku}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.categoryName}</td>
+                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${row.belowReorder ? 'text-pp-danger' : 'text-pp-fg'}`}>{row.currentStock}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{row.minStock}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.costPrice, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.stockValue, currency)}</td>
                   </tr>
                 ))}
               </tbody>

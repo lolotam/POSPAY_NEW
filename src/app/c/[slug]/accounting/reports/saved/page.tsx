@@ -123,38 +123,38 @@ export default function SavedReportsPage() {
   return (
     <div className="space-y-4 p-4 max-w-5xl mx-auto">
       <div className="flex items-center gap-3">
-        <Bookmark size={24} className="text-blue-600 dark:text-blue-400" />
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Saved Reports</h1>
+        <Bookmark size={24} className="text-pp-primary" />
+        <h1 className="text-xl font-semibold text-pp-fg">Saved Reports</h1>
       </div>
 
       {loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <Loader2 size={32} className="mx-auto mb-3 text-blue-500 animate-spin" />
-          <p className="text-gray-500 dark:text-gray-400">Loading saved reports...</p>
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <Loader2 size={32} className="mx-auto mb-3 text-pp-primary animate-spin" />
+          <p className="text-pp-fg-muted">Loading saved reports...</p>
         </div>
       )}
 
       {!loading && reports.length === 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <Bookmark size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-          <p className="text-gray-500 dark:text-gray-400">No saved reports yet. Use the Save button on any report to save filter configurations.</p>
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <Bookmark size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">No saved reports yet. Use the Save button on any report to save filter configurations.</p>
         </div>
       )}
 
       {!loading && Object.entries(grouped).map(([reportLabel, items]) => (
-        <div key={reportLabel} className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-          <div className="px-4 py-3 border-b dark:border-gray-700">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">{reportLabel}</h3>
+        <div key={reportLabel} className="bg-pp-surface rounded border">
+          <div className="px-4 py-3 border-b">
+            <h3 className="text-sm font-semibold text-pp-fg-soft">{reportLabel}</h3>
           </div>
-          <div className="divide-y dark:divide-gray-700">
+          <div className="divide-y">
             {items.map((report) => (
-              <div key={report.id} className="px-4 py-3 flex items-center justify-between hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+              <div key={report.id} className="px-4 py-3 flex items-center justify-between hover:bg-pp-surface-2 transition-colors">
                 <div>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">{report.name}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  <p className="text-sm font-medium text-pp-fg">{report.name}</p>
+                  <p className="text-xs text-pp-fg-muted mt-0.5">
                     Saved {new Date(report.createdAt).toLocaleDateString()}
                     {report.filters && Object.keys(report.filters).length > 0 && (
-                      <span className="ml-2">
+                      <span className="ms-2">
                         {Object.entries(report.filters)
                           .filter(([, v]) => v)
                           .map(([k, v]) => `${k}: ${v}`)
@@ -166,14 +166,14 @@ export default function SavedReportsPage() {
                 <div className="flex items-center gap-2">
                   <Link
                     href={buildReportUrl(report)}
-                    className="flex items-center gap-1 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                    className="flex items-center gap-1 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <ExternalLink size={14} />
                     Open
                   </Link>
                   <button
                     onClick={() => handleDelete(report.id)}
-                    className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                    className="p-1.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
                   >
                     <Trash2 size={14} />
                   </button>

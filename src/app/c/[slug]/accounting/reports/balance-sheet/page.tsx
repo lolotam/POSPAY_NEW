@@ -133,20 +133,20 @@ export default function BalanceSheetPage() {
   const hasComparison = !!data?.comparison
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   const colSpanAll = hasComparison ? 4 : 2
 
   function renderChange(current: number, comparison: number) {
     const change = current - comparison
     const colorClass = change === 0
-      ? 'text-gray-500 dark:text-gray-400'
+      ? 'text-pp-fg-muted'
       : change > 0
-        ? 'text-green-600 dark:text-green-400'
-        : 'text-red-600 dark:text-red-400'
+        ? 'text-pp-success'
+        : 'text-pp-danger'
 
     return (
-      <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
+      <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
         {change > 0 ? '+' : ''}{displayMoney(change, currency, { symbol: true })}
         {' '}
         <span className="text-xs">({formatVariancePercent(current, comparison)})</span>
@@ -165,32 +165,32 @@ export default function BalanceSheetPage() {
     borderClass: string
   ) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-        <div className={`px-4 py-3 border-b dark:border-gray-700 ${bgClass} rounded-t-lg`}>
+      <div className="bg-pp-surface rounded border">
+        <div className={`px-4 py-3 border-b ${bgClass} rounded-t-lg`}>
           <h2 className={`text-sm font-semibold ${colorClass}`}>{title}</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">{title}</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                   Account
                 </th>
                 {hasComparison ? (
                   <>
-                    <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                       Current
                     </th>
-                    <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                       Comparison
                     </th>
-                    <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                       Change
                     </th>
                   </>
                 ) : (
-                  <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                     Balance
                   </th>
                 )}
@@ -199,7 +199,7 @@ export default function BalanceSheetPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                  <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                     No accounts with balances.
                   </td>
                 </tr>
@@ -209,19 +209,19 @@ export default function BalanceSheetPage() {
                     ? getComparisonAmount(comparisonRows, row.accountName, row.accountNumber)
                     : 0
                   return (
-                    <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
+                    <tr key={idx} className="border-t border-pp-border">
                       <td className="px-4 py-2.5">
-                        <span className="text-sm text-gray-900 dark:text-white">{row.accountName}</span>
-                        <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                        <span className="text-sm text-pp-fg">{row.accountName}</span>
+                        <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                           {row.accountNumber}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                         {displayMoney(row.amount, currency, { symbol: true })}
                       </td>
                       {hasComparison && (
                         <>
-                          <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                          <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                             {displayMoney(compAmount, currency, { symbol: true })}
                           </td>
                           {renderChange(row.amount, compAmount)}
@@ -235,17 +235,17 @@ export default function BalanceSheetPage() {
               {hasComparison && comparisonRows && comparisonRows
                 .filter(cr => !rows.some(r => r.accountName === cr.accountName || r.accountNumber === cr.accountNumber))
                 .map((cr, idx) => (
-                  <tr key={`comp-${idx}`} className="border-t border-gray-100 dark:border-gray-700">
+                  <tr key={`comp-${idx}`} className="border-t border-pp-border">
                     <td className="px-4 py-2.5">
-                      <span className="text-sm text-gray-900 dark:text-white">{cr.accountName}</span>
-                      <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                      <span className="text-sm text-pp-fg">{cr.accountName}</span>
+                      <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                         {cr.accountNumber}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {displayMoney(0, currency, { symbol: true })}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                       {displayMoney(cr.amount, currency, { symbol: true })}
                     </td>
                     {renderChange(0, cr.amount)}
@@ -258,12 +258,12 @@ export default function BalanceSheetPage() {
                 <td className={`px-4 py-3 text-sm font-semibold ${colorClass}`}>
                   Total {title}
                 </td>
-                <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${colorClass}`}>
+                <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${colorClass}`}>
                   {displayMoney(total, currency, { symbol: true })}
                 </td>
                 {hasComparison && comparisonTotal !== undefined && (
                   <>
-                    <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
                       {displayMoney(comparisonTotal, currency, { symbol: true })}
                     </td>
                     {renderChange(total, comparisonTotal)}
@@ -280,23 +280,23 @@ export default function BalanceSheetPage() {
   return (
     <div className="space-y-4 p-4 max-w-6xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <span className="text-gray-500 dark:text-gray-400">Reports</span>
+        <span className="text-pp-fg-muted">Reports</span>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Balance Sheet</span>
+        <span className="text-pp-fg font-medium">Balance Sheet</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Balance Sheet</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">Balance Sheet</h1>
         {data && <ReportExportButton
           data={[
             ...data.assets.map(r => ({ section: 'Assets', accountNumber: r.accountNumber, accountName: r.accountName, amount: r.amount })),
@@ -318,10 +318,10 @@ export default function BalanceSheetPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px] max-w-xs">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               As of Date
             </label>
             <input
@@ -332,7 +332,7 @@ export default function BalanceSheetPage() {
             />
           </div>
           <div className="flex-1 min-w-[180px] max-w-xs">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Cost Center
             </label>
             <select
@@ -349,13 +349,13 @@ export default function BalanceSheetPage() {
           <button
             onClick={handleGenerate}
             disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BarChart3 size={14} />}
             Generate
           </button>
           <div className="flex-1 min-w-[180px] max-w-xs">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Compare As of Date
             </label>
             <input
@@ -378,9 +378,9 @@ export default function BalanceSheetPage() {
             data.totalAssets,
             data.comparison?.assets,
             data.comparison?.totalAssets,
-            'text-blue-800 dark:text-blue-300',
-            'bg-blue-50 dark:bg-blue-900/20',
-            'border-blue-200 dark:border-blue-800'
+            'text-pp-info',
+            'bg-pp-info-soft',
+            'border-pp-primary'
           )}
 
           {/* Liabilities */}
@@ -390,38 +390,38 @@ export default function BalanceSheetPage() {
             data.totalLiabilities,
             data.comparison?.liabilities,
             data.comparison?.totalLiabilities,
-            'text-red-800 dark:text-red-300',
-            'bg-red-50 dark:bg-red-900/20',
-            'border-red-200 dark:border-red-800'
+            'text-pp-danger',
+            'bg-pp-danger-soft',
+            'border-pp-danger'
           )}
 
           {/* Equity */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700 bg-purple-50 dark:bg-purple-900/20 rounded-t-lg">
-              <h2 className="text-sm font-semibold text-purple-800 dark:text-purple-300">Equity</h2>
+          <div className="bg-pp-surface rounded border">
+            <div className="px-4 py-3 border-b bg-pp-accent-soft rounded-t-lg">
+              <h2 className="text-sm font-semibold text-pp-accent">Equity</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <caption className="sr-only">Equity</caption>
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                       Account
                     </th>
                     {hasComparison ? (
                       <>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Current
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Comparison
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Change
                         </th>
                       </>
                     ) : (
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                         Balance
                       </th>
                     )}
@@ -430,7 +430,7 @@ export default function BalanceSheetPage() {
                 <tbody>
                   {data.equity.length === 0 && data.netProfit === 0 ? (
                     <tr>
-                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                         No equity accounts with balances.
                       </td>
                     </tr>
@@ -441,19 +441,19 @@ export default function BalanceSheetPage() {
                           ? getComparisonAmount(data.comparison.equity, row.accountName, row.accountNumber)
                           : 0
                         return (
-                          <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
+                          <tr key={idx} className="border-t border-pp-border">
                             <td className="px-4 py-2.5">
-                              <span className="text-sm text-gray-900 dark:text-white">{row.accountName}</span>
-                              <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                              <span className="text-sm text-pp-fg">{row.accountName}</span>
+                              <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                                 {row.accountNumber}
                               </span>
                             </td>
-                            <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                            <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                               {displayMoney(row.amount, currency, { symbol: true })}
                             </td>
                             {hasComparison && (
                               <>
-                                <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                                <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                                   {displayMoney(compAmount, currency, { symbol: true })}
                                 </td>
                                 {renderChange(row.amount, compAmount)}
@@ -466,17 +466,17 @@ export default function BalanceSheetPage() {
                       {hasComparison && data.comparison && data.comparison.equity
                         .filter(cr => !data.equity.some(r => r.accountName === cr.accountName || r.accountNumber === cr.accountNumber))
                         .map((cr, idx) => (
-                          <tr key={`comp-eq-${idx}`} className="border-t border-gray-100 dark:border-gray-700">
+                          <tr key={`comp-eq-${idx}`} className="border-t border-pp-border">
                             <td className="px-4 py-2.5">
-                              <span className="text-sm text-gray-900 dark:text-white">{cr.accountName}</span>
-                              <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                              <span className="text-sm text-pp-fg">{cr.accountName}</span>
+                              <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                                 {cr.accountNumber}
                               </span>
                             </td>
-                            <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                            <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                               {displayMoney(0, currency, { symbol: true })}
                             </td>
-                            <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                            <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                               {displayMoney(cr.amount, currency, { symbol: true })}
                             </td>
                             {renderChange(0, cr.amount)}
@@ -484,26 +484,26 @@ export default function BalanceSheetPage() {
                         ))
                       }
                       {/* Net Profit line within equity */}
-                      <tr className="border-t border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
+                      <tr className="border-t border-pp-border bg-pp-surface-2">
                         <td className="px-4 py-2.5">
                           <span className={`text-sm font-medium ${
                             data.netProfit >= 0
-                              ? 'text-green-700 dark:text-green-400'
-                              : 'text-red-700 dark:text-red-400'
+                              ? 'text-pp-success'
+                              : 'text-pp-danger'
                           }`}>
                             Net Profit (Current Period)
                           </span>
                         </td>
-                        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-medium ${
+                        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-medium ${
                           data.netProfit >= 0
-                            ? 'text-green-700 dark:text-green-400'
-                            : 'text-red-700 dark:text-red-400'
+                            ? 'text-pp-success'
+                            : 'text-pp-danger'
                         }`}>
                           {displayMoney(data.netProfit, currency, { symbol: true })}
                         </td>
                         {hasComparison && data.comparison && (
                           <>
-                            <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                            <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                               {displayMoney(data.comparison.netProfit, currency, { symbol: true })}
                             </td>
                             {renderChange(data.netProfit, data.comparison.netProfit)}
@@ -514,16 +514,16 @@ export default function BalanceSheetPage() {
                   )}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-purple-200 dark:border-purple-800">
-                    <td className="px-4 py-3 text-sm font-semibold text-purple-800 dark:text-purple-300">
+                  <tr className="border-t-2 border-pp-accent">
+                    <td className="px-4 py-3 text-sm font-semibold text-pp-accent">
                       Total Equity (incl. Net Profit)
                     </td>
-                    <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-purple-800 dark:text-purple-300">
+                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-accent">
                       {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                     </td>
                     {hasComparison && data.comparison && (
                       <>
-                        <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
                           {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                         </td>
                         {renderChange(
@@ -539,59 +539,59 @@ export default function BalanceSheetPage() {
           </div>
 
           {/* Summary */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded border p-4">
             <div className="space-y-2">
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-gray-700 dark:text-gray-300">Total Assets</span>
+                <span className="font-medium text-pp-fg-soft">Total Assets</span>
                 <div className="flex items-center gap-4">
-                  <span className="font-mono tabular-nums font-semibold text-gray-900 dark:text-white">
+                  <span className="font-mono tabular-nums font-semibold text-pp-fg">
                     {displayMoney(data.totalAssets, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                    <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
                       vs {displayMoney(data.comparison.totalAssets, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
               </div>
-              <div className="border-t dark:border-gray-700" />
+              <div className="border-t" />
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-gray-700 dark:text-gray-300">Total Liabilities</span>
+                <span className="font-medium text-pp-fg-soft">Total Liabilities</span>
                 <div className="flex items-center gap-4">
-                  <span className="font-mono tabular-nums text-gray-900 dark:text-white">
+                  <span className="font-mono tabular-nums text-pp-fg">
                     {displayMoney(data.totalLiabilities, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                    <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
                       vs {displayMoney(data.comparison.totalLiabilities, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
               </div>
               <div className="flex justify-between items-center text-sm">
-                <span className="font-medium text-gray-700 dark:text-gray-300">Total Equity (incl. Net Profit)</span>
+                <span className="font-medium text-pp-fg-soft">Total Equity (incl. Net Profit)</span>
                 <div className="flex items-center gap-4">
-                  <span className="font-mono tabular-nums text-gray-900 dark:text-white">
+                  <span className="font-mono tabular-nums text-pp-fg">
                     {displayMoney(data.totalEquity + data.netProfit, currency, { symbol: true })}
                   </span>
                   {hasComparison && data.comparison && (
-                    <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                    <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
                       vs {displayMoney(data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                     </span>
                   )}
                 </div>
               </div>
-              <div className="border-t-2 border-gray-300 dark:border-gray-600 pt-2">
+              <div className="border-t-2 border-pp-border pt-2">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="font-semibold text-gray-900 dark:text-white">
+                  <span className="font-semibold text-pp-fg">
                     Total Liabilities + Equity
                   </span>
                   <div className="flex items-center gap-4">
-                    <span className="font-mono tabular-nums font-bold text-gray-900 dark:text-white">
+                    <span className="font-mono tabular-nums font-bold text-pp-fg">
                       {displayMoney(data.totalLiabilitiesAndEquity, currency, { symbol: true })}
                     </span>
                     {hasComparison && data.comparison && (
-                      <span className="text-xs text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                      <span className="text-xs text-pp-fg-muted font-mono tabular-nums">
                         vs {displayMoney(data.comparison.totalLiabilities + data.comparison.totalEquity + data.comparison.netProfit, currency, { symbol: true })}
                       </span>
                     )}
@@ -599,7 +599,7 @@ export default function BalanceSheetPage() {
                 </div>
               </div>
               {Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity) > 0.01 && (
-                <div className="mt-2 p-2 bg-red-50 dark:bg-red-900/20 rounded text-sm text-red-600 dark:text-red-400">
+                <div className="mt-2 p-2 bg-pp-danger-soft rounded text-sm text-pp-danger">
                   Warning: Balance sheet does not balance. Difference:{' '}
                   {displayMoney(Math.abs(data.totalAssets - data.totalLiabilitiesAndEquity), currency, { symbol: true })}
                 </div>
@@ -610,9 +610,9 @@ export default function BalanceSheetPage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <BarChart3 size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">
             Select an as-of date and click Generate to view the balance sheet.
           </p>
         </div>

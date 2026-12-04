@@ -58,7 +58,7 @@ export default function PeakHoursPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const peakHourValue = data?.data.reduce((max, d) => d.orderCount > max.orderCount ? d : max, data.data[0])
 
@@ -68,14 +68,14 @@ export default function PeakHoursPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Clock size={14} />}
             Generate
           </button>
@@ -105,16 +105,16 @@ export default function PeakHoursPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Hour</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Orders</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Revenue</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Avg Order Value</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Volume</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Hour</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Orders</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Revenue</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Avg Order Value</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Volume</th>
                 </tr>
               </thead>
               <tbody>
@@ -124,18 +124,18 @@ export default function PeakHoursPage() {
                   const isPeak = row.hourLabel === data.summary.peakHour
 
                   return (
-                    <tr key={i} className={`border-t border-gray-100 dark:border-gray-700 ${isPeak ? 'bg-amber-50 dark:bg-amber-900/10' : ''}`}>
-                      <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white font-medium">
+                    <tr key={i} className={`border-t border-pp-border ${isPeak ? 'bg-pp-warning-soft' : ''}`}>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg font-medium">
                         {row.hourLabel}
-                        {isPeak && <span className="ml-2 text-xs text-amber-600 dark:text-amber-400 font-semibold">PEAK</span>}
+                        {isPeak && <span className="ms-2 text-xs text-pp-warning font-semibold">PEAK</span>}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.orderCount}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.avgOrderValue, currency)}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.orderCount}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.avgOrderValue, currency)}</td>
                       <td className="px-4 py-2.5">
-                        <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                        <div className="w-full bg-pp-surface-3 rounded-full h-2">
                           <div
-                            className={`h-2 rounded-full ${isPeak ? 'bg-amber-500' : 'bg-blue-500'}`}
+                            className={`h-2 rounded-full ${isPeak ? 'bg-pp-warning' : 'bg-pp-primary'}`}
                             style={{ width: `${barWidth}%` }}
                           />
                         </div>
@@ -144,11 +144,11 @@ export default function PeakHoursPage() {
                   )
                 })}
               </tbody>
-              <tfoot className="bg-gray-50 dark:bg-gray-900">
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600">
-                  <td className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{data.summary.totalOrders}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.summary.totalRevenue, currency)}</td>
+              <tfoot className="bg-pp-surface-2">
+                <tr className="border-t-2 border-pp-border">
+                  <td className="px-4 py-2.5 text-sm font-bold text-pp-fg">Total</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{data.summary.totalOrders}</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-success">{formatCurrency(data.summary.totalRevenue, currency)}</td>
                   <td></td>
                   <td></td>
                 </tr>

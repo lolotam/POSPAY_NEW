@@ -141,7 +141,7 @@ export default function ProfitAndLossPage() {
   ] : []
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   const colSpanAll = hasComparison ? 5 : 2
 
@@ -150,17 +150,17 @@ export default function ProfitAndLossPage() {
     // For income: increase is favorable. For expenses: decrease is favorable.
     const isFavorable = favorableWhenPositive ? variance >= 0 : variance <= 0
     const colorClass = variance === 0
-      ? 'text-gray-500 dark:text-gray-400'
+      ? 'text-pp-fg-muted'
       : isFavorable
-        ? 'text-green-600 dark:text-green-400'
-        : 'text-red-600 dark:text-red-400'
+        ? 'text-pp-success'
+        : 'text-pp-danger'
 
     return (
       <>
-        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
+        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
           {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
         </td>
-        <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${colorClass}`}>
+        <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${colorClass}`}>
           {formatVariancePercent(current, comparison)}
         </td>
       </>
@@ -170,31 +170,31 @@ export default function ProfitAndLossPage() {
   return (
     <div className="space-y-4 p-4 max-w-6xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <span className="text-gray-500 dark:text-gray-400">Reports</span>
+        <span className="text-pp-fg-muted">Reports</span>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Profit &amp; Loss</span>
+        <span className="text-pp-fg font-medium">Profit &amp; Loss</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Profit &amp; Loss</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">Profit &amp; Loss</h1>
         {data && <ReportExportButton data={exportData} columns={exportColumns} reportName="Profit and Loss" />}
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               From Date
             </label>
             <input
@@ -205,7 +205,7 @@ export default function ProfitAndLossPage() {
             />
           </div>
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               To Date
             </label>
             <input
@@ -216,7 +216,7 @@ export default function ProfitAndLossPage() {
             />
           </div>
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Cost Center
             </label>
             <select
@@ -233,13 +233,13 @@ export default function ProfitAndLossPage() {
           <button
             onClick={handleGenerate}
             disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <TrendingUp size={14} />}
             Generate
           </button>
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Compare With
             </label>
             <select
@@ -259,35 +259,35 @@ export default function ProfitAndLossPage() {
       {data && (
         <div className="space-y-4">
           {/* Income Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700 bg-green-50 dark:bg-green-900/20 rounded-t-lg">
-              <h2 className="text-sm font-semibold text-green-800 dark:text-green-300">Income</h2>
+          <div className="bg-pp-surface rounded border">
+            <div className="px-4 py-3 border-b bg-pp-success-soft rounded-t-lg">
+              <h2 className="text-sm font-semibold text-pp-success">Income</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <caption className="sr-only">Income accounts</caption>
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                       Account
                     </th>
                     {hasComparison ? (
                       <>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Current
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Comparison
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Variance
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           %
                         </th>
                       </>
                     ) : (
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                         Amount
                       </th>
                     )}
@@ -296,7 +296,7 @@ export default function ProfitAndLossPage() {
                 <tbody>
                   {data.income.length === 0 ? (
                     <tr>
-                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                         No income transactions for this period.
                       </td>
                     </tr>
@@ -306,19 +306,19 @@ export default function ProfitAndLossPage() {
                         ? getComparisonAmount(data.comparison!.income, row.accountName, row.accountNumber)
                         : 0
                       return (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
+                        <tr key={idx} className="border-t border-pp-border">
                           <td className="px-4 py-2.5">
-                            <span className="text-sm text-gray-900 dark:text-white">{row.accountName}</span>
-                            <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                            <span className="text-sm text-pp-fg">{row.accountName}</span>
+                            <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                               {row.accountNumber}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                          <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                             {displayMoney(row.amount, currency, { symbol: true })}
                           </td>
                           {hasComparison && (
                             <>
-                              <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                              <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                                 {displayMoney(compAmount, currency, { symbol: true })}
                               </td>
                               {renderVariance(row.amount, compAmount, true)}
@@ -332,17 +332,17 @@ export default function ProfitAndLossPage() {
                   {hasComparison && data.comparison!.income
                     .filter(cr => !data.income.some(r => r.accountName === cr.accountName || r.accountNumber === cr.accountNumber))
                     .map((cr, idx) => (
-                      <tr key={`comp-inc-${idx}`} className="border-t border-gray-100 dark:border-gray-700">
+                      <tr key={`comp-inc-${idx}`} className="border-t border-pp-border">
                         <td className="px-4 py-2.5">
-                          <span className="text-sm text-gray-900 dark:text-white">{cr.accountName}</span>
-                          <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                          <span className="text-sm text-pp-fg">{cr.accountName}</span>
+                          <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                             {cr.accountNumber}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                           {displayMoney(0, currency, { symbol: true })}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                           {displayMoney(cr.amount, currency, { symbol: true })}
                         </td>
                         {renderVariance(0, cr.amount, true)}
@@ -351,16 +351,16 @@ export default function ProfitAndLossPage() {
                   }
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/10">
-                    <td className="px-4 py-3 text-sm font-semibold text-green-800 dark:text-green-300">
+                  <tr className="border-t-2 border-pp-success bg-pp-success-soft">
+                    <td className="px-4 py-3 text-sm font-semibold text-pp-success">
                       Total Income
                     </td>
-                    <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-green-800 dark:text-green-300">
+                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-success">
                       {displayMoney(data.totalIncome, currency, { symbol: true })}
                     </td>
                     {hasComparison && (
                       <>
-                        <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
                           {displayMoney(data.comparison!.totalIncome, currency, { symbol: true })}
                         </td>
                         {renderVariance(data.totalIncome, data.comparison!.totalIncome, true)}
@@ -373,35 +373,35 @@ export default function ProfitAndLossPage() {
           </div>
 
           {/* Expenses Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700 bg-red-50 dark:bg-red-900/20 rounded-t-lg">
-              <h2 className="text-sm font-semibold text-red-800 dark:text-red-300">Expenses</h2>
+          <div className="bg-pp-surface rounded border">
+            <div className="px-4 py-3 border-b bg-pp-danger-soft rounded-t-lg">
+              <h2 className="text-sm font-semibold text-pp-danger">Expenses</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <caption className="sr-only">Expense accounts</caption>
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                       Account
                     </th>
                     {hasComparison ? (
                       <>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Current
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Comparison
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           Variance
                         </th>
-                        <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                        <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                           %
                         </th>
                       </>
                     ) : (
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">
                         Amount
                       </th>
                     )}
@@ -410,7 +410,7 @@ export default function ProfitAndLossPage() {
                 <tbody>
                   {data.expenses.length === 0 ? (
                     <tr>
-                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <td colSpan={colSpanAll} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                         No expense transactions for this period.
                       </td>
                     </tr>
@@ -420,19 +420,19 @@ export default function ProfitAndLossPage() {
                         ? getComparisonAmount(data.comparison!.expenses, row.accountName, row.accountNumber)
                         : 0
                       return (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
+                        <tr key={idx} className="border-t border-pp-border">
                           <td className="px-4 py-2.5">
-                            <span className="text-sm text-gray-900 dark:text-white">{row.accountName}</span>
-                            <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                            <span className="text-sm text-pp-fg">{row.accountName}</span>
+                            <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                               {row.accountNumber}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                          <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                             {displayMoney(row.amount, currency, { symbol: true })}
                           </td>
                           {hasComparison && (
                             <>
-                              <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                              <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                                 {displayMoney(compAmount, currency, { symbol: true })}
                               </td>
                               {/* Expenses: decrease is favorable, so favorableWhenPositive = false */}
@@ -447,17 +447,17 @@ export default function ProfitAndLossPage() {
                   {hasComparison && data.comparison!.expenses
                     .filter(cr => !data.expenses.some(r => r.accountName === cr.accountName || r.accountNumber === cr.accountNumber))
                     .map((cr, idx) => (
-                      <tr key={`comp-exp-${idx}`} className="border-t border-gray-100 dark:border-gray-700">
+                      <tr key={`comp-exp-${idx}`} className="border-t border-pp-border">
                         <td className="px-4 py-2.5">
-                          <span className="text-sm text-gray-900 dark:text-white">{cr.accountName}</span>
-                          <span className="ml-2 text-xs text-gray-500 dark:text-gray-400 font-mono">
+                          <span className="text-sm text-pp-fg">{cr.accountName}</span>
+                          <span className="ms-2 text-xs text-pp-fg-muted font-mono">
                             {cr.accountNumber}
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                           {displayMoney(0, currency, { symbol: true })}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-muted">
                           {displayMoney(cr.amount, currency, { symbol: true })}
                         </td>
                         {renderVariance(0, cr.amount, false)}
@@ -466,16 +466,16 @@ export default function ProfitAndLossPage() {
                   }
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/10">
-                    <td className="px-4 py-3 text-sm font-semibold text-red-800 dark:text-red-300">
+                  <tr className="border-t-2 border-pp-danger bg-pp-danger-soft">
+                    <td className="px-4 py-3 text-sm font-semibold text-pp-danger">
                       Total Expenses
                     </td>
-                    <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-red-800 dark:text-red-300">
+                    <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-danger">
                       {displayMoney(data.totalExpenses, currency, { symbol: true })}
                     </td>
                     {hasComparison && (
                       <>
-                        <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg-muted">
                           {displayMoney(data.comparison!.totalExpenses, currency, { symbol: true })}
                         </td>
                         {renderVariance(data.totalExpenses, data.comparison!.totalExpenses, false)}
@@ -490,38 +490,38 @@ export default function ProfitAndLossPage() {
           {/* Net Profit/Loss */}
           <div className={`rounded border p-4 ${
             data.netProfitLoss >= 0
-              ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-              : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+              ? 'bg-pp-success-soft border-pp-success'
+              : 'bg-pp-danger-soft border-pp-danger'
           }`}>
             <div className={`flex items-center ${hasComparison ? 'justify-between' : 'justify-between'}`}>
               <span className={`text-lg font-semibold ${
                 data.netProfitLoss >= 0
-                  ? 'text-green-800 dark:text-green-300'
-                  : 'text-red-800 dark:text-red-300'
+                  ? 'text-pp-success'
+                  : 'text-pp-danger'
               }`}>
                 {data.netProfitLoss >= 0 ? 'Net Profit' : 'Net Loss'}
               </span>
               <div className="flex items-center gap-6">
                 <span className={`text-lg font-bold font-mono tabular-nums ${
                   data.netProfitLoss >= 0
-                    ? 'text-green-800 dark:text-green-300'
-                    : 'text-red-800 dark:text-red-300'
+                    ? 'text-pp-success'
+                    : 'text-pp-danger'
                 }`}>
                   {displayMoney(Math.abs(data.netProfitLoss), currency, { symbol: true })}
                 </span>
                 {hasComparison && (
                   <>
-                    <span className="text-sm text-gray-500 dark:text-gray-400 font-mono tabular-nums">
+                    <span className="text-sm text-pp-fg-muted font-mono tabular-nums">
                       vs {displayMoney(Math.abs(data.comparison!.netProfitLoss), currency, { symbol: true })}
                     </span>
                     {(() => {
                       const variance = data.netProfitLoss - data.comparison!.netProfitLoss
                       const isFavorable = variance >= 0
                       const colorClass = variance === 0
-                        ? 'text-gray-500 dark:text-gray-400'
+                        ? 'text-pp-fg-muted'
                         : isFavorable
-                          ? 'text-green-600 dark:text-green-400'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-success'
+                          : 'text-pp-danger'
                       return (
                         <span className={`text-sm font-mono tabular-nums font-semibold ${colorClass}`}>
                           {variance > 0 ? '+' : ''}{displayMoney(variance, currency, { symbol: true })}
@@ -539,9 +539,9 @@ export default function ProfitAndLossPage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <TrendingUp size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <TrendingUp size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">
             Select a date range and click Generate to view the profit and loss report.
           </p>
         </div>

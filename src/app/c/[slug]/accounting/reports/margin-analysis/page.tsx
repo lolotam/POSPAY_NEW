@@ -65,7 +65,7 @@ export default function MarginAnalysisPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const top10 = data?.data.slice(0, 10) || []
 
@@ -75,21 +75,21 @@ export default function MarginAnalysisPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Group By</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Group By</label>
             <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)} className={inputClass}>
               <option value="item">Item</option>
               <option value="category">Category</option>
             </select>
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <PieChart size={14} />}
             Generate
           </button>
@@ -122,46 +122,46 @@ export default function MarginAnalysisPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">{data.groupBy === 'category' ? 'Category' : 'Item'}</th>
-                  {data.groupBy === 'item' && <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">SKU</th>}
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Revenue</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Cost</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Gross Profit</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Margin %</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Units Sold</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{data.groupBy === 'category' ? 'Category' : 'Item'}</th>
+                  {data.groupBy === 'item' && <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">SKU</th>}
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Revenue</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Gross Profit</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Margin %</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Units Sold</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row, i) => (
-                  <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.name}</td>
-                    {data.groupBy === 'item' && <td className="px-4 py-2.5 text-sm font-mono text-gray-500 dark:text-gray-400">{row.sku || '-'}</td>}
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalRevenue, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-600 dark:text-gray-400">{formatCurrency(row.totalCost, currency)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.grossProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                  <tr key={i} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">{row.name}</td>
+                    {data.groupBy === 'item' && <td className="px-4 py-2.5 text-sm font-mono text-pp-fg-muted">{row.sku || '-'}</td>}
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalRevenue, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.totalCost, currency)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.grossProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
                       {formatCurrency(row.grossProfit, currency)}
                     </td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-semibold ${row.marginPct >= 20 ? 'text-green-600 dark:text-green-400' : row.marginPct >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
+                    <td className={`px-4 py-2.5 text-sm text-end font-semibold ${row.marginPct >= 20 ? 'text-pp-success' : row.marginPct >= 0 ? 'text-pp-warning' : 'text-pp-danger'}`}>
                       {row.marginPct}%
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.unitsSold}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.unitsSold}</td>
                   </tr>
                 ))}
                 {/* Totals row */}
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                  <td className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white" colSpan={data.groupBy === 'item' ? 2 : 1}>Total</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalRevenue, currency)}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-600 dark:text-gray-400">{formatCurrency(data.summary.totalCost, currency)}</td>
-                  <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold ${data.summary.totalProfit >= 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td className="px-4 py-2.5 text-sm font-bold text-pp-fg" colSpan={data.groupBy === 'item' ? 2 : 1}>Total</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalRevenue, currency)}</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg-soft">{formatCurrency(data.summary.totalCost, currency)}</td>
+                  <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold ${data.summary.totalProfit >= 0 ? 'text-pp-success' : 'text-pp-danger'}`}>
                     {formatCurrency(data.summary.totalProfit, currency)}
                   </td>
-                  <td className="px-4 py-2.5 text-sm text-right font-bold text-purple-600 dark:text-purple-400">{data.summary.overallMarginPct}%</td>
-                  <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">-</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-bold text-pp-accent">{data.summary.overallMarginPct}%</td>
+                  <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">-</td>
                 </tr>
               </tbody>
             </table>

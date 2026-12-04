@@ -45,18 +45,18 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  available: 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20',
-  reserved: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20',
-  in_transit: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20',
-  in_preparation: 'text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/20',
+  available: 'text-pp-success bg-pp-success-soft',
+  reserved: 'text-pp-warning bg-pp-warning-soft',
+  in_transit: 'text-pp-info bg-pp-info-soft',
+  in_preparation: 'text-pp-accent-soft-fg bg-pp-accent-soft',
 }
 
 const AGING_COLORS: Record<string, string> = {
-  '0-30 days': 'text-green-600 dark:text-green-400',
-  '31-60 days': 'text-blue-600 dark:text-blue-400',
-  '61-90 days': 'text-amber-600 dark:text-amber-400',
-  '91-120 days': 'text-orange-600 dark:text-orange-400',
-  '120+ days': 'text-red-600 dark:text-red-400',
+  '0-30 days': 'text-pp-success',
+  '31-60 days': 'text-pp-primary',
+  '61-90 days': 'text-pp-warning',
+  '91-120 days': 'text-pp-warning',
+  '120+ days': 'text-pp-danger',
 }
 
 const exportColumns: ExportColumn[] = [
@@ -89,7 +89,7 @@ export default function VehicleAgingPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   function getAgingBucketLabel(days: number): string {
     if (days <= 30) return '0-30 days'
@@ -105,10 +105,10 @@ export default function VehicleAgingPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">As of Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">As of Date</label>
             <input type="date" value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Car size={14} />}
             Generate
           </button>
@@ -140,25 +140,25 @@ export default function VehicleAgingPage() {
       {data && (
         <>
           {/* Aging Buckets Summary Table */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 mb-4">
-            <div className="p-4 border-b dark:border-gray-700">
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Aging Summary</h3>
+          <div className="bg-pp-surface rounded border mb-4">
+            <div className="p-4 border-b">
+              <h3 className="text-sm font-semibold text-pp-fg">Aging Summary</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Aging Bucket</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Vehicles</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total Value</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Aging Bucket</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Vehicles</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Value</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.agingBuckets.map((bucket) => (
-                    <tr key={bucket.label} className="border-t border-gray-100 dark:border-gray-700">
-                      <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white">{bucket.label}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{bucket.count}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(bucket.totalValue, currency)}</td>
+                    <tr key={bucket.label} className="border-t border-pp-border">
+                      <td className="px-4 py-2.5 text-sm font-medium text-pp-fg">{bucket.label}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{bucket.count}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(bucket.totalValue, currency)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -167,39 +167,39 @@ export default function VehicleAgingPage() {
           </div>
 
           {/* Detail Table */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+          <div className="bg-pp-surface rounded border">
             <div className="overflow-x-auto list-container-xl">
               <table className="w-full">
-                <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+                <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Stock #</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">VIN</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Acquired</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Days</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">List Price</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Stock #</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Vehicle</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">VIN</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Status</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Acquired</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Days</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">List Price</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.data.map((row) => (
-                    <tr key={row.id} className="border-t border-gray-100 dark:border-gray-700">
-                      <td className="px-4 py-2.5 text-sm font-mono text-gray-700 dark:text-gray-300">{row.stockNo || '-'}</td>
-                      <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                    <tr key={row.id} className="border-t border-pp-border">
+                      <td className="px-4 py-2.5 text-sm font-mono text-pp-fg-soft">{row.stockNo || '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg">
                         {[row.year, row.make, row.model].filter(Boolean).join(' ')}
-                        <span className="ml-2 text-xs text-gray-500 capitalize">{row.vehicleCondition}</span>
+                        <span className="ms-2 text-xs text-pp-fg-muted capitalize">{row.vehicleCondition}</span>
                       </td>
-                      <td className="px-4 py-2.5 text-sm font-mono text-gray-600 dark:text-gray-400">{row.vin || '-'}</td>
+                      <td className="px-4 py-2.5 text-sm font-mono text-pp-fg-soft">{row.vin || '-'}</td>
                       <td className="px-4 py-2.5">
                         <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${STATUS_COLORS[row.status] || ''}`}>
                           {row.status?.replace(/_/g, ' ')}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.acquiredDate ? new Date(row.acquiredDate).toLocaleDateString() : '-'}</td>
-                      <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${AGING_COLORS[getAgingBucketLabel(row.daysInInventory)] || ''}`}>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.acquiredDate ? new Date(row.acquiredDate).toLocaleDateString() : '-'}</td>
+                      <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${AGING_COLORS[getAgingBucketLabel(row.daysInInventory)] || ''}`}>
                         {row.daysInInventory}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.listPrice, currency)}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.listPrice, currency)}</td>
                     </tr>
                   ))}
                 </tbody>

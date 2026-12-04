@@ -52,7 +52,7 @@ export default function PaymentCollectionPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
   const totalTxn = data?.data.reduce((s, d) => s + d.transactionCount, 0) || 0
 
   return (
@@ -61,14 +61,14 @@ export default function PaymentCollectionPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Wallet size={14} />}
             Generate
           </button>
@@ -96,33 +96,33 @@ export default function PaymentCollectionPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border">
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-gray-900">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Payment Method</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Amount</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Transactions</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">%</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Payment Method</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Amount</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Transactions</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">%</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row, i) => (
-                  <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white capitalize">{METHOD_LABELS[row.method] || row.method}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalAmount, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.transactionCount}</td>
-                    <td className="px-4 py-2.5 text-sm text-right text-gray-500 dark:text-gray-400">{(Number(row.percentage) || 0).toFixed(1)}%</td>
+                  <tr key={i} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{METHOD_LABELS[row.method] || row.method}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalAmount, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.transactionCount}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-muted">{(Number(row.percentage) || 0).toFixed(1)}%</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
-                  <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">Total</td>
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.grandTotal, currency)}</td>
-                  <td className="px-4 py-3 text-sm text-right font-semibold text-gray-700 dark:text-gray-300">{totalTxn}</td>
-                  <td className="px-4 py-3 text-sm text-right text-gray-500 dark:text-gray-400">100%</td>
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg">Total</td>
+                  <td className="px-4 py-3 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.grandTotal, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end font-semibold text-pp-fg-soft">{totalTxn}</td>
+                  <td className="px-4 py-3 text-sm text-end text-pp-fg-muted">100%</td>
                 </tr>
               </tfoot>
             </table>

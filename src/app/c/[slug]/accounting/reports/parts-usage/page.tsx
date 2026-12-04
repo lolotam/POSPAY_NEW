@@ -58,7 +58,7 @@ export default function PartsUsagePage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const top10 = data?.data.slice(0, 10) || []
 
@@ -68,14 +68,14 @@ export default function PartsUsagePage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Cog size={14} />}
             Generate
           </button>
@@ -104,34 +104,34 @@ export default function PartsUsagePage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Part Name</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">SKU</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Qty Used</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total Cost</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Work Orders</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Part Name</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">SKU</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty Used</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Cost</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Work Orders</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row, i) => (
-                  <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.itemName}</td>
-                    <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">{row.sku}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.totalQuantity}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold text-gray-900 dark:text-white">{formatCurrency(row.totalCost, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.workOrderCount}</td>
+                  <tr key={i} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">{row.itemName}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">{row.sku}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.totalQuantity}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold text-pp-fg">{formatCurrency(row.totalCost, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.workOrderCount}</td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot className="bg-gray-50 dark:bg-gray-900">
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600">
-                  <td colSpan={2} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{data.summary.totalPartsUsed}</td>
-                  <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.summary.totalCost, currency)}</td>
+              <tfoot className="bg-pp-surface-2">
+                <tr className="border-t-2 border-pp-border">
+                  <td colSpan={2} className="px-4 py-2.5 text-sm font-bold text-pp-fg">Total</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{data.summary.totalPartsUsed}</td>
+                  <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-danger">{formatCurrency(data.summary.totalCost, currency)}</td>
                   <td></td>
                 </tr>
               </tfoot>
