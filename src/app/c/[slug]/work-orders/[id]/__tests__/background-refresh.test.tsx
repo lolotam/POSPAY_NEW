@@ -1,0 +1,486 @@
+import * as React from 'react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+
+jest.setTimeout(20000)
+
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
+const mockPush = jest.fn()
+const mockRouter = {
+  push: mockPush,
+  replace: jest.fn(),
+  prefetch: jest.fn(),
+  back: jest.fn(),
+}
+const mockUseRealtimeDataMultiple = jest.fn()
+
+jest.mock('next/server', () => ({
+  NextResponse: {
+    json: jest.fn(),
+  },
+}))
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => mockRouter,
+  usePathname: () => '/c/acme/work-orders/wo-1',
+  useSearchParams: () => new URLSearchParams(),
+}))
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({
+    data: {
+      user: {
+        id: 'user-1',
+        name: 'Owner',
+        role: 'owner',
+        businessType: 'auto_service',
+        accountId: 'acct-1',
+        tenantName: 'Acme Auto',
+      },
+    },
+    status: 'authenticated',
+  }),
+}))
+
+jest.mock('@/components/providers/CompanyContextProvider', () => ({
+  useCompany: () => ({
+    tenantId: 'tenant-1',
+    tenantSlug: 'acme',
+    tenantName: 'Acme Auto',
+    businessType: 'auto_service',
+    role: 'owner',
+    isOwner: true,
+    currency: 'KWD',
+    dateFormat: 'DD/MM/YYYY',
+    timeFormat: '12h',
+  }),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeDataMultiple: (...args: unknown[]) => mockUseRealtimeDataMultiple(...args),
+  useRealtimeData: jest.fn(() => ({ refresh: jest.fn(), isRealtime: false, isConnected: false })),
+  useRealtimeDocument: jest.fn(() => ({ refresh: jest.fn(), otherUsers: [], isRealtime: false, isConnected: false })),
+}))
+
+jest.mock('@/components/print', () => ({
+  PrintPreview: () => null,
+  WorkOrderTemplate: () => null,
+}))
+
+jest.mock('@/components/ui/document-comments', () => ({
+  DocumentCommentsAndActivity: () => null,
+}))
+
+jest.mock('@/components/inspection', () => ({
+  InspectionSummaryCard: () => null,
+  InspectionModal: () => null,
+}))
+
+jest.mock('@/components/modals', () => ({
+  ServiceTypeModal: () => null,
+  ItemModal: () => null,
+  CancellationReasonModal: () => null,
+  CustomerFormModal: () => null,
+  VehicleModal: () => null,
+}))
+
+import WorkOrderDetailPage from '@/app/c/[slug]/work-orders/[id]/page'
+
+interface WorkOrderFixture {
+  id: string
+  orderNo: string
+  status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'invoiced' | 'cancelled'
+  priority: string
+  odometerIn: number | null
+  customerComplaint: string | null
+  diagnosis: string | null
+  subtotal: string
+  taxAmount: string
+  total: string
+  saleId: string | null
+  customerId: string | null
+  vehicleId: string | null
+  warehouseId: string | null
+  costCenterId: string | null
+  createdAt: string
+  updatedAt: string | null
+  customer: { id: string; name: string; phone: string | null; email: string | null } | null
+  vehicle: {
+    id: string
+    make: string
+    model: string
+    year: number | null
+    licensePlate: string | null
+    currentMileage: number | null
+    customerId: string | null
+    vehicleTypeId: string | null
+    vehicleType: null
+  } | null
+  warehouse: { id: string; name: string; code: string } | null
+  assignedUser: null
+  createdByUser: null
+  services: Array<{
+    id: string
+    serviceTypeId: string | null
+    description: string | null
+    hours: string
+    rate: string
+    amount: string
+    serviceType: { id: string; name: string; defaultHours: string | null; defaultRate: string | null } | null
+    technician: null
+  }>
+  parts: Array<{
+    id: string
+    itemId: string
+    quantity: string
+    unitPrice: string
+    total: string
+    coreCharge: string | null
+    item: {
+      id: string
+      name: string
+      sellingPrice: string
+      currentStock: string
+      reservedStock: string
+      availableStock: string
+    } | null
+  }>
+  cancellationReason: string | null
+}
+
+const T1 = '2026-01-01T10:00:00.000Z'
+const T2 = '2026-01-01T10:05:00.000Z'
+
+function makeWorkOrder(overrides: Partial<WorkOrderFixture> = {}): WorkOrderFixture {
+  return {
+    id: 'wo-1',
+    orderNo: 'WO-0001',
+    status: 'draft',
+    priority: 'normal',
+    odometerIn: 45000,
+    customerComplaint: 'Engine noise',
+    diagnosis: 'Initial diagnosis',
+    subtotal: '125.00',
+    taxAmount: '0.00',
+    total: '125.00',
+    saleId: null,
+    customerId: 'cust-1',
+    vehicleId: 'veh-1',
+    warehouseId: 'wh-1',
+    costCenterId: null,
+    createdAt: '2026-01-01T09:00:00.000Z',
+    updatedAt: T1,
+    customer: { id: 'cust-1', name: 'John Doe', phone: '555-0100', email: null },
+    vehicle: {
+      id: 'veh-1',
+      make: 'Toyota',
+      model: 'Camry',
+      year: 2022,
+      licensePlate: 'ABC-123',
+      currentMileage: 45000,
+      customerId: 'cust-1',
+      vehicleTypeId: null,
+      vehicleType: null,
+    },
+    warehouse: { id: 'wh-1', name: 'Main Warehouse', code: 'MAIN' },
+    assignedUser: null,
+    createdByUser: null,
+    services: [
+      {
+        id: 'svc-1',
+        serviceTypeId: 'st-1',
+        description: null,
+        hours: '2.50',
+        rate: '40.00',
+        amount: '100.00',
+        serviceType: { id: 'st-1', name: 'Oil Change', defaultHours: '2.50', defaultRate: '40.00' },
+        technician: null,
+      },
+    ],
+    parts: [
+      {
+        id: 'part-1',
+        itemId: 'item-1',
+        quantity: '1',
+        unitPrice: '25.00',
+        total: '25.00',
+        coreCharge: null,
+        item: {
+          id: 'item-1',
+          name: 'Oil Filter',
+          sellingPrice: '25.00',
+          currentStock: '10',
+          reservedStock: '0',
+          availableStock: '10',
+        },
+      },
+    ],
+    cancellationReason: null,
+    ...overrides,
+  }
+}
+
+let latestRealtimeFns: Array<() => void | Promise<void>> = []
+let currentWorkOrder: WorkOrderFixture
+let workOrderGetCalls: number
+let putRequests: Array<{ url: string; body: Record<string, unknown> }>
+
+function setupFetchMock() {
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString()
+    const method = (init?.method || 'GET').toUpperCase()
+
+    if (url === '/api/work-orders/wo-1' && method === 'GET') {
+      workOrderGetCalls += 1
+      return {
+        ok: true,
+        status: 200,
+        json: async () => currentWorkOrder,
+      } as Response
+    }
+
+    if (url === '/api/work-orders/wo-1' && method === 'PUT') {
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      putRequests.push({ url, body: parsed })
+      currentWorkOrder = {
+        ...currentWorkOrder,
+        diagnosis: (parsed.diagnosis as string | null) ?? currentWorkOrder.diagnosis,
+        customerComplaint: (parsed.customerComplaint as string | null) ?? currentWorkOrder.customerComplaint,
+        updatedAt: T2,
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => currentWorkOrder,
+      } as Response
+    }
+
+    if (url.startsWith('/api/customers')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'cust-1', name: 'John Doe', phone: '555-0100', email: null }],
+      } as Response
+    }
+
+    if (url.startsWith('/api/vehicles?all=true')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 'veh-1',
+            make: 'Toyota',
+            model: 'Camry',
+            year: 2022,
+            licensePlate: 'ABC-123',
+            currentMileage: 45000,
+            customerId: 'cust-1',
+            vehicleTypeId: null,
+            vehicleType: null,
+          },
+        ],
+      } as Response
+    }
+
+    if (url.startsWith('/api/service-types')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'st-1', name: 'Oil Change', defaultHours: '2.50', defaultRate: '40.00' }],
+      } as Response
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [],
+    } as Response
+  }) as unknown as typeof fetch
+}
+
+async function triggerBackgroundRefresh() {
+  await act(async () => {
+    await Promise.all(latestRealtimeFns.map((fn) => fn()))
+  })
+}
+
+async function renderLoadedWorkOrder() {
+  const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
+  await act(async () => {
+    render(
+      <React.Suspense fallback={null}>
+        <WorkOrderDetailPage params={params} />
+      </React.Suspense>,
+    )
+  })
+  await screen.findByRole('heading', { name: 'WO-0001' })
+  await waitFor(() => {
+    expect(screen.getByPlaceholderText('Enter diagnosis...')).toHaveValue('Initial diagnosis')
+  })
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  latestRealtimeFns = []
+  currentWorkOrder = makeWorkOrder()
+  workOrderGetCalls = 0
+  putRequests = []
+  mockUseRealtimeDataMultiple.mockImplementation((fetchFns: Array<() => void | Promise<void>>) => {
+    latestRealtimeFns = fetchFns
+    return { refreshAll: jest.fn(), isRealtime: false, isConnected: false }
+  })
+  setupFetchMock()
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('WorkOrderDetailPage background refresh', () => {
+  it('preserves unsaved header edits when a background refresh arrives', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Local edit')
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Server overwrote diagnosis',
+      updatedAt: T2,
+    })
+
+    await triggerBackgroundRefresh()
+
+    expect(diagnosisField).toHaveValue('Local edit')
+  })
+
+  it('preserves unsaved service row edits when a background refresh returns a different services list', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const servicesSection = screen.getByRole('heading', { name: 'Services' }).closest('div')?.parentElement
+    expect(servicesSection).not.toBeNull()
+    const servicesScope = within(servicesSection as HTMLElement)
+
+    await user.click(servicesScope.getByText('2.5'))
+    const hoursInput = servicesScope.getByRole('spinbutton')
+    await user.clear(hoursInput)
+    await user.type(hoursInput, '5{Enter}')
+
+    await waitFor(() => {
+      expect(servicesScope.getByText('200.00')).toBeInTheDocument()
+    })
+
+    currentWorkOrder = makeWorkOrder({
+      updatedAt: T2,
+      services: [
+        {
+          id: 'svc-2',
+          serviceTypeId: 'st-2',
+          description: null,
+          hours: '3.00',
+          rate: '80.00',
+          amount: '240.00',
+          serviceType: { id: 'st-2', name: 'Brake Replacement', defaultHours: '3.00', defaultRate: '80.00' },
+          technician: null,
+        },
+      ],
+    })
+
+    await triggerBackgroundRefresh()
+
+    expect(servicesScope.getByText('Oil Change')).toBeInTheDocument()
+    expect(servicesScope.getByText('200.00')).toBeInTheDocument()
+    expect(servicesScope.queryByText('Brake Replacement')).not.toBeInTheDocument()
+  })
+
+  it('keeps the original expectedUpdatedAt for the conflict check after a skipped background refresh', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Local edit')
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Concurrent server edit',
+      updatedAt: T2,
+    })
+
+    await triggerBackgroundRefresh()
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(putRequests).toHaveLength(1)
+    })
+    expect(putRequests[0].url).toBe('/api/work-orders/wo-1')
+    expect(putRequests[0].body.expectedUpdatedAt).toBe(T1)
+    expect(putRequests[0].body.expectedUpdatedAt).not.toBe(T2)
+  })
+
+  it('applies background refresh updates when the page has no unsaved edits', async () => {
+    await renderLoadedWorkOrder()
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Fresh server diagnosis',
+      updatedAt: T2,
+    })
+
+    await triggerBackgroundRefresh()
+
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('Enter diagnosis...')).toHaveValue('Fresh server diagnosis')
+    })
+  })
+
+  it('catches up with the server state after Discard when a background refresh was skipped', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Temp edit')
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Newer server diagnosis',
+      updatedAt: T2,
+    })
+
+    await triggerBackgroundRefresh()
+    expect(diagnosisField).toHaveValue('Temp edit')
+
+    const callsBeforeDiscard = workOrderGetCalls
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => {
+      expect(workOrderGetCalls).toBeGreaterThan(callsBeforeDiscard)
+      expect(diagnosisField).toHaveValue('Newer server diagnosis')
+    })
+  })
+})
