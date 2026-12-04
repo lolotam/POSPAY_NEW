@@ -243,7 +243,7 @@ export default function SystemAuditPage() {
     <div className="space-y-6">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
-        <Link href={`/c/${tenantSlug}`} className="hover:text-pp-fg-soft transition-colors" aria-label="Home">
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label="Home">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />

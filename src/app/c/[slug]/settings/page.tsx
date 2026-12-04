@@ -45,8 +45,8 @@ function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProp
         <div className="flex items-center gap-3 min-w-0">
           <div className={`p-2 ${iconBg} rounded shrink-0`}>{icon}</div>
           <div className="min-w-0">
-            <h3 className="font-medium text-pp-fg truncate">{title}</h3>
-            <p className="text-sm text-pp-fg-muted truncate">{description}</p>
+            <h3 className="font-medium text-pp-fg">{title}</h3>
+            <p className="text-sm text-pp-fg-muted">{description}</p>
           </div>
         </div>
         <ChevronRight size={18} className="text-pp-fg-muted group-hover:text-pp-accent transition-colors flex-shrink-0 rtl:-scale-x-100" />
@@ -252,7 +252,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
-        <Link href={`/c/${tenantSlug}`} className="hover:text-pp-fg-soft transition-colors" aria-label="Home">
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label="Home">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} className="rtl:-scale-x-100" />

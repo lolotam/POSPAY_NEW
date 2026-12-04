@@ -675,7 +675,7 @@ export default function GiftCardsPage() {
       {/* Detail Modal */}
       <Modal
         isOpen={showDetailModal && !!selectedCard}
-        onClose={() => { if (!activating) closeDetailModal() }}
+        onClose={() => { if (!selectedCard || activating !== selectedCard.id) closeDetailModal() }}
         title={
           selectedCard ? (
             <div className="flex items-center gap-3">

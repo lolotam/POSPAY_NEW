@@ -586,7 +586,7 @@ export default function VehicleTypesPage() {
       {/* Diagram Management Modal */}
       <Modal
         isOpen={!!diagramModalType}
-        onClose={() => { if (!uploadingDiagram && !deletingDiagram) setDiagramModalType(null) }}
+        onClose={() => { if (!deletingDiagram) setDiagramModalType(null) }}
         title={diagramModalType ? `Manage Diagram - ${diagramModalType.name}` : 'Manage Diagram'}
         size="md"
         footer={
@@ -595,7 +595,7 @@ export default function VehicleTypesPage() {
               type="button"
               variant="outline"
               onClick={() => setDiagramModalType(null)}
-              disabled={uploadingDiagram || deletingDiagram}
+              disabled={deletingDiagram}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded"
             >
               Close

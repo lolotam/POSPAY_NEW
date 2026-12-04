@@ -857,7 +857,8 @@ export default function FilesPage() {
             type="button"
             variant="outline"
             onClick={() => setShowFolderModal(true)}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border-strong rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2 transition-colors"
+            aria-label="New Folder"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border-strong rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2 transition-colors"
           >
             <FolderPlus size={16} />
             <span className="hidden sm:inline">New Folder</span>
@@ -865,7 +866,8 @@ export default function FilesPage() {
           <Button
             type="button"
             onClick={() => setShowUploadModal(true)}
-            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
+            aria-label="Upload"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Upload size={16} />
             <span className="hidden sm:inline">Upload</span>
@@ -1359,7 +1361,7 @@ const FileCard = React.memo(function FileCard({
       </div>
 
       {/* Hover actions */}
-      <div className="absolute bottom-12 end-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute bottom-12 end-2 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
         {!file.isFolder && (
           <a
             href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}

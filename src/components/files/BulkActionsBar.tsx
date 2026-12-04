@@ -100,7 +100,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={() => onCopy(selectedIds)}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Copy (Ctrl+C)"
           >
             <Copy size={14} />
@@ -113,7 +113,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={() => onCut(selectedIds)}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Cut (Ctrl+X)"
           >
             <Scissors size={14} />
@@ -126,7 +126,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={onMove}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Move to folder"
           >
             <FolderInput size={14} />
@@ -144,7 +144,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={handleStar}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Star selected"
           >
             {processing && currentAction === 'star' ? (
@@ -159,7 +159,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={handleUnstar}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
             title="Unstar selected"
           >
             {processing && currentAction === 'unstar' ? (
@@ -212,7 +212,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
               type="button"
               onClick={() => setShowTagInput(true)}
               disabled={processing}
-              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs rounded text-pp-fg-soft hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
               title="Add tags"
             >
               {processing && currentAction === 'addTags' ? (
@@ -231,7 +231,7 @@ export function BulkActionsBar({ selectedIds, onClear, onComplete, onCopy, onCut
             type="button"
             onClick={handleDelete}
             disabled={processing}
-            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
             title="Delete selected"
           >
             {processing && currentAction === 'delete' ? (

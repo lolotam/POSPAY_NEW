@@ -339,7 +339,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                 </span>
                 {/* Inline context menu button */}
                 <div
-                  className="relative sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                  className="relative sm:opacity-0 sm:pointer-events-none sm:group-hover:opacity-100 sm:group-hover:pointer-events-auto transition-opacity"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -348,7 +348,7 @@ export function CollectionSidebar({ activeCollectionId, onSelectCollection, onRe
                       e.stopPropagation()
                       setMenuOpenId(menuOpenId === collection.id ? null : collection.id)
                     }}
-                    className="p-0.5 text-pp-fg-muted hover:text-pp-fg rounded transition-colors"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 -my-2 xl:my-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg rounded transition-colors"
                     aria-label="Collection options"
                   >
                     <MoreVertical size={12} />
