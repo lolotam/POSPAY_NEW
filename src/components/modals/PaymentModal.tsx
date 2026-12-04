@@ -136,35 +136,35 @@ export function PaymentModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
-      <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md mx-4 max-h-[90vh] overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--pp-overlay)]">
+      <div className="bg-pp-surface rounded shadow-xl w-full max-w-md mx-4 max-h-[90dvh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-          <h2 className="text-lg font-semibold dark:text-white">{title}</h2>
+        <div className="flex items-center justify-between p-4 border-b">
+          <h2 className="text-lg font-semibold">{title}</h2>
           <button
             onClick={onClose}
-            className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="p-1 hover:bg-pp-surface-2 rounded"
           >
-            <X size={20} className="text-gray-500" />
+            <X size={20} className="text-pp-fg-muted" />
           </button>
         </div>
 
         {/* Content */}
         <div className="p-4 overflow-y-auto flex-1 space-y-4">
           {/* Summary */}
-          <div className="bg-gray-50 dark:bg-gray-900 rounded p-3">
+          <div className="bg-pp-surface-2 rounded p-3">
             {description && (
-              <div className="flex justify-between text-sm dark:text-gray-300 mb-1">
+              <div className="flex justify-between text-sm mb-1">
                 <span>Description:</span>
                 <span className="font-medium">{description}</span>
               </div>
             )}
-            <div className="flex justify-between text-lg font-bold dark:text-white">
+            <div className="flex justify-between text-lg font-bold">
               <span>{paidAmount > 0 ? 'Balance Due:' : 'Total:'}</span>
               <span>{displayMoney(remainingBalance, currency)}</span>
             </div>
             {paidAmount > 0 && (
-              <div className="flex justify-between text-sm text-gray-500 dark:text-gray-400">
+              <div className="flex justify-between text-sm text-pp-fg-muted">
                 <span>Previously paid:</span>
                 <span>{displayMoney(paidAmount, currency)}</span>
               </div>
@@ -174,7 +174,7 @@ export function PaymentModal({
           {/* Payment History */}
           {payments.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+              <div className="flex items-center gap-2 text-sm font-medium text-pp-fg-soft mb-2">
                 <Clock size={14} />
                 Payment History
               </div>
@@ -184,22 +184,22 @@ export function PaymentModal({
                   return (
                     <div
                       key={payment.id}
-                      className={`flex items-center justify-between p-2 rounded bg-gray-50 dark:bg-gray-900 ${
+                      className={`flex items-center justify-between p-2 rounded bg-pp-surface-2 ${
                         payment.voided ? 'opacity-50' : ''
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-gray-400">
+                        <span className="text-pp-fg-muted">
                           {payment.method === 'cash' && <Banknote size={16} />}
                           {payment.method === 'card' && <CreditCard size={16} />}
                           {payment.method === 'bank_transfer' && <Building2 size={16} />}
                         </span>
                         <div>
-                          <div className={`text-sm font-medium dark:text-white ${payment.voided ? 'line-through' : ''}`}>
+                          <div className={`text-sm font-medium ${payment.voided ? 'line-through' : ''}`}>
                             {displayMoney(amt, currency)}
-                            {payment.voided && <span className="ml-2 text-red-500 text-xs">(Voided)</span>}
+                            {payment.voided && <span className="ms-2 text-pp-danger text-xs">(Voided)</span>}
                           </div>
-                          <div className="text-xs text-gray-500 dark:text-gray-400">
+                          <div className="text-xs text-pp-fg-muted">
                             {formatDate(payment.createdAt)}
                             {payment.reference && ` - ${payment.reference}`}
                           </div>
@@ -208,7 +208,7 @@ export function PaymentModal({
                       {onVoidPayment && !payment.voided && (
                         <button
                           onClick={() => onVoidPayment(payment.id)}
-                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                          className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                           title="Void payment"
                         >
                           <Trash2 size={14} />
@@ -223,27 +223,27 @@ export function PaymentModal({
 
           {/* Customer Credit */}
           {showCreditOptions && customerCredit > 0 && (
-            <div className="bg-green-50 dark:bg-green-900/50 border border-green-200 dark:border-green-800 rounded p-3">
+            <div className="bg-pp-success-soft border border-pp-success rounded p-3">
               <div className="flex justify-between items-center">
                 <div>
-                  <div className="text-sm font-medium text-green-800 dark:text-green-300">
+                  <div className="text-sm font-medium text-pp-success">
                     Customer Credit Available
                   </div>
-                  <div className="text-lg font-bold text-green-700 dark:text-green-400">
+                  <div className="text-lg font-bold text-pp-success">
                     {displayMoney(customerCredit, currency)}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleUseCredit}
-                  className="px-3 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+                  className="px-3 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success"
                 >
                   Use Credit
                 </button>
               </div>
               {effectiveCredit > 0 && (
                 <div className="mt-2">
-                  <label className="block text-sm font-medium mb-1 text-green-800 dark:text-green-300">
+                  <label className="block text-sm font-medium mb-1 text-pp-success">
                     Credit to Use
                   </label>
                   <input
@@ -253,7 +253,7 @@ export function PaymentModal({
                     max={Math.min(customerCredit, remainingBalance)}
                     value={creditAmount}
                     onChange={(e) => setCreditAmount(e.target.value)}
-                    className="w-full px-3 py-2 border border-green-300 dark:border-green-700 rounded focus:outline-none focus:ring-2 focus:ring-green-500 dark:bg-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border border-pp-success rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   />
                 </div>
               )}
@@ -262,7 +262,7 @@ export function PaymentModal({
 
           {/* Payment Method */}
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">
+            <label className="block text-sm font-medium mb-1">
               Payment Method
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -273,8 +273,8 @@ export function PaymentModal({
                   onClick={() => setMethod(value)}
                   className={`p-2 border rounded flex flex-col items-center gap-1 text-sm ${
                     method === value
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300'
-                      : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-300'
+                      ? 'border-pp-info bg-pp-info-soft text-pp-info'
+                      : 'border-pp-border hover:bg-pp-surface-2'
                   }`}
                 >
                   <Icon size={20} />
@@ -286,7 +286,7 @@ export function PaymentModal({
 
           {/* Amount */}
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">
+            <label className="block text-sm font-medium mb-1">
               Amount
             </label>
             <input
@@ -295,14 +295,14 @@ export function PaymentModal({
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             />
           </div>
 
           {/* Reference - Only for Card and Bank Transfer */}
           {method !== 'cash' && (
             <div>
-              <label className="block text-sm font-medium mb-1 dark:text-gray-200">
+              <label className="block text-sm font-medium mb-1">
                 Reference {method === 'card' ? '(Transaction ID)' : '(Transfer Ref)'}
               </label>
               <input
@@ -310,15 +310,15 @@ export function PaymentModal({
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
                 placeholder={method === 'card' ? 'Card approval code...' : 'Bank reference...'}
-                className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               />
             </div>
           )}
 
           {/* Overpayment Options (Cash only) */}
           {method === 'cash' && allowOverpayment && overpayment > 0 && (
-            <div className="bg-amber-50 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-800 rounded p-3">
-              <p className="text-amber-800 dark:text-amber-300 text-sm font-medium mb-2">
+            <div className="bg-pp-warning-soft border border-pp-warning rounded p-3">
+              <p className="text-pp-warning text-sm font-medium mb-2">
                 Overpayment: {displayMoney(overpayment, currency)}
               </p>
               <div className="flex gap-3">
@@ -328,7 +328,7 @@ export function PaymentModal({
                     checked={overpaymentAction === 'return'}
                     onChange={() => setOverpaymentAction('return')}
                   />
-                  <span className="text-sm dark:text-gray-300">Return as change</span>
+                  <span className="text-sm">Return as change</span>
                 </label>
                 {showCreditOptions && (
                   <label className="flex items-center gap-2 cursor-pointer">
@@ -337,7 +337,7 @@ export function PaymentModal({
                       checked={overpaymentAction === 'credit'}
                       onChange={() => setOverpaymentAction('credit')}
                     />
-                    <span className="text-sm dark:text-gray-300">Add to credit</span>
+                    <span className="text-sm">Add to credit</span>
                   </label>
                 )}
               </div>
@@ -345,26 +345,26 @@ export function PaymentModal({
           )}
 
           {/* Payment Summary */}
-          <div className="bg-gray-50 dark:bg-gray-900 rounded p-3 space-y-1">
-            <div className="flex justify-between text-sm dark:text-gray-300">
+          <div className="bg-pp-surface-2 rounded p-3 space-y-1">
+            <div className="flex justify-between text-sm">
               <span>Payment:</span>
               <span>{displayMoney(effectivePayment, currency)}</span>
             </div>
             {effectiveCredit > 0 && (
-              <div className="flex justify-between text-sm text-green-600 dark:text-green-400">
+              <div className="flex justify-between text-sm text-pp-success">
                 <span>Credit Used:</span>
                 <span>-{displayMoney(effectiveCredit, currency)}</span>
               </div>
             )}
             {overpayment > 0 && (
-              <div className="flex justify-between text-sm text-amber-600 dark:text-amber-400">
+              <div className="flex justify-between text-sm text-pp-warning">
                 <span>Change:</span>
                 <span>{displayMoney(overpayment, currency)}</span>
               </div>
             )}
-            <div className="flex justify-between font-bold pt-1 border-t dark:border-gray-700 dark:text-white">
+            <div className="flex justify-between font-bold pt-1 border-t">
               <span>{balanceDue > 0 ? 'Remaining Balance:' : 'Fully Paid'}</span>
-              <span className={balanceDue > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}>
+              <span className={balanceDue > 0 ? 'text-pp-danger' : 'text-pp-success'}>
                 {balanceDue > 0 ? displayMoney(balanceDue, currency) : displayMoney(totalPayment, currency)}
               </span>
             </div>
@@ -372,17 +372,17 @@ export function PaymentModal({
         </div>
 
         {/* Footer */}
-        <div className="flex gap-2 justify-end p-4 border-t dark:border-gray-700">
+        <div className="flex gap-2 justify-end p-4 border-t">
           <button
             onClick={onClose}
-            className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             onClick={handleSubmit}
             disabled={processing || (paymentAmount <= 0 && effectiveCredit <= 0)}
-            className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+            className="px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50"
           >
             {processing ? 'Processing...' : submitText}
           </button>

@@ -77,7 +77,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
     return (
       <div
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        className="text-sm text-gray-400"
+        className="text-sm text-pp-fg-muted"
       >
         No data available
       </div>

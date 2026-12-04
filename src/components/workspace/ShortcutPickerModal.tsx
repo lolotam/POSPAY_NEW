@@ -168,14 +168,14 @@ export function ShortcutPickerModal({
         <div className="relative">
           <Search
             size={16}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted"
           />
           <input
             type="text"
             placeholder="Search pages..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring"
             autoFocus
           />
         </div>
@@ -183,7 +183,7 @@ export function ShortcutPickerModal({
         {/* Module groups */}
         <div className="max-h-[400px] overflow-y-auto -mx-1 px-1 space-y-1">
           {filteredCatalog.length === 0 ? (
-            <div className="text-center py-8 text-sm text-gray-400 dark:text-gray-500">
+            <div className="text-center py-8 text-sm text-pp-fg-muted">
               No pages found
             </div>
           ) : (
@@ -198,24 +198,24 @@ export function ShortcutPickerModal({
               return (
                 <div
                   key={group.moduleKey}
-                  className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden"
+                  className="border border-pp-border rounded overflow-hidden"
                 >
                   {/* Module header */}
                   <button
                     type="button"
                     onClick={() => toggleModule(group.moduleKey)}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-750 transition-colors"
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 bg-pp-surface-2 hover:bg-pp-surface-2 transition-colors"
                   >
                     {isExpanded ? (
-                      <ChevronDown size={14} className="text-gray-400 flex-shrink-0" />
+                      <ChevronDown size={14} className="text-pp-fg-muted flex-shrink-0" />
                     ) : (
-                      <ChevronRight size={14} className="text-gray-400 flex-shrink-0" />
+                      <ChevronRight size={14} className="text-pp-fg-muted flex-shrink-0" />
                     )}
-                    <ModuleIcon size={16} className="text-gray-500 dark:text-gray-400 flex-shrink-0" />
-                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300 flex-1 text-left">
+                    <ModuleIcon size={16} className="text-pp-fg-muted flex-shrink-0" />
+                    <span className="text-sm font-medium text-pp-fg-soft flex-1 text-start">
                       {group.moduleLabel}
                     </span>
-                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                    <span className="text-xs text-pp-fg-muted">
                       {selectedInGroup}/{group.items.length}
                     </span>
                     {/* Select all / deselect all */}
@@ -229,7 +229,7 @@ export function ShortcutPickerModal({
                           selectAllInModule(group)
                         }
                       }}
-                      className="text-xs text-blue-500 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 px-1.5 py-0.5 rounded hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+                      className="text-xs text-pp-info hover:text-pp-info px-1.5 py-0.5 rounded hover:bg-pp-info-soft transition-colors"
                     >
                       {allSelected ? 'Clear' : 'All'}
                     </button>
@@ -237,7 +237,7 @@ export function ShortcutPickerModal({
 
                   {/* Module items */}
                   {isExpanded && (
-                    <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                    <div className="divide-y divide-pp-border">
                       {group.items.map((item) => {
                         const Icon = getIcon(item.icon)
                         const isSelected = selectedHrefs.has(item.href)
@@ -247,18 +247,18 @@ export function ShortcutPickerModal({
                             key={item.href}
                             type="button"
                             onClick={() => toggleHref(item.href)}
-                            className={`w-full flex items-center gap-3 px-3 py-2 text-left transition-colors ${
+                            className={`w-full flex items-center gap-3 px-3 py-2 text-start transition-colors ${
                               isSelected
-                                ? 'bg-blue-50/60 dark:bg-blue-900/15'
-                                : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'
+                                ? 'bg-pp-info-soft/60'
+                                : 'hover:bg-pp-surface-2'
                             }`}
                           >
                             {/* Checkbox */}
                             <div
                               className={`w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center transition-colors ${
                                 isSelected
-                                  ? 'bg-blue-500 border-blue-500'
-                                  : 'border-gray-300 dark:border-gray-600'
+                                  ? 'bg-pp-primary border-pp-primary'
+                                  : 'border-pp-border'
                               }`}
                             >
                               {isSelected && (
@@ -267,7 +267,7 @@ export function ShortcutPickerModal({
                                   height="8"
                                   viewBox="0 0 10 8"
                                   fill="none"
-                                  className="text-white"
+                                  className="text-pp-primary-fg"
                                 >
                                   <path
                                     d="M1 4L3.5 6.5L9 1"
@@ -281,12 +281,12 @@ export function ShortcutPickerModal({
                             </div>
 
                             {/* Icon */}
-                            <div className="w-7 h-7 rounded-md bg-gray-100 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
-                              <Icon size={14} className="text-gray-500 dark:text-gray-400" />
+                            <div className="w-7 h-7 rounded-md bg-pp-surface-2 flex items-center justify-center flex-shrink-0">
+                              <Icon size={14} className="text-pp-fg-muted" />
                             </div>
 
                             {/* Label */}
-                            <span className="text-sm text-gray-700 dark:text-gray-300 flex-1">
+                            <span className="text-sm text-pp-fg-soft flex-1">
                               {item.label}
                             </span>
                           </button>
@@ -301,16 +301,16 @@ export function ShortcutPickerModal({
         </div>
 
         {/* Selection summary */}
-        <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 pt-1">
+        <div className="flex items-center justify-between text-xs text-pp-fg-muted pt-1">
           <span>{selectedHrefs.size} shortcut{selectedHrefs.size !== 1 ? 's' : ''} selected</span>
           {hasChanges && (
             <span>
               {addedCount > 0 && (
-                <span className="text-green-600 dark:text-green-400">+{addedCount}</span>
+                <span className="text-pp-success">+{addedCount}</span>
               )}
               {addedCount > 0 && removedCount > 0 && ' / '}
               {removedCount > 0 && (
-                <span className="text-red-500 dark:text-red-400">-{removedCount}</span>
+                <span className="text-pp-danger">-{removedCount}</span>
               )}
             </span>
           )}
@@ -320,14 +320,14 @@ export function ShortcutPickerModal({
       <ModalFooter>
         <button
           onClick={onClose}
-          className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+          className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2"
         >
           Cancel
         </button>
         <button
           onClick={handleSave}
           disabled={!hasChanges}
-          className="px-4 py-2 text-sm text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Save Shortcuts
         </button>

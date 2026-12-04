@@ -145,46 +145,46 @@ export function MatchBankTransactionModal({
   if (!isOpen || !transaction) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+      <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl max-h-[90dvh] flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+        <div className="flex items-center justify-between p-4 border-b">
+          <h2 className="text-lg font-semibold text-pp-fg">
             Match Bank Transaction
           </h2>
           <button
             onClick={onClose}
-            className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+            className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Transaction details */}
-        <div className="p-4 bg-gray-50 dark:bg-gray-900 border-b dark:border-gray-700">
+        <div className="p-4 bg-pp-surface-2 border-b">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div>
-              <span className="text-gray-500 dark:text-gray-400 text-xs">Date</span>
-              <p className="font-medium text-gray-900 dark:text-white">
+              <span className="text-pp-fg-muted text-xs">Date</span>
+              <p className="font-medium text-pp-fg">
                 {new Date(transaction.transactionDate).toLocaleDateString()}
               </p>
             </div>
             <div className="col-span-2 md:col-span-1">
-              <span className="text-gray-500 dark:text-gray-400 text-xs">Description</span>
-              <p className="font-medium text-gray-900 dark:text-white truncate" title={transaction.description}>
+              <span className="text-pp-fg-muted text-xs">Description</span>
+              <p className="font-medium text-pp-fg truncate" title={transaction.description}>
                 {transaction.description}
               </p>
             </div>
             <div>
-              <span className="text-gray-500 dark:text-gray-400 text-xs">Amount</span>
-              <p className={`font-semibold font-mono ${txnDebit > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
+              <span className="text-pp-fg-muted text-xs">Amount</span>
+              <p className={`font-semibold font-mono ${txnDebit > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                 {txnDebit > 0 ? '-' : '+'}{displayMoney(txnAmount, currency, { symbol: true })}
               </p>
             </div>
             {transaction.referenceNumber && (
               <div>
-                <span className="text-gray-500 dark:text-gray-400 text-xs">Reference</span>
-                <p className="font-medium text-gray-900 dark:text-white font-mono text-xs">
+                <span className="text-pp-fg-muted text-xs">Reference</span>
+                <p className="font-medium text-pp-fg font-mono text-xs">
                   {transaction.referenceNumber}
                 </p>
               </div>
@@ -197,11 +197,11 @@ export function MatchBankTransactionModal({
           {!hasLinkedAccount ? (
             <div className="flex-1 flex items-center justify-center text-center">
               <div>
-                <Link2 size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-                <p className="text-gray-500 dark:text-gray-400 font-medium">
+                <Link2 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+                <p className="text-pp-fg-muted font-medium">
                   No linked Chart of Accounts entry
                 </p>
-                <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+                <p className="text-sm text-pp-fg-muted mt-1">
                   Link a COA account to this bank account to see match candidates.
                 </p>
               </div>
@@ -210,32 +210,32 @@ export function MatchBankTransactionModal({
             <>
               {/* Search input */}
               <div className="relative mb-3">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search by voucher number or remarks..."
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
                 />
               </div>
 
               {/* Candidates list */}
-              <div className="flex-1 overflow-y-auto border rounded dark:border-gray-700 list-container-lg">
+              <div className="flex-1 overflow-y-auto border rounded list-container-lg">
                 {loading ? (
                   <div className="flex items-center justify-center py-12">
-                    <Loader2 size={24} className="animate-spin text-blue-600" />
+                    <Loader2 size={24} className="animate-spin text-pp-primary" />
                   </div>
                 ) : candidates.length === 0 ? (
                   <div className="flex items-center justify-center py-12 text-center">
                     <div>
-                      <p className="text-gray-500 dark:text-gray-400 text-sm">
+                      <p className="text-pp-fg-muted text-sm">
                         {debouncedSearch ? 'No matching GL entries found' : 'No unmatched GL entries available'}
                       </p>
                     </div>
                   </div>
                 ) : (
-                  <div className="divide-y dark:divide-gray-700">
+                  <div className="divide-y">
                     {candidates.map((c) => {
                       const exact = isExactMatch(c)
                       const isSelected = selectedCandidate?.voucherId === c.voucherId
@@ -244,44 +244,44 @@ export function MatchBankTransactionModal({
                           key={`${c.voucherType}:${c.voucherId}`}
                           type="button"
                           onClick={() => setSelectedCandidate(isSelected ? null : c)}
-                          className={`w-full text-left px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors ${
+                          className={`w-full text-start px-4 py-3 hover:bg-pp-surface-2 transition-colors ${
                             isSelected
-                              ? 'bg-blue-50 dark:bg-blue-900/20 ring-1 ring-inset ring-blue-300 dark:ring-blue-700'
+                              ? 'bg-pp-info-soft ring-1 ring-inset ring-pp-ring'
                               : ''
                           }`}
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 mb-0.5">
-                                <span className="font-medium text-sm text-gray-900 dark:text-white">
+                                <span className="font-medium text-sm text-pp-fg">
                                   {c.voucherNumber || c.voucherId.slice(0, 8)}
                                 </span>
-                                <span className="px-1.5 py-0.5 text-xs rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                <span className="px-1.5 py-0.5 text-xs rounded bg-pp-surface-2 text-pp-fg-soft">
                                   {voucherTypeLabels[c.voucherType] || c.voucherType}
                                 </span>
                                 {exact && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-xs rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 font-medium">
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-xs rounded-full bg-pp-success-soft text-pp-success font-medium">
                                     <CheckCircle2 size={10} />
                                     Exact match
                                   </span>
                                 )}
                               </div>
-                              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+                              <div className="flex items-center gap-3 text-xs text-pp-fg-muted">
                                 <span>{new Date(c.postingDate).toLocaleDateString()}</span>
                                 {c.partyName && <span>{c.partyName}</span>}
                                 {c.referenceNo && <span className="font-mono">Ref: {c.referenceNo}</span>}
                               </div>
                               {c.remarks && (
-                                <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 truncate">
+                                <p className="text-xs text-pp-fg-muted mt-1 truncate">
                                   {c.remarks}
                                 </p>
                               )}
                             </div>
-                            <div className="text-right shrink-0">
+                            <div className="text-end shrink-0">
                               <span className={`font-mono font-semibold text-sm ${
                                 c.direction === 'debit'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-green-600 dark:text-green-400'
+                                  ? 'text-pp-danger'
+                                  : 'text-pp-success'
                               }`}>
                                 {c.direction === 'debit' ? '-' : '+'}{displayMoney(c.amount, currency, { symbol: true })}
                               </span>
@@ -298,11 +298,11 @@ export function MatchBankTransactionModal({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-2 p-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 p-4 border-t">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
             Cancel
           </button>
@@ -310,7 +310,7 @@ export function MatchBankTransactionModal({
             type="button"
             onClick={handleConfirmMatch}
             disabled={!selectedCandidate || matching}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {matching ? (
               <Loader2 size={14} className="animate-spin" />

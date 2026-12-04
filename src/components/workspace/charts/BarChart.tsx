@@ -52,7 +52,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
     return (
       <div
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        className="text-sm text-gray-400"
+        className="text-sm text-pp-fg-muted"
       >
         No data available
       </div>

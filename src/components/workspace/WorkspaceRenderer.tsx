@@ -217,14 +217,14 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   if (!config) {
     return (
-      <div className="text-center py-24 text-gray-500">
+      <div className="text-center py-24 text-pp-fg-muted">
         Workspace not found
       </div>
     )
@@ -251,21 +251,21 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
       {/* Compact Module Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-lg font-semibold text-gray-900 dark:text-white">{String(config.title || '')}</h1>
-          <span className="text-sm text-gray-400 dark:text-gray-500 hidden sm:inline">{String(config.description || '')}</span>
+          <h1 className="text-lg font-semibold text-pp-fg">{String(config.title || '')}</h1>
+          <span className="text-sm text-pp-fg-muted hidden sm:inline">{String(config.description || '')}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
             onClick={handleRefresh}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
           </button>
           <button
             onClick={() => setEditMode(true)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Settings2 className="w-3.5 h-3.5" />
             Customize
