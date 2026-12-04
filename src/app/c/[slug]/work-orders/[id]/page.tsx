@@ -402,8 +402,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   const gridsRef = useRef<HTMLDivElement>(null)
   const requestSeqRef = useRef(0)
   const minValidSeqRef = useRef(0)
+  const lastAppliedSeqRef = useRef(0)
+  const mutationSeqRef = useRef(0)
   const skippedBackgroundRefreshRef = useRef(false)
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isMountedRef = useRef(true)
   const loadWorkOrderRef = useRef<(background: boolean) => Promise<void>>(() => Promise.resolve())
 
   useLayoutEffect(() => {
@@ -625,8 +628,27 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     }
   }, [])
 
+  const setSavingState = useCallback((value: boolean) => {
+    savingRef.current = value
+    setSaving(value)
+  }, [])
+
+  // A write to the server makes every response requested before it stale and leaves a reload owed.
+  const beginMutation = useCallback(() => {
+    minValidSeqRef.current = ++requestSeqRef.current
+    mutationSeqRef.current = minValidSeqRef.current
+    skippedBackgroundRefreshRef.current = true
+  }, [])
+
+  // If the mutation ended without starting its own reload (it failed), do the owed reload in the background.
+  const settleMutation = useCallback(() => {
+    if (!isMountedRef.current || !skippedBackgroundRefreshRef.current) return
+    if (requestSeqRef.current !== mutationSeqRef.current) return
+    void loadWorkOrderRef.current(true)
+  }, [])
+
   const loadWorkOrder = useCallback(async (background: boolean) => {
-    if (isCreateMode) return
+    if (isCreateMode || !isMountedRef.current) return
 
     // Query the DOM directly because EditableGrid keeps uncommitted cell drafts in internal state without exposing it
     const hasOpenGridCell = () =>
@@ -643,10 +665,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       hasOpenGridCell()
 
     const markSkipped = () => {
+      if (!isMountedRef.current) return
       skippedBackgroundRefreshRef.current = true
       if (!hasDirtyChangesRef.current && retryTimerRef.current === null) {
         retryTimerRef.current = setTimeout(() => {
           retryTimerRef.current = null
+          if (!isMountedRef.current) return
           void loadWorkOrderRef.current(true)
         }, 2000)
       }
@@ -656,8 +680,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       markSkipped()
       return
     }
-    skippedBackgroundRefreshRef.current = false
-    clearRetryTimer()
+    if (background) {
+      clearRetryTimer()
+    }
     const seq = ++requestSeqRef.current
     if (!background) {
       minValidSeqRef.current = seq
@@ -665,7 +690,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     let skipped = false
     try {
       const res = await fetch(`/api/work-orders/${id}`)
+      if (!isMountedRef.current) {
+        skipped = true
+        return
+      }
       if (seq < minValidSeqRef.current) {
+        if (background && !(seq < lastAppliedSeqRef.current)) {
+          markSkipped()
+        }
         skipped = true
         return
       }
@@ -676,7 +708,14 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
       if (res.ok) {
         const data = await res.json()
+        if (!isMountedRef.current) {
+          skipped = true
+          return
+        }
         if (seq < minValidSeqRef.current) {
+          if (background && !(seq < lastAppliedSeqRef.current)) {
+            markSkipped()
+          }
           skipped = true
           return
         }
@@ -686,6 +725,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           return
         }
         minValidSeqRef.current = seq
+        lastAppliedSeqRef.current = seq
+        skippedBackgroundRefreshRef.current = false
+        clearRetryTimer()
         setWorkOrder(data)
 
         // Populate form data from work order
@@ -736,11 +778,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         fetchLinkedAppointment()
       } else if (res.status === 404) {
         router.push(`/c/${slug}/work-orders`)
+      } else if (background || skippedBackgroundRefreshRef.current) {
+        markSkipped()
       }
     } catch (error) {
       console.error('Error fetching work order:', error)
+      if ((background || skippedBackgroundRefreshRef.current) && isMountedRef.current) {
+        markSkipped()
+      }
     } finally {
-      if (!skipped) {
+      if (!skipped && isMountedRef.current) {
         setLoading(false)
       }
     }
@@ -970,7 +1017,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   }, [isCreateMode, fetchWorkOrder, fetchServiceTypes, fetchItems, fetchCategories, fetchTechnicians, fetchInspections, fetchCustomers, fetchVehicles, fetchMakes, fetchCostCenters])
 
   useEffect(() => {
+    isMountedRef.current = true
     return () => {
+      isMountedRef.current = false
       clearRetryTimer()
     }
   }, [clearRetryTimer])
@@ -978,7 +1027,6 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // Catch up if a background refresh was skipped while the form was dirty
   useEffect(() => {
     if (!isCreateMode && !hasDirtyChanges && skippedBackgroundRefreshRef.current) {
-      skippedBackgroundRefreshRef.current = false
       clearRetryTimer()
       fetchWorkOrderBackground()
     }
@@ -996,7 +1044,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   function triggerSaveAnimation() {
     setJustSaved(true)
-    setTimeout(() => setJustSaved(false), 1500)
+    setTimeout(() => {
+      if (isMountedRef.current) {
+        setJustSaved(false)
+      }
+    }, 1500)
   }
 
   // Form field handlers
@@ -1129,8 +1181,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     }
 
-    savingRef.current = true
-    setSaving(true)
+    setSavingState(true)
+    if (!isCreateMode) {
+      beginMutation()
+    }
 
     try {
       if (isCreateMode) {
@@ -1247,7 +1301,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           }
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 2. Delete services marked for deletion
         const servicesToDelete = services.filter(s => s.isDeleted && !s.id.startsWith('temp-'))
@@ -1258,7 +1312,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           extractUpdatedAt(data)
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 3. Add new services
         const newServices = services.filter(s => s.isNew && s.serviceTypeId && s.hours > 0 && !s.isDeleted)
@@ -1278,7 +1332,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           extractUpdatedAt(data)
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 4. Update dirty services
         const dirtyServices = services.filter(s => s.isDirty && !s.isNew && !s.isDeleted)
@@ -1299,7 +1353,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           extractUpdatedAt(data)
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 5. Delete parts marked for deletion
         const partsToDelete = parts.filter(p => p.isDeleted && !p.id.startsWith('temp-'))
@@ -1310,7 +1364,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           extractUpdatedAt(data)
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 6. Add new parts
         const newParts = parts.filter(p => p.isNew && p.itemId && p.quantity > 0 && !p.isDeleted)
@@ -1329,7 +1383,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           extractUpdatedAt(data)
         }
 
-        if (hasErrors) { setSaving(false); return }
+        if (hasErrors) { setSavingState(false); return }
 
         // 7. Update dirty parts
         const dirtyParts = parts.filter(p => p.isDirty && !p.isNew && !p.isDeleted)
@@ -1366,8 +1420,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       console.error('Error saving work order:', error)
       setAlertModal({ open: true, title: 'Error', message: 'Failed to save work order', variant: 'error' })
     } finally {
-      savingRef.current = false
-      setSaving(false)
+      setSavingState(false)
+      if (!isCreateMode) {
+        settleMutation()
+      }
     }
   }
 
@@ -1400,7 +1456,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // Status update handler
   async function updateStatus(newStatus: string, cancellationReason?: string) {
     if (!workOrder) return
-    setSaving(true)
+    beginMutation()
+    setSavingState(true)
     try {
       const body: Record<string, unknown> = { status: newStatus }
       if (newStatus === 'cancelled' && cancellationReason) body.cancellationReason = cancellationReason
@@ -1421,7 +1478,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     } catch (error) {
       console.error('Error updating status:', error)
     } finally {
-      setSaving(false)
+      setSavingState(false)
+      settleMutation()
     }
   }
 
@@ -1433,7 +1491,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       return
     }
 
-    setSaving(true)
+    beginMutation()
+    setSavingState(true)
     try {
       const res = await fetch(`/api/work-orders/${id}/invoice`, {
         method: 'POST',
@@ -1457,7 +1516,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       console.error('Error submitting work order:', error)
       setAlertModal({ open: true, title: 'Submit Error', message: 'Failed to create invoice', variant: 'error' })
     } finally {
-      setSaving(false)
+      setSavingState(false)
+      settleMutation()
     }
   }
 
@@ -1489,7 +1549,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   async function handleDeleteInspection() {
     if (!deleteInspectionConfirm.id) return
-    setSaving(true)
+    beginMutation()
+    setSavingState(true)
     try {
       const res = await fetch(`/api/work-orders/${id}/inspections/${deleteInspectionConfirm.id}`, { method: 'DELETE' })
       if (res.ok) {
@@ -1502,14 +1563,16 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     } catch (error) {
       console.error('Error deleting inspection:', error)
     } finally {
-      setSaving(false)
+      setSavingState(false)
       setDeleteInspectionConfirm({ open: false, id: null, type: '' })
+      settleMutation()
     }
   }
 
   // Appointment linking
   async function linkAppointmentToWorkOrder(appointmentId: string) {
     if (!workOrder) return
+    beginMutation()
     try {
       const res = await fetch(`/api/appointments/${appointmentId}`, {
         method: 'PUT',
@@ -1521,12 +1584,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     } catch (error) {
       console.error('Error linking appointment:', error)
+    } finally {
+      settleMutation()
     }
   }
 
   // Bulk technician assignment
   async function handleAssignTechnicianToAll() {
     if (!workOrder || !bulkTechnicianId) return
+    beginMutation()
     assigningToAllRef.current = true
     setAssigningToAll(true)
     try {
@@ -1550,6 +1616,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     } finally {
       assigningToAllRef.current = false
       setAssigningToAll(false)
+      settleMutation()
     }
   }
 

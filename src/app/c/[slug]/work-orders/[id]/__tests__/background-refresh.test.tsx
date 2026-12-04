@@ -265,6 +265,7 @@ let currentWorkOrder: WorkOrderFixture
 let workOrderGetCalls: number
 let putRequests: Array<{ url: string; body: Record<string, unknown> }>
 let nextWorkOrderGetQueue: Array<() => Promise<WorkOrderFixture>>
+let nextWorkOrderPutQueue: Array<(body: Record<string, unknown>) => Promise<Response> | Response>
 
 function setupFetchMock() {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -285,6 +286,10 @@ function setupFetchMock() {
     if (url === '/api/work-orders/wo-1' && method === 'PUT') {
       const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
       putRequests.push({ url, body: parsed })
+      const nextPut = nextWorkOrderPutQueue.shift()
+      if (nextPut) {
+        return await nextPut(parsed)
+      }
       currentWorkOrder = {
         ...currentWorkOrder,
         diagnosis: parsed.diagnosis !== undefined ? (parsed.diagnosis as string | null) : currentWorkOrder.diagnosis,
@@ -385,8 +390,9 @@ async function startBackgroundRefresh(): Promise<{ done: Promise<unknown[]> }> {
 
 async function renderLoadedWorkOrder() {
   const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
+  let view!: ReturnType<typeof render>
   await act(async () => {
-    render(
+    view = render(
       <React.Suspense fallback={null}>
         <WorkOrderDetailPage params={params} />
       </React.Suspense>,
@@ -396,6 +402,7 @@ async function renderLoadedWorkOrder() {
   await waitFor(() => {
     expect(screen.getByPlaceholderText('Enter diagnosis...')).toHaveValue('Initial diagnosis')
   })
+  return view
 }
 
 beforeEach(() => {
@@ -405,6 +412,7 @@ beforeEach(() => {
   workOrderGetCalls = 0
   putRequests = []
   nextWorkOrderGetQueue = []
+  nextWorkOrderPutQueue = []
   mockUseRealtimeDataMultiple.mockImplementation((fetchFns: Array<() => void | Promise<void>>) => {
     latestRealtimeFns = fetchFns
     return { refreshAll: jest.fn(), isRealtime: false, isConnected: false }
@@ -743,5 +751,168 @@ describe('WorkOrderDetailPage background refresh', () => {
     })
 
     expect(diagnosisField).toHaveValue('Saved diagnosis')
+  })
+
+  it('retries a failed background refresh after the retry delay and shows the new data', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await renderLoadedWorkOrder()
+      const callsAfterLoad = workOrderGetCalls
+      expect(callsAfterLoad).toBe(1)
+
+      nextWorkOrderGetQueue.push(() => Promise.reject(new Error('Network error')))
+      currentWorkOrder = makeWorkOrder({
+        diagnosis: 'Recovered after retry',
+        updatedAt: T2,
+      })
+
+      await triggerBackgroundRefresh()
+      expect(workOrderGetCalls).toBe(callsAfterLoad + 1)
+      expect(screen.getByPlaceholderText('Enter diagnosis...')).toHaveValue('Initial diagnosis')
+
+      await act(async () => {
+        jest.advanceTimersByTime(2100)
+        await Promise.resolve()
+      })
+
+      await waitFor(() => {
+        expect(workOrderGetCalls).toBe(callsAfterLoad + 2)
+        expect(screen.getByPlaceholderText('Enter diagnosis...')).toHaveValue('Recovered after retry')
+      })
+    } finally {
+      consoleErrorSpy.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps local edit when a pre-save background GET resolves after a failed save and reloads on Discard', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const preSaveDeferred = createDeferred<WorkOrderFixture>()
+    nextWorkOrderGetQueue.push(() => preSaveDeferred.promise)
+
+    const preSaveBg = await startBackgroundRefresh()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Typed edit before failed save')
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Latest server diagnosis',
+      updatedAt: T2,
+    })
+    nextWorkOrderPutQueue.push(() => ({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'Conflict' }),
+    } as Response))
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(putRequests).toHaveLength(1)
+      expect(screen.getByText('Conflict')).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      preSaveDeferred.resolve(
+        makeWorkOrder({
+          diagnosis: 'Stale pre-save diagnosis',
+          updatedAt: T1,
+        }),
+      )
+      await preSaveBg.done
+    })
+
+    expect(diagnosisField).toHaveValue('Typed edit before failed save')
+
+    await user.click(screen.getByRole('button', { name: 'OK' }))
+    const callsBeforeDiscard = workOrderGetCalls
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => {
+      expect(workOrderGetCalls).toBe(callsBeforeDiscard + 1)
+      expect(diagnosisField).toHaveValue('Latest server diagnosis')
+    })
+  })
+
+  it('drops an in-flight catch-up GET after Discard when a new edit starts before it resolves', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'First edit')
+
+    currentWorkOrder = makeWorkOrder({
+      diagnosis: 'Server diagnosis',
+      updatedAt: T2,
+    })
+
+    await triggerBackgroundRefresh()
+    expect(diagnosisField).toHaveValue('First edit')
+
+    const catchUpDeferred = createDeferred<WorkOrderFixture>()
+    nextWorkOrderGetQueue.push(() => catchUpDeferred.promise)
+
+    const callsBeforeDiscard = workOrderGetCalls
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => {
+      expect(workOrderGetCalls).toBe(callsBeforeDiscard + 1)
+    })
+
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Second edit while catch-up in flight')
+
+    await act(async () => {
+      catchUpDeferred.resolve(
+        makeWorkOrder({
+          diagnosis: 'Server diagnosis overwriting second edit',
+          updatedAt: T2,
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    expect(diagnosisField).toHaveValue('Second edit while catch-up in flight')
+  })
+
+  it('makes no further GET requests after unmount when an in-flight background GET resolves and timers advance', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    try {
+      const { unmount } = await renderLoadedWorkOrder()
+
+      const deferredBg = createDeferred<WorkOrderFixture>()
+      nextWorkOrderGetQueue.push(() => deferredBg.promise)
+
+      const bgRefresh = await startBackgroundRefresh()
+      const callsAfterBgStart = workOrderGetCalls
+      expect(callsAfterBgStart).toBe(2)
+
+      unmount()
+
+      await act(async () => {
+        deferredBg.resolve(
+          makeWorkOrder({
+            diagnosis: 'Should not apply after unmount',
+            updatedAt: T2,
+          }),
+        )
+        await bgRefresh.done
+      })
+
+      await act(async () => {
+        jest.advanceTimersByTime(10000)
+        await Promise.resolve()
+      })
+
+      expect(workOrderGetCalls).toBe(callsAfterBgStart)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
