@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { displayMoney, moneyText, moneyNumber, toAmountText } from '@/lib/utils/money-values'
-import { mulMoney, sumMoney, type MoneyInput } from '@/lib/money'
+import { addMoney, compareMoney, mulMoney, roundMoney, subMoney, sumMoney, type MoneyInput } from '@/lib/money'
 import {
   cartPricesEqual,
   computePosTotal,
@@ -539,9 +539,11 @@ export default function POSPage() {
   function addToCartWithModifiers(modifiers: SelectedModifier[]) {
     if (!modifierPickerItem) return
     const item = modifierPickerItem
-    const basePrice = parseFloat(item.sellingPrice)
-    const modifierTotal = modifiers.reduce((sum, m) => sum + m.price, 0)
-    const unitPrice = basePrice + modifierTotal
+    const unitPrice = normalizeCartPrice(
+      sumMoney([toAmountText(item.sellingPrice), ...modifiers.map(m => toAmountText(m.price))], currencyCode),
+      currencyCode,
+    )
+    const total = moneyNumber(mulMoney(toAmountText(unitPrice), '1', currencyCode), currencyCode)
 
     // With modifiers, always add as new line (different modifier combos = different lines)
     setCart([...cart, {
@@ -550,7 +552,7 @@ export default function POSPage() {
       name: formatItemLabel(item, company.businessType),
       quantity: 1,
       unitPrice,
-      total: unitPrice,
+      total,
       modifiers: modifiers.length > 0 ? modifiers : undefined,
       taxTemplateId: item.taxTemplateId || null,
     }])
@@ -567,8 +569,9 @@ export default function POSPage() {
   function addToCartWithSerials(serialIds: string[]) {
     if (!serialPickerItem) return
     const item = serialPickerItem
-    const price = parseFloat(item.sellingPrice)
+    const price = normalizeCartPrice(item.sellingPrice, currencyCode)
     const quantity = serialIds.length
+    const total = moneyNumber(mulMoney(toAmountText(price), String(quantity), currencyCode), currencyCode)
 
     // Serial-tracked items always add as a new line (never combine)
     setCart(prev => [...prev, {
@@ -577,7 +580,7 @@ export default function POSPage() {
       name: formatItemLabel(item, company.businessType),
       quantity,
       unitPrice: price,
-      total: quantity * price,
+      total,
       taxTemplateId: item.taxTemplateId || null,
       serialNumberIds: serialIds,
     }])
@@ -1079,10 +1082,18 @@ export default function POSPage() {
   const afterDiscount = subtotal - (subtotal >= 0 ? discountAmount : -discountAmount)
 
   const loyaltyRedeemPoints = parseInt(loyaltyPointsToRedeem) || 0
-  const loyaltyConversionFactor = loyaltyProgram ? parseFloat(loyaltyProgram.conversionFactor) : 0
   const customerTier = loyaltyProgram?.tiers?.find(t => t.tier === (selectedCustomer?.loyaltyTier || 'bronze') && t.isActive)
   const tierRedeemRate = customerTier ? parseFloat(customerTier.redeemRate) : 1
-  const loyaltyRedeemValue = moneyNumber(loyaltyRedeemPoints * loyaltyConversionFactor * tierRedeemRate, currencyCode)
+  const loyaltyRedeemValue = loyaltyProgram && loyaltyRedeemPoints > 0
+    ? moneyNumber(
+        mulMoney(
+          loyaltyProgram.conversionFactor,
+          mulMoney(String(loyaltyRedeemPoints), customerTier?.redeemRate ?? '1', currencyCode),
+          currencyCode,
+        ),
+        currencyCode,
+      )
+    : 0
 
   const isTaxExempt = selectedCustomer?.taxExempt === true
 
@@ -1135,6 +1146,15 @@ export default function POSPage() {
     return [...customerVehicles, ...otherVehicles]
   }, [vehicles, selectedCustomer?.id])
 
+  function computePayableTotalText(tip: number): string {
+    const raw = addMoney(
+      subMoney(toAmountText(total), toAmountText(loyaltyRedeemValue), currencyCode),
+      toAmountText(tip),
+      currencyCode,
+    )
+    return compareMoney(raw, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : raw
+  }
+
   // ─── Gift Card Lookup ─────────────────────────────────────────
 
   async function lookupGiftCard() {
@@ -1156,11 +1176,13 @@ export default function POSPage() {
         setGiftCardInfo(info)
         // Auto-fill amount with min(balance, payableTotal)
         const tip = config.enableTips ? tipAmount : 0
-        const payableTotal = Math.max(0, total - loyaltyRedeemValue + tip)
-        const creditUsed = parseFloat(creditAmount) || 0
-        const remaining = Math.max(0, payableTotal - creditUsed)
+        const payableTotalText = computePayableTotalText(tip)
+        const creditUsedText = toAmountText(parseFloat(creditAmount) || 0)
+        const rawRemaining = subMoney(payableTotalText, creditUsedText, currencyCode)
+        const remainingText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
+        const cardBalanceText = toAmountText(info.currentBalance)
         if (info.status === 'active') {
-          setAmountPaid(moneyText(Math.min(info.currentBalance, remaining), currencyCode))
+          setAmountPaid(compareMoney(cardBalanceText, remainingText, currencyCode) < 0 ? moneyText(cardBalanceText, currencyCode) : remainingText)
         }
       } else {
         const data = await res.json().catch(() => ({}))
@@ -1199,8 +1221,7 @@ export default function POSPage() {
     }
     setCustomerCredit(credit)
     const tip = config.enableTips ? tipAmount : 0
-    const payableTotal = Math.max(0, total - loyaltyRedeemValue + tip)
-    setAmountPaid(moneyText(payableTotal, currencyCode))
+    setAmountPaid(computePayableTotalText(tip))
     setCreditAmount('')
     setShowPayment(true)
   }
@@ -1281,17 +1302,24 @@ export default function POSPage() {
       return
     }
     const tip = config.enableTips ? tipAmount : 0
-    const payableTotal = Math.max(0, total - loyaltyRedeemValue + tip)
+    const payableTotalText = computePayableTotalText(tip)
+    const payableTotal = moneyNumber(payableTotalText, currencyCode)
     if (creditVal > payableTotal) {
       toast.error('Credit amount cannot exceed total')
       return
     }
 
     const creditUsed = creditVal
-    const remainingAfterCredit = Math.max(0, payableTotal - creditUsed)
+    const rawRemaining = subMoney(payableTotalText, toAmountText(creditUsed), currencyCode)
+    const remainingAfterCreditText = compareMoney(rawRemaining, '0', currencyCode) < 0 ? roundMoney('0', currencyCode) : rawRemaining
+    const remainingAfterCredit = moneyNumber(remainingAfterCreditText, currencyCode)
     const cashCardPaid = amountVal
     // Credit payment = sell on credit (no money received now), so amountPaid must be 0
-    const effectiveCashCardPaid = paymentMethod === 'credit' ? 0 : (paymentMethod === 'cash' ? cashCardPaid : Math.min(cashCardPaid, remainingAfterCredit))
+    const effectiveCashCardPaid = paymentMethod === 'credit'
+      ? 0
+      : paymentMethod === 'cash'
+        ? cashCardPaid
+        : (compareMoney(toAmountText(cashCardPaid), remainingAfterCreditText, currencyCode) < 0 ? cashCardPaid : remainingAfterCredit)
 
     setProcessing(true)
     try {
@@ -1319,7 +1347,7 @@ export default function POSPage() {
           discountReason: saleDiscount.value > 0 ? saleDiscount.reason : undefined,
           tax: moneyText(tax, currencyCode),
           taxBreakdown: saleTaxBreakdown.length > 0 ? saleTaxBreakdown : undefined,
-          total: moneyText(Math.max(0, total - loyaltyRedeemValue + tip), currencyCode),
+          total: payableTotalText,
           amountPaid: effectiveCashCardPaid,
           creditAmount: creditUsed,
           addOverpaymentToCredit: false,
@@ -1356,7 +1384,7 @@ export default function POSPage() {
           fetchCustomers()
         }
 
-        const saleTotal = Math.max(0, total - loyaltyRedeemValue + tip)
+        const saleTotal = payableTotal
         clearCart()
         setShowPayment(false)
         setAmountPaid('')

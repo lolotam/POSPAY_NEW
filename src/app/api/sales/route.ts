@@ -11,6 +11,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -24,13 +25,36 @@ import { aggregateTaxBreakdownForCurrency, type TaxBreakdownItem, toTaxBreakdown
 import { validateBody, validateSearchParams } from '@/lib/validation'
 import { salesListSchema, createSaleSchema } from '@/lib/validation/schemas/sales'
 
+const EXPONENT_PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/
+
+/**
+ * Expands any scientific-notation number text so precision checks see every decimal
+ * digit (including tiny values like 1e-7) before any rounding happens.
+ */
+function toExactDecimalText(value: number | string): string {
+  const raw = typeof value === 'string' ? value.trim() : String(value)
+  const match = EXPONENT_PATTERN.exec(raw)
+  if (!match) return raw
+
+  const sign = match[1] === '-' ? '-' : ''
+  const intPart = match[2]
+  const fracPart = match[3] ?? ''
+  const exponent = Number(match[4])
+  const digits = intPart + fracPart
+  const pointPosition = intPart.length + exponent
+
+  if (pointPosition <= 0) return `${sign}0.${'0'.repeat(-pointPosition)}${digits}`
+  if (pointPosition >= digits.length) return `${sign}${digits}${'0'.repeat(pointPosition - digits.length)}`
+  return `${sign}${digits.slice(0, pointPosition)}.${digits.slice(pointPosition)}`
+}
+
 /**
  * A money amount must fit the decimals of the currency of the tenant: a third decimal
  * is refused for a two-decimal company instead of being rounded away. The request
  * schema cannot know the currency, so the route checks the amount once it knows it.
  */
 function moneyError(name: string, value: number | string, currency: string): string | null {
-  const parsed = parseMoneyInput(toAmountText(value), currency)
+  const parsed = parseMoneyInput(toExactDecimalText(value), currency)
   return parsed.ok ? null : `${name} is not valid for ${currency}: ${parsed.reason}`
 }
 
@@ -250,7 +274,7 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
 
-    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount: _tipAmount, giftCardId } = parsed.data
+    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId } = parsed.data
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -280,24 +304,46 @@ export async function POST(request: NextRequest) {
       // against the column again.
       const currency = await getTenantCurrency(db, session.user.tenantId).catch(() => DEFAULT_CURRENCY_CODE)
 
-      // A money amount must fit the decimals of the currency of the tenant. The
-      // discount is not checked here: its type (amount or percentage) is only known
-      // with the discount type of the request.
+      // A money amount must fit the decimals of the currency of the tenant.
       const moneyInputs: Array<[string, number | string]> = [
         ['subtotal', subtotal],
+        ['discount', discount],
         ['tax', tax],
         ['total', total],
         ['amountPaid', amountPaid ?? 0],
         ['creditAmount', creditAmount ?? 0],
       ]
       if (refundAmount !== undefined) moneyInputs.push(['refundAmount', refundAmount])
+      if (tipAmount !== undefined) moneyInputs.push(['tipAmount', tipAmount])
       for (const [name, value] of moneyInputs) {
         const error = moneyError(name, value, currency)
         if (error) return NextResponse.json({ error }, { status: 400 })
       }
       for (const [index, cartItem] of cartItems.entries()) {
-        const error = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
-        if (error) return NextResponse.json({ error }, { status: 400 })
+        const priceError = moneyError(`Cart item ${index + 1} unit price`, cartItem.unitPrice, currency)
+        if (priceError) return NextResponse.json({ error: priceError }, { status: 400 })
+        const discountError = moneyError(`Cart item ${index + 1} discount`, cartItem.discount, currency)
+        if (discountError) return NextResponse.json({ error: discountError }, { status: 400 })
+        if (cartItem.taxBreakdown) {
+          for (const [tbIndex, tb] of cartItem.taxBreakdown.entries()) {
+            const tbError = moneyError(`Cart item ${index + 1} tax breakdown ${tbIndex + 1} amount`, tb.amount, currency)
+            if (tbError) return NextResponse.json({ error: tbError }, { status: 400 })
+          }
+        }
+      }
+      if (bodyTaxBreakdown) {
+        for (const [index, tb] of bodyTaxBreakdown.entries()) {
+          const error = moneyError(`Tax breakdown ${index + 1} amount`, tb.amount, currency)
+          if (error) return NextResponse.json({ error }, { status: 400 })
+        }
+      }
+      if (!isReturn) {
+        const hasNegativeBreakdown =
+          bodyTaxBreakdown?.some((tb) => tb.amount < 0) ||
+          cartItems.some((ci) => ci.taxBreakdown?.some((tb) => tb.amount < 0))
+        if (hasNegativeBreakdown) {
+          return NextResponse.json({ error: 'Tax breakdown amounts cannot be negative' }, { status: 400 })
+        }
       }
 
       // Get warehouse ID - use provided or default warehouse (RLS scopes the query)
@@ -345,14 +391,12 @@ export async function POST(request: NextRequest) {
       let resolvedVehiclePlate = vehiclePlate
       let resolvedVehicleDescription = vehicleDescription
 
-      // Get customer name if not provided (RLS scopes the query)
-      if (customerId && !resolvedCustomerName) {
-        const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
-        })
-        if (customer) {
-          resolvedCustomerName = customer.name
-        }
+      // Load sale customer details and any missing name (RLS scopes the query).
+      const customer = customerId && (!isReturn || !resolvedCustomerName)
+        ? await db.query.customers.findFirst({ where: eq(customers.id, customerId) })
+        : undefined
+      if (customer && !resolvedCustomerName) {
+        resolvedCustomerName = customer.name
       }
 
       // Get vehicle info if not provided (RLS scopes the query)
@@ -387,18 +431,24 @@ export async function POST(request: NextRequest) {
       // the transaction under a row lock on the original sale so concurrent returns cannot
       // race or under-refund the remainder.
 
+      if (!isReturn && cartItems.some((item) => !item.itemId || item.itemId.trim() === '')) {
+        return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
+      }
+
       // Verify all items belong to this tenant before processing (RLS scopes)
       // Issue #3: For returns, skip validation for items with null/empty itemId (deleted items)
-      const itemIds = cartItems
-        .map((item) => item.itemId)
-        .filter((id): id is string => !!id && id.trim() !== '')
-      const tenantItems = itemIds.length > 0
+      const uniqueItemIds = Array.from(new Set(
+        cartItems
+          .map((item) => item.itemId)
+          .filter((id): id is string => !!id && id.trim() !== ''),
+      ))
+      const tenantItems = uniqueItemIds.length > 0
         ? await db.query.items.findMany({
-            where: sql`${items.id} IN (${sql.join(itemIds.map((id: string) => sql`${id}`), sql`, `)})`,
+            where: sql`${items.id} IN (${sql.join(uniqueItemIds.map((id: string) => sql`${id}`), sql`, `)})`,
           })
         : []
 
-    if (!isReturn && tenantItems.length !== itemIds.length) {
+    if (!isReturn && tenantItems.length !== uniqueItemIds.length) {
       return NextResponse.json({ error: 'Invalid items in cart' }, { status: 400 })
     }
 
@@ -417,6 +467,8 @@ export async function POST(request: NextRequest) {
 
     // Build cart items for processing
     interface ExpandedCartItem {
+      cartIndex: number
+      expandedIndex?: number
       itemId: string
       name: string
       quantity: number
@@ -433,7 +485,7 @@ export async function POST(request: NextRequest) {
 
     const expandedCartItems: ExpandedCartItem[] = []
 
-    for (const cartItem of cartItems) {
+    for (const [cartIndex, cartItem] of cartItems.entries()) {
       const item = tenantItems.find(i => i.id === cartItem.itemId)
       // Issue #3: For returns, allow items with no matching item record (deleted items)
       if (!item && !isReturn) continue
@@ -455,6 +507,8 @@ export async function POST(request: NextRequest) {
 
       const itemTotal = moneyNumber(subMoney(mulMoney(unitPrice, quantity, currency), itemDiscount, currency), currency)
       expandedCartItems.push({
+        cartIndex,
+        expandedIndex: expandedCartItems.length,
         itemId: cartItem.itemId || '',
         name: cartItem.name || '',
         quantity: quantity,
@@ -467,19 +521,20 @@ export async function POST(request: NextRequest) {
     }
 
     // The amounts the client sends are rounded at the currency's decimals.
-    const finalSubtotal = moneyNumber(subtotal, currency)
+    let finalSubtotal = moneyNumber(subtotal, currency)
     const finalDiscount = moneyNumber(discount || 0, currency)
     const finalTax = moneyNumber(tax || 0, currency)
-    const finalTotal = moneyNumber(total, currency)
+    let finalTotal = moneyNumber(total, currency)
 
     // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
     let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
+    let storedBreakdown = (bodyTaxBreakdown || null) as TaxBreakdownItem[] | null
 
     // Issue #4: Server-side total validation
     if (!isReturn) {
       const calculatedSubtotal = moneyNumber(sumMoney(expandedCartItems.map(item => item.total), currency), currency)
-      // The tolerance is a money amount, not a percentage.
-      if (Math.abs(calculatedSubtotal - finalSubtotal) > 0.05) {
+      // The subtotal must equal the stored line totals at currency precision.
+      if (compareMoney(calculatedSubtotal, finalSubtotal, currency) !== 0) {
         return NextResponse.json({
           error: 'Cart total mismatch. Please refresh and try again.',
         }, { status: 400 })
@@ -508,16 +563,60 @@ export async function POST(request: NextRequest) {
           itemId: ci.itemId || null,
           lineTotal: ci.total,
         }))
-        serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, { type: 'sales' })
-        if (serverTaxResult.taxBreakdown && serverTaxResult.taxBreakdown.length > 0) {
-          // Validate server-computed tax vs client tax (allow small rounding diff)
-          if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
-            return NextResponse.json({
-              error: 'Tax calculation mismatch. Please refresh and try again.',
-            }, { status: 400 })
-          }
+        serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, {
+          type: 'sales',
+          taxExempt: customer?.taxExempt === true,
+        })
+        // Validate server-computed tax vs client tax (allow small rounding diff)
+        if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
+          return NextResponse.json({
+            error: 'Tax calculation mismatch. Please refresh and try again.',
+          }, { status: 400 })
         }
       }
+
+      storedBreakdown = bodyTaxBreakdown?.length
+        ? bodyTaxBreakdown.map(item => ({ ...item, accountId: item.accountId ?? null }))
+        : serverTaxResult?.taxBreakdown ?? null
+      const exclusiveTax = computePosExclusiveTax(storedBreakdown ?? [], currency)
+      let loyaltyValue = '0'
+      if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+        if (!customerId || !customer) {
+          return NextResponse.json({ error: 'A customer is required to redeem loyalty points' }, { status: 400 })
+        }
+        const activeLoyalty = await db.query.loyaltyPrograms.findFirst({
+          where: and(
+            eq(loyaltyPrograms.tenantId, session.user.tenantId),
+            eq(loyaltyPrograms.status, 'active'),
+          ),
+        })
+        if (!activeLoyalty) {
+          return NextResponse.json({ error: 'No active loyalty program' }, { status: 400 })
+        }
+        if ((customer.loyaltyPoints || 0) < loyaltyPointsRedeemed) {
+          return NextResponse.json({ error: 'Insufficient loyalty points' }, { status: 400 })
+        }
+        const tiers = await db.select().from(loyaltyTiers).where(and(
+          eq(loyaltyTiers.tenantId, session.user.tenantId),
+          eq(loyaltyTiers.isActive, true),
+        ))
+        const redeemRate = tiers.find(t => t.tier === (customer.loyaltyTier || 'bronze'))?.redeemRate ?? '1'
+        // Integer points times a two-decimal rate is exact; round the final product once.
+        const pointsAtRate = mulMoney(String(loyaltyPointsRedeemed), redeemRate, currency)
+        loyaltyValue = mulMoney(activeLoyalty.conversionFactor, pointsAtRate, currency)
+      }
+      const tip = toAmountText(tipAmount ?? 0)
+      let serverTotal = addMoney(
+        subMoney(addMoney(subMoney(calculatedSubtotal, finalDiscount, currency), exclusiveTax, currency), loyaltyValue, currency),
+        tip,
+        currency,
+      )
+      if (compareMoney(serverTotal, '0', currency) < 0) serverTotal = roundMoney('0', currency)
+      if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
+        return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.' }, { status: 400 })
+      }
+      finalSubtotal = calculatedSubtotal
+      finalTotal = moneyNumber(serverTotal, currency)
     }
 
       // PRE-TRANSACTION STOCK CHECK (for early validation and user feedback)
@@ -684,7 +783,7 @@ export async function POST(request: NextRequest) {
         let txDiscount = finalDiscount
         let txTax = finalTax
         let txTotal = finalTotal
-        let txTaxBreakdown: TaxBreakdownItem[] | null = (bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null) as TaxBreakdownItem[] | null
+        let txTaxBreakdown: TaxBreakdownItem[] | null = storedBreakdown
         let txRefundAmountText = isReturn ? moneyText(refundAmount ?? 0, currency) : roundMoney('0', currency)
         let txCartItems: ExpandedCartItem[] = expandedCartItems
         let txOriginalSaleTotal = finalTotal
@@ -830,7 +929,7 @@ export async function POST(request: NextRequest) {
             taxBreakdown: TaxBreakdownItem[]
           }> = []
 
-          for (const cartItem of cartItems) {
+          for (const [cartIndex, cartItem] of cartItems.entries()) {
             const returnQty = Math.abs(cartItem.quantity)
             const matchesItem = (s: SaleLineRefundState) =>
               (cartItem.itemId && s.item.itemId === cartItem.itemId) || s.item.itemName === cartItem.name
@@ -922,6 +1021,7 @@ export async function POST(request: NextRequest) {
             const tenantItem = tenantItems.find((i) => i.id === (matchedState.item.itemId || cartItem.itemId))
             resolvedLines.push({
               expanded: {
+                cartIndex,
                 itemId: matchedState.item.itemId || '',
                 name: matchedState.item.itemName || cartItem.name || '',
                 quantity: -returnQty,
@@ -1218,7 +1318,7 @@ export async function POST(request: NextRequest) {
             : [undefined]
 
         // Calculate per-item tax: use server-resolved return tax, client-provided per-item data, or server-computed template data
-        const clientCartItem = cartItems.find(ci => ci.itemId === cartItem.itemId)
+        const clientCartItem = cartItems[cartItem.cartIndex]
         const itemTaxRate = cartItem.taxRate ?? clientCartItem?.taxRate ?? 0
         let itemTaxAmount = cartItem.taxAmount ?? clientCartItem?.taxAmount ?? 0
         const itemTaxTemplateId = cartItem.taxTemplateId !== undefined ? cartItem.taxTemplateId : (clientCartItem?.taxTemplateId ?? null)
@@ -1226,8 +1326,9 @@ export async function POST(request: NextRequest) {
 
         // If client didn't provide per-item tax, use server-computed template results
         if (!clientCartItem?.taxAmount && serverTaxResult && !isReturn) {
-          const expandedIdx = expandedCartItems.findIndex(ci => ci.itemId === cartItem.itemId)
-          const perItem = expandedIdx >= 0 ? serverTaxResult.perItemTax[expandedIdx] : null
+          const perItem = cartItem.expandedIndex !== undefined
+            ? serverTaxResult.perItemTax[cartItem.expandedIndex]
+            : null
           if (perItem) {
             itemTaxAmount = perItem.taxAmount
             itemTaxBreakdown = perItem.taxBreakdown || null
@@ -1431,7 +1532,10 @@ export async function POST(request: NextRequest) {
         if (customerId && !isReturn) {
           // Fetch active loyalty program
           const activeLoyalty = await tx.query.loyaltyPrograms.findFirst({
-            where: eq(loyaltyPrograms.status, 'active'),
+            where: and(
+              eq(loyaltyPrograms.tenantId, session.user.tenantId),
+              eq(loyaltyPrograms.status, 'active'),
+            ),
           })
 
           if (activeLoyalty) {
