@@ -95,6 +95,35 @@ gates, review findings) to the project manager.
 
 After each fix round, rerun the stage 6 gates.
 
+## Routing update (owner decision, 2026-12-04)
+
+The owner set the implementers and reviewers on 2026-12-04. These rows replace stages 4, 7, 7b and 8
+in the table above; the other stages are unchanged.
+
+| # | Stage | Model | CLI / skill |
+|---|---|---|---|
+| 4 | Write the code | MiniMax 3.1 flash (`minimax/MiniMax-M3.1-Flash`) | mcode (`mcode-delegate`) |
+| 7 | Review | gpt-6.2-sol, medium effort, using the `waleed_general_reviewer` skill | Codex (`codex-delegate`, `--read-only`) |
+| 7b | Debate on the review findings | Orchestrator (Argon) (`gemini-pro-orchestrator-argon`) | agy, `debate-review` skill |
+| 8 | Fix review findings and PR (bot) findings | 1. MiniMax M4, medium effort (`minimax/MiniMax-M4 --effort medium`); 2. if that fails, Orchestrator (Argon) | mcode (`mcode-delegate`); agy (`agy-delegate`) |
+
+- The owner named "argon medium". The agy account in use lists no argon model with an effort level,
+  only `gemini-pro-orchestrator-argon`, which runs at its own default; the owner chose it on
+  2026-12-04 until an argon medium label is available. Check `agy models` before each use.
+- The owner's provider name for the flash model was `minimax_api/MiniMax-M3.1 Flash`; on mcode 0.8.2 the
+  model is passed as `minimax/MiniMax-M3.1-Flash` (with `--effort`, the `minimax_api/` prefix is
+  rejected) and `result.json` reports `minimax_api/...`. Both models answered through `mcode exec` at
+  `--effort medium` on 2026-12-04.
+- The reviewer reads the skill from `~/.agents/skills/waleed_general_reviewer/SKILL.md`; name that path
+  in the review brief. The debate reviewer uses `debate-review` (installed for agy under
+  `~/.gemini/skills`).
+- Stage 7b now runs after every review, not only for money and security stations (the orchestrator's
+  reading of the owner's message; the UI limit of two review rounds still applies, and one round is
+  review plus debate).
+- Tests (stage 5) are unchanged: gemini hydrogen 4 writes them when MiniMax wrote the code.
+- OpenCode is no longer the implementer route. Its Go plan hit its monthly limit on 2026-12-04, and
+  `opencode run` no longer accepts `--variant`.
+
 ## Verified model ids (smoke-tested 2026-12-02)
 
 Each was run once through its relay in read-only mode on the same three-question brief; all seven
@@ -105,11 +134,12 @@ answered correctly and changed no file.
 | astra 6.2 | `gpt-6.2-astra` (`--model`, `--effort medium`) | codex-cli 0.172.0 |
 | sol 6.2 | `gpt-6.2-sol` | codex-cli 0.172.0 |
 | MiniMax 3.1 flash | `minimax-coding-plan/MiniMax-M3.1-Flash` | opencode 2.4.1 |
-| MiniMax M4 | `minimax/MiniMax-M4` (`--effort high`; `max` for a hard bug) | mcode 0.8.2 (`mcode-delegate`) |
+| MiniMax M4 | `minimax/MiniMax-M4` (`--effort medium` for fix rounds) | mcode 0.8.2 (`mcode-delegate`) |
+| MiniMax 3.1 flash (mcode) | `minimax/MiniMax-M3.1-Flash` | mcode 0.8.2 (`mcode-delegate`) |
 | gemini hydrogen 4 | `gemini-4-hydrogen-high` (also `-medium`, `-low`, `-xhigh`) | agy 1.5.22 |
 | Fable 5.2 | `claude-fable-5-2` (Claude Code subagent, `model: fable`) | Claude Code |
 | gemini carbon 4 | `gemini-4-carbon-high` (also `-medium`, `-low`; listed only on the agy Ultra account) | agy 1.5.22 |
-| argon (not used) | `gemini-pro-orchestrator-argon` (agy Ultra account only; no effort variants) | agy 1.5.22 |
+| Orchestrator (Argon) | `gemini-pro-orchestrator-argon` (no effort variants; stages 7b and 8 since 2026-12-04) | agy 1.5.22 |
 
 MiniMax on opencode 2.x takes no effort suffix: `minimax-coding-plan/MiniMax-M3.1-Flash#high` fails at once with `Variant unavailable` (2026-12-03). Dispatch it without `--variant`; MiniMax 3.1 flash therefore runs at its default effort, and no effort variant is set for this model.
 OpenCode lists no non-flash MiniMax 3.1 on the coding plan, so stage 1 uses the flash model.
