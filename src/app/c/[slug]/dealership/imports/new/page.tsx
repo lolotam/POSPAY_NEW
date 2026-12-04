@@ -160,6 +160,7 @@ export default function NewImportPage() {
       return
     }
 
+    const isUpdate = Boolean(createdImportId)
     inFlightRef.current = true
     setSaving(true)
     try {
@@ -201,7 +202,6 @@ export default function NewImportPage() {
         payload.totalLandedCost = taxBreakdown.totalLandedCost
       }
 
-      const isUpdate = Boolean(createdImportId)
       const res = await fetch(
         isUpdate ? `/api/vehicle-imports/${createdImportId}` : '/api/vehicle-imports',
         {
@@ -213,7 +213,7 @@ export default function NewImportPage() {
 
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create import')
+        toast.error(err.error || (isUpdate ? 'Failed to save import' : 'Failed to create import'))
         return
       }
 
@@ -230,7 +230,7 @@ export default function NewImportPage() {
       router.push(`/c/${tenantSlug}/dealership/imports/${targetId}`)
     } catch (error) {
       console.error('Failed to create import:', error)
-      toast.error('Failed to create import')
+      toast.error(isUpdate ? 'Failed to save import' : 'Failed to create import')
     } finally {
       inFlightRef.current = false
       setSaving(false)

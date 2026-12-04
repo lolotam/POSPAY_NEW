@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { updateVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
 
@@ -112,8 +112,13 @@ const sampleBreakdown = {
   totalLandedCost: 14978750,
 }
 
+const CREATED_IMPORT_ID = '11111111-1111-4111-8111-111111111111'
+const NEW_IMPORT_ID = '22222222-2222-4222-8222-222222222222'
+
 let recordedRequests: RecordedRequest[]
 let nextCreateHandler: (() => Promise<Response> | Response) | null
+let nextCalculateTaxHandler: (() => Promise<Response> | Response) | null
+let nextUpdateHandler: (() => Promise<Response> | Response) | null
 
 function setupFetchMock() {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -140,11 +145,16 @@ function setupFetchMock() {
       return {
         ok: true,
         status: 201,
-        json: async () => ({ id: 'imp-1', importNo: 'IMP-1' }),
+        json: async () => ({ id: CREATED_IMPORT_ID, importNo: 'IMP-1' }),
       } as Response
     }
 
-    if (url === '/api/vehicle-imports/imp-1/calculate-tax' && method === 'POST') {
+    if (url === `/api/vehicle-imports/${CREATED_IMPORT_ID}/calculate-tax` && method === 'POST') {
+      if (nextCalculateTaxHandler) {
+        const handler = nextCalculateTaxHandler
+        nextCalculateTaxHandler = null
+        return await handler()
+      }
       return {
         ok: true,
         status: 200,
@@ -152,11 +162,16 @@ function setupFetchMock() {
       } as Response
     }
 
-    if (url === '/api/vehicle-imports/imp-1' && method === 'PUT') {
+    if (url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && method === 'PUT') {
+      if (nextUpdateHandler) {
+        const handler = nextUpdateHandler
+        nextUpdateHandler = null
+        return await handler()
+      }
       return {
         ok: true,
         status: 200,
-        json: async () => ({ id: 'imp-1', importNo: 'IMP-1' }),
+        json: async () => ({ id: CREATED_IMPORT_ID, importNo: 'IMP-1' }),
       } as Response
     }
 
@@ -182,6 +197,8 @@ beforeEach(() => {
   jest.clearAllMocks()
   recordedRequests = []
   nextCreateHandler = null
+  nextCalculateTaxHandler = null
+  nextUpdateHandler = null
   setupFetchMock()
 })
 
@@ -209,11 +226,13 @@ describe('NewImportPage save after calculate', () => {
     await user.click(screen.getByRole('button', { name: /Save Import/i }))
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith('/c/acme/dealership/imports/imp-1')
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${CREATED_IMPORT_ID}`)
     })
 
     const createPosts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')
-    const updatePuts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports/imp-1' && r.method === 'PUT')
+    const updatePuts = recordedRequests.filter(
+      (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && r.method === 'PUT',
+    )
 
     expect(createPosts).toHaveLength(1)
     expect(updatePuts).toHaveLength(1)
@@ -246,7 +265,7 @@ describe('NewImportPage save after calculate', () => {
       ({
         ok: true,
         status: 201,
-        json: async () => ({ id: 'imp-new', importNo: 'IMP-NEW' }),
+        json: async () => ({ id: NEW_IMPORT_ID, importNo: 'IMP-NEW' }),
       }) as Response
 
     render(<NewImportPage />)
@@ -256,7 +275,7 @@ describe('NewImportPage save after calculate', () => {
     await user.click(screen.getByRole('button', { name: /Save Import/i }))
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith('/c/acme/dealership/imports/imp-new')
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${NEW_IMPORT_ID}`)
     })
 
     const createPosts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')
@@ -267,7 +286,7 @@ describe('NewImportPage save after calculate', () => {
     expect(mockToast.success).toHaveBeenCalledWith('Import IMP-NEW created successfully')
   })
 
-  it('prevents a second create and disables both buttons while Calculate Taxes create request is in flight (B-t3)', async () => {
+  it('guards same-tick double clicks on Calculate Taxes and Save Import with a single POST and no PUT (T1)', async () => {
     const user = userEvent.setup({ delay: null })
     const deferredCreate = createDeferred<Response>()
     nextCreateHandler = () => deferredCreate.promise
@@ -279,7 +298,10 @@ describe('NewImportPage save after calculate', () => {
     const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
     const saveBtn = screen.getByRole('button', { name: /Save Import/i })
 
-    await user.click(calculateBtn)
+    act(() => {
+      fireEvent.click(calculateBtn)
+      fireEvent.click(saveBtn)
+    })
 
     await waitFor(() => {
       expect(recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')).toHaveLength(1)
@@ -288,12 +310,10 @@ describe('NewImportPage save after calculate', () => {
     expect(calculateBtn).toBeDisabled()
     expect(saveBtn).toBeDisabled()
 
-    await user.click(saveBtn)
-
     deferredCreate.resolve({
       ok: true,
       status: 201,
-      json: async () => ({ id: 'imp-1', importNo: 'IMP-1' }),
+      json: async () => ({ id: CREATED_IMPORT_ID, importNo: 'IMP-1' }),
     } as Response)
 
     await waitFor(() => {
@@ -303,11 +323,127 @@ describe('NewImportPage save after calculate', () => {
     })
 
     const createPosts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')
+    const puts = recordedRequests.filter((r) => r.method === 'PUT')
     expect(createPosts).toHaveLength(1)
+    expect(puts).toHaveLength(0)
+  })
+
+  it('disables Calculate Taxes while a Save POST is pending and navigates after it resolves (T2)', async () => {
+    const user = userEvent.setup({ delay: null })
+    const deferredCreate = createDeferred<Response>()
+    nextCreateHandler = () => deferredCreate.promise
+
+    render(<NewImportPage />)
+
+    await fillRequiredCifFields(user, '25000', '300')
+
+    const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
+    const saveBtn = screen.getByRole('button', { name: /Save Import/i })
+
+    await user.click(saveBtn)
+
+    await waitFor(() => {
+      expect(recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')).toHaveLength(1)
+    })
+
+    expect(calculateBtn).toBeDisabled()
+    expect(saveBtn).toBeDisabled()
+
+    deferredCreate.resolve({
+      ok: true,
+      status: 201,
+      json: async () => ({ id: NEW_IMPORT_ID, importNo: 'IMP-NEW' }),
+    } as Response)
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${NEW_IMPORT_ID}`)
+    })
+  })
+
+  it('sends PUT to created id when calculate-tax fails after create succeeds (T3)', async () => {
+    const user = userEvent.setup({ delay: null })
+    nextCalculateTaxHandler = () =>
+      ({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'x' }),
+      }) as Response
+
+    render(<NewImportPage />)
+
+    await fillRequiredCifFields(user, '25000', '300')
+
+    await user.click(screen.getByRole('button', { name: /Calculate Taxes/i }))
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('x')
+    })
+
+    const saveBtn = screen.getByRole('button', { name: /Save Import/i })
+    await waitFor(() => {
+      expect(saveBtn).toBeEnabled()
+    })
+
+    await user.click(saveBtn)
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${CREATED_IMPORT_ID}`)
+    })
+
+    const createPosts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')
+    const updatePuts = recordedRequests.filter(
+      (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && r.method === 'PUT',
+    )
+    expect(createPosts).toHaveLength(1)
+    expect(updatePuts).toHaveLength(1)
+  })
+
+  it('shows error toast, re-enables buttons, and retries PUT without POST when PUT fails (T4)', async () => {
+    const user = userEvent.setup({ delay: null })
+    nextUpdateHandler = () =>
+      ({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      }) as Response
+
+    render(<NewImportPage />)
+
+    await fillRequiredCifFields(user, '25000', '300')
+
+    const calculateBtn = screen.getByRole('button', { name: /Calculate Taxes/i })
+    const saveBtn = screen.getByRole('button', { name: /Save Import/i })
+
+    await user.click(calculateBtn)
+    await waitFor(() => {
+      expect(screen.getByText('Total Landed Cost')).toBeInTheDocument()
+    })
+
+    await user.click(saveBtn)
+
+    await waitFor(() => {
+      expect(mockToast.error).toHaveBeenCalledWith('Failed to save import')
+      expect(calculateBtn).toBeEnabled()
+      expect(saveBtn).toBeEnabled()
+    })
+    expect(mockPush).not.toHaveBeenCalled()
+
+    await user.click(saveBtn)
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${CREATED_IMPORT_ID}`)
+    })
+
+    const createPosts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')
+    const updatePuts = recordedRequests.filter(
+      (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && r.method === 'PUT',
+    )
+    expect(createPosts).toHaveLength(1)
+    expect(updatePuts).toHaveLength(2)
   })
 
   // Pins unchanged recalculation behaviour while verifying inFlightRef resets in finally.
-  it('calls only /api/vehicle-imports/imp-1/calculate-tax on a second Calculate Taxes click after the first finishes (B-t4)', async () => {
+  it('calls only /api/vehicle-imports/<id>/calculate-tax on a second Calculate Taxes click after the first finishes (B-t4)', async () => {
     const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
 
@@ -327,20 +463,22 @@ describe('NewImportPage save after calculate', () => {
 
     await waitFor(() => {
       expect(
-        recordedRequests.filter((r) => r.url === '/api/vehicle-imports/imp-1/calculate-tax' && r.method === 'POST'),
+        recordedRequests.filter(
+          (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}/calculate-tax` && r.method === 'POST',
+        ),
       ).toHaveLength(2)
     })
 
     const secondClickRequests = recordedRequests.slice(requestsAfterFirst)
     expect(secondClickRequests).toHaveLength(1)
     expect(secondClickRequests[0]).toMatchObject({
-      url: '/api/vehicle-imports/imp-1/calculate-tax',
+      url: `/api/vehicle-imports/${CREATED_IMPORT_ID}/calculate-tax`,
       method: 'POST',
     })
     expect(recordedRequests.filter((r) => r.url === '/api/vehicle-imports' && r.method === 'POST')).toHaveLength(1)
   })
 
-  it('sends a PUT body accepted by updateVehicleImportSchema after calculating taxes (B-t5)', async () => {
+  it('sends a PUT body accepted by updateVehicleImportSchema with null optional empty fields after calculating taxes (B-t5 / T6)', async () => {
     const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
 
@@ -353,13 +491,23 @@ describe('NewImportPage save after calculate', () => {
 
     await user.click(screen.getByRole('button', { name: /Save Import/i }))
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith('/c/acme/dealership/imports/imp-1')
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${CREATED_IMPORT_ID}`)
     })
 
-    const updatePuts = recordedRequests.filter((r) => r.url === '/api/vehicle-imports/imp-1' && r.method === 'PUT')
+    const updatePuts = recordedRequests.filter(
+      (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && r.method === 'PUT',
+    )
     expect(updatePuts).toHaveLength(1)
 
-    const parsed = updateVehicleImportSchema.safeParse(updatePuts[0].body)
+    const putBody = updatePuts[0].body as Record<string, unknown>
+    expect(putBody.supplierId).toBeNull()
+    expect(putBody.importCountry).toBeNull()
+    expect(putBody.billOfLadingNo).toBeNull()
+    expect(putBody.lcNo).toBeNull()
+    expect(putBody.customsDeclarationNo).toBeNull()
+    expect(putBody.portOfEntry).toBeNull()
+
+    const parsed = updateVehicleImportSchema.safeParse(putBody)
     expect(parsed.success).toBe(true)
   })
 })
