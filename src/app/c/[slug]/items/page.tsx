@@ -383,7 +383,7 @@ export default function ItemsPage() {
                 size="icon"
                 onClick={() => setSelectedItemIds(new Set())}
                 aria-label="Clear selection"
-                className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 px-1"
+                className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 px-1 dark:hover:text-pp-fg-soft"
               >
                 <X size={14} />
               </Button>
@@ -393,7 +393,7 @@ export default function ItemsPage() {
             type="button"
             variant="outline"
             onClick={openImport}
-            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Upload size={16} />
             Import
@@ -402,7 +402,7 @@ export default function ItemsPage() {
             type="button"
             variant="outline"
             onClick={openExport}
-            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             <Download size={16} />
             Export
@@ -468,7 +468,7 @@ export default function ItemsPage() {
               size="icon"
               onClick={clearFilters}
               aria-label="Clear filters"
-              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft px-2 py-1.5 dark:hover:bg-pp-danger-soft"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft px-2 py-1.5 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
             >
               <X size={14} />
             </Button>
@@ -639,7 +639,7 @@ export default function ItemsPage() {
                       size="icon"
                       onClick={() => setDeleteId(item.id)}
                       aria-label={`Delete ${item.name}`}
-                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-fg dark:hover:text-pp-fg"
                     >
                       <Trash2 size={18} />
                     </Button>
@@ -794,7 +794,7 @@ export default function ItemsPage() {
               setReservationDetails(null)
               currentReservationItemId.current = null
             }}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Close
           </Button>
@@ -916,7 +916,7 @@ export default function ItemsPage() {
               setShowWarehouseStock(false)
               setWarehouseStockDetails(null)
             }}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Close
           </Button>

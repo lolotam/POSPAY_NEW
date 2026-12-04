@@ -78,7 +78,7 @@ const statusStyles: Record<string, string> = {
   available:
     'bg-pp-success-soft text-pp-success',
   reserved:
-    'bg-pp-warning-soft text-pp-warning',
+    'bg-pp-info-soft text-pp-info',
   sold: 'bg-pp-info-soft text-pp-primary',
   returned:
     'bg-pp-accent-soft text-pp-accent',
@@ -86,7 +86,7 @@ const statusStyles: Record<string, string> = {
     'bg-pp-danger-soft text-pp-danger',
   scrapped:
     'bg-pp-surface-2 text-pp-fg-soft',
-  lost: 'bg-pp-danger-soft text-pp-danger',
+  lost: 'bg-pp-warning-soft text-pp-warning',
 }
 
 function getStatusBadge(status: string) {
@@ -294,7 +294,7 @@ export default function SerialNumbersPage() {
             type="button"
             variant="ghost"
             onClick={fetchData}
-            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:text-pp-fg"
           >
             <RefreshCw size={14} />
             Refresh
@@ -312,7 +312,7 @@ export default function SerialNumbersPage() {
             placeholder="Search by serial number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-base sm:text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 

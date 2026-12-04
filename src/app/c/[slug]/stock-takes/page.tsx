@@ -167,7 +167,7 @@ export default function StockTakesPage() {
               <Button
                 variant="outline"
                 onClick={() => setShowCreateForm(false)}
-                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 Cancel
               </Button>
@@ -183,7 +183,7 @@ export default function StockTakesPage() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by count number..."
-          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:flex-1 sm:max-w-xs border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:flex-1 sm:max-w-xs border-pp-border rounded px-3 py-2 text-base sm:text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
         />
         <select
           value={statusFilter}

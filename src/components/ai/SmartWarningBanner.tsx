@@ -124,7 +124,7 @@ export function SmartWarningBanner({
           variant="outline"
           onClick={onCancel}
           disabled={processing}
-          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border-pp-border rounded-md hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border-pp-border rounded-md hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
         >
           {cancelText}
         </Button>
@@ -133,7 +133,7 @@ export function SmartWarningBanner({
           variant="outline"
           onClick={onProceed}
           disabled={!canProceed || processing}
-          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-warning bg-pp-warning-soft border-pp-warning rounded-md hover:bg-pp-warning-soft disabled:opacity-50 disabled:cursor-not-allowed dark:bg-pp-warning-soft dark:text-pp-warning dark:border-pp-warning dark:hover:bg-pp-warning-soft"
+          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-warning bg-pp-warning-soft border-pp-warning rounded-md hover:bg-pp-warning-soft disabled:opacity-50 disabled:cursor-not-allowed dark:bg-pp-warning-soft dark:text-pp-warning dark:border-pp-warning dark:hover:bg-pp-warning-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
         >
           {processing ? (
             <span className="flex items-center gap-1.5">

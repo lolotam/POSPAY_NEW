@@ -229,7 +229,7 @@ export default function StockTakeDetailPage() {
             variant="ghost"
             onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)}
             aria-label="Back to stock takes"
-            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 rounded"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 rounded hover:text-pp-fg dark:hover:text-pp-fg"
           >
             <ArrowLeft size={18} className="text-pp-fg-muted rtl:-scale-x-100" />
           </Button>
@@ -308,7 +308,7 @@ export default function StockTakeDetailPage() {
                           value={countVal}
                           onChange={(e) => handleCountChange(item.id, e.target.value)}
                           aria-label={`Counted quantity for ${item.itemName}`}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-base sm:text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           placeholder="--"
                         />
                       ) : (

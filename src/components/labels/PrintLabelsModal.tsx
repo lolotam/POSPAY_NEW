@@ -183,7 +183,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                 type="number"
                 value={config.gapMm}
                 onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-20 px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring text-base sm:text-sm"
                 min={0}
                 max={20}
               />
@@ -231,7 +231,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           variant="outline"
                           size="icon"
                           onClick={() => updateQuantity(idx, row.quantity - 1)}
-                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2"
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                           disabled={row.quantity <= 1}
                           aria-label={`Decrease quantity for ${row.item.name}`}
                         >
@@ -241,7 +241,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           type="number"
                           value={row.quantity}
                           onChange={(e) => updateQuantity(idx, Number(e.target.value))}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-14 px-2 py-1 text-base sm:text-sm text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring"
                           min={1}
                           max={999}
                           aria-label={`Quantity for ${row.item.name}`}
@@ -251,7 +251,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
                           variant="outline"
                           size="icon"
                           onClick={() => updateQuantity(idx, row.quantity + 1)}
-                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2"
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-muted dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                           aria-label={`Increase quantity for ${row.item.name}`}
                         >
                           <Plus size={12} />
@@ -291,7 +291,7 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
             type="button"
             variant="outline"
             onClick={onClose}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Cancel
           </Button>

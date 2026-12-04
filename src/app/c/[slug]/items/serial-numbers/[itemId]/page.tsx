@@ -77,7 +77,7 @@ function getStatusBadge(status: string) {
     available:
       'bg-pp-success-soft text-pp-success',
     reserved:
-      'bg-pp-warning-soft text-pp-warning',
+      'bg-pp-info-soft text-pp-info',
     sold: 'bg-pp-info-soft text-pp-primary',
     returned:
       'bg-pp-accent-soft text-pp-accent',
@@ -85,7 +85,7 @@ function getStatusBadge(status: string) {
       'bg-pp-danger-soft text-pp-danger',
     scrapped:
       'bg-pp-surface-2 text-pp-fg-soft',
-    lost: 'bg-pp-danger-soft text-pp-danger',
+    lost: 'bg-pp-warning-soft text-pp-warning',
   }
   return (
     <span
@@ -123,7 +123,7 @@ function getStatusCardStyle(status: string) {
     available:
       'bg-pp-success-soft border-pp-success',
     reserved:
-      'bg-pp-warning-soft border-pp-warning',
+      'bg-pp-info-soft border-pp-info',
     sold: 'bg-pp-info-soft border-pp-primary',
     returned:
       'bg-pp-accent-soft border-pp-accent',
@@ -131,7 +131,7 @@ function getStatusCardStyle(status: string) {
       'bg-pp-danger-soft border-pp-danger',
     scrapped:
       'bg-pp-surface-2 border-pp-border',
-    lost: 'bg-pp-danger-soft border-pp-danger',
+    lost: 'bg-pp-warning-soft border-pp-warning',
   }
   return styles[status] || 'bg-pp-surface-2 border-pp-border'
 }
@@ -139,12 +139,12 @@ function getStatusCardStyle(status: string) {
 function getStatusCountColor(status: string) {
   const colors: Record<string, string> = {
     available: 'text-pp-success',
-    reserved: 'text-pp-warning',
+    reserved: 'text-pp-info',
     sold: 'text-pp-primary',
     returned: 'text-pp-accent',
     defective: 'text-pp-danger',
     scrapped: 'text-pp-fg-soft',
-    lost: 'text-pp-danger',
+    lost: 'text-pp-warning',
   }
   return colors[status] || 'text-pp-fg-soft'
 }
@@ -413,7 +413,7 @@ export default function ItemSerialNumbersPage({
             variant="ghost"
             size="icon"
             onClick={() => router.back()}
-            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 mt-0.5 p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 mt-0.5 p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
             aria-label="Go back"
           >
             <ArrowLeft size={20} className="rtl:-scale-x-100" />
@@ -498,7 +498,7 @@ export default function ItemSerialNumbersPage({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by serial number..."
-            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 
@@ -545,7 +545,7 @@ export default function ItemSerialNumbersPage({
             refresh()
             fetchStatusCounts()
           }}
-          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg-soft"
           aria-label="Refresh"
         >
           <RefreshCw size={18} />
@@ -757,7 +757,7 @@ export default function ItemSerialNumbersPage({
                       size="icon"
                       onClick={() => openEditModal(serial)}
                       aria-label={`Edit serial number ${serial.serialNumber}`}
-                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft hover:text-pp-fg dark:hover:text-pp-fg"
                     >
                       <Pencil size={16} />
                     </Button>
@@ -845,7 +845,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyStart}
                 onChange={(e) => setWarrantyStart(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
             <div>
@@ -857,7 +857,7 @@ export default function ItemSerialNumbersPage({
                 type="date"
                 value={warrantyEnd}
                 onChange={(e) => setWarrantyEnd(e.target.value)}
-                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
           </div>
@@ -872,7 +872,7 @@ export default function ItemSerialNumbersPage({
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
               placeholder="Optional notes for all serial numbers..."
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
         </div>
@@ -883,7 +883,7 @@ export default function ItemSerialNumbersPage({
             type="button"
             variant="outline"
             onClick={() => setShowAddModal(false)}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Cancel
           </Button>
@@ -978,7 +978,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyStart(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
                 <div>
@@ -992,7 +992,7 @@ export default function ItemSerialNumbersPage({
                     onChange={(e) =>
                       setEditWarrantyEnd(e.target.value)
                     }
-                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
               </div>
@@ -1009,7 +1009,7 @@ export default function ItemSerialNumbersPage({
                     setEditWarrantyNotes(e.target.value)
                   }
                   placeholder="Warranty details or terms..."
-                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-base sm:text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
 
@@ -1034,7 +1034,7 @@ export default function ItemSerialNumbersPage({
                 type="button"
                 variant="outline"
                 onClick={() => setEditSerial(null)}
-                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 Cancel
               </Button>

@@ -221,7 +221,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               type="button"
               variant="outline"
               onClick={onClose}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               Cancel
             </Button>
@@ -374,7 +374,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-base sm:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
                   placeholder="Start date"
                 />
                 <span className="text-xs text-pp-fg-muted">to</span>
@@ -382,7 +382,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-base sm:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
                   placeholder="End date"
                 />
               </div>

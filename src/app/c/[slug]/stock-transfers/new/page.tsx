@@ -275,7 +275,7 @@ export default function NewStockTransferPage() {
               }}
               onFocus={() => setShowResults(true)}
               disabled={!fromWarehouseId}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary disabled:bg-pp-surface-2 text-base sm:text-sm"
             />
             {searching && (
               <Loader2 size={20} className="absolute end-3 top-1/2 transform -translate-y-1/2 animate-spin text-pp-fg-muted" />
@@ -334,7 +334,7 @@ export default function NewStockTransferPage() {
                           onClick={() => updateQuantity(index, -1)}
                           disabled={item.quantity <= 1}
                           aria-label={`Decrease quantity for ${item.name}`}
-                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Minus size={16} />
                         </Button>
@@ -345,14 +345,14 @@ export default function NewStockTransferPage() {
                           min={1}
                           max={item.availableStock}
                           aria-label={`Quantity for ${item.name}`}
-                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                          className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-base sm:text-sm"
                         />
                         <Button
                           variant="outline"
                           onClick={() => updateQuantity(index, 1)}
                           disabled={item.quantity >= item.availableStock}
                           aria-label={`Increase quantity for ${item.name}`}
-                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+                          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 rounded bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                         >
                           <Plus size={16} />
                         </Button>
@@ -394,7 +394,7 @@ export default function NewStockTransferPage() {
             variant="outline"
             onClick={() => handleSubmit(false)}
             disabled={submitting || items.length === 0}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 flex items-center gap-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             {submitting && !submitAndRequest && <Loader2 size={16} className="animate-spin" />}
             Save as Draft

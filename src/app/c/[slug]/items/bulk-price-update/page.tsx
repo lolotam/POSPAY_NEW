@@ -174,15 +174,15 @@ export default function BulkPriceUpdatePage() {
         <div className="flex flex-col md:flex-row md:items-end gap-3 flex-wrap">
           <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Item ID</label>
-            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder="UUID" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64" />
+            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder="UUID" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-base sm:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64" />
           </div>
           <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Cost Price</label>
-            <Input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
+            <Input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-base sm:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
           </div>
           <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Selling Price</label>
-            <Input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
+            <Input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-base sm:text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
           </div>
           <Button type="button" onClick={addManualEntry} disabled={!manualItemId} className="h-auto min-h-[44px] xl:min-h-0 w-full md:w-auto px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover">
             Add
@@ -193,7 +193,7 @@ export default function BulkPriceUpdatePage() {
       {/* Actions */}
       {updates.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2">
+          <Button type="button" variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />} Preview Changes
           </Button>
           <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">

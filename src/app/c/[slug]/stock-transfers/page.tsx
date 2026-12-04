@@ -118,8 +118,7 @@ export default function StockTransfersPage() {
               variant="ghost"
               onClick={() => { setStatusFilter(''); setPage(1) }}
               aria-label="Clear filter"
-              title="Clear filter"
-              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5 dark:hover:text-pp-danger"
             >
               <X size={14} />
             </Button>

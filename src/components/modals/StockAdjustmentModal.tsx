@@ -162,7 +162,7 @@ export function StockAdjustmentModal({
                             max={item.availableStock}
                             value={adj.quantity}
                             onChange={(e) => handleQuantityChange(item.itemId, parseInt(e.target.value) || 0, item.availableStock)}
-                            className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border bg-pp-surface text-pp-fg rounded text-sm text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                            className="h-auto min-h-[44px] xl:min-h-0 w-20 px-2 py-1.5 border-pp-border bg-pp-surface text-pp-fg rounded text-base sm:text-sm text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           />
                         )}
                       </>
@@ -195,7 +195,7 @@ export function StockAdjustmentModal({
             variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
             Cancel
           </Button>

@@ -888,7 +888,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             variant="ghost"
                             size="sm"
                             onClick={() => { setImageFile(null); setImagePreview(null) }}
-                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                           >
                             <X size={12} /> Clear
                           </Button>
@@ -900,7 +900,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             size="sm"
                             onClick={() => removeItemImage(editItem.id)}
                             disabled={imageUploading}
-                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                           >
                             {imageUploading ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
                             Remove image
@@ -1255,7 +1255,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                         toast.error('Failed to remove')
                                       }
                                     }}
-                                    className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft p-1 dark:hover:bg-pp-danger-soft"
+                                    className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft p-1 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                                     title="Remove"
                                     aria-label="Remove"
                                   >
@@ -1376,7 +1376,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               setCompatForm({ makeId: '', modelId: '', yearFrom: '', yearTo: '' })
                               setCompatModels([])
                             }}
-                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
                           >
                             Cancel
                           </Button>
@@ -1390,7 +1390,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           setShowAddCompat(true)
                           if (compatMakes.length === 0) fetchMakes()
                         }}
-                        className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft"
+                        className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
                       >
                         <Plus size={14} /> Add Compatible Model
                       </Button>
@@ -1533,7 +1533,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
               type="button"
               variant="outline"
               onClick={handleClose}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               Cancel
             </Button>

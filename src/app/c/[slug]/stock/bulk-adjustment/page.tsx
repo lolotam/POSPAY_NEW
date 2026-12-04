@@ -184,11 +184,11 @@ export default function BulkStockAdjustmentPage() {
             </div>
             <div>
               <label className="text-xs text-muted-foreground">New Quantity</label>
-              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input type="number" value={addQty} onChange={e => setAddQty(e.target.value)} min="0" step="any" className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-base sm:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
             </div>
             <div>
               <label className="text-xs text-muted-foreground">Reason</label>
-              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
+              <Input value={addReason} onChange={e => setAddReason(e.target.value)} placeholder="Reason for adjustment..." className="h-auto min-h-[44px] xl:min-h-0 block mt-1 px-3 py-2 border-pp-border rounded text-base sm:text-sm bg-pp-surface text-pp-fg w-full focus-visible:ring-pp-ring focus-visible:border-pp-primary" />
             </div>
             <Button onClick={handleAddRow} disabled={!addItemId || !addQty} className="h-auto min-h-[44px] xl:min-h-0 xl:h-10 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded text-sm disabled:opacity-50">
               <Plus className="h-4 w-4" /> Add
@@ -203,7 +203,7 @@ export default function BulkStockAdjustmentPage() {
           <div className="p-4 border-b flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-foreground">Items ({rows.length})</h3>
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2">
+              <Button variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3">
                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Preview
               </Button>
               <Button onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50">
@@ -228,7 +228,7 @@ export default function BulkStockAdjustmentPage() {
                     <td className="px-4 py-3 text-end">{row.newQuantity}</td>
                     <td className="px-4 py-3 text-muted-foreground">{row.reason || '-'}</td>
                     <td className="px-2 py-3">
-                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={`Remove ${row.itemName}`} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded">
+                      <Button variant="ghost" onClick={() => removeRow(i)} aria-label={`Remove ${row.itemName}`} className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft rounded hover:text-pp-fg dark:hover:text-pp-fg">
                         <Trash2 className="h-3.5 w-3.5 text-pp-danger" />
                       </Button>
                     </td>

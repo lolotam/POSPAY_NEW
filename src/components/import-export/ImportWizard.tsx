@@ -527,7 +527,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 type="button"
                 variant="outline"
                 onClick={() => downloadTemplate('xlsx')}
-                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 <FileSpreadsheet size={14} />
                 Excel Template
@@ -536,7 +536,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 type="button"
                 variant="outline"
                 onClick={() => downloadTemplate('csv')}
-                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 <FileText size={14} />
                 CSV Template
@@ -574,7 +574,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 variant="ghost"
                 size="sm"
                 onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-                className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
+                className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-fg dark:hover:text-pp-fg"
               >
                 Remove
               </Button>
@@ -590,7 +590,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 type="button"
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
-                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 Browse files
               </Button>
@@ -989,7 +989,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               type="button"
               variant="outline"
               onClick={handleClose}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               Cancel
             </Button>
@@ -1010,7 +1010,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               type="button"
               variant="outline"
               onClick={() => setStep('select')}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
             </Button>
@@ -1032,7 +1032,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               type="button"
               variant="outline"
               onClick={() => { setStep('upload'); setHeaderData(null); setColumnMapping({}) }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
             </Button>
@@ -1054,7 +1054,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               type="button"
               variant="outline"
               onClick={() => { setStep('mapping'); setPreviewData(null) }}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
             </Button>
@@ -1075,7 +1075,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
             <Button
               type="button"
               disabled
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary active:bg-pp-primary-hover"
             >
               <Loader2 size={16} className="animate-spin" />
               Importing...

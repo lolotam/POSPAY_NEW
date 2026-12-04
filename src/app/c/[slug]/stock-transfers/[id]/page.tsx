@@ -427,14 +427,14 @@ export default function StockTransferDetailPage() {
               type="button"
               variant="outline"
               onClick={() => setShowReceiveModal(false)}
-              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
               Cancel
             </Button>
             <Button
               type="button"
-              onClick={handleReceive}
-              disabled={processing}
+              onClick={() => { if (showReceiveModal) handleReceive() }}
+              disabled={processing || !showReceiveModal}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success active:bg-pp-success disabled:opacity-50 flex items-center gap-2"
             >
               {processing && <Loader2 size={16} className="animate-spin" />}
@@ -457,7 +457,7 @@ export default function StockTransferDetailPage() {
               {transfer.items?.map((item) => (
                 <tr key={item.id}>
                   <td className="px-3 py-2">
-                    <div className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : 'Unknown Item'}</div>
+                    <div id={`receive-item-${item.id}`} className="font-medium">{item.item ? formatItemLabel(item.item, businessType) : 'Unknown Item'}</div>
                   </td>
                   <td className="px-3 py-2 text-end">
                     {parseFloat(item.quantity).toFixed(0)}
@@ -472,8 +472,8 @@ export default function StockTransferDetailPage() {
                       })}
                       min={0}
                       max={parseFloat(item.quantity)}
-                      aria-label={`Received quantity for ${item.item ? formatItemLabel(item.item, businessType) : 'item'}`}
-                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary"
+                      aria-labelledby={`receive-item-${item.id}`}
+                      className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-center border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-primary text-base sm:text-sm"
                     />
                   </td>
                 </tr>
