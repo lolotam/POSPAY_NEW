@@ -91,7 +91,7 @@ export default function NewAdvancePage() {
     <PermissionGuard permission="approveAdvances">
       <div className="p-6 space-y-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/employee-advances`} className="text-gray-400 hover:text-gray-600">
+          <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <Breadcrumb items={[
@@ -101,7 +101,7 @@ export default function NewAdvancePage() {
           ]} />
         </div>
 
-        <div className="bg-white rounded border p-6 space-y-4">
+        <div className="bg-pp-surface rounded border border-pp-border p-6 space-y-4">
           <h2 className="text-lg font-semibold">New Employee Advance</h2>
 
           <FormField>
@@ -153,7 +153,7 @@ export default function NewAdvancePage() {
           </div>
 
           {Number(form.requestedAmount) > 0 && (
-            <div className="p-3 bg-blue-50 border border-blue-200 rounded text-sm">
+            <div className="p-3 bg-pp-info-soft border border-pp-info rounded text-sm">
               <strong>Recovery per installment:</strong> {installmentAmount}
             </div>
           )}
@@ -172,7 +172,7 @@ export default function NewAdvancePage() {
             <textarea
               value={form.reason}
               onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))}
-              className="w-full px-3 py-2 border rounded text-sm"
+              className="w-full px-3 py-2 border border-pp-border rounded text-sm"
               rows={3}
               placeholder="Detailed reason for the advance..."
             />
@@ -183,23 +183,23 @@ export default function NewAdvancePage() {
             <textarea
               value={form.notes}
               onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-              className="w-full px-3 py-2 border rounded text-sm"
+              className="w-full px-3 py-2 border border-pp-border rounded text-sm"
               rows={2}
               placeholder="Internal notes..."
             />
           </FormField>
 
-          <div className="flex justify-end gap-2 pt-4 border-t">
+          <div className="flex justify-end gap-2 pt-4 border-t border-pp-border">
             <Link
               href={`/c/${slug}/hr/employee-advances`}
-              className="px-4 py-2 text-sm border rounded hover:bg-gray-50"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </Link>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               Create Advance

@@ -27,9 +27,9 @@ interface SalarySlip {
 const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-yellow-100 text-yellow-800',
-  submitted: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  draft: 'bg-pp-warning-soft text-pp-warning',
+  submitted: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 function formatAmount(val: string | number, currency: string) {
@@ -70,19 +70,19 @@ export default function SalarySlipsPage() {
 
         <div className="flex items-center gap-3 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by employee name..."
-              className="w-full pl-10 pr-4 py-2 border rounded text-sm"
+              className="w-full ps-10 pe-4 py-2 border border-pp-border rounded text-sm"
             />
           </div>
           <select
             value={yearFilter}
             onChange={(e) => setYearFilter(e.target.value)}
-            className="px-3 py-2 border rounded text-sm"
+            className="px-3 py-2 border border-pp-border rounded text-sm"
           >
             {[currentYear, currentYear - 1, currentYear - 2].map((y) => (
               <option key={y} value={y}>{y}</option>
@@ -91,7 +91,7 @@ export default function SalarySlipsPage() {
           <select
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="px-3 py-2 border rounded text-sm"
+            className="px-3 py-2 border border-pp-border rounded text-sm"
           >
             <option value="">All Months</option>
             {MONTHS.slice(1).map((m, i) => (
@@ -101,7 +101,7 @@ export default function SalarySlipsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 border rounded text-sm"
+            className="px-3 py-2 border border-pp-border rounded text-sm"
           >
             <option value="">All Status</option>
             <option value="draft">Draft</option>
@@ -110,42 +110,42 @@ export default function SalarySlipsPage() {
           </select>
         </div>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : slips.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <FileText className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <FileText className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No salary slips found</p>
             </div>
           ) : (
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Slip No</th>
                     <th className="px-4 py-3">Employee</th>
                     <th className="px-4 py-3">Period</th>
-                    <th className="px-4 py-3 text-right">Gross Pay</th>
-                    <th className="px-4 py-3 text-right">Deductions</th>
-                    <th className="px-4 py-3 text-right">Net Pay</th>
+                    <th className="px-4 py-3 text-end">Gross Pay</th>
+                    <th className="px-4 py-3 text-end">Deductions</th>
+                    <th className="px-4 py-3 text-end">Net Pay</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 w-16"></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {slips.map((slip) => (
-                    <tr key={slip.id} className="hover:bg-gray-50">
+                    <tr key={slip.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
                       <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                      <td className="px-4 py-3 text-sm text-gray-600">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         {MONTHS[slip.payrollMonth]} {slip.payrollYear}
                       </td>
-                      <td className="px-4 py-3 text-sm text-right">{formatAmount(slip.grossPay, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right text-red-600">{formatAmount(slip.totalDeductions, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">{formatAmount(slip.netPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end">{formatAmount(slip.grossPay, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end text-pp-danger">{formatAmount(slip.totalDeductions, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end font-medium">{formatAmount(slip.netPay, currency)}</td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
                           {slip.status}
@@ -154,7 +154,7 @@ export default function SalarySlipsPage() {
                       <td className="px-4 py-3">
                         <Link
                           href={`/c/${slug}/hr/salary-slips/${slip.id}`}
-                          className="p-1 text-gray-400 hover:text-blue-600 inline-block"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-block"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
@@ -170,7 +170,7 @@ export default function SalarySlipsPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}

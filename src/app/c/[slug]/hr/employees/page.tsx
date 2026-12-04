@@ -77,11 +77,11 @@ interface EmployeeFormData {
 // ============================================
 
 const statusColors: Record<string, string> = {
-  active: 'bg-green-100 text-green-800',
-  on_leave: 'bg-yellow-100 text-yellow-800',
-  suspended: 'bg-red-100 text-red-800',
-  terminated: 'bg-gray-100 text-gray-800',
-  resigned: 'bg-orange-100 text-orange-800',
+  active: 'bg-pp-success-soft text-pp-success',
+  on_leave: 'bg-pp-warning-soft text-pp-warning',
+  suspended: 'bg-pp-danger-soft text-pp-danger',
+  terminated: 'bg-pp-surface-2 text-pp-fg',
+  resigned: 'bg-pp-warning-soft text-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {
@@ -362,19 +362,19 @@ export default function EmployeesPage() {
         {/* Page header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded flex items-center justify-center">
-              <Users size={20} className="text-blue-600 dark:text-blue-400" />
+            <div className="w-10 h-10 bg-pp-info-soft rounded flex items-center justify-center">
+              <Users size={20} className="text-pp-primary" />
             </div>
             <div>
-              <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Employees</h1>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
+              <h1 className="text-xl font-semibold text-pp-fg">Employees</h1>
+              <p className="text-sm text-pp-fg-muted">
                 Manage employee profiles and HR records
               </p>
             </div>
           </div>
           <button
             onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Employee
@@ -385,26 +385,26 @@ export default function EmployeesPage() {
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
           {/* Search */}
           <div className="relative flex-1 w-full sm:max-w-sm">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or employee code..."
-              className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             />
           </div>
 
           {/* Status filter */}
           <div className="flex items-center gap-2">
-            <Filter size={16} className="text-gray-400" />
+            <Filter size={16} className="text-pp-fg-muted" />
             <select
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value)
                 setPage(1)
               }}
-              className="px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="px-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
@@ -417,14 +417,14 @@ export default function EmployeesPage() {
         </div>
 
         {/* Table */}
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading && employees.length === 0 ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+            <div className="p-8 text-center text-pp-fg-muted">
               <Loader2 size={24} className="animate-spin mx-auto mb-2" />
               Loading employees...
             </div>
           ) : employees.length === 0 ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+            <div className="p-8 text-center text-pp-fg-muted">
               {search || statusFilter !== 'all'
                 ? 'No employees match the current filters.'
                 : 'No employees yet. Click "Add Employee" to get started.'}
@@ -432,73 +432,73 @@ export default function EmployeesPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full">
-                <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900 border-b dark:border-gray-700">
+                <thead className="table-sticky-header bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Employee Code
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Name
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Email
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Department
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Designation
                     </th>
-                    <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Status
                     </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Base Salary
                     </th>
-                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                    <th className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {employees.map((emp) => (
                     <tr
                       key={emp.id}
-                      className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                      className="hover:bg-pp-surface-2 transition-colors"
                     >
-                      <td className="px-4 py-3 text-sm text-gray-900 dark:text-white font-mono">
+                      <td className="px-4 py-3 text-sm text-pp-fg font-mono">
                         {emp.employeeCode || '-'}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="text-sm font-medium text-gray-900 dark:text-white">
+                        <div className="text-sm font-medium text-pp-fg">
                           {emp.fullName || '-'}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         {emp.email || '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         {emp.department || '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         {emp.designation || '-'}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span
                           className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                            statusColors[emp.employmentStatus] || 'bg-gray-100 text-gray-800'
+                            statusColors[emp.employmentStatus] || 'bg-pp-surface-2 text-pp-fg'
                           }`}
                         >
                           {statusLabels[emp.employmentStatus] || emp.employmentStatus}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-right text-gray-900 dark:text-white font-medium">
+                      <td className="px-4 py-3 text-sm text-end text-pp-fg font-medium">
                         {formatAmount(emp.baseSalary || '0', currency)}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         <button
                           onClick={() => openEditModal(emp)}
-                          className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                           title="Edit employee"
                         >
                           <Edit2 size={16} />
@@ -517,7 +517,7 @@ export default function EmployeesPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4"
+            className="border-t border-pp-border px-4"
           />
         </div>
       </div>
@@ -533,7 +533,7 @@ export default function EmployeesPage() {
             <button
               type="button"
               onClick={closeModal}
-              className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2 text-pp-fg-soft"
             >
               Cancel
             </button>
@@ -541,7 +541,7 @@ export default function EmployeesPage() {
               type="button"
               onClick={handleSubmit as unknown as () => void}
               disabled={submitting}
-              className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {submitting && <Loader2 size={16} className="animate-spin" />}
               {editingEmployee ? 'Update Employee' : 'Create Employee'}

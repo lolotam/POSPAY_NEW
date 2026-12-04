@@ -24,13 +24,13 @@ interface EmployeeAdvance {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-800',
-  pending_approval: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-blue-100 text-blue-800',
-  disbursed: 'bg-indigo-100 text-indigo-800',
-  partially_recovered: 'bg-orange-100 text-orange-800',
-  fully_recovered: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  draft: 'bg-pp-surface-2 text-pp-fg',
+  pending_approval: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-info',
+  disbursed: 'bg-pp-info-soft text-pp-info',
+  partially_recovered: 'bg-pp-warning-soft text-pp-warning',
+  fully_recovered: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 function fmt(val: string | number | null, currency: string) {
@@ -69,19 +69,19 @@ export default function EmployeeAdvancesPage() {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 flex-1">
             <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by employee..."
-                className="w-full pl-10 pr-4 py-2 border rounded text-sm"
+                className="w-full ps-10 pe-4 py-2 border border-pp-border rounded text-sm"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 border rounded text-sm"
+              className="px-3 py-2 border border-pp-border rounded text-sm"
             >
               <option value="">All Status</option>
               <option value="draft">Draft</option>
@@ -95,45 +95,45 @@ export default function EmployeeAdvancesPage() {
           </div>
           <Link
             href={`/c/${slug}/hr/employee-advances/new`}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus className="w-4 h-4" />
             New Advance
           </Link>
         </div>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : advances.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <Banknote className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <Banknote className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No employee advances found</p>
             </div>
           ) : (
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Advance No</th>
                     <th className="px-4 py-3">Employee</th>
-                    <th className="px-4 py-3 text-right">Requested</th>
-                    <th className="px-4 py-3 text-right">Approved</th>
-                    <th className="px-4 py-3 text-right">Balance</th>
+                    <th className="px-4 py-3 text-end">Requested</th>
+                    <th className="px-4 py-3 text-end">Approved</th>
+                    <th className="px-4 py-3 text-end">Balance</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3 w-16"></th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {advances.map((adv) => (
-                    <tr key={adv.id} className="hover:bg-gray-50">
+                    <tr key={adv.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm font-mono">{adv.advanceNo}</td>
                       <td className="px-4 py-3 text-sm font-medium">{adv.employeeName}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.approvedAmount, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">
+                      <td className="px-4 py-3 text-sm text-end">{fmt(adv.requestedAmount, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end">{fmt(adv.approvedAmount, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end font-medium">
                         {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount, currency) : '—'}
                       </td>
                       <td className="px-4 py-3">
@@ -144,7 +144,7 @@ export default function EmployeeAdvancesPage() {
                       <td className="px-4 py-3">
                         <Link
                           href={`/c/${slug}/hr/employee-advances/${adv.id}`}
-                          className="p-1 text-gray-400 hover:text-blue-600 inline-block"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-block"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>
@@ -160,7 +160,7 @@ export default function EmployeeAdvancesPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}

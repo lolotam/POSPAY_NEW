@@ -117,14 +117,14 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   if (!slip) {
     return (
-      <div className="p-6 text-center text-gray-500">
+      <div className="p-6 text-center text-pp-fg-muted">
         Salary slip not found
       </div>
     )
@@ -138,28 +138,28 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
     <PermissionGuard permission="viewPayroll">
       <div className="p-6 space-y-6 max-w-4xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/salary-slips`} className="text-gray-400 hover:text-gray-600">
+          <Link href={`/c/${slug}/hr/salary-slips`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <Breadcrumb items={[{ label: 'HR' }, { label: 'Salary Slips', href: `/c/${slug}/hr/salary-slips` }, { label: slip.slipNo }]} />
         </div>
 
         {/* Header */}
-        <div className="bg-white rounded border p-6">
+        <div className="bg-pp-surface rounded border border-pp-border p-6">
           <div className="flex items-start justify-between">
             <div>
               <h1 className="text-2xl font-bold">{slip.slipNo}</h1>
-              <p className="text-gray-600 mt-1">{slip.employeeName}</p>
-              <p className="text-sm text-gray-500 mt-1">
+              <p className="text-pp-fg-soft mt-1">{slip.employeeName}</p>
+              <p className="text-sm text-pp-fg-muted mt-1">
                 {MONTHS[slip.payrollMonth]} {slip.payrollYear}
                 {slip.salaryStructureName && ` • ${slip.salaryStructureName}`}
               </p>
             </div>
             <div className="flex items-center gap-2">
               <span className={`px-3 py-1 text-sm font-medium rounded-full ${
-                slip.status === 'draft' ? 'bg-yellow-100 text-yellow-800' :
-                slip.status === 'submitted' ? 'bg-green-100 text-green-800' :
-                'bg-red-100 text-red-800'
+                slip.status === 'draft' ? 'bg-pp-warning-soft text-pp-warning' :
+                slip.status === 'submitted' ? 'bg-pp-success-soft text-pp-success' :
+                'bg-pp-danger-soft text-pp-danger'
               }`}>
                 {slip.status.charAt(0).toUpperCase() + slip.status.slice(1)}
               </span>
@@ -168,7 +168,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
 
 
           {slip.cancellationReason && (
-            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+            <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
               <strong>Cancelled:</strong> {slip.cancellationReason}
             </div>
           )}
@@ -176,122 +176,122 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
 
         {/* Summary Cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Base Salary</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Base Salary</p>
             <p className="text-lg font-semibold mt-1">{fmt(slip.baseSalary, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Gross Pay</p>
-            <p className="text-lg font-semibold mt-1 text-green-600">{fmt(slip.grossPay, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Gross Pay</p>
+            <p className="text-lg font-semibold mt-1 text-pp-success">{fmt(slip.grossPay, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Total Deductions</p>
-            <p className="text-lg font-semibold mt-1 text-red-600">{fmt(slip.totalDeductions, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Total Deductions</p>
+            <p className="text-lg font-semibold mt-1 text-pp-danger">{fmt(slip.totalDeductions, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Net Pay</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Net Pay</p>
             <p className="text-xl font-bold mt-1">{fmt(slip.netPay, currency)}</p>
           </div>
         </div>
 
         {/* Working Days */}
-        <div className="bg-white rounded border p-4">
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
           <div className="grid grid-cols-3 gap-4 text-sm">
             <div>
-              <span className="text-gray-500">Working Days:</span>{' '}
+              <span className="text-pp-fg-muted">Working Days:</span>{' '}
               <span className="font-medium">{slip.totalWorkingDays}</span>
             </div>
             <div>
-              <span className="text-gray-500">Payment Days:</span>{' '}
+              <span className="text-pp-fg-muted">Payment Days:</span>{' '}
               <span className="font-medium">{slip.paymentDays}</span>
             </div>
             <div>
-              <span className="text-gray-500">Period:</span>{' '}
+              <span className="text-pp-fg-muted">Period:</span>{' '}
               <span className="font-medium">{slip.startDate} to {slip.endDate}</span>
             </div>
           </div>
         </div>
 
         {/* Earnings */}
-        <div className="bg-white rounded border">
-          <div className="px-4 py-3 border-b bg-green-50">
-            <h3 className="text-sm font-semibold text-green-800">Earnings</h3>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft">
+            <h3 className="text-sm font-semibold text-pp-success">Earnings</h3>
           </div>
           <table className="w-full">
             <thead>
-              <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
+              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
                 <th className="px-4 py-2">Component</th>
                 <th className="px-4 py-2">Abbreviation</th>
                 <th className="px-4 py-2">Formula</th>
-                <th className="px-4 py-2 text-right">Amount</th>
+                <th className="px-4 py-2 text-end">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-pp-border">
               {earnings.map((c) => (
                 <tr key={c.id}>
                   <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                  <td className="px-4 py-2 text-sm font-mono text-gray-500">{c.abbreviation}</td>
-                  <td className="px-4 py-2 text-sm text-gray-500 font-mono">{c.formulaUsed || '—'}</td>
-                  <td className="px-4 py-2 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
+                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
+                  <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">{c.formulaUsed || '—'}</td>
+                  <td className="px-4 py-2 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
                 </tr>
               ))}
               {Number(slip.commissionAmount) > 0 && (
-                <tr className="bg-blue-50">
+                <tr className="bg-pp-info-soft">
                   <td className="px-4 py-2 text-sm">Commission</td>
-                  <td className="px-4 py-2 text-sm font-mono text-gray-500">COMM</td>
-                  <td className="px-4 py-2 text-sm text-gray-500">—</td>
-                  <td className="px-4 py-2 text-sm text-right font-medium">{fmt(slip.commissionAmount, currency)}</td>
+                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">COMM</td>
+                  <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
+                  <td className="px-4 py-2 text-sm text-end font-medium">{fmt(slip.commissionAmount, currency)}</td>
                 </tr>
               )}
             </tbody>
             <tfoot>
-              <tr className="border-t bg-green-50 font-semibold">
+              <tr className="border-t border-pp-border bg-pp-success-soft font-semibold">
                 <td className="px-4 py-2 text-sm" colSpan={3}>Total Earnings (Gross Pay)</td>
-                <td className="px-4 py-2 text-sm text-right">{fmt(slip.grossPay, currency)}</td>
+                <td className="px-4 py-2 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
               </tr>
             </tfoot>
           </table>
         </div>
 
         {/* Deductions */}
-        <div className="bg-white rounded border">
-          <div className="px-4 py-3 border-b bg-red-50">
-            <h3 className="text-sm font-semibold text-red-800">Deductions</h3>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border bg-pp-danger-soft">
+            <h3 className="text-sm font-semibold text-pp-danger">Deductions</h3>
           </div>
           <table className="w-full">
             <thead>
-              <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
+              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
                 <th className="px-4 py-2">Component</th>
                 <th className="px-4 py-2">Abbreviation</th>
                 <th className="px-4 py-2">Formula</th>
-                <th className="px-4 py-2 text-right">Amount</th>
+                <th className="px-4 py-2 text-end">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-pp-border">
               {deductions.map((c) => (
                 <tr key={c.id}>
                   <td className="px-4 py-2 text-sm">
                     {c.componentName}
-                    {c.isStatutory && <span className="ml-1 text-xs text-orange-500">(Statutory)</span>}
+                    {c.isStatutory && <span className="ms-1 text-xs text-pp-warning">(Statutory)</span>}
                   </td>
-                  <td className="px-4 py-2 text-sm font-mono text-gray-500">{c.abbreviation}</td>
-                  <td className="px-4 py-2 text-sm text-gray-500 font-mono">{c.formulaUsed || '—'}</td>
-                  <td className="px-4 py-2 text-sm text-right font-medium text-red-600">{fmt(c.amount, currency)}</td>
+                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
+                  <td className="px-4 py-2 text-sm text-pp-fg-muted font-mono">{c.formulaUsed || '—'}</td>
+                  <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(c.amount, currency)}</td>
                 </tr>
               ))}
               {Number(slip.advanceDeduction) > 0 && (
-                <tr className="bg-orange-50">
+                <tr className="bg-pp-warning-soft">
                   <td className="px-4 py-2 text-sm">Advance Recovery</td>
-                  <td className="px-4 py-2 text-sm font-mono text-gray-500">ADV</td>
-                  <td className="px-4 py-2 text-sm text-gray-500">—</td>
-                  <td className="px-4 py-2 text-sm text-right font-medium text-red-600">{fmt(slip.advanceDeduction, currency)}</td>
+                  <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">ADV</td>
+                  <td className="px-4 py-2 text-sm text-pp-fg-muted">—</td>
+                  <td className="px-4 py-2 text-sm text-end font-medium text-pp-danger">{fmt(slip.advanceDeduction, currency)}</td>
                 </tr>
               )}
             </tbody>
             <tfoot>
-              <tr className="border-t bg-red-50 font-semibold">
+              <tr className="border-t border-pp-border bg-pp-danger-soft font-semibold">
                 <td className="px-4 py-2 text-sm" colSpan={3}>Total Deductions</td>
-                <td className="px-4 py-2 text-sm text-right text-red-600">{fmt(slip.totalDeductions, currency)}</td>
+                <td className="px-4 py-2 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
               </tr>
             </tfoot>
           </table>
@@ -299,24 +299,24 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
 
         {/* Employer Contributions */}
         {employerContributions.length > 0 && (
-          <div className="bg-white rounded border">
-            <div className="px-4 py-3 border-b bg-purple-50">
-              <h3 className="text-sm font-semibold text-purple-800">Employer Contributions (Not deducted from salary)</h3>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft">
+              <h3 className="text-sm font-semibold text-pp-accent">Employer Contributions (Not deducted from salary)</h3>
             </div>
             <table className="w-full">
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-pp-border">
                 {employerContributions.map((c) => (
                   <tr key={c.id}>
                     <td className="px-4 py-2 text-sm">{c.componentName}</td>
-                    <td className="px-4 py-2 text-sm font-mono text-gray-500">{c.abbreviation}</td>
-                    <td className="px-4 py-2 text-sm text-right font-medium text-purple-600">{fmt(c.amount, currency)}</td>
+                    <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
+                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-accent">{fmt(c.amount, currency)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t bg-purple-50 font-semibold">
+                <tr className="border-t border-pp-border bg-pp-accent-soft font-semibold">
                   <td className="px-4 py-2 text-sm" colSpan={2}>Total Employer Contributions</td>
-                  <td className="px-4 py-2 text-sm text-right text-purple-600">{fmt(slip.totalEmployerContributions, currency)}</td>
+                  <td className="px-4 py-2 text-sm text-end text-pp-accent">{fmt(slip.totalEmployerContributions, currency)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -324,9 +324,9 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         )}
 
         {/* Net Pay */}
-        <div className="bg-blue-50 rounded border border-blue-200 p-6 text-center">
-          <p className="text-sm text-blue-600 font-medium">NET PAY</p>
-          <p className="text-3xl font-bold text-blue-900 mt-1">{fmt(slip.netPay, currency)}</p>
+        <div className="bg-pp-info-soft rounded border border-pp-info p-6 text-center">
+          <p className="text-sm text-pp-primary font-medium">NET PAY</p>
+          <p className="text-3xl font-bold text-pp-info mt-1">{fmt(slip.netPay, currency)}</p>
         </div>
 
         {/* Comments & Activity */}

@@ -48,13 +48,13 @@ interface AdvanceDetail {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-800',
-  pending_approval: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-blue-100 text-blue-800',
-  disbursed: 'bg-indigo-100 text-indigo-800',
-  partially_recovered: 'bg-orange-100 text-orange-800',
-  fully_recovered: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  draft: 'bg-pp-surface-2 text-pp-fg',
+  pending_approval: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-info',
+  disbursed: 'bg-pp-info-soft text-pp-info',
+  partially_recovered: 'bg-pp-warning-soft text-pp-warning',
+  fully_recovered: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 function fmt(val: string | number | null, currency: string) {
@@ -154,10 +154,10 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
   }
 
   if (loading) {
-    return <div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 animate-spin text-gray-400" /></div>
+    return <div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" /></div>
   }
   if (!advance) {
-    return <div className="p-6 text-center text-gray-500">Advance not found</div>
+    return <div className="p-6 text-center text-pp-fg-muted">Advance not found</div>
   }
 
   const canApprove = advance.status === 'draft' || advance.status === 'pending_approval'
@@ -168,7 +168,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
     <PermissionGuard permission="approveAdvances">
       <div className="p-6 space-y-6 max-w-3xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/employee-advances`} className="text-gray-400 hover:text-gray-600">
+          <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <Breadcrumb items={[
@@ -178,11 +178,11 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
           ]} />
         </div>
 
-        <div className="bg-white rounded border p-6">
+        <div className="bg-pp-surface rounded border border-pp-border p-6">
           <div className="flex items-start justify-between">
             <div>
               <h1 className="text-2xl font-bold">{advance.advanceNo}</h1>
-              <p className="text-gray-600 mt-1">{advance.employeeName}</p>
+              <p className="text-pp-fg-soft mt-1">{advance.employeeName}</p>
             </div>
             <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusColors[advance.status] || ''}`}>
               {statusLabel(advance.status)}
@@ -191,64 +191,64 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
 
 
           {advance.cancellationReason && (
-            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+            <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
               <strong>Cancelled:</strong> {advance.cancellationReason}
             </div>
           )}
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Requested</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Requested</p>
             <p className="text-lg font-semibold mt-1">{fmt(advance.requestedAmount, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Approved</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Approved</p>
             <p className="text-lg font-semibold mt-1">{fmt(advance.approvedAmount, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Recovered</p>
-            <p className="text-lg font-semibold mt-1 text-green-600">{fmt(advance.recoveredAmount, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Recovered</p>
+            <p className="text-lg font-semibold mt-1 text-pp-success">{fmt(advance.recoveredAmount, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Balance</p>
-            <p className="text-lg font-bold mt-1 text-orange-600">{fmt(advance.balanceAmount, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Balance</p>
+            <p className="text-lg font-bold mt-1 text-pp-warning">{fmt(advance.balanceAmount, currency)}</p>
           </div>
         </div>
 
-        <div className="bg-white rounded border p-4 space-y-3">
+        <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
           <h3 className="text-sm font-semibold">Details</h3>
           <div className="grid grid-cols-2 gap-3 text-sm">
-            <div><span className="text-gray-500">Recovery Method:</span> <span className="font-medium">{advance.recoveryMethod?.replace(/_/g, ' ')}</span></div>
-            <div><span className="text-gray-500">Installments:</span> <span className="font-medium">{advance.recoveryInstallments || '—'}</span></div>
-            <div><span className="text-gray-500">Per Installment:</span> <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment, currency)}</span></div>
-            <div><span className="text-gray-500">Purpose:</span> <span className="font-medium">{advance.purpose || '—'}</span></div>
+            <div><span className="text-pp-fg-muted">Recovery Method:</span> <span className="font-medium">{advance.recoveryMethod?.replace(/_/g, ' ')}</span></div>
+            <div><span className="text-pp-fg-muted">Installments:</span> <span className="font-medium">{advance.recoveryInstallments || '—'}</span></div>
+            <div><span className="text-pp-fg-muted">Per Installment:</span> <span className="font-medium">{fmt(advance.recoveryAmountPerInstallment, currency)}</span></div>
+            <div><span className="text-pp-fg-muted">Purpose:</span> <span className="font-medium">{advance.purpose || '—'}</span></div>
           </div>
           {advance.reason && (
-            <div className="text-sm"><span className="text-gray-500">Reason:</span> <span className="font-medium">{advance.reason}</span></div>
+            <div className="text-sm"><span className="text-pp-fg-muted">Reason:</span> <span className="font-medium">{advance.reason}</span></div>
           )}
           {advance.approvalNotes && (
-            <div className="text-sm"><span className="text-gray-500">Approval Notes:</span> <span className="font-medium">{advance.approvalNotes}</span></div>
+            <div className="text-sm"><span className="text-pp-fg-muted">Approval Notes:</span> <span className="font-medium">{advance.approvalNotes}</span></div>
           )}
         </div>
 
         {advance.recoveryRecords && advance.recoveryRecords.length > 0 && (
-          <div className="bg-white rounded border">
-            <div className="px-4 py-3 border-b"><h3 className="text-sm font-semibold">Recovery Records</h3></div>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border"><h3 className="text-sm font-semibold">Recovery Records</h3></div>
             <table className="w-full">
               <thead>
-                <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
+                <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
                   <th className="px-4 py-2">Date</th>
-                  <th className="px-4 py-2 text-right">Amount</th>
-                  <th className="px-4 py-2 text-right">Balance After</th>
+                  <th className="px-4 py-2 text-end">Amount</th>
+                  <th className="px-4 py-2 text-end">Balance After</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-pp-border">
                 {advance.recoveryRecords.map((r) => (
                   <tr key={r.id}>
                     <td className="px-4 py-2 text-sm">{new Date(r.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2 text-sm text-right">{fmt(r.amount, currency)}</td>
-                    <td className="px-4 py-2 text-sm text-right">{fmt(r.balanceAfter, currency)}</td>
+                    <td className="px-4 py-2 text-sm text-end">{fmt(r.amount, currency)}</td>
+                    <td className="px-4 py-2 text-sm text-end">{fmt(r.balanceAfter, currency)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -265,23 +265,23 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
 
         {/* Approve Modal */}
         {showApproveModal && (
-          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded shadow-lg max-w-md w-full p-6 space-y-4">
+          <div className="fixed inset-0 bg-[var(--pp-overlay)] z-50 flex items-center justify-center p-4">
+            <div className="bg-pp-surface rounded shadow-lg max-w-md w-full p-6 space-y-4">
               <h3 className="text-lg font-semibold">Approve Advance</h3>
-              <p className="text-sm text-gray-600">Approving {advance.advanceNo} for {advance.employeeName}</p>
+              <p className="text-sm text-pp-fg-soft">Approving {advance.advanceNo} for {advance.employeeName}</p>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Approval Notes (optional)</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Approval Notes (optional)</label>
                 <textarea
                   value={approvalNotes}
                   onChange={(e) => setApprovalNotes(e.target.value)}
-                  className="w-full px-3 py-2 border rounded text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded text-sm"
                   rows={3}
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button onClick={() => setShowApproveModal(false)} className="px-4 py-2 text-sm border rounded hover:bg-gray-50">Cancel</button>
+                <button onClick={() => setShowApproveModal(false)} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2">Cancel</button>
                 <button onClick={handleApprove} disabled={processing}
-                  className="px-4 py-2 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 flex items-center gap-2">
+                  className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 flex items-center gap-2">
                   {processing && <Loader2 className="w-4 h-4 animate-spin" />} Approve
                 </button>
               </div>
