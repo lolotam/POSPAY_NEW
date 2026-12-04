@@ -69,11 +69,11 @@ interface DeductionRow {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 const disabledSelectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-gray-100 dark:bg-gray-600 text-gray-700 dark:text-gray-300 cursor-not-allowed'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface-2 text-pp-fg-soft cursor-not-allowed'
 
 export default function NewPaymentEntryPage() {
   const router = useRouter()
@@ -426,31 +426,31 @@ export default function NewPaymentEntryPage() {
   return (
     <div className="h-full flex flex-col -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600"><Home size={14} /></Link>
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600">Accounting</Link>
+          <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">Accounting</Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="hover:text-blue-600">Payment Entries</Link>
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="hover:text-pp-primary">Payment Entries</Link>
           <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">New</span>
+          <span className="text-pp-fg font-medium">New</span>
         </div>
       </div>
 
       {/* Title */}
-      <div className="px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">New Payment Entry</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">New Payment Entry</h1>
           <div className="flex items-center gap-2">
-            <button onClick={() => router.back()} className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
+            <button onClick={() => router.back()} className="px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">
               Cancel
             </button>
-            <button onClick={() => handleSave(false)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-blue-600 text-blue-600 rounded hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors disabled:opacity-50">
+            <button onClick={() => handleSave(false)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-info text-pp-info rounded hover:bg-pp-info-soft transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
               Save as Draft
             </button>
-            <button onClick={() => handleSave(true)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors disabled:opacity-50">
+            <button onClick={() => handleSave(true)} disabled={saving} className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50">
               {saving && <Loader2 size={14} className="animate-spin" />}
               Save & Submit
             </button>
@@ -459,16 +459,16 @@ export default function NewPaymentEntryPage() {
       </div>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4">
+      <div className="flex-1 overflow-y-auto bg-pp-surface-2 p-4">
         <div className="max-w-4xl mx-auto space-y-6">
           {/* Payment Type Selection */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Payment Type *</label>
+          <div className="bg-pp-surface rounded border p-4">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-3">Payment Type *</label>
             <div className="grid grid-cols-3 gap-3">
               {([
-                { value: 'receive', label: 'Receive', icon: ArrowDownRight, color: 'green' },
-                { value: 'pay', label: 'Pay', icon: ArrowUpRight, color: 'red' },
-                { value: 'internal_transfer', label: 'Internal Transfer', icon: ArrowRightLeft, color: 'blue' },
+                { value: 'receive', label: 'Receive', icon: ArrowDownRight, selected: 'border-pp-success bg-pp-success-soft text-pp-success' },
+                { value: 'pay', label: 'Pay', icon: ArrowUpRight, selected: 'border-pp-danger bg-pp-danger-soft text-pp-danger' },
+                { value: 'internal_transfer', label: 'Internal Transfer', icon: ArrowRightLeft, selected: 'border-pp-info bg-pp-info-soft text-pp-info' },
               ] as const).map((opt) => (
                 <button
                   key={opt.value}
@@ -476,8 +476,8 @@ export default function NewPaymentEntryPage() {
                   onClick={() => handleTypeChange(opt.value)}
                   className={`flex items-center gap-2 px-4 py-3 rounded border-2 text-sm font-medium transition-all ${
                     form.paymentType === opt.value
-                      ? `border-${opt.color}-500 bg-${opt.color}-50 text-${opt.color}-700 dark:bg-${opt.color}-900/20 dark:text-${opt.color}-400`
-                      : 'border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-300'
+                      ? opt.selected
+                      : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
                   }`}
                 >
                   <opt.icon size={18} />
@@ -488,14 +488,14 @@ export default function NewPaymentEntryPage() {
           </div>
 
           {/* Party & Account Details */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded border p-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Posting Date *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Posting Date *</label>
                 <input type="date" value={form.postingDate} onChange={(e) => setForm({ ...form, postingDate: e.target.value })} className={inputClass} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Mode of Payment *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Mode of Payment *</label>
                 <select value={form.modeOfPaymentId} onChange={(e) => handleModeChange(e.target.value)} className={selectClass}>
                   <option value="">Select mode</option>
                   {modes.map((m) => (<option key={m.id} value={m.id}>{m.name}</option>))}
@@ -505,7 +505,7 @@ export default function NewPaymentEntryPage() {
               {form.paymentType !== 'internal_transfer' && (
                 <>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Party Type *</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Party Type *</label>
                     <select
                       value={form.partyType}
                       disabled
@@ -514,12 +514,12 @@ export default function NewPaymentEntryPage() {
                       <option value="customer">Customer</option>
                       <option value="supplier">Supplier</option>
                     </select>
-                    <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                    <p className="text-xs text-pp-fg-muted mt-1">
                       Auto-set based on payment type
                     </p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                       {form.partyType === 'customer' ? 'Customer' : 'Supplier'} *
                     </label>
                     <AsyncCreatableSelect
@@ -535,7 +535,7 @@ export default function NewPaymentEntryPage() {
               )}
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   {accountLabels.from} *
                 </label>
                 <select value={form.paidFromAccountId} onChange={(e) => setForm({ ...form, paidFromAccountId: e.target.value })} className={selectClass}>
@@ -546,7 +546,7 @@ export default function NewPaymentEntryPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   {accountLabels.to} *
                 </label>
                 <select value={form.paidToAccountId} onChange={(e) => setForm({ ...form, paidToAccountId: e.target.value })} className={selectClass}>
@@ -558,11 +558,11 @@ export default function NewPaymentEntryPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Paid Amount *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Paid Amount *</label>
                 <input type="number" step={moneyInputStep(currency)} min="0" value={form.paidAmount} onChange={(e) => setForm({ ...form, paidAmount: e.target.value })} className={inputClass} placeholder={moneyText(0, currency)} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Reference No</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Reference No</label>
                 <input type="text" value={form.referenceNo} onChange={(e) => setForm({ ...form, referenceNo: e.target.value })} className={inputClass} placeholder="Cheque/Transaction ref" />
               </div>
             </div>
@@ -570,15 +570,15 @@ export default function NewPaymentEntryPage() {
 
           {/* Invoice References */}
           {form.paymentType !== 'internal_transfer' && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+            <div className="bg-pp-surface rounded border p-4">
               <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Invoice References</h3>
+                <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={autoAllocate}
                     disabled={references.length === 0}
-                    className="px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors disabled:opacity-50"
+                    className="px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors disabled:opacity-50"
                   >
                     Auto Allocate (FIFO)
                   </button>
@@ -586,7 +586,7 @@ export default function NewPaymentEntryPage() {
                     type="button"
                     onClick={fetchOutstandingInvoices}
                     disabled={loadingInvoices || !form.partyId}
-                    className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                    className="flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                   >
                     {loadingInvoices ? <Loader2 size={12} className="animate-spin" /> : <Search size={12} />}
                     Get Outstanding Invoices
@@ -595,25 +595,25 @@ export default function NewPaymentEntryPage() {
               </div>
 
               {references.length > 0 ? (
-                <div className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden">
+                <div className="border border-pp-border rounded overflow-hidden">
                   <table className="w-full">
-                    <thead className="bg-gray-50 dark:bg-gray-900">
+                    <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Type</th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Invoice #</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Total</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Outstanding</th>
-                        <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 w-32">Allocated</th>
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Type</th>
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice #</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Total</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Outstanding</th>
+                        <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted w-32">Allocated</th>
                         <th className="px-3 py-2 w-8" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody className="divide-y divide-pp-border">
                       {references.map((ref, index) => (
-                        <tr key={ref.referenceId} className="bg-white dark:bg-gray-800">
-                          <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400 capitalize">{ref.referenceType === 'journal_entry' ? 'Journal Entry' : ref.referenceType}</td>
-                          <td className="px-3 py-2 text-sm font-medium text-gray-900 dark:text-white">{ref.referenceNumber}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
+                        <tr key={ref.referenceId} className="bg-pp-surface">
+                          <td className="px-3 py-2 text-sm text-pp-fg-soft capitalize">{ref.referenceType === 'journal_entry' ? 'Journal Entry' : ref.referenceType}</td>
+                          <td className="px-3 py-2 text-sm font-medium text-pp-fg">{ref.referenceNumber}</td>
+                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(ref.totalAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(ref.outstandingAmount, currency, { symbol: true })}</td>
                           <td className="px-3 py-2">
                             <input
                               type="number"
@@ -626,14 +626,14 @@ export default function NewPaymentEntryPage() {
                                 updated[index] = { ...updated[index], allocatedAmount: parseFloat(e.target.value) || 0 }
                                 setReferences(updated)
                               }}
-                              className="w-full border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm text-right bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                              className="w-full border border-pp-border rounded px-2 py-1 text-sm text-end bg-pp-surface text-pp-fg"
                             />
                           </td>
                           <td className="px-3 py-2">
                             <button
                               type="button"
                               onClick={() => setReferences(references.filter((_, i) => i !== index))}
-                              className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                              className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                             >
                               <X size={14} />
                             </button>
@@ -644,26 +644,26 @@ export default function NewPaymentEntryPage() {
                   </table>
                 </div>
               ) : (
-                <div className="text-center py-6 text-sm text-gray-400">
+                <div className="text-center py-6 text-sm text-pp-fg-muted">
                   Click &quot;Get Outstanding Invoices&quot; to load invoices for allocation
                 </div>
               )}
 
               {/* Summary */}
               <div className="mt-3 flex items-center justify-end gap-6 text-sm">
-                <div className="text-gray-500 dark:text-gray-400">
-                  Allocated: <span className="font-medium text-gray-900 dark:text-white">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
+                <div className="text-pp-fg-muted">
+                  Allocated: <span className="font-medium text-pp-fg">{displayMoney(totalAllocated, currency, { symbol: true })}</span>
                 </div>
-                <div className="text-gray-500 dark:text-gray-400">
-                  Unallocated: <span className={`font-medium ${unallocated > 0 ? 'text-amber-600' : 'text-gray-900 dark:text-white'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
+                <div className="text-pp-fg-muted">
+                  Unallocated: <span className={`font-medium ${unallocated > 0 ? 'text-pp-warning' : 'text-pp-fg'}`}>{displayMoney(Math.max(0, unallocated), currency, { symbol: true })}</span>
                 </div>
               </div>
             </div>
           )}
 
           {/* Remarks */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Remarks</label>
+          <div className="bg-pp-surface rounded border p-4">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Remarks</label>
             <textarea value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} className={inputClass} rows={2} placeholder="Optional notes..." />
           </div>
         </div>

@@ -163,7 +163,7 @@ export default function FiscalYearsPage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
@@ -177,31 +177,31 @@ export default function FiscalYearsPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Fiscal Year
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">List of fiscal years</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Name
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Start Date
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 End Date
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Status
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Actions
               </th>
             </tr>
@@ -209,7 +209,7 @@ export default function FiscalYearsPage() {
           <tbody>
             {fiscalYears.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={5} className="px-4 py-12 text-center text-pp-fg-muted">
                   {search ? 'No fiscal years match your search' : 'No fiscal years yet. Add your first fiscal year.'}
                 </td>
               </tr>
@@ -217,26 +217,26 @@ export default function FiscalYearsPage() {
               fiscalYears.map((fy) => (
                 <tr
                   key={fy.id}
-                  className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                   onClick={() => handleEdit(fy)}
                 >
                   <td className="px-4 py-3">
-                    <span className="font-medium text-gray-900 dark:text-white">{fy.name}</span>
+                    <span className="font-medium text-pp-fg">{fy.name}</span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
                     {new Date(fy.startDate).toLocaleDateString()}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
                     {new Date(fy.endDate).toLocaleDateString()}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={fy.isClosed ? 'closed' : 'active'} />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(fy)}
-                        className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                        className="p-1.5 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         aria-label={`Edit ${fy.name}`}
                         title="Edit"
                       >
@@ -247,8 +247,8 @@ export default function FiscalYearsPage() {
                         disabled={closingId === fy.id}
                         className={`p-1.5 rounded transition-colors ${
                           fy.isClosed
-                            ? 'text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20'
-                            : 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20'
+                            ? 'text-pp-success hover:bg-pp-success-soft'
+                            : 'text-pp-warning hover:bg-pp-warning-soft'
                         }`}
                         aria-label={fy.isClosed ? `Reopen ${fy.name}` : `Close ${fy.name}`}
                         title={fy.isClosed ? 'Reopen' : 'Close'}
@@ -263,7 +263,7 @@ export default function FiscalYearsPage() {
                       </button>
                       <button
                         onClick={() => setDeleteFY(fy)}
-                        className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                        className="p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                         aria-label={`Delete ${fy.name}`}
                         title="Delete"
                       >
@@ -290,14 +290,14 @@ export default function FiscalYearsPage() {
 
       {/* Add/Edit Fiscal Year Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingFY ? 'Edit Fiscal Year' : 'Add Fiscal Year'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Name *
                 </label>
                 <input
@@ -311,7 +311,7 @@ export default function FiscalYearsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Start Date *
                 </label>
                 <input
@@ -324,7 +324,7 @@ export default function FiscalYearsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   End Date *
                 </label>
                 <input
@@ -340,14 +340,14 @@ export default function FiscalYearsPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingFY ? 'Update' : 'Create'}

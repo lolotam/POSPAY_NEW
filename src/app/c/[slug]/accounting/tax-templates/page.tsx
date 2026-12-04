@@ -55,9 +55,9 @@ const emptyForm = {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function TaxTemplatesPage() {
   const [showModal, setShowModal] = useState(false)
@@ -248,38 +248,38 @@ export default function TaxTemplatesPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Tax Template
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Tax Templates</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Name
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                 Tax Items
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                 Status
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Actions
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {templates.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={4} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <Receipt size={32} className="text-gray-300 dark:text-gray-600" />
+                    <Receipt size={32} className="text-pp-fg-muted" />
                     <p>No tax templates found. Add your first tax template to get started.</p>
                   </div>
                 </td>
@@ -289,34 +289,34 @@ export default function TaxTemplatesPage() {
                 <tr
                   key={template.id}
                   onClick={() => handleEdit(template)}
-                  className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors"
+                  className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                 >
                   <td className="px-4 py-3">
-                    <span className="font-medium text-gray-900 dark:text-white text-sm">
+                    <span className="font-medium text-pp-fg text-sm">
                       {template.name}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-center">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                       {template.items?.length || 0}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={template.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         onClick={() => handleEdit(template)}
                         aria-label={`Edit ${template.name}`}
-                        className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                        className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                       >
                         <Pencil size={16} />
                       </button>
                       <button
                         onClick={() => setDeleteTemplate(template)}
                         aria-label={`Delete ${template.name}`}
-                        className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                        className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -334,21 +334,21 @@ export default function TaxTemplatesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 
       {/* Add/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl p-6 max-h-[90dvh] overflow-y-auto">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingTemplate ? 'Edit Tax Template' : 'Add Tax Template'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Template Name *
                   </label>
                   <input
@@ -367,9 +367,9 @@ export default function TaxTemplatesPage() {
                       id="isActive"
                       checked={form.isActive}
                       onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                      className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                      className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                     />
-                    <label htmlFor="isActive" className="text-sm text-gray-700 dark:text-gray-300">
+                    <label htmlFor="isActive" className="text-sm text-pp-fg-soft">
                       Active
                     </label>
                   </div>
@@ -379,41 +379,41 @@ export default function TaxTemplatesPage() {
               {/* Tax Items */}
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <label className="text-sm font-medium text-pp-fg-soft">
                     Tax Items
                   </label>
                   <button
                     type="button"
                     onClick={addItem}
-                    className="flex items-center gap-1 px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                    className="flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <Plus size={14} />
                     Add Item
                   </button>
                 </div>
 
-                <div className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden">
+                <div className="border border-pp-border rounded overflow-hidden">
                   <table className="w-full">
-                    <thead className="bg-gray-50 dark:bg-gray-900">
+                    <thead className="bg-pp-surface-2">
                       <tr>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
                           Tax Name *
                         </th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 w-24">
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-24">
                           Rate (%) *
                         </th>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">
+                        <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
                           Account
                         </th>
-                        <th className="px-3 py-2 text-center text-xs font-medium text-gray-500 dark:text-gray-400 w-20">
+                        <th className="px-3 py-2 text-center text-xs font-medium text-pp-fg-muted w-20">
                           Incl.
                         </th>
                         <th className="px-3 py-2 w-10" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                    <tbody className="divide-y divide-pp-border">
                       {form.items.map((item, index) => (
-                        <tr key={index} className="bg-white dark:bg-gray-800">
+                        <tr key={index} className="bg-pp-surface">
                           <td className="px-3 py-2">
                             <input
                               type="text"
@@ -454,7 +454,7 @@ export default function TaxTemplatesPage() {
                               type="checkbox"
                               checked={item.includedInPrice}
                               onChange={(e) => updateItem(index, 'includedInPrice', e.target.checked)}
-                              className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                              className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                             />
                           </td>
                           <td className="px-3 py-2">
@@ -462,7 +462,7 @@ export default function TaxTemplatesPage() {
                               <button
                                 type="button"
                                 onClick={() => removeItem(index)}
-                                className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                                className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                                 aria-label="Remove item"
                               >
                                 <X size={14} />
@@ -480,14 +480,14 @@ export default function TaxTemplatesPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingTemplate ? 'Update' : 'Create'}

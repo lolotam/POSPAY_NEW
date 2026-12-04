@@ -49,9 +49,9 @@ interface BudgetItemForm {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 const emptyItem: BudgetItemForm = {
   accountId: '',
@@ -206,40 +206,40 @@ export default function NewBudgetPage() {
   return (
     <div className="h-full flex flex-col -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={`/c/${slug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={`/c/${slug}/dashboard`} className="hover:text-pp-primary">
             <Home size={14} />
           </Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <Link href={`/c/${slug}/accounting`} className="hover:text-pp-primary">
             Accounting
           </Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${slug}/accounting/budgets`} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <Link href={`/c/${slug}/accounting/budgets`} className="hover:text-pp-primary">
             Budgets
           </Link>
           <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">New Budget</span>
+          <span className="text-pp-fg font-medium">New Budget</span>
         </div>
       </div>
 
       {/* Title Bar */}
-      <div className="px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">New Budget</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">New Budget</h1>
         </div>
       </div>
 
       {/* Form Content */}
-      <div className="flex-1 overflow-auto bg-gray-50 dark:bg-gray-900 p-4">
+      <div className="flex-1 overflow-auto bg-pp-surface-2 p-4">
         <form onSubmit={handleSave} className="max-w-5xl mx-auto space-y-6">
           {/* Budget Details */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-4">Budget Details</h2>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <h2 className="text-sm font-semibold text-pp-fg mb-4">Budget Details</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Budget Name *
                 </label>
                 <input
@@ -252,7 +252,7 @@ export default function NewBudgetPage() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Status
                 </label>
                 <select
@@ -265,7 +265,7 @@ export default function NewBudgetPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Fiscal Year
                 </label>
                 <select
@@ -282,7 +282,7 @@ export default function NewBudgetPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Cost Center
                 </label>
                 <select
@@ -302,41 +302,41 @@ export default function NewBudgetPage() {
           </div>
 
           {/* Budget Items */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Budget Items</h2>
+              <h2 className="text-sm font-semibold text-pp-fg">Budget Items</h2>
               <button
                 type="button"
                 onClick={addItem}
-                className="flex items-center gap-1 px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                className="flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
               >
                 <Plus size={14} />
                 Add Row
               </button>
             </div>
 
-            <div className="border border-gray-200 dark:border-gray-700 rounded overflow-x-auto">
+            <div className="border border-pp-border rounded overflow-x-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">
+                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">
                       Account *
                     </th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 w-36">
+                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
                       Monthly Amount
                     </th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 w-36">
+                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-36">
                       Annual Amount
                     </th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 w-32">
+                    <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted w-32">
                       Control Action
                     </th>
                     <th className="px-3 py-2 w-10" />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {items.map((item, index) => (
-                    <tr key={index} className="bg-white dark:bg-gray-800">
+                    <tr key={index} className="bg-pp-surface">
                       <td className="px-3 py-2">
                         <select
                           value={item.accountId}
@@ -389,7 +389,7 @@ export default function NewBudgetPage() {
                           <button
                             type="button"
                             onClick={() => removeItem(index)}
-                            className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                            className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                             aria-label="Remove row"
                           >
                             <X size={14} />
@@ -408,14 +408,14 @@ export default function NewBudgetPage() {
             <button
               type="button"
               onClick={() => router.push(`/c/${slug}/accounting/budgets`)}
-              className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               Save Budget

@@ -77,9 +77,9 @@ interface ReconciliationSummary {
 }
 
 const transactionStatusColors: Record<string, string> = {
-  unmatched: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
-  matched: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-  reconciled: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
+  unmatched: 'bg-pp-warning-soft text-pp-warning',
+  matched: 'bg-pp-info-soft text-pp-info',
+  reconciled: 'bg-pp-success-soft text-pp-success',
 }
 
 export default function BankAccountDetailPage() {
@@ -134,7 +134,7 @@ export default function BankAccountDetailPage() {
   const [unmatchingId, setUnmatchingId] = useState<string | null>(null)
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   // Fetch bank account
   const fetchAccount = useCallback(async () => {
@@ -449,10 +449,10 @@ export default function BankAccountDetailPage() {
   if (!account) {
     return (
       <div className="p-6 text-center">
-        <p className="text-gray-500 dark:text-gray-400">Bank account not found.</p>
+        <p className="text-pp-fg-muted">Bank account not found.</p>
         <Link
           href={`/c/${tenantSlug}/accounting/bank-accounts`}
-          className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:underline"
+          className="mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft size={14} />
           Back to Bank Accounts
@@ -466,34 +466,34 @@ export default function BankAccountDetailPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting/bank-accounts`} className="hover:text-pp-primary">
           Bank Accounts
         </Link>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{account.accountName}</span>
+        <span className="text-pp-fg font-medium">{account.accountName}</span>
       </div>
 
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 mb-3">
-              <Landmark size={24} className="text-blue-500 dark:text-blue-400" />
-              <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+              <Landmark size={24} className="text-pp-primary" />
+              <h1 className="text-xl font-semibold text-pp-fg">
                 {account.accountName}
               </h1>
               <StatusBadge status={account.isActive ? 'active' : 'inactive'} />
               {account.isDefault && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300 rounded-full">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-pp-success-soft text-pp-success rounded-full">
                   <CheckCircle2 size={12} />
                   Default
                 </span>
@@ -501,29 +501,29 @@ export default function BankAccountDetailPage() {
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Bank Name</span>
-                <p className="font-medium text-gray-900 dark:text-white">
+                <span className="text-pp-fg-muted">Bank Name</span>
+                <p className="font-medium text-pp-fg">
                   {account.bankName || '-'}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Account Number</span>
-                <p className="font-medium text-gray-900 dark:text-white font-mono">
+                <span className="text-pp-fg-muted">Account Number</span>
+                <p className="font-medium text-pp-fg font-mono">
                   {account.accountNumber || '-'}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Balance</span>
-                <p className={`font-semibold font-mono text-lg ${balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                <span className="text-pp-fg-muted">Balance</span>
+                <p className={`font-semibold font-mono text-lg ${balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                   {displayMoney(balance, currency, { symbol: true })}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Linked CoA Account</span>
-                <p className="font-medium text-gray-900 dark:text-white">
+                <span className="text-pp-fg-muted">Linked CoA Account</span>
+                <p className="font-medium text-pp-fg">
                   {account.coaAccount ? (
                     <>
-                      <span className="font-mono text-xs text-gray-400 dark:text-gray-500 mr-1">
+                      <span className="font-mono text-xs text-pp-fg-muted me-1">
                         {account.coaAccount.accountNumber}
                       </span>
                       {account.coaAccount.name}
@@ -535,23 +535,23 @@ export default function BankAccountDetailPage() {
               </div>
             </div>
             {(account.branchCode || account.swiftCode || account.iban) && (
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm mt-3 pt-3 border-t dark:border-gray-700">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm mt-3 pt-3 border-t">
                 {account.branchCode && (
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Branch Code</span>
-                    <p className="font-medium text-gray-900 dark:text-white font-mono">{account.branchCode}</p>
+                    <span className="text-pp-fg-muted">Branch Code</span>
+                    <p className="font-medium text-pp-fg font-mono">{account.branchCode}</p>
                   </div>
                 )}
                 {account.swiftCode && (
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">SWIFT Code</span>
-                    <p className="font-medium text-gray-900 dark:text-white font-mono">{account.swiftCode}</p>
+                    <span className="text-pp-fg-muted">SWIFT Code</span>
+                    <p className="font-medium text-pp-fg font-mono">{account.swiftCode}</p>
                   </div>
                 )}
                 {account.iban && (
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">IBAN</span>
-                    <p className="font-medium text-gray-900 dark:text-white font-mono text-xs">{account.iban}</p>
+                    <span className="text-pp-fg-muted">IBAN</span>
+                    <p className="font-medium text-pp-fg font-mono text-xs">{account.iban}</p>
                   </div>
                 )}
               </div>
@@ -560,7 +560,7 @@ export default function BankAccountDetailPage() {
 
           <button
             onClick={handleEdit}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Pencil size={14} />
             Edit
@@ -569,14 +569,14 @@ export default function BankAccountDetailPage() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b dark:border-gray-700">
+      <div className="border-b">
         <nav className="flex gap-6" aria-label="Bank account sections">
           <button
             onClick={() => handleTabChange('transactions')}
             className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'transactions'
-                ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
-                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                ? 'border-pp-primary text-pp-primary'
+                : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
             }`}
           >
             <span className="flex items-center gap-1.5">
@@ -588,8 +588,8 @@ export default function BankAccountDetailPage() {
             onClick={() => handleTabChange('reconciliation')}
             className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'reconciliation'
-                ? 'border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400'
-                : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                ? 'border-pp-primary text-pp-primary'
+                : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
             }`}
           >
             <span className="flex items-center gap-1.5">
@@ -604,14 +604,14 @@ export default function BankAccountDetailPage() {
       {activeTab === 'transactions' && (
         <div className="space-y-4">
           {/* Filters toolbar */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-3">
+          <div className="bg-pp-surface rounded border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Status</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">Status</label>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 >
                   <option value="">All</option>
                   <option value="unmatched">Unmatched</option>
@@ -620,34 +620,34 @@ export default function BankAccountDetailPage() {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">From</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">From</label>
                 <input
                   type="date"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
-                  className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">To</label>
+                <label className="block text-xs font-medium text-pp-fg-muted mb-1">To</label>
                 <input
                   type="date"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
-                  className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                  className="border border-pp-border rounded px-2 py-1.5 text-sm bg-pp-surface text-pp-fg"
                 />
               </div>
-              <div className="flex items-end gap-2 ml-auto">
+              <div className="flex items-end gap-2 ms-auto">
                 <button
                   onClick={fetchTransactions}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                 >
                   <RefreshCw size={14} />
                   Refresh
                 </button>
                 <button
                   onClick={() => setShowImportModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                 >
                   <Upload size={14} />
                   Import Statement
@@ -657,30 +657,30 @@ export default function BankAccountDetailPage() {
           </div>
 
           {/* Transactions table */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+          <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
             <table className="w-full">
               <caption className="sr-only">Bank Transactions</caption>
-              <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+              <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Date
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Description
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Reference
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                     Debit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                     Credit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                     Status
                   </th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                     Actions
                   </th>
                 </tr>
@@ -689,14 +689,14 @@ export default function BankAccountDetailPage() {
                 {loadingTransactions ? (
                   <tr>
                     <td colSpan={7} className="px-4 py-12 text-center">
-                      <Loader2 size={24} className="animate-spin text-blue-600 mx-auto mb-2" />
-                      <p className="text-sm text-gray-500 dark:text-gray-400">Loading transactions...</p>
+                      <Loader2 size={24} className="animate-spin text-pp-primary mx-auto mb-2" />
+                      <p className="text-sm text-pp-fg-muted">Loading transactions...</p>
                     </td>
                   </tr>
                 ) : transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
-                      <FileText size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
+                    <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
+                      <FileText size={40} className="mx-auto mb-3 text-pp-fg-muted" />
                       <p className="font-medium">No transactions found</p>
                       <p className="text-sm mt-1">Import a bank statement to see transactions.</p>
                     </td>
@@ -708,35 +708,35 @@ export default function BankAccountDetailPage() {
                     return (
                       <tr
                         key={txn.id}
-                        className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                        className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors"
                       >
-                        <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-sm text-pp-fg whitespace-nowrap">
                           {new Date(txn.transactionDate).toLocaleDateString()}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white max-w-xs truncate">
+                        <td className="px-4 py-2.5 text-sm text-pp-fg max-w-xs truncate">
                           {txn.description}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 font-mono">
+                        <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
                           {txn.referenceNumber || '-'}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                           {debit > 0 ? (
-                            <span className="text-red-600 dark:text-red-400">{displayMoney(debit, currency, { symbol: true })}</span>
+                            <span className="text-pp-danger">{displayMoney(debit, currency, { symbol: true })}</span>
                           ) : (
-                            <span className="text-gray-300 dark:text-gray-600">-</span>
+                            <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                           {credit > 0 ? (
-                            <span className="text-green-600 dark:text-green-400">{displayMoney(credit, currency, { symbol: true })}</span>
+                            <span className="text-pp-success">{displayMoney(credit, currency, { symbol: true })}</span>
                           ) : (
-                            <span className="text-gray-300 dark:text-gray-600">-</span>
+                            <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-center">
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                              transactionStatusColors[txn.status] || 'bg-gray-100 text-gray-700'
+                              transactionStatusColors[txn.status] || 'bg-pp-surface-2 text-pp-fg-soft'
                             }`}
                           >
                             {txn.status.charAt(0).toUpperCase() + txn.status.slice(1)}
@@ -746,7 +746,7 @@ export default function BankAccountDetailPage() {
                           {txn.status === 'unmatched' && (
                             <button
                               onClick={() => handleMatchClick(txn)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                               title="Match to GL entry"
                             >
                               <Link2 size={12} />
@@ -757,7 +757,7 @@ export default function BankAccountDetailPage() {
                             <button
                               onClick={() => handleUnmatch(txn.id)}
                               disabled={unmatchingId === txn.id}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-900/20 rounded transition-colors disabled:opacity-50"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-warning hover:bg-pp-warning-soft rounded transition-colors disabled:opacity-50"
                               title="Remove match"
                             >
                               {unmatchingId === txn.id ? (
@@ -769,7 +769,7 @@ export default function BankAccountDetailPage() {
                             </button>
                           )}
                           {txn.status === 'reconciled' && (
-                            <span className="text-gray-300 dark:text-gray-600">-</span>
+                            <span className="text-pp-fg-muted">-</span>
                           )}
                         </td>
                       </tr>
@@ -786,59 +786,59 @@ export default function BankAccountDetailPage() {
       {activeTab === 'reconciliation' && (
         <div className="space-y-4">
           {loadingReconciliation ? (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-              <Loader2 size={24} className="animate-spin text-blue-600 mx-auto mb-2" />
-              <p className="text-sm text-gray-500 dark:text-gray-400">Loading reconciliation data...</p>
+            <div className="bg-pp-surface rounded border p-12 text-center">
+              <Loader2 size={24} className="animate-spin text-pp-primary mx-auto mb-2" />
+              <p className="text-sm text-pp-fg-muted">Loading reconciliation data...</p>
             </div>
           ) : reconciliation ? (
             <>
               {/* Summary stats */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-                <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-                  <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Book Balance</div>
-                  <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                <div className="bg-pp-surface rounded border p-4">
+                  <div className="text-sm text-pp-fg-muted mb-1">Book Balance</div>
+                  <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.bookBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.bookBalance), currency, { symbol: true })}
                   </div>
                 </div>
-                <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-                  <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Statement Balance</div>
-                  <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>
+                <div className="bg-pp-surface rounded border p-4">
+                  <div className="text-sm text-pp-fg-muted mb-1">Statement Balance</div>
+                  <div className={`text-xl font-bold font-mono ${parseFloat(reconciliation.statementBalance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
                     {displayMoney(parseFloat(reconciliation.statementBalance), currency, { symbol: true })}
                   </div>
                 </div>
-                <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded border border-yellow-200 dark:border-yellow-800 p-4">
-                  <div className="text-sm text-yellow-600 dark:text-yellow-400 mb-1">Unmatched</div>
-                  <div className="text-xl font-bold text-yellow-700 dark:text-yellow-300">
+                <div className="bg-pp-warning-soft rounded border border-pp-warning p-4">
+                  <div className="text-sm text-pp-warning mb-1">Unmatched</div>
+                  <div className="text-xl font-bold text-pp-warning">
                     {reconciliation.unmatchedCount}
                   </div>
                 </div>
-                <div className="bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800 p-4">
-                  <div className="text-sm text-blue-600 dark:text-blue-400 mb-1">Matched</div>
-                  <div className="text-xl font-bold text-blue-700 dark:text-blue-300">
+                <div className="bg-pp-info-soft rounded border border-pp-info p-4">
+                  <div className="text-sm text-pp-primary mb-1">Matched</div>
+                  <div className="text-xl font-bold text-pp-primary">
                     {reconciliation.matchedCount}
                   </div>
                 </div>
-                <div className="bg-green-50 dark:bg-green-900/20 rounded border border-green-200 dark:border-green-800 p-4">
-                  <div className="text-sm text-green-600 dark:text-green-400 mb-1">Reconciled</div>
-                  <div className="text-xl font-bold text-green-700 dark:text-green-300">
+                <div className="bg-pp-success-soft rounded border border-pp-success p-4">
+                  <div className="text-sm text-pp-success mb-1">Reconciled</div>
+                  <div className="text-xl font-bold text-pp-success">
                     {reconciliation.reconciledCount}
                   </div>
                 </div>
               </div>
 
               {/* Unmatched totals */}
-              <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Unmatched Totals</h3>
+              <div className="bg-pp-surface rounded border p-4">
+                <h3 className="text-sm font-semibold text-pp-fg mb-3">Unmatched Totals</h3>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-red-50 dark:bg-red-900/20 rounded p-3">
-                    <div className="text-xs text-red-600 dark:text-red-400 mb-1">Total Unmatched Debits</div>
-                    <div className="text-lg font-bold font-mono text-red-700 dark:text-red-300">
+                  <div className="bg-pp-danger-soft rounded p-3">
+                    <div className="text-xs text-pp-danger mb-1">Total Unmatched Debits</div>
+                    <div className="text-lg font-bold font-mono text-pp-danger">
                       {displayMoney(parseFloat(reconciliation.unmatchedDebitTotal || '0'), currency, { symbol: true })}
                     </div>
                   </div>
-                  <div className="bg-green-50 dark:bg-green-900/20 rounded p-3">
-                    <div className="text-xs text-green-600 dark:text-green-400 mb-1">Total Unmatched Credits</div>
-                    <div className="text-lg font-bold font-mono text-green-700 dark:text-green-300">
+                  <div className="bg-pp-success-soft rounded p-3">
+                    <div className="text-xs text-pp-success mb-1">Total Unmatched Credits</div>
+                    <div className="text-lg font-bold font-mono text-pp-success">
                       {displayMoney(parseFloat(reconciliation.unmatchedCreditTotal || '0'), currency, { symbol: true })}
                     </div>
                   </div>
@@ -847,20 +847,20 @@ export default function BankAccountDetailPage() {
 
               {/* Reconcile button */}
               {reconciliation.matchedCount > 0 && (
-                <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+                <div className="bg-pp-surface rounded border p-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                      <h3 className="text-sm font-semibold text-pp-fg">
                         Reconcile Matched Transactions
                       </h3>
-                      <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                      <p className="text-sm text-pp-fg-muted mt-1">
                         {reconciliation.matchedCount} matched transaction{reconciliation.matchedCount !== 1 ? 's' : ''} ready to be reconciled.
                       </p>
                     </div>
                     <button
                       onClick={handleReconcileMatched}
                       disabled={reconciling}
-                      className="flex items-center gap-1.5 px-4 py-2 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       {reconciling ? (
                         <Loader2 size={14} className="animate-spin" />
@@ -874,15 +874,15 @@ export default function BankAccountDetailPage() {
               )}
             </>
           ) : (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-              <ListChecks size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-              <p className="text-gray-500 dark:text-gray-400 font-medium">No reconciliation data available</p>
-              <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+            <div className="bg-pp-surface rounded border p-12 text-center">
+              <ListChecks size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+              <p className="text-pp-fg-muted font-medium">No reconciliation data available</p>
+              <p className="text-sm text-pp-fg-muted mt-1">
                 Import bank transactions to start reconciling.
               </p>
               <button
                 onClick={fetchReconciliation}
-                className="mt-4 flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors mx-auto"
+                className="mt-4 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors mx-auto"
               >
                 <RefreshCw size={14} />
                 Refresh
@@ -894,22 +894,22 @@ export default function BankAccountDetailPage() {
 
       {/* Edit Modal */}
       {showEditModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              <h2 className="text-lg font-semibold text-pp-fg">
                 Edit Bank Account
               </h2>
               <button
                 onClick={() => setShowEditModal(false)}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Name *
                 </label>
                 <input
@@ -922,7 +922,7 @@ export default function BankAccountDetailPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Bank Name
                 </label>
                 <input
@@ -934,7 +934,7 @@ export default function BankAccountDetailPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Number
                 </label>
                 <input
@@ -947,7 +947,7 @@ export default function BankAccountDetailPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Branch Code
                   </label>
                   <input
@@ -958,7 +958,7 @@ export default function BankAccountDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     SWIFT Code
                   </label>
                   <input
@@ -971,7 +971,7 @@ export default function BankAccountDetailPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   IBAN
                 </label>
                 <input
@@ -988,9 +988,9 @@ export default function BankAccountDetailPage() {
                   id="editIsDefault"
                   checked={editForm.isDefault}
                   onChange={(e) => setEditForm({ ...editForm, isDefault: e.target.checked })}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <label htmlFor="editIsDefault" className="text-sm text-gray-700 dark:text-gray-300">
+                <label htmlFor="editIsDefault" className="text-sm text-pp-fg-soft">
                   Set as default bank account
                 </label>
               </div>
@@ -999,14 +999,14 @@ export default function BankAccountDetailPage() {
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {savingEdit && <Loader2 size={14} className="animate-spin" />}
                   Update
@@ -1019,10 +1019,10 @@ export default function BankAccountDetailPage() {
 
       {/* Import Statement Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-2xl p-6 max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              <h2 className="text-lg font-semibold text-pp-fg">
                 Import Bank Statement
               </h2>
               <button
@@ -1033,7 +1033,7 @@ export default function BankAccountDetailPage() {
                   setParsedRows([])
                   setImportTotalRows(0)
                 }}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded"
               >
                 <X size={18} />
               </button>
@@ -1044,7 +1044,7 @@ export default function BankAccountDetailPage() {
               <a
                 href="/api/accounting/bank-accounts/sample-template"
                 download
-                className="inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
               >
                 <Download size={14} />
                 Download Sample Template
@@ -1052,7 +1052,7 @@ export default function BankAccountDetailPage() {
 
               {/* File drop zone */}
               <div
-                className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 text-center cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 transition-colors"
+                className="border-2 border-dashed border-pp-border rounded-lg p-8 text-center cursor-pointer hover:border-pp-primary transition-colors"
                 onClick={() => document.getElementById('bank-import-file')?.click()}
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
                 onDrop={(e) => {
@@ -1074,8 +1074,8 @@ export default function BankAccountDetailPage() {
                 />
                 {importFile ? (
                   <div className="flex items-center justify-center gap-2 text-sm">
-                    <FileSpreadsheet size={20} className="text-green-600 dark:text-green-400" />
-                    <span className="font-medium text-gray-900 dark:text-white">{importFile.name}</span>
+                    <FileSpreadsheet size={20} className="text-pp-success" />
+                    <span className="font-medium text-pp-fg">{importFile.name}</span>
                     <button
                       onClick={(e) => {
                         e.stopPropagation()
@@ -1084,18 +1084,18 @@ export default function BankAccountDetailPage() {
                         setParsedRows([])
                         setImportTotalRows(0)
                       }}
-                      className="ml-2 text-gray-400 hover:text-red-500"
+                      className="ms-2 text-pp-fg-muted hover:text-pp-danger"
                     >
                       <X size={14} />
                     </button>
                   </div>
                 ) : (
                   <>
-                    <Upload size={32} className="mx-auto mb-2 text-gray-400 dark:text-gray-500" />
-                    <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <Upload size={32} className="mx-auto mb-2 text-pp-fg-muted" />
+                    <p className="text-sm font-medium text-pp-fg-soft">
                       Drop file here or click to browse
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    <p className="text-xs text-pp-fg-muted mt-1">
                       Supports .xlsx, .csv
                     </p>
                   </>
@@ -1106,19 +1106,19 @@ export default function BankAccountDetailPage() {
               {importPreview.length > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <h3 className="text-sm font-medium text-pp-fg-soft">
                       Preview (first 5 rows)
                     </h3>
-                    <span className="text-sm text-gray-500 dark:text-gray-400">
+                    <span className="text-sm text-pp-fg-muted">
                       {importTotalRows} row{importTotalRows !== 1 ? 's' : ''} found
                     </span>
                   </div>
-                  <div className="overflow-x-auto border rounded dark:border-gray-700">
+                  <div className="overflow-x-auto border rounded">
                     <table className="w-full text-xs">
-                      <thead className="bg-gray-50 dark:bg-gray-900">
+                      <thead className="bg-pp-surface-2">
                         <tr>
                           {Object.keys(importPreview[0]).map((col) => (
-                            <th key={col} className="px-3 py-2 text-left font-medium text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                            <th key={col} className="px-3 py-2 text-start font-medium text-pp-fg-soft whitespace-nowrap">
                               {col}
                             </th>
                           ))}
@@ -1126,9 +1126,9 @@ export default function BankAccountDetailPage() {
                       </thead>
                       <tbody>
                         {importPreview.map((row, i) => (
-                          <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
+                          <tr key={i} className="border-t border-pp-border">
                             {Object.values(row).map((val, j) => (
-                              <td key={j} className="px-3 py-1.5 text-gray-900 dark:text-white whitespace-nowrap max-w-[200px] truncate">
+                              <td key={j} className="px-3 py-1.5 text-pp-fg whitespace-nowrap max-w-[200px] truncate">
                                 {val || '-'}
                               </td>
                             ))}
@@ -1151,7 +1151,7 @@ export default function BankAccountDetailPage() {
                     setParsedRows([])
                     setImportTotalRows(0)
                   }}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
@@ -1159,7 +1159,7 @@ export default function BankAccountDetailPage() {
                   type="button"
                   onClick={handleImport}
                   disabled={importing || parsedRows.length === 0}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {importing ? (
                     <Loader2 size={14} className="animate-spin" />

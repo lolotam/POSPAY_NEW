@@ -73,9 +73,9 @@ interface PaymentEntryDetail {
 }
 
 const typeConfig = {
-  receive: { icon: ArrowDownRight, label: 'Receive', color: 'text-green-600 bg-green-50 dark:text-green-400 dark:bg-green-900/20' },
-  pay: { icon: ArrowUpRight, label: 'Pay', color: 'text-red-600 bg-red-50 dark:text-red-400 dark:bg-red-900/20' },
-  internal_transfer: { icon: ArrowRightLeft, label: 'Internal Transfer', color: 'text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-900/20' },
+  receive: { icon: ArrowDownRight, label: 'Receive', color: 'text-pp-success bg-pp-success-soft' },
+  pay: { icon: ArrowUpRight, label: 'Pay', color: 'text-pp-danger bg-pp-danger-soft' },
+  internal_transfer: { icon: ArrowRightLeft, label: 'Internal Transfer', color: 'text-pp-info bg-pp-info-soft' },
 }
 
 export default function PaymentEntryDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -150,23 +150,23 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
   return (
     <div className="h-full flex flex-col -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600"><Home size={14} /></Link>
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600">Accounting</Link>
+          <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">Accounting</Link>
           <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="hover:text-blue-600">Payment Entries</Link>
+          <Link href={`/c/${tenantSlug}/accounting/payment-entries`} className="hover:text-pp-primary">Payment Entries</Link>
           <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">{entry.entryNumber}</span>
+          <span className="text-pp-fg font-medium">{entry.entryNumber}</span>
         </div>
       </div>
 
       {/* Title Bar */}
-      <div className="px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{entry.entryNumber}</h1>
+            <h1 className="text-xl font-semibold text-pp-fg">{entry.entryNumber}</h1>
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${config.color}`}>
               <TypeIcon size={12} />
               {config.label}
@@ -177,67 +177,67 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4">
+      <div className="flex-1 overflow-y-auto bg-pp-surface-2 p-4">
         <div className="max-w-4xl mx-auto space-y-4">
           {/* Details Card */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded border p-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
               <div>
-                <span className="text-gray-500 dark:text-gray-400 block">Posting Date</span>
-                <span className="font-medium text-gray-900 dark:text-white">{format(new Date(entry.postingDate), 'MMM dd, yyyy')}</span>
+                <span className="text-pp-fg-muted block">Posting Date</span>
+                <span className="font-medium text-pp-fg">{format(new Date(entry.postingDate), 'MMM dd, yyyy')}</span>
               </div>
               {entry.partyName && (
                 <div>
-                  <span className="text-gray-500 dark:text-gray-400 block capitalize">{entry.partyType || 'Party'}</span>
-                  <span className="font-medium text-gray-900 dark:text-white">{entry.partyName}</span>
+                  <span className="text-pp-fg-muted block capitalize">{entry.partyType || 'Party'}</span>
+                  <span className="font-medium text-pp-fg">{entry.partyName}</span>
                 </div>
               )}
               {entry.modeOfPayment && (
                 <div>
-                  <span className="text-gray-500 dark:text-gray-400 block">Mode of Payment</span>
-                  <span className="font-medium text-gray-900 dark:text-white">{entry.modeOfPayment.name}</span>
+                  <span className="text-pp-fg-muted block">Mode of Payment</span>
+                  <span className="font-medium text-pp-fg">{entry.modeOfPayment.name}</span>
                 </div>
               )}
               {entry.paidFromAccount && (
                 <div>
-                  <span className="text-gray-500 dark:text-gray-400 block">Paid From</span>
-                  <span className="font-medium text-gray-900 dark:text-white">{entry.paidFromAccount.accountNumber} - {entry.paidFromAccount.name}</span>
+                  <span className="text-pp-fg-muted block">Paid From</span>
+                  <span className="font-medium text-pp-fg">{entry.paidFromAccount.accountNumber} - {entry.paidFromAccount.name}</span>
                 </div>
               )}
               {entry.paidToAccount && (
                 <div>
-                  <span className="text-gray-500 dark:text-gray-400 block">Paid To</span>
-                  <span className="font-medium text-gray-900 dark:text-white">{entry.paidToAccount.accountNumber} - {entry.paidToAccount.name}</span>
+                  <span className="text-pp-fg-muted block">Paid To</span>
+                  <span className="font-medium text-pp-fg">{entry.paidToAccount.accountNumber} - {entry.paidToAccount.name}</span>
                 </div>
               )}
               {entry.referenceNo && (
                 <div>
-                  <span className="text-gray-500 dark:text-gray-400 block">Reference No</span>
-                  <span className="font-medium text-gray-900 dark:text-white">{entry.referenceNo}</span>
+                  <span className="text-pp-fg-muted block">Reference No</span>
+                  <span className="font-medium text-pp-fg">{entry.referenceNo}</span>
                 </div>
               )}
             </div>
           </div>
 
           {/* Amounts Card */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+          <div className="bg-pp-surface rounded border p-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="text-center p-3 bg-gray-50 dark:bg-gray-900 rounded">
-                <div className="text-xs text-gray-500 dark:text-gray-400 mb-1">Paid Amount</div>
-                <div className="text-lg font-semibold text-gray-900 dark:text-white">{displayMoney(Number(entry.paidAmount), currency, { symbol: true })}</div>
+              <div className="text-center p-3 bg-pp-surface-2 rounded">
+                <div className="text-xs text-pp-fg-muted mb-1">Paid Amount</div>
+                <div className="text-lg font-semibold text-pp-fg">{displayMoney(Number(entry.paidAmount), currency, { symbol: true })}</div>
               </div>
-              <div className="text-center p-3 bg-green-50 dark:bg-green-900/20 rounded">
-                <div className="text-xs text-green-600 dark:text-green-400 mb-1">Allocated</div>
-                <div className="text-lg font-semibold text-green-700 dark:text-green-300">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true })}</div>
+              <div className="text-center p-3 bg-pp-success-soft rounded">
+                <div className="text-xs text-pp-success mb-1">Allocated</div>
+                <div className="text-lg font-semibold text-pp-success">{displayMoney(Number(entry.totalAllocatedAmount), currency, { symbol: true })}</div>
               </div>
-              <div className="text-center p-3 bg-amber-50 dark:bg-amber-900/20 rounded">
-                <div className="text-xs text-amber-600 dark:text-amber-400 mb-1">Unallocated</div>
-                <div className="text-lg font-semibold text-amber-700 dark:text-amber-300">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true })}</div>
+              <div className="text-center p-3 bg-pp-warning-soft rounded">
+                <div className="text-xs text-pp-warning mb-1">Unallocated</div>
+                <div className="text-lg font-semibold text-pp-warning">{displayMoney(Number(entry.unallocatedAmount), currency, { symbol: true })}</div>
               </div>
               {Number(entry.writeOffAmount) > 0 && (
-                <div className="text-center p-3 bg-red-50 dark:bg-red-900/20 rounded">
-                  <div className="text-xs text-red-600 dark:text-red-400 mb-1">Write-off</div>
-                  <div className="text-lg font-semibold text-red-700 dark:text-red-300">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true })}</div>
+                <div className="text-center p-3 bg-pp-danger-soft rounded">
+                  <div className="text-xs text-pp-danger mb-1">Write-off</div>
+                  <div className="text-lg font-semibold text-pp-danger">{displayMoney(Number(entry.writeOffAmount), currency, { symbol: true })}</div>
                 </div>
               )}
             </div>
@@ -245,28 +245,28 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* References */}
           {entry.references && entry.references.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-                <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Invoice References</h3>
+            <div className="bg-pp-surface rounded border">
+              <div className="px-4 py-3 border-b border-pp-border">
+                <h3 className="text-sm font-medium text-pp-fg-soft">Invoice References</h3>
               </div>
               <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Type</th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Invoice #</th>
-                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Total</th>
-                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Outstanding</th>
-                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Allocated</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Type</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice #</th>
+                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Total</th>
+                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Outstanding</th>
+                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Allocated</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {entry.references.map((ref) => (
                     <tr key={ref.id}>
-                      <td className="px-4 py-2 text-sm capitalize text-gray-600 dark:text-gray-400">{ref.referenceType}</td>
-                      <td className="px-4 py-2 text-sm font-medium text-gray-900 dark:text-white">{ref.referenceNumber}</td>
-                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
-                      <td className="px-4 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
-                      <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
+                      <td className="px-4 py-2 text-sm capitalize text-pp-fg-soft">{ref.referenceType}</td>
+                      <td className="px-4 py-2 text-sm font-medium text-pp-fg">{ref.referenceNumber}</td>
+                      <td className="px-4 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(Number(ref.totalAmount), currency, { symbol: true })}</td>
+                      <td className="px-4 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(Number(ref.outstandingAmount), currency, { symbol: true })}</td>
+                      <td className="px-4 py-2 text-sm text-end font-medium text-pp-fg">{displayMoney(Number(ref.allocatedAmount), currency, { symbol: true })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -276,19 +276,19 @@ export default function PaymentEntryDetailPage({ params }: { params: Promise<{ i
 
           {/* Remarks */}
           {entry.remarks && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Remarks</h3>
-              <p className="text-sm text-gray-600 dark:text-gray-400">{entry.remarks}</p>
+            <div className="bg-pp-surface rounded border p-4">
+              <h3 className="text-sm font-medium text-pp-fg-soft mb-1">Remarks</h3>
+              <p className="text-sm text-pp-fg-soft">{entry.remarks}</p>
             </div>
           )}
 
           {/* Cancellation Info */}
           {entry.status === 'cancelled' && entry.cancellationReason && (
-            <div className="bg-red-50 dark:bg-red-900/20 rounded border border-red-200 dark:border-red-800 p-4">
-              <h3 className="text-sm font-medium text-red-700 dark:text-red-400 mb-1">Cancellation Reason</h3>
-              <p className="text-sm text-red-600 dark:text-red-300">{entry.cancellationReason}</p>
+            <div className="bg-pp-danger-soft rounded border border-pp-danger p-4">
+              <h3 className="text-sm font-medium text-pp-danger mb-1">Cancellation Reason</h3>
+              <p className="text-sm text-pp-danger">{entry.cancellationReason}</p>
               {entry.cancelledAt && (
-                <p className="text-xs text-red-500 mt-1">Cancelled on {format(new Date(entry.cancelledAt), 'MMM dd, yyyy HH:mm')}</p>
+                <p className="text-xs text-pp-danger mt-1">Cancelled on {format(new Date(entry.cancelledAt), 'MMM dd, yyyy HH:mm')}</p>
               )}
             </div>
           )}

@@ -47,9 +47,9 @@ const emptyForm = {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function PaymentRequestsPage() {
   const { currency } = useCurrency()
@@ -157,7 +157,7 @@ export default function PaymentRequestsPage() {
       actionContent={
         <button
           onClick={() => { setForm({ ...emptyForm, currency }); setShowModal(true) }}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Request
@@ -165,11 +165,11 @@ export default function PaymentRequestsPage() {
       }
     >
       {/* Filters */}
-      <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center gap-3 px-4 py-2 bg-pp-surface border-b border-pp-border">
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
@@ -179,57 +179,57 @@ export default function PaymentRequestsPage() {
         </select>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Payment Requests</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Request #</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Email To</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Amount</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Request #</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Email To</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Amount</th>
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Date</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {requests.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <Mail size={32} className="text-gray-300 dark:text-gray-600" />
+                    <Mail size={32} className="text-pp-fg-muted" />
                     <p>No payment requests found.</p>
                   </div>
                 </td>
               </tr>
             ) : (
               requests.map((req) => (
-                <tr key={req.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                  <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400 text-sm">{req.requestNumber}</td>
+                <tr key={req.id} className="hover:bg-pp-surface-2 transition-colors">
+                  <td className="px-4 py-3 font-medium text-pp-primary text-sm">{req.requestNumber}</td>
                   <td className="px-4 py-3 text-sm">
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-                      req.requestType === 'inward' ? 'bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400' : 'bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400'
+                      req.requestType === 'inward' ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-danger-soft text-pp-danger'
                     }`}>
                       {req.requestType === 'inward' ? 'Inward' : 'Outward'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{req.emailTo || '-'}</td>
-                  <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">{req.emailTo || '-'}</td>
+                  <td className="px-4 py-3 text-sm text-end font-medium text-pp-fg">
                     {req.currency} {displayMoney(Number(req.amount), req.currency, { symbol: true })}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={req.status} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
                     {format(new Date(req.createdAt), 'MMM dd, yyyy')}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       {req.status === 'draft' && (
                         <button
                           onClick={() => markAsSent(req.id)}
-                          className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                          className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                           title="Mark as Sent"
                         >
                           <Send size={16} />
@@ -238,7 +238,7 @@ export default function PaymentRequestsPage() {
                       {req.status === 'requested' && (
                         <button
                           onClick={() => markAsPaid(req.id)}
-                          className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded transition-colors"
+                          className="p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
                           title="Mark as Paid"
                         >
                           <Mail size={16} />
@@ -258,18 +258,18 @@ export default function PaymentRequestsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 
       {/* Create Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">New Payment Request</h2>
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6 max-h-[90dvh] overflow-y-auto">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">New Payment Request</h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Request Type *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Request Type *</label>
                 <select value={form.requestType} onChange={(e) => setForm({ ...form, requestType: e.target.value as 'inward' | 'outward' })} className={selectClass}>
                   <option value="inward">Inward (Request payment)</option>
                   <option value="outward">Outward (Request to pay)</option>
@@ -277,42 +277,42 @@ export default function PaymentRequestsPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Reference Type</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Reference Type</label>
                   <select value={form.referenceType} onChange={(e) => setForm({ ...form, referenceType: e.target.value })} className={selectClass}>
                     <option value="sale">Sale</option>
                     <option value="purchase">Purchase</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Reference ID *</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Reference ID *</label>
                   <input type="text" value={form.referenceId} onChange={(e) => setForm({ ...form, referenceId: e.target.value })} className={inputClass} placeholder="Invoice ID" required />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Amount *</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Amount *</label>
                   <input type="number" step={moneyInputStep(currency)} min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={inputClass} required />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Currency</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Currency</label>
                   <input type="text" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className={inputClass} />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email To</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email To</label>
                 <input type="email" value={form.emailTo} onChange={(e) => setForm({ ...form, emailTo: e.target.value })} className={inputClass} placeholder="customer@example.com" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Subject</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Subject</label>
                 <input type="text" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} className={inputClass} />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Message</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Message</label>
                 <textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={inputClass} rows={3} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-                <button type="submit" disabled={saving} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={saving} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   Create
                 </button>

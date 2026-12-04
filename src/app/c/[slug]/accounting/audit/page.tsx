@@ -28,24 +28,24 @@ interface AuditResult {
 const STATUS_STYLES = {
   pass: {
     icon: CheckCircle2,
-    bg: 'bg-green-50 dark:bg-green-950/20',
-    border: 'border-green-200 dark:border-green-800',
-    text: 'text-green-700 dark:text-green-400',
-    iconColor: 'text-green-600 dark:text-green-400',
+    bg: 'bg-pp-success-soft',
+    border: 'border-pp-success',
+    text: 'text-pp-success',
+    iconColor: 'text-pp-success',
   },
   warn: {
     icon: AlertTriangle,
-    bg: 'bg-amber-50 dark:bg-amber-950/20',
-    border: 'border-amber-200 dark:border-amber-800',
-    text: 'text-amber-700 dark:text-amber-400',
-    iconColor: 'text-amber-600 dark:text-amber-400',
+    bg: 'bg-pp-warning-soft',
+    border: 'border-pp-warning',
+    text: 'text-pp-warning',
+    iconColor: 'text-pp-warning',
   },
   fail: {
     icon: XCircle,
-    bg: 'bg-red-50 dark:bg-red-950/20',
-    border: 'border-red-200 dark:border-red-800',
-    text: 'text-red-700 dark:text-red-400',
-    iconColor: 'text-red-600 dark:text-red-400',
+    bg: 'bg-pp-danger-soft',
+    border: 'border-pp-danger',
+    text: 'text-pp-danger',
+    iconColor: 'text-pp-danger',
   },
 }
 
@@ -86,31 +86,31 @@ export default function AccountingAuditPage() {
   return (
     <div className="p-6 max-w-4xl mx-auto">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 mb-6">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted mb-6">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">Accounting</Link>
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">Accounting</Link>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">System Audit</span>
+        <span className="text-pp-fg font-medium">System Audit</span>
       </nav>
 
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white flex items-center gap-2">
-            <Shield size={24} className="text-blue-600" />
+          <h1 className="text-xl font-semibold text-pp-fg flex items-center gap-2">
+            <Shield size={24} className="text-pp-primary" />
             Accounting System Audit
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="text-sm text-pp-fg-muted mt-1">
             Verify GL integrity, check for unposted transactions, and validate system configuration.
           </p>
         </div>
         <button
           onClick={runAudit}
           disabled={loading}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          className="flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
         >
           {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
           {loading ? 'Running Audit...' : 'Run Audit'}
@@ -119,10 +119,10 @@ export default function AccountingAuditPage() {
 
       {/* No result yet */}
       {!result && !loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <Shield size={48} className="mx-auto text-gray-300 dark:text-gray-600 mb-4" />
-          <h2 className="text-lg font-semibold text-gray-700 dark:text-gray-300 mb-2">Run an Audit</h2>
-          <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-4">
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <Shield size={48} className="mx-auto text-pp-fg-muted mb-4" />
+          <h2 className="text-lg font-semibold text-pp-fg-soft mb-2">Run an Audit</h2>
+          <p className="text-pp-fg-muted max-w-md mx-auto mb-4">
             Click &quot;Run Audit&quot; to check your accounting system for balance inconsistencies, unposted transactions, and configuration issues.
           </p>
         </div>
@@ -130,9 +130,9 @@ export default function AccountingAuditPage() {
 
       {/* Loading */}
       {loading && !result && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <Loader2 size={32} className="animate-spin mx-auto text-blue-600 mb-4" />
-          <p className="text-gray-500 dark:text-gray-400">Running audit checks...</p>
+        <div className="bg-pp-surface rounded border p-12 text-center">
+          <Loader2 size={32} className="animate-spin mx-auto text-pp-primary mb-4" />
+          <p className="text-pp-fg-muted">Running audit checks...</p>
         </div>
       )}
 
@@ -151,23 +151,23 @@ export default function AccountingAuditPage() {
                     {result.summary.overallStatus === 'pass' ? 'All Checks Passed' :
                      result.summary.overallStatus === 'warn' ? 'Warnings Found' : 'Issues Detected'}
                   </h2>
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
+                  <p className="text-sm text-pp-fg-soft">
                     {result.summary.pass} passed, {result.summary.warn} warnings, {result.summary.fail} failed
                   </p>
                 </div>
               </div>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-pp-fg-muted">
                 Audited: {new Date(result.auditedAt).toLocaleString()}
               </p>
             </div>
           </div>
 
           {/* Individual Checks */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-hidden">
-            <div className="px-4 py-3 bg-gray-50 dark:bg-gray-750 border-b dark:border-gray-700">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Audit Checks ({result.checks.length})</h3>
+          <div className="bg-pp-surface rounded border overflow-hidden">
+            <div className="px-4 py-3 bg-pp-surface-2 border-b">
+              <h3 className="text-sm font-semibold text-pp-fg-soft">Audit Checks ({result.checks.length})</h3>
             </div>
-            <div className="divide-y divide-gray-100 dark:divide-gray-700">
+            <div className="divide-y divide-pp-border">
               {result.checks.map((check) => {
                 const style = STATUS_STYLES[check.status]
                 const Icon = style.icon
@@ -179,23 +179,23 @@ export default function AccountingAuditPage() {
                     <button
                       type="button"
                       onClick={() => hasDetails && toggleExpand(check.name)}
-                      className={`w-full px-4 py-3 flex items-center gap-3 text-left ${hasDetails ? 'hover:bg-gray-50 dark:hover:bg-gray-750 cursor-pointer' : ''}`}
+                      className={`w-full px-4 py-3 flex items-center gap-3 text-start ${hasDetails ? 'hover:bg-pp-surface-2 cursor-pointer' : ''}`}
                     >
                       <Icon size={18} className={style.iconColor} />
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{check.name}</p>
+                        <p className="text-sm font-medium text-pp-fg">{check.name}</p>
                         <p className={`text-xs ${style.text}`}>{check.message}</p>
                       </div>
                       <span className={`text-xs font-semibold uppercase px-2 py-0.5 rounded ${style.bg} ${style.text}`}>
                         {check.status}
                       </span>
                       {hasDetails && (
-                        isExpanded ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />
+                        isExpanded ? <ChevronUp size={16} className="text-pp-fg-muted" /> : <ChevronDown size={16} className="text-pp-fg-muted" />
                       )}
                     </button>
                     {isExpanded && hasDetails && (
                       <div className="px-4 pb-3 pt-1">
-                        <pre className="text-xs bg-gray-50 dark:bg-gray-900 p-3 rounded overflow-x-auto text-gray-600 dark:text-gray-400">
+                        <pre className="text-xs bg-pp-surface-2 p-3 rounded overflow-x-auto text-pp-fg-soft">
                           {JSON.stringify(check.details, null, 2)}
                         </pre>
                       </div>

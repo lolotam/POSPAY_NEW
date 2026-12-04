@@ -58,9 +58,9 @@ const emptyTemplateForm = {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function PaymentTermsPage() {
   const [activeTab, setActiveTab] = useState<'terms' | 'templates'>('terms')
@@ -324,7 +324,7 @@ export default function PaymentTermsPage() {
       actionContent={
         <button
           onClick={activeTab === 'terms' ? handleAddTerm : handleAddTemplate}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           {activeTab === 'terms' ? 'Add Term' : 'Add Template'}
@@ -332,13 +332,13 @@ export default function PaymentTermsPage() {
       }
     >
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4">
+      <div className="flex border-b border-pp-border bg-pp-surface px-4">
         <button
           onClick={() => setActiveTab('terms')}
           className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'terms'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+              ? 'border-pp-primary text-pp-primary'
+              : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
           }`}
         >
           Payment Terms
@@ -347,8 +347,8 @@ export default function PaymentTermsPage() {
           onClick={() => setActiveTab('templates')}
           className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
             activeTab === 'templates'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+              ? 'border-pp-primary text-pp-primary'
+              : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
           }`}
         >
           Templates
@@ -356,25 +356,25 @@ export default function PaymentTermsPage() {
       </div>
 
       {activeTab === 'terms' ? (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+        <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Payment Terms</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+            <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Name</th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Portion (%)</th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Due Date Based On</th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Credit Days</th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Portion (%)</th>
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Due Date Based On</th>
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Credit Days</th>
+                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Status</th>
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {terms.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                     <div className="flex flex-col items-center gap-2">
-                      <Calendar size={32} className="text-gray-300 dark:text-gray-600" />
+                      <Calendar size={32} className="text-pp-fg-muted" />
                       <p>No payment terms found. Add your first term to get started.</p>
                     </div>
                   </td>
@@ -384,23 +384,23 @@ export default function PaymentTermsPage() {
                   <tr
                     key={term.id}
                     onClick={() => handleEditTerm(term)}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors"
+                    className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                   >
-                    <td className="px-4 py-3 font-medium text-gray-900 dark:text-white text-sm">{term.name}</td>
-                    <td className="px-4 py-3 text-right text-sm text-gray-600 dark:text-gray-400">{term.invoicePortion}%</td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 capitalize">
+                    <td className="px-4 py-3 font-medium text-pp-fg text-sm">{term.name}</td>
+                    <td className="px-4 py-3 text-end text-sm text-pp-fg-soft">{term.invoicePortion}%</td>
+                    <td className="px-4 py-3 text-sm text-pp-fg-soft capitalize">
                       {term.dueDateBasedOn.replace(/_/g, ' ')}
                     </td>
-                    <td className="px-4 py-3 text-right text-sm text-gray-600 dark:text-gray-400">{term.creditDays}</td>
+                    <td className="px-4 py-3 text-end text-sm text-pp-fg-soft">{term.creditDays}</td>
                     <td className="px-4 py-3 text-center">
                       <StatusBadge status={term.isActive ? 'active' : 'inactive'} size="sm" />
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => handleEditTerm(term)} className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors">
+                        <button onClick={() => handleEditTerm(term)} className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => setDeleteTerm(term)} className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors">
+                        <button onClick={() => setDeleteTerm(term)} className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -417,27 +417,27 @@ export default function PaymentTermsPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4 pagination-sticky"
+            className="border-t px-4 pagination-sticky"
           />
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+        <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Payment Terms Templates</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+            <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Name</th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Terms</th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
+                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Terms</th>
+                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Status</th>
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {templates.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={4} className="px-4 py-12 text-center text-pp-fg-muted">
                     <div className="flex flex-col items-center gap-2">
-                      <FileText size={32} className="text-gray-300 dark:text-gray-600" />
+                      <FileText size={32} className="text-pp-fg-muted" />
                       <p>No templates found. Add your first template to get started.</p>
                     </div>
                   </td>
@@ -447,23 +447,23 @@ export default function PaymentTermsPage() {
                   <tr
                     key={template.id}
                     onClick={() => handleEditTemplate(template)}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors"
+                    className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                   >
-                    <td className="px-4 py-3 font-medium text-gray-900 dark:text-white text-sm">{template.name}</td>
+                    <td className="px-4 py-3 font-medium text-pp-fg text-sm">{template.name}</td>
                     <td className="px-4 py-3 text-center">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                         {template.items?.length || 0}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <StatusBadge status={template.isActive ? 'active' : 'inactive'} size="sm" />
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end">
                       <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                        <button onClick={() => handleEditTemplate(template)} className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors">
+                        <button onClick={() => handleEditTemplate(template)} className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors">
                           <Pencil size={16} />
                         </button>
-                        <button onClick={() => setDeleteTemplate(template)} className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors">
+                        <button onClick={() => setDeleteTemplate(template)} className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -478,28 +478,28 @@ export default function PaymentTermsPage() {
 
       {/* Term Modal */}
       {showTermModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-lg p-6 max-h-[90dvh] overflow-y-auto">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingTerm ? 'Edit Payment Term' : 'Add Payment Term'}
             </h2>
             <form onSubmit={handleSaveTerm} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
                 <input type="text" value={termForm.name} onChange={(e) => setTermForm({ ...termForm, name: e.target.value })} className={inputClass} placeholder="e.g. Net 30" required />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Invoice Portion (%)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Invoice Portion (%)</label>
                   <input type="number" step="0.01" min="0" max="100" value={termForm.invoicePortion} onChange={(e) => setTermForm({ ...termForm, invoicePortion: e.target.value })} className={inputClass} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Credit Days</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Credit Days</label>
                   <input type="number" min="0" value={termForm.creditDays} onChange={(e) => setTermForm({ ...termForm, creditDays: parseInt(e.target.value) || 0 })} className={inputClass} />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Due Date Based On</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Due Date Based On</label>
                 <select value={termForm.dueDateBasedOn} onChange={(e) => setTermForm({ ...termForm, dueDateBasedOn: e.target.value })} className={selectClass}>
                   <option value="days_after_invoice">Days After Invoice</option>
                   <option value="days_after_month_end">Days After Month End</option>
@@ -508,7 +508,7 @@ export default function PaymentTermsPage() {
               </div>
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Discount Type</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Discount Type</label>
                   <select value={termForm.discountType} onChange={(e) => setTermForm({ ...termForm, discountType: e.target.value })} className={selectClass}>
                     <option value="">None</option>
                     <option value="percentage">Percentage</option>
@@ -516,25 +516,25 @@ export default function PaymentTermsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Discount</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Discount</label>
                   <input type="number" step="0.01" min="0" value={termForm.discount} onChange={(e) => setTermForm({ ...termForm, discount: e.target.value })} className={inputClass} placeholder="0.00" disabled={!termForm.discountType} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Validity (days)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Validity (days)</label>
                   <input type="number" min="0" value={termForm.discountValidityDays} onChange={(e) => setTermForm({ ...termForm, discountValidityDays: e.target.value })} className={inputClass} disabled={!termForm.discountType} />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Description</label>
                 <textarea value={termForm.description} onChange={(e) => setTermForm({ ...termForm, description: e.target.value })} className={inputClass} rows={2} />
               </div>
               <div className="flex items-center gap-2">
-                <input type="checkbox" id="termActive" checked={termForm.isActive} onChange={(e) => setTermForm({ ...termForm, isActive: e.target.checked })} className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500" />
-                <label htmlFor="termActive" className="text-sm text-gray-700 dark:text-gray-300">Active</label>
+                <input type="checkbox" id="termActive" checked={termForm.isActive} onChange={(e) => setTermForm({ ...termForm, isActive: e.target.checked })} className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring" />
+                <label htmlFor="termActive" className="text-sm text-pp-fg-soft">Active</label>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => { setShowTermModal(false); setEditingTerm(null) }} className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-                <button type="submit" disabled={savingTerm} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                <button type="button" onClick={() => { setShowTermModal(false); setEditingTerm(null) }} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={savingTerm} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
                   {savingTerm && <Loader2 size={14} className="animate-spin" />}
                   {editingTerm ? 'Update' : 'Create'}
                 </button>
@@ -546,27 +546,27 @@ export default function PaymentTermsPage() {
 
       {/* Template Modal */}
       {showTemplateModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-lg p-6 max-h-[90dvh] overflow-y-auto">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingTemplate ? 'Edit Template' : 'Add Template'}
             </h2>
             <form onSubmit={handleSaveTemplate} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
                 <input type="text" value={templateForm.name} onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })} className={inputClass} placeholder="e.g. Standard Net 30" required />
               </div>
               <div className="flex items-center gap-2">
-                <input type="checkbox" id="templateActive" checked={templateForm.isActive} onChange={(e) => setTemplateForm({ ...templateForm, isActive: e.target.checked })} className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500" />
-                <label htmlFor="templateActive" className="text-sm text-gray-700 dark:text-gray-300">Active</label>
+                <input type="checkbox" id="templateActive" checked={templateForm.isActive} onChange={(e) => setTemplateForm({ ...templateForm, isActive: e.target.checked })} className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring" />
+                <label htmlFor="templateActive" className="text-sm text-pp-fg-soft">Active</label>
               </div>
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Payment Terms</label>
+                  <label className="text-sm font-medium text-pp-fg-soft">Payment Terms</label>
                   <button
                     type="button"
                     onClick={() => setTemplateForm({ ...templateForm, items: [...templateForm.items, { paymentTermId: '', sortOrder: templateForm.items.length + 1 }] })}
-                    className="flex items-center gap-1 px-2 py-1 text-xs text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                    className="flex items-center gap-1 px-2 py-1 text-xs text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                   >
                     <Plus size={14} /> Add Term
                   </button>
@@ -574,7 +574,7 @@ export default function PaymentTermsPage() {
                 <div className="space-y-2">
                   {templateForm.items.map((item, index) => (
                     <div key={index} className="flex items-center gap-2">
-                      <span className="text-xs text-gray-400 w-6">{index + 1}.</span>
+                      <span className="text-xs text-pp-fg-muted w-6">{index + 1}.</span>
                       <select
                         value={item.paymentTermId}
                         onChange={(e) => {
@@ -593,7 +593,7 @@ export default function PaymentTermsPage() {
                         <button
                           type="button"
                           onClick={() => setTemplateForm({ ...templateForm, items: templateForm.items.filter((_, i) => i !== index) })}
-                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                          className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                         >
                           <X size={14} />
                         </button>
@@ -603,8 +603,8 @@ export default function PaymentTermsPage() {
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => { setShowTemplateModal(false); setEditingTemplate(null) }} className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-                <button type="submit" disabled={savingTemplate} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                <button type="button" onClick={() => { setShowTemplateModal(false); setEditingTemplate(null) }} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={savingTemplate} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
                   {savingTemplate && <Loader2 size={14} className="animate-spin" />}
                   {editingTemplate ? 'Update' : 'Create'}
                 </button>

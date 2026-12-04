@@ -136,10 +136,10 @@ export default function JournalEntryDetailPage() {
   if (!entry) {
     return (
       <div className="p-6 text-center">
-        <p className="text-gray-500 dark:text-gray-400">Journal entry not found.</p>
+        <p className="text-pp-fg-muted">Journal entry not found.</p>
         <Link
           href={`/c/${tenantSlug}/accounting/journal-entries`}
-          className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:underline"
+          className="mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft size={14} />
           Back to Journal Entries
@@ -154,62 +154,62 @@ export default function JournalEntryDetailPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/journal-entries`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting/journal-entries`} className="hover:text-pp-primary">
           Journal Entries
         </Link>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{entry.entryNumber}</span>
+        <span className="text-pp-fg font-medium">{entry.entryNumber}</span>
       </div>
 
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 mb-2">
-              <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+              <h1 className="text-xl font-semibold text-pp-fg">
                 {entry.entryNumber}
               </h1>
               <StatusBadge status={entry.status} />
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Posting Date</span>
-                <p className="font-medium text-gray-900 dark:text-white">
+                <span className="text-pp-fg-muted">Posting Date</span>
+                <p className="font-medium text-pp-fg">
                   {fDate(entry.postingDate)}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Entry Type</span>
-                <p className="font-medium text-gray-900 dark:text-white capitalize">
+                <span className="text-pp-fg-muted">Entry Type</span>
+                <p className="font-medium text-pp-fg capitalize">
                   {entry.entryType}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Total Debit</span>
-                <p className="font-medium text-gray-900 dark:text-white font-mono">
+                <span className="text-pp-fg-muted">Total Debit</span>
+                <p className="font-medium text-pp-fg font-mono">
                   {displayMoney(totalDebit, currency, { symbol: true })}
                 </p>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Total Credit</span>
-                <p className="font-medium text-gray-900 dark:text-white font-mono">
+                <span className="text-pp-fg-muted">Total Credit</span>
+                <p className="font-medium text-pp-fg font-mono">
                   {displayMoney(totalCredit, currency, { symbol: true })}
                 </p>
               </div>
             </div>
             {entry.remarks && (
               <div className="mt-3 text-sm">
-                <span className="text-gray-500 dark:text-gray-400">Remarks: </span>
-                <span className="text-gray-900 dark:text-white">{entry.remarks}</span>
+                <span className="text-pp-fg-muted">Remarks: </span>
+                <span className="text-pp-fg">{entry.remarks}</span>
               </div>
             )}
           </div>
@@ -218,15 +218,15 @@ export default function JournalEntryDetailPage() {
 
         {/* Cancellation Info */}
         {entry.status === 'cancelled' && (
-          <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded">
-            <p className="text-sm font-medium text-red-800 dark:text-red-300">Cancelled</p>
+          <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded">
+            <p className="text-sm font-medium text-pp-danger">Cancelled</p>
             {entry.cancellationReason && (
-              <p className="text-sm text-red-700 dark:text-red-400 mt-1">
+              <p className="text-sm text-pp-danger mt-1">
                 Reason: {entry.cancellationReason}
               </p>
             )}
             {entry.cancelledAt && (
-              <p className="text-xs text-red-600 dark:text-red-500 mt-1">
+              <p className="text-xs text-pp-danger mt-1">
                 Cancelled on: {fDateTime(entry.cancelledAt)}
               </p>
             )}
@@ -235,28 +235,28 @@ export default function JournalEntryDetailPage() {
       </div>
 
       {/* Line Items */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-        <div className="px-4 py-3 border-b dark:border-gray-700">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Line Items</h2>
+      <div className="bg-pp-surface rounded border">
+        <div className="px-4 py-3 border-b">
+          <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Journal entry line items</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                   Account
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   Debit
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                   Credit
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                   Party Type
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                   Remarks
                 </th>
               </tr>
@@ -268,34 +268,34 @@ export default function JournalEntryDetailPage() {
                 return (
                   <tr
                     key={item.id}
-                    className="border-t border-gray-100 dark:border-gray-700"
+                    className="border-t border-pp-border"
                   >
                     <td className="px-4 py-2.5">
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">
+                      <div className="text-sm font-medium text-pp-fg">
                         {item.accountName}
                       </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+                      <div className="text-xs text-pp-fg-muted font-mono">
                         {item.accountNumber}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                       {debit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency, { symbol: true })}</span>
+                        <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
                       ) : (
-                        <span className="text-gray-300 dark:text-gray-600">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                       {credit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency, { symbol: true })}</span>
+                        <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
                       ) : (
-                        <span className="text-gray-300 dark:text-gray-600">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 capitalize">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">
                       {item.partyType || '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted">
                       {item.remarks || '-'}
                     </td>
                   </tr>
@@ -303,14 +303,14 @@ export default function JournalEntryDetailPage() {
               })}
             </tbody>
             <tfoot>
-              <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white text-right">
+              <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
                   Totals
                 </td>
-                <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                   {displayMoney(totalDebit, currency, { symbol: true })}
                 </td>
-                <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                   {displayMoney(totalCredit, currency, { symbol: true })}
                 </td>
                 <td colSpan={2}></td>

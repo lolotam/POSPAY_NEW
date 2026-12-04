@@ -29,7 +29,7 @@ interface DunningType {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
 const initialForm = {
   name: '',
@@ -158,57 +158,57 @@ export default function DunningTypesPage() {
       actionContent={
         <button
           onClick={openCreate}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Dunning Type
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Dunning Types</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Name</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Day Range</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Fee</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Interest Rate (%)</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Active</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Name</th>
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Day Range</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Fee</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Interest Rate (%)</th>
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Active</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {types.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <AlertTriangle size={32} className="text-gray-300 dark:text-gray-600" />
+                    <AlertTriangle size={32} className="text-pp-fg-muted" />
                     <p>No dunning types found. Create one to get started.</p>
                   </div>
                 </td>
               </tr>
             ) : (
               types.map((dt) => (
-                <tr key={dt.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                  <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-white">{dt.name}</td>
-                  <td className="px-4 py-3 text-sm text-center text-gray-600 dark:text-gray-400">
+                <tr key={dt.id} className="hover:bg-pp-surface-2 transition-colors">
+                  <td className="px-4 py-3 text-sm font-medium text-pp-fg">{dt.name}</td>
+                  <td className="px-4 py-3 text-sm text-center text-pp-fg-soft">
                     Day {dt.startDay} - {dt.endDay}
                   </td>
-                  <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-end text-pp-fg-soft">
                     {displayMoney(dt.dunningFee, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-end text-pp-fg-soft">
                     {Number(dt.interestRate).toFixed(2)}%
                   </td>
                   <td className="px-4 py-3 text-center">
-                    <span className={`inline-block w-2 h-2 rounded-full ${dt.isActive ? 'bg-green-500' : 'bg-gray-300'}`} />
+                    <span className={`inline-block w-2 h-2 rounded-full ${dt.isActive ? 'bg-pp-success' : 'bg-pp-surface-3'}`} />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <button
                         onClick={() => openEdit(dt)}
-                        className="p-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                        className="p-1 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         title="Edit"
                       >
                         <Pencil size={16} />
@@ -216,7 +216,7 @@ export default function DunningTypesPage() {
                       <button
                         onClick={() => handleDelete(dt.id)}
                         disabled={deleting === dt.id}
-                        className="p-1 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors disabled:opacity-50"
+                        className="p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
                         title="Delete"
                       >
                         {deleting === dt.id ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
@@ -235,20 +235,20 @@ export default function DunningTypesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 
       {/* Create/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-lg p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-lg p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingId ? 'Edit Dunning Type' : 'New Dunning Type'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
                 <input
                   type="text"
                   value={form.name}
@@ -261,7 +261,7 @@ export default function DunningTypesPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Start Day (after due)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Start Day (after due)</label>
                   <input
                     type="number"
                     min="0"
@@ -271,7 +271,7 @@ export default function DunningTypesPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">End Day (after due)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">End Day (after due)</label>
                   <input
                     type="number"
                     min="0"
@@ -283,7 +283,7 @@ export default function DunningTypesPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dunning Fee</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Dunning Fee</label>
                   <input
                     type="number"
                     step={moneyInputStep(currency)}
@@ -294,7 +294,7 @@ export default function DunningTypesPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Interest Rate (% p.a.)</label>
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">Interest Rate (% p.a.)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -306,7 +306,7 @@ export default function DunningTypesPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email Body Text</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Email Body Text</label>
                 <textarea
                   value={form.bodyText}
                   onChange={(e) => setForm({ ...form, bodyText: e.target.value })}
@@ -320,22 +320,22 @@ export default function DunningTypesPage() {
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Active</span>
+                <span className="text-sm font-medium text-pp-fg-soft">Active</span>
               </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingId ? 'Update' : 'Create'}

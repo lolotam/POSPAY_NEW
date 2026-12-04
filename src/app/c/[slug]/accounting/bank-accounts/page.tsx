@@ -122,7 +122,7 @@ export default function BankAccountsPage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   if (loading && bankAccounts.length === 0) {
     return <PageLoading text="Loading bank accounts..." />
@@ -140,37 +140,37 @@ export default function BankAccountsPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Bank Account
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Bank Accounts</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Account Name
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Bank Name
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Account Number
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Linked CoA Account
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Balance
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                 Default
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                 Status
               </th>
             </tr>
@@ -178,8 +178,8 @@ export default function BankAccountsPage() {
           <tbody>
             {bankAccounts.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
-                  <Landmark size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
+                <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
+                  <Landmark size={40} className="mx-auto mb-3 text-pp-fg-muted" />
                   <p className="font-medium">No bank accounts found</p>
                   <p className="text-sm mt-1">Add your first bank account to get started.</p>
                 </td>
@@ -191,42 +191,42 @@ export default function BankAccountsPage() {
                   <tr
                     key={account.id}
                     onClick={() => handleRowClick(account)}
-                    className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors cursor-pointer"
+                    className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors cursor-pointer"
                   >
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2">
-                        <Landmark size={16} className="text-blue-500 dark:text-blue-400 flex-shrink-0" />
-                        <span className="font-medium text-gray-900 dark:text-white text-sm">
+                        <Landmark size={16} className="text-pp-primary flex-shrink-0" />
+                        <span className="font-medium text-pp-fg text-sm">
                           {account.accountName}
                         </span>
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                       {account.bankName || '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 font-mono">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
                       {account.accountNumber || '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                       {account.coaAccount ? (
                         <span>
-                          <span className="font-mono text-xs text-gray-400 dark:text-gray-500 mr-1">
+                          <span className="font-mono text-xs text-pp-fg-muted me-1">
                             {account.coaAccount.accountNumber}
                           </span>
                           {account.coaAccount.name}
                         </span>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-500">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
-                      <span className={balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
+                      <span className={balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
                         {displayMoney(balance, currency, { symbol: true })}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-center">
                       {account.isDefault && (
-                        <CheckCircle size={16} className="inline-block text-green-500 dark:text-green-400" />
+                        <CheckCircle size={16} className="inline-block text-pp-success" />
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-center">
@@ -246,20 +246,20 @@ export default function BankAccountsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t px-4"
         />
       </div>
 
       {/* Add Bank Account Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               Add Bank Account
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Name *
                 </label>
                 <input
@@ -273,7 +273,7 @@ export default function BankAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Bank Name
                 </label>
                 <input
@@ -286,7 +286,7 @@ export default function BankAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Number
                 </label>
                 <input
@@ -300,7 +300,7 @@ export default function BankAccountsPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Branch Code
                   </label>
                   <input
@@ -312,7 +312,7 @@ export default function BankAccountsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     SWIFT Code
                   </label>
                   <input
@@ -326,7 +326,7 @@ export default function BankAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   IBAN
                 </label>
                 <input
@@ -344,9 +344,9 @@ export default function BankAccountsPage() {
                   id="isDefault"
                   checked={form.isDefault}
                   onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <label htmlFor="isDefault" className="text-sm text-gray-700 dark:text-gray-300">
+                <label htmlFor="isDefault" className="text-sm text-pp-fg-soft">
                   Set as default bank account
                 </label>
               </div>
@@ -355,14 +355,14 @@ export default function BankAccountsPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   Create

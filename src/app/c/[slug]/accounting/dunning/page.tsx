@@ -46,9 +46,9 @@ interface Customer {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function DunningPage() {
   const { currency } = useCurrency()
@@ -148,7 +148,7 @@ export default function DunningPage() {
       actionContent={
         <button
           onClick={() => { setForm({ dunningTypeId: '', customerId: '', saleId: '' }); setShowModal(true) }}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Dunning
@@ -156,11 +156,11 @@ export default function DunningPage() {
       }
     >
       {/* Filters */}
-      <div className="flex items-center gap-3 px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center gap-3 px-4 py-2 bg-pp-surface border-b border-pp-border">
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          className="border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
@@ -170,51 +170,51 @@ export default function DunningPage() {
         </select>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Dunning Notices</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Dunning #</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Customer</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Outstanding</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total (with fees)</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Dunning #</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Outstanding</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Total (with fees)</th>
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Date</th>
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {dunnings.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <AlertTriangle size={32} className="text-gray-300 dark:text-gray-600" />
+                    <AlertTriangle size={32} className="text-pp-fg-muted" />
                     <p>No dunning notices found.</p>
                   </div>
                 </td>
               </tr>
             ) : (
               dunnings.map((d) => (
-                <tr key={d.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                  <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400 text-sm">{d.dunningNumber}</td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">{d.dunningTypeName || '-'}</td>
-                  <td className="px-4 py-3 text-sm text-gray-900 dark:text-white">{d.customerName || '-'}</td>
-                  <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(d.outstandingAmount), currency, { symbol: true })}</td>
-                  <td className="px-4 py-3 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(Number(d.grandTotal), currency, { symbol: true })}</td>
+                <tr key={d.id} className="hover:bg-pp-surface-2 transition-colors">
+                  <td className="px-4 py-3 font-medium text-pp-primary text-sm">{d.dunningNumber}</td>
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">{d.dunningTypeName || '-'}</td>
+                  <td className="px-4 py-3 text-sm text-pp-fg">{d.customerName || '-'}</td>
+                  <td className="px-4 py-3 text-sm text-end text-pp-fg-soft">{displayMoney(Number(d.outstandingAmount), currency, { symbol: true })}</td>
+                  <td className="px-4 py-3 text-sm text-end font-medium text-pp-fg">{displayMoney(Number(d.grandTotal), currency, { symbol: true })}</td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={d.status} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
                     {format(new Date(d.createdAt), 'MMM dd, yyyy')}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       {d.status === 'draft' && (
                         <button
                           onClick={() => updateStatus(d.id, 'unresolved')}
-                          className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                          className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                           title="Send / Mark as Sent"
                         >
                           <Send size={16} />
@@ -223,7 +223,7 @@ export default function DunningPage() {
                       {d.status === 'unresolved' && (
                         <button
                           onClick={() => updateStatus(d.id, 'resolved')}
-                          className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded transition-colors"
+                          className="p-1 text-pp-success hover:bg-pp-success-soft rounded transition-colors"
                           title="Mark as Resolved"
                         >
                           <CheckCircle size={16} />
@@ -243,37 +243,37 @@ export default function DunningPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t px-4 pagination-sticky"
         />
       </div>
 
       {/* Create Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">New Dunning Notice</h2>
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">New Dunning Notice</h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Dunning Type *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Dunning Type *</label>
                 <select value={form.dunningTypeId} onChange={(e) => setForm({ ...form, dunningTypeId: e.target.value })} className={selectClass} required>
                   <option value="">Select type</option>
                   {dunningTypes.map((dt) => (<option key={dt.id} value={dt.id}>{dt.name} (Day {dt.startDay}-{dt.endDay})</option>))}
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Customer *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Customer *</label>
                 <select value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })} className={selectClass} required>
                   <option value="">Select customer</option>
                   {customers.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Sale Invoice ID *</label>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">Sale Invoice ID *</label>
                 <input type="text" value={form.saleId} onChange={(e) => setForm({ ...form, saleId: e.target.value })} className={inputClass} placeholder="Sale ID (UUID)" required />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-                <button type="submit" disabled={saving} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors">Cancel</button>
+                <button type="submit" disabled={saving} className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   Create
                 </button>

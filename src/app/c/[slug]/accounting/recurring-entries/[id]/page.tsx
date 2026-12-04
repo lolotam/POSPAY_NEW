@@ -488,10 +488,10 @@ export default function RecurringEntryDetailPage() {
   if (!template) {
     return (
       <div className="p-6 text-center">
-        <p className="text-gray-500 dark:text-gray-400">Recurring entry template not found.</p>
+        <p className="text-pp-fg-muted">Recurring entry template not found.</p>
         <Link
           href={`/c/${tenantSlug}/accounting/recurring-entries`}
-          className="mt-4 inline-flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:underline"
+          className="mt-4 inline-flex items-center gap-1.5 text-sm text-pp-primary hover:underline"
         >
           <ArrowLeft size={14} />
           Back to Recurring Entries
@@ -505,32 +505,32 @@ export default function RecurringEntryDetailPage() {
   const totalCredit = items.reduce((sum, item) => sum + Number(item.credit || 0), 0)
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
   const selectClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary">
           <Home size={14} />
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-pp-primary">
           Accounting
         </Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting/recurring-entries`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <Link href={`/c/${tenantSlug}/accounting/recurring-entries`} className="hover:text-pp-primary">
           Recurring Entries
         </Link>
         <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{template.name}</span>
+        <span className="text-pp-fg font-medium">{template.name}</span>
       </div>
 
       {/* Other users viewing */}
       {otherUsers && otherUsers.length > 0 && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded text-sm text-yellow-800 dark:text-yellow-300">
+        <div className="flex items-center gap-2 px-3 py-2 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning">
           <RefreshCw size={14} />
           <span>
             Also viewing: {otherUsers.map((u) => u.userName || 'Unknown').join(', ')}
@@ -539,13 +539,13 @@ export default function RecurringEntryDetailPage() {
       )}
 
       {/* Header */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border p-4">
         <div className="flex items-start justify-between">
           <div className="flex-1">
             {editing ? (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Template Name *
                   </label>
                   <input
@@ -556,7 +556,7 @@ export default function RecurringEntryDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Entry Type
                   </label>
                   <select
@@ -570,7 +570,7 @@ export default function RecurringEntryDetailPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Recurrence Pattern
                   </label>
                   <select
@@ -584,7 +584,7 @@ export default function RecurringEntryDetailPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Start Date
                   </label>
                   <input
@@ -595,7 +595,7 @@ export default function RecurringEntryDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     End Date
                   </label>
                   <input
@@ -606,7 +606,7 @@ export default function RecurringEntryDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                     Remarks
                   </label>
                   <input
@@ -621,71 +621,71 @@ export default function RecurringEntryDetailPage() {
             ) : (
               <>
                 <div className="flex items-center gap-3 mb-2">
-                  <h1 className="text-xl font-semibold text-gray-900 dark:text-white">
+                  <h1 className="text-xl font-semibold text-pp-fg">
                     {template.name}
                   </h1>
                   <StatusBadge status={template.isActive ? 'active' : 'inactive'} />
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Entry Type</span>
-                    <p className="font-medium text-gray-900 dark:text-white capitalize">
+                    <span className="text-pp-fg-muted">Entry Type</span>
+                    <p className="font-medium text-pp-fg capitalize">
                       {template.entryType}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Recurrence</span>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <span className="text-pp-fg-muted">Recurrence</span>
+                    <p className="font-medium text-pp-fg">
                       {patternLabels[template.recurrencePattern] || template.recurrencePattern}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Start Date</span>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <span className="text-pp-fg-muted">Start Date</span>
+                    <p className="font-medium text-pp-fg">
                       {fDate(template.startDate + 'T00:00:00')}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">End Date</span>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <span className="text-pp-fg-muted">End Date</span>
+                    <p className="font-medium text-pp-fg">
                       {template.endDate
                         ? fDate(template.endDate + 'T00:00:00')
                         : 'No end date'}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Next Run Date</span>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <span className="text-pp-fg-muted">Next Run Date</span>
+                    <p className="font-medium text-pp-fg">
                       {template.nextRunDate
                         ? fDate(template.nextRunDate + 'T00:00:00')
                         : '-'}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Last Generated</span>
-                    <p className="font-medium text-gray-900 dark:text-white">
+                    <span className="text-pp-fg-muted">Last Generated</span>
+                    <p className="font-medium text-pp-fg">
                       {template.lastGeneratedAt
                         ? fDateTime(template.lastGeneratedAt)
                         : 'Never'}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Total Debit</span>
-                    <p className="font-medium text-gray-900 dark:text-white font-mono">
+                    <span className="text-pp-fg-muted">Total Debit</span>
+                    <p className="font-medium text-pp-fg font-mono">
                       {displayMoney(totalDebit, currency, { symbol: true })}
                     </p>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Total Credit</span>
-                    <p className="font-medium text-gray-900 dark:text-white font-mono">
+                    <span className="text-pp-fg-muted">Total Credit</span>
+                    <p className="font-medium text-pp-fg font-mono">
                       {displayMoney(totalCredit, currency, { symbol: true })}
                     </p>
                   </div>
                 </div>
                 {template.remarks && (
                   <div className="mt-3 text-sm">
-                    <span className="text-gray-500 dark:text-gray-400">Remarks: </span>
-                    <span className="text-gray-900 dark:text-white">{template.remarks}</span>
+                    <span className="text-pp-fg-muted">Remarks: </span>
+                    <span className="text-pp-fg">{template.remarks}</span>
                   </div>
                 )}
               </>
@@ -694,23 +694,23 @@ export default function RecurringEntryDetailPage() {
 
           {/* Action Buttons (view mode only) */}
           {!editing && (
-            <div className="flex items-center gap-2 ml-4 flex-shrink-0" />
+            <div className="flex items-center gap-2 ms-4 flex-shrink-0" />
           )}
 
           {editing && (
-            <div className="flex items-center gap-2 ml-4 flex-shrink-0" />
+            <div className="flex items-center gap-2 ms-4 flex-shrink-0" />
           )}
         </div>
       </div>
 
       {/* Line Items */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-        <div className="px-4 py-3 border-b dark:border-gray-700 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Line Items</h2>
+      <div className="bg-pp-surface rounded border">
+        <div className="px-4 py-3 border-b flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-pp-fg">Line Items</h2>
           {editing && (
             <button
               onClick={addEditRow}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-info hover:bg-pp-info-soft rounded transition-colors"
             >
               <Plus size={14} />
               Add Row
@@ -721,30 +721,30 @@ export default function RecurringEntryDetailPage() {
           {editing ? (
             <table className="w-full">
               <caption className="sr-only">Edit recurring entry template line items</caption>
-              <thead className="bg-gray-50 dark:bg-gray-900">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[250px]">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[250px]">
                     Account *
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[130px]">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
                     Debit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[130px]">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft min-w-[130px]">
                     Credit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[120px]">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[120px]">
                     Party Type
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[180px]">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[180px]">
                     Party
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[160px]">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
                     Cost Center
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 min-w-[160px]">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft min-w-[160px]">
                     Remarks
                   </th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400 w-[50px]">
+                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-[50px]">
                     &nbsp;
                   </th>
                 </tr>
@@ -755,7 +755,7 @@ export default function RecurringEntryDetailPage() {
                   const partySearchFn = getPartySearchFn(line.partyType)
 
                   return (
-                    <tr key={line.id} className="border-t border-gray-100 dark:border-gray-700">
+                    <tr key={line.id} className="border-t border-pp-border">
                       <td className="px-4 py-2">
                         <select
                           value={line.accountId}
@@ -775,7 +775,7 @@ export default function RecurringEntryDetailPage() {
                           type="number"
                           value={line.debit}
                           onChange={(e) => updateEditLine(line.id, 'debit', e.target.value)}
-                          className={`${inputClass} text-right`}
+                          className={`${inputClass} text-end`}
                           placeholder={moneyText(0, currency)}
                           min="0"
                           step={moneyInputStep(currency)}
@@ -786,7 +786,7 @@ export default function RecurringEntryDetailPage() {
                           type="number"
                           value={line.credit}
                           onChange={(e) => updateEditLine(line.id, 'credit', e.target.value)}
-                          className={`${inputClass} text-right`}
+                          className={`${inputClass} text-end`}
                           placeholder={moneyText(0, currency)}
                           min="0"
                           step={moneyInputStep(currency)}
@@ -810,7 +810,7 @@ export default function RecurringEntryDetailPage() {
                             ))}
                           </select>
                         ) : (
-                          <span className="text-sm text-gray-400 dark:text-gray-500 px-1">-</span>
+                          <span className="text-sm text-pp-fg-muted px-1">-</span>
                         )}
                       </td>
                       <td className="px-4 py-2">
@@ -828,7 +828,7 @@ export default function RecurringEntryDetailPage() {
                             selectedOption={partyOptions[line.id] || null}
                           />
                         ) : (
-                          <span className="text-sm text-gray-400 dark:text-gray-500 px-1">-</span>
+                          <span className="text-sm text-pp-fg-muted px-1">-</span>
                         )}
                       </td>
                       <td className="px-4 py-2">
@@ -857,7 +857,7 @@ export default function RecurringEntryDetailPage() {
                       <td className="px-4 py-2 text-center">
                         <button
                           onClick={() => removeEditRow(line.id)}
-                          className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                          className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                           aria-label="Remove row"
                         >
                           <X size={16} />
@@ -868,14 +868,14 @@ export default function RecurringEntryDetailPage() {
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                  <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white text-right">
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
                     Totals
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0), currency, { symbol: true })}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {displayMoney(editLines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0), currency, { symbol: true })}
                   </td>
                   <td colSpan={5} className="px-4 py-3">
@@ -885,14 +885,14 @@ export default function RecurringEntryDetailPage() {
                       const diff = editDebit - editCredit
                       if (Math.abs(diff) > 0.01) {
                         return (
-                          <span className="text-sm font-semibold text-red-600 dark:text-red-400">
+                          <span className="text-sm font-semibold text-pp-danger">
                             Difference: {displayMoney(Math.abs(diff), currency, { symbol: true })}
                           </span>
                         )
                       }
                       if (editDebit > 0) {
                         return (
-                          <span className="text-sm font-semibold text-green-600 dark:text-green-400">
+                          <span className="text-sm font-semibold text-pp-success">
                             Balanced
                           </span>
                         )
@@ -906,24 +906,24 @@ export default function RecurringEntryDetailPage() {
           ) : (
             <table className="w-full">
               <caption className="sr-only">Recurring entry template line items</caption>
-              <thead className="bg-gray-50 dark:bg-gray-900">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Account
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                     Debit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                     Credit
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Party Type
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Party
                   </th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                  <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                     Remarks
                   </th>
                 </tr>
@@ -935,34 +935,34 @@ export default function RecurringEntryDetailPage() {
                   return (
                     <tr
                       key={idx}
-                      className="border-t border-gray-100 dark:border-gray-700"
+                      className="border-t border-pp-border"
                     >
                       <td className="px-4 py-2.5">
-                        <div className="text-sm font-medium text-gray-900 dark:text-white">
+                        <div className="text-sm font-medium text-pp-fg">
                           {getAccountDisplay(item.accountId)}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                         {debit > 0 ? (
-                          <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency, { symbol: true })}</span>
+                          <span className="text-pp-fg">{displayMoney(debit, currency, { symbol: true })}</span>
                         ) : (
-                          <span className="text-gray-300 dark:text-gray-600">-</span>
+                          <span className="text-pp-fg-muted">-</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                         {credit > 0 ? (
-                          <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency, { symbol: true })}</span>
+                          <span className="text-pp-fg">{displayMoney(credit, currency, { symbol: true })}</span>
                         ) : (
-                          <span className="text-gray-300 dark:text-gray-600">-</span>
+                          <span className="text-pp-fg-muted">-</span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400 capitalize">
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-muted capitalize">
                         {item.partyType || '-'}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-muted">
                         {item.partyId || '-'}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400">
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-muted">
                         {item.remarks || '-'}
                       </td>
                     </tr>
@@ -970,14 +970,14 @@ export default function RecurringEntryDetailPage() {
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                  <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white text-right">
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
                     Totals
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {displayMoney(totalDebit, currency, { symbol: true })}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {displayMoney(totalCredit, currency, { symbol: true })}
                   </td>
                   <td colSpan={3}></td>

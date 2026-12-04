@@ -35,11 +35,11 @@ interface Account {
 }
 
 const rootTypeColors: Record<string, string> = {
-  asset: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-  liability: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
-  equity: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300',
-  income: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-  expense: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300',
+  asset: 'bg-pp-info-soft text-pp-info',
+  liability: 'bg-pp-danger-soft text-pp-danger',
+  equity: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  income: 'bg-pp-success-soft text-pp-success',
+  expense: 'bg-pp-warning-soft text-pp-warning',
 }
 
 const rootTypes = ['asset', 'liability', 'equity', 'income', 'expense'] as const
@@ -132,33 +132,33 @@ function AccountTreeNode({
 
   return (
     <>
-      <tr className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+      <tr className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors">
         <td className="px-4 py-2.5">
-          <div className="flex items-center" style={{ paddingLeft: `${depth * 24}px` }}>
+          <div className="flex items-center" style={{ paddingInlineStart: `${depth * 24}px` }}>
             {hasChildren ? (
               <button
                 onClick={() => toggleExpand(account.id)}
-                className="p-0.5 mr-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                className="p-0.5 me-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded"
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
               >
                 {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
               </button>
             ) : (
-              <span className="w-[22px] mr-1.5 inline-block" />
+              <span className="w-[22px] me-1.5 inline-block" />
             )}
             {account.isGroup ? (
-              <Folder size={16} className="mr-2 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+              <Folder size={16} className="me-2 text-pp-warning flex-shrink-0" />
             ) : (
-              <FileText size={16} className="mr-2 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+              <FileText size={16} className="me-2 text-pp-fg-muted flex-shrink-0" />
             )}
             {account.isGroup ? (
-              <span className="font-medium text-gray-900 dark:text-white text-sm">
+              <span className="font-medium text-pp-fg text-sm">
                 {account.name}
               </span>
             ) : (
               <Link
                 href={`/c/${tenantSlug}/accounting/general-ledger?accountId=${account.id}`}
-                className="font-medium text-blue-600 dark:text-blue-400 hover:underline text-sm"
+                className="font-medium text-pp-primary hover:underline text-sm"
                 title="View General Ledger"
               >
                 {account.name}
@@ -166,29 +166,29 @@ function AccountTreeNode({
             )}
           </div>
         </td>
-        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 font-mono">
+        <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
           {account.accountNumber}
         </td>
         <td className="px-4 py-2.5">
           <span
             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-              rootTypeColors[account.rootType] || 'bg-gray-100 text-gray-700'
+              rootTypeColors[account.rootType] || 'bg-pp-surface-2 text-pp-fg-soft'
             }`}
           >
             {accountTypeLabels[account.accountType] || account.accountType}
           </span>
         </td>
-        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
-          <span className={balance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}>
+        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
+          <span className={balance < 0 ? 'text-pp-danger' : 'text-pp-fg'}>
             {displayMoney(balance, currency, { symbol: true })}
           </span>
         </td>
-        <td className="px-4 py-2.5 text-right">
+        <td className="px-4 py-2.5 text-end">
           <div className="flex items-center justify-end gap-1">
             <button
               onClick={() => onEdit(account)}
               aria-label={`Edit ${account.name}`}
-              className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+              className="p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
             >
               <Pencil size={16} />
             </button>
@@ -196,7 +196,7 @@ function AccountTreeNode({
               <button
                 onClick={() => onDelete(account)}
                 aria-label={`Delete ${account.name}`}
-                className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
               >
                 <Trash2 size={16} />
               </button>
@@ -385,9 +385,9 @@ export default function ChartOfAccountsPage() {
   }
 
   const selectClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
@@ -401,31 +401,31 @@ export default function ChartOfAccountsPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Account
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Chart of Accounts</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Account Name
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Number
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Type
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Balance
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Actions
               </th>
             </tr>
@@ -435,8 +435,8 @@ export default function ChartOfAccountsPage() {
               <tr>
                 <td colSpan={5} className="px-4 py-12 text-center">
                   <div className="flex flex-col items-center gap-3">
-                    <Sparkles size={32} className="text-blue-500 dark:text-blue-400" />
-                    <p className="text-gray-600 dark:text-gray-400 text-sm">
+                    <Sparkles size={32} className="text-pp-primary" />
+                    <p className="text-pp-fg-soft text-sm">
                       No accounts found. Set up your default Chart of Accounts to get started.
                     </p>
                     <button
@@ -463,7 +463,7 @@ export default function ChartOfAccountsPage() {
                         }
                       }}
                       disabled={settingUp}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       {settingUp ? (
                         <>
@@ -502,14 +502,14 @@ export default function ChartOfAccountsPage() {
 
       {/* Add/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingAccount ? 'Edit Account' : 'Add Account'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Name *
                 </label>
                 <input
@@ -523,7 +523,7 @@ export default function ChartOfAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Number *
                 </label>
                 <input
@@ -537,7 +537,7 @@ export default function ChartOfAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Root Type *
                 </label>
                 <select
@@ -561,7 +561,7 @@ export default function ChartOfAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Account Type *
                 </label>
                 <select
@@ -580,7 +580,7 @@ export default function ChartOfAccountsPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Parent Account
                 </label>
                 <select
@@ -611,15 +611,15 @@ export default function ChartOfAccountsPage() {
                   id="isGroup"
                   checked={form.isGroup}
                   onChange={(e) => setForm({ ...form, isGroup: e.target.checked })}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <label htmlFor="isGroup" className="text-sm text-gray-700 dark:text-gray-300">
+                <label htmlFor="isGroup" className="text-sm text-pp-fg-soft">
                   Is Group (container for child accounts)
                 </label>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Description
                 </label>
                 <textarea
@@ -635,14 +635,14 @@ export default function ChartOfAccountsPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingAccount ? 'Update' : 'Create'}

@@ -205,7 +205,7 @@ export default function AccountingSettingsPage() {
   }
 
   const selectClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
   const accountSelect = (
     label: string,
@@ -215,7 +215,7 @@ export default function AccountingSettingsPage() {
     const options = filterFn ? filterFn() : accounts
     return (
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+        <label className="block text-sm font-medium text-pp-fg-soft mb-1">
           {label}
         </label>
         <select
@@ -243,12 +243,12 @@ export default function AccountingSettingsPage() {
       actionContent={
         <div className="flex items-center gap-2">
           {hasUnsavedChanges && (
-            <span className="text-xs text-amber-600 dark:text-amber-400">Unsaved changes</span>
+            <span className="text-xs text-pp-warning">Unsaved changes</span>
           )}
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             Save Settings
@@ -256,17 +256,17 @@ export default function AccountingSettingsPage() {
         </div>
       }
     >
-      <div className="p-4 space-y-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 12rem)' }}>
+      <div className="p-4 space-y-6 overflow-y-auto" style={{ maxHeight: 'calc(100dvh - 12rem)' }}>
         {/* Fiscal Year Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Fiscal Year
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             Select the active fiscal year for all new transactions
           </p>
           <div className="max-w-md">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Current Fiscal Year
             </label>
             <select
@@ -287,11 +287,11 @@ export default function AccountingSettingsPage() {
         </div>
 
         {/* Default Accounts Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Default Accounts
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             These accounts are used as defaults when creating transactions
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -341,16 +341,16 @@ export default function AccountingSettingsPage() {
         </div>
 
         {/* Default Tax Template Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Tax Template
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             Default tax template applied to items that don&apos;t have their own template assigned
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Default Sales Tax Template
               </label>
               <select
@@ -367,7 +367,7 @@ export default function AccountingSettingsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Default Purchase Tax Template
               </label>
               <select
@@ -387,16 +387,16 @@ export default function AccountingSettingsPage() {
         </div>
 
         {/* Cost Center & Stock Adjustment Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Cost Center & Stock Adjustment
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             Default cost center and stock adjustment account for transactions
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Default Cost Center
               </label>
               <select
@@ -422,11 +422,11 @@ export default function AccountingSettingsPage() {
         </div>
 
         {/* Payroll Accounts Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Payroll Accounts
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             Default accounts used when processing salary slips and employee advances
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -449,11 +449,11 @@ export default function AccountingSettingsPage() {
         </div>
 
         {/* Auto-Posting Section */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-5">
+          <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-1">
             Auto-Posting
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+          <p className="text-xs text-pp-fg-muted mb-4">
             Automatically create GL entries when documents are submitted
           </p>
           <div className="space-y-3">
@@ -462,13 +462,13 @@ export default function AccountingSettingsPage() {
                 type="checkbox"
                 checked={settings.autoPostSales}
                 onChange={(e) => updateSetting('autoPostSales', e.target.checked)}
-                className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
               <div>
-                <span className="text-sm font-medium text-gray-900 dark:text-white">
+                <span className="text-sm font-medium text-pp-fg">
                   Auto-post sales to General Ledger
                 </span>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-pp-fg-muted">
                   Automatically create GL entries when sales are completed
                 </p>
               </div>
@@ -478,13 +478,13 @@ export default function AccountingSettingsPage() {
                 type="checkbox"
                 checked={settings.autoPostPurchases}
                 onChange={(e) => updateSetting('autoPostPurchases', e.target.checked)}
-                className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
               <div>
-                <span className="text-sm font-medium text-gray-900 dark:text-white">
+                <span className="text-sm font-medium text-pp-fg">
                   Auto-post purchases to General Ledger
                 </span>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-pp-fg-muted">
                   Automatically create GL entries when purchases are recorded
                 </p>
               </div>
