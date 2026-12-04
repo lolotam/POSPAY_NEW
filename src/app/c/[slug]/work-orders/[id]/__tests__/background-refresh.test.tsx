@@ -173,6 +173,23 @@ interface WorkOrderFixture {
 
 const T1 = '2026-01-01T10:00:00.000Z'
 const T2 = '2026-01-01T10:05:00.000Z'
+const T3 = '2026-01-01T10:10:00.000Z'
+
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (reason?: unknown) => void
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
 
 function makeWorkOrder(overrides: Partial<WorkOrderFixture> = {}): WorkOrderFixture {
   return {
@@ -247,6 +264,7 @@ let latestRealtimeFns: Array<() => void | Promise<void>> = []
 let currentWorkOrder: WorkOrderFixture
 let workOrderGetCalls: number
 let putRequests: Array<{ url: string; body: Record<string, unknown> }>
+let nextWorkOrderGetQueue: Array<() => Promise<WorkOrderFixture>>
 
 function setupFetchMock() {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -255,10 +273,12 @@ function setupFetchMock() {
 
     if (url === '/api/work-orders/wo-1' && method === 'GET') {
       workOrderGetCalls += 1
+      const nextGet = nextWorkOrderGetQueue.shift()
+      const payload = nextGet ? await nextGet() : currentWorkOrder
       return {
         ok: true,
         status: 200,
-        json: async () => currentWorkOrder,
+        json: async () => payload,
       } as Response
     }
 
@@ -267,14 +287,40 @@ function setupFetchMock() {
       putRequests.push({ url, body: parsed })
       currentWorkOrder = {
         ...currentWorkOrder,
-        diagnosis: (parsed.diagnosis as string | null) ?? currentWorkOrder.diagnosis,
-        customerComplaint: (parsed.customerComplaint as string | null) ?? currentWorkOrder.customerComplaint,
+        diagnosis: parsed.diagnosis !== undefined ? (parsed.diagnosis as string | null) : currentWorkOrder.diagnosis,
+        customerComplaint: parsed.customerComplaint !== undefined ? (parsed.customerComplaint as string | null) : currentWorkOrder.customerComplaint,
         updatedAt: T2,
       }
       return {
         ok: true,
         status: 200,
         json: async () => currentWorkOrder,
+      } as Response
+    }
+
+    if (url === '/api/work-orders/wo-1/services' && method === 'PUT') {
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      const serviceId = String(parsed.serviceId || '')
+      const hoursNum = Number(parsed.hours ?? 0)
+      const rateNum = Number(parsed.rate ?? 0)
+      currentWorkOrder = {
+        ...currentWorkOrder,
+        updatedAt: T2,
+        services: currentWorkOrder.services.map((s) =>
+          s.id === serviceId
+            ? {
+                ...s,
+                hours: hoursNum.toFixed(2),
+                rate: rateNum.toFixed(2),
+                amount: (hoursNum * rateNum).toFixed(2),
+              }
+            : s,
+        ),
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ workOrderUpdatedAt: T2 }),
       } as Response
     }
 
@@ -328,6 +374,15 @@ async function triggerBackgroundRefresh() {
   })
 }
 
+async function startBackgroundRefresh(): Promise<{ done: Promise<unknown[]> }> {
+  let promise!: Promise<unknown[]>
+  await act(async () => {
+    promise = Promise.all(latestRealtimeFns.map((fn) => fn()))
+    await Promise.resolve()
+  })
+  return { done: promise }
+}
+
 async function renderLoadedWorkOrder() {
   const params = Promise.resolve({ slug: 'acme', id: 'wo-1' })
   await act(async () => {
@@ -349,6 +404,7 @@ beforeEach(() => {
   currentWorkOrder = makeWorkOrder()
   workOrderGetCalls = 0
   putRequests = []
+  nextWorkOrderGetQueue = []
   mockUseRealtimeDataMultiple.mockImplementation((fetchFns: Array<() => void | Promise<void>>) => {
     latestRealtimeFns = fetchFns
     return { refreshAll: jest.fn(), isRealtime: false, isConnected: false }
@@ -357,6 +413,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  jest.useRealTimers()
   cleanup()
 })
 
@@ -476,11 +533,215 @@ describe('WorkOrderDetailPage background refresh', () => {
     expect(diagnosisField).toHaveValue('Temp edit')
 
     const callsBeforeDiscard = workOrderGetCalls
+    expect(callsBeforeDiscard).toBe(1)
     await user.click(screen.getByRole('button', { name: 'Discard' }))
 
     await waitFor(() => {
-      expect(workOrderGetCalls).toBeGreaterThan(callsBeforeDiscard)
+      expect(workOrderGetCalls).toBe(callsBeforeDiscard + 1)
       expect(diagnosisField).toHaveValue('Newer server diagnosis')
     })
+  })
+
+  it('drops an in-flight background response when an edit starts before it resolves', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const deferredGet = createDeferred<WorkOrderFixture>()
+    nextWorkOrderGetQueue.push(() => deferredGet.promise)
+
+    const bgRefresh = await startBackgroundRefresh()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Edited while in flight')
+
+    await act(async () => {
+      deferredGet.resolve(
+        makeWorkOrder({
+          diagnosis: 'Stale server diagnosis',
+          updatedAt: T2,
+        }),
+      )
+      await bgRefresh.done
+    })
+
+    expect(diagnosisField).toHaveValue('Edited while in flight')
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(putRequests).toHaveLength(1)
+    })
+    expect(putRequests[0].body.expectedUpdatedAt).toBe(T1)
+  })
+
+  it('preserves an uncommitted grid cell draft during background refresh and keeps original expectedUpdatedAt on save', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const servicesSection = screen.getByRole('heading', { name: 'Services' }).closest('div')?.parentElement
+    expect(servicesSection).not.toBeNull()
+    const servicesScope = within(servicesSection as HTMLElement)
+
+    await user.click(servicesScope.getByText('2.5'))
+    const hoursInput = servicesScope.getByRole('spinbutton')
+    await user.clear(hoursInput)
+    await user.type(hoursInput, '4')
+    expect(hoursInput).toHaveValue(4)
+
+    currentWorkOrder = makeWorkOrder({
+      updatedAt: T2,
+      services: [
+        {
+          id: 'svc-1',
+          serviceTypeId: 'st-1',
+          description: null,
+          hours: '6.00',
+          rate: '40.00',
+          amount: '240.00',
+          serviceType: { id: 'st-1', name: 'Oil Change', defaultHours: '2.50', defaultRate: '40.00' },
+          technician: null,
+        },
+      ],
+    })
+
+    await triggerBackgroundRefresh()
+
+    expect(hoursInput).toBeInTheDocument()
+    expect(hoursInput).toHaveValue(4)
+
+    await user.keyboard('{Enter}')
+
+    await waitFor(() => {
+      expect(servicesScope.getByText('160.00')).toBeInTheDocument()
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(putRequests).toHaveLength(1)
+    })
+    expect(putRequests[0].body.expectedUpdatedAt).toBe(T1)
+  })
+
+  it('retries a skipped background refresh after an open grid cell is closed with Escape', async () => {
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
+    try {
+      await renderLoadedWorkOrder()
+      const callsAfterLoad = workOrderGetCalls
+      expect(callsAfterLoad).toBe(1)
+
+      const servicesSection = screen.getByRole('heading', { name: 'Services' }).closest('div')?.parentElement
+      expect(servicesSection).not.toBeNull()
+      const servicesScope = within(servicesSection as HTMLElement)
+
+      await user.click(servicesScope.getByText('2.5'))
+      expect(servicesScope.getByRole('spinbutton')).toBeInTheDocument()
+
+      currentWorkOrder = makeWorkOrder({
+        updatedAt: T2,
+        services: [
+          {
+            id: 'svc-1',
+            serviceTypeId: 'st-1',
+            description: null,
+            hours: '4.50',
+            rate: '40.00',
+            amount: '180.00',
+            serviceType: { id: 'st-1', name: 'Oil Change', defaultHours: '2.50', defaultRate: '40.00' },
+            technician: null,
+          },
+        ],
+      })
+
+      await triggerBackgroundRefresh()
+      expect(workOrderGetCalls).toBe(callsAfterLoad)
+
+      await user.keyboard('{Escape}')
+      expect(servicesScope.queryByRole('spinbutton')).not.toBeInTheDocument()
+
+      await act(async () => {
+        jest.advanceTimersByTime(2100)
+        await Promise.resolve()
+      })
+
+      await waitFor(() => {
+        expect(servicesScope.getByText('4.5')).toBeInTheDocument()
+        expect(servicesScope.getByText('180.00')).toBeInTheDocument()
+      })
+      expect(workOrderGetCalls).toBe(callsAfterLoad + 1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('ignores an older out-of-order background response when a newer one already applied', async () => {
+    await renderLoadedWorkOrder()
+
+    const firstDeferred = createDeferred<WorkOrderFixture>()
+    const secondDeferred = createDeferred<WorkOrderFixture>()
+    nextWorkOrderGetQueue.push(() => firstDeferred.promise, () => secondDeferred.promise)
+
+    const firstBg = await startBackgroundRefresh()
+    const secondBg = await startBackgroundRefresh()
+
+    await act(async () => {
+      secondDeferred.resolve(
+        makeWorkOrder({
+          diagnosis: 'Newer second diagnosis',
+          updatedAt: T3,
+        }),
+      )
+      await secondBg.done
+    })
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    expect(diagnosisField).toHaveValue('Newer second diagnosis')
+
+    await act(async () => {
+      firstDeferred.resolve(
+        makeWorkOrder({
+          diagnosis: 'Older first diagnosis',
+          updatedAt: T2,
+        }),
+      )
+      await firstBg.done
+    })
+
+    expect(diagnosisField).toHaveValue('Newer second diagnosis')
+  })
+
+  it('drops a stale pre-save background response that resolves after a successful save', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedWorkOrder()
+
+    const staleDeferred = createDeferred<WorkOrderFixture>()
+    nextWorkOrderGetQueue.push(() => staleDeferred.promise)
+
+    const staleBg = await startBackgroundRefresh()
+
+    const diagnosisField = screen.getByPlaceholderText('Enter diagnosis...')
+    await user.clear(diagnosisField)
+    await user.type(diagnosisField, 'Saved diagnosis')
+
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      expect(putRequests).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Submit' })).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      staleDeferred.resolve(
+        makeWorkOrder({
+          diagnosis: 'Initial diagnosis',
+          updatedAt: T1,
+        }),
+      )
+      await staleBg.done
+    })
+
+    expect(diagnosisField).toHaveValue('Saved diagnosis')
   })
 })

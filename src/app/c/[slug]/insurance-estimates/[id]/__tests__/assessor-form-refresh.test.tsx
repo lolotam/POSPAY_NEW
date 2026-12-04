@@ -241,12 +241,20 @@ function makeEstimate(overrides: Partial<EstimateFixture> = {}): EstimateFixture
 
 let latestRealtimeFns: Array<() => void | Promise<void>> = []
 let currentEstimate: EstimateFixture
+let currentAssessors: Array<{
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  insuranceCompanyId: string | null
+}>
 
 function setupFetchMock() {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()
+    const method = (init?.method || 'GET').toUpperCase()
 
-    if (url === '/api/insurance-estimates/est-1') {
+    if (url === '/api/insurance-estimates/est-1' && method === 'GET') {
       return {
         ok: true,
         status: 200,
@@ -254,19 +262,57 @@ function setupFetchMock() {
       } as Response
     }
 
-    if (url.startsWith('/api/insurance-assessors')) {
+    if (url === '/api/insurance-estimates/est-1' && method === 'PUT') {
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      const assessorId = (parsed.assessorId as string | null) ?? null
+      const assessorName = (parsed.assessorName as string | null) ?? null
+      const assessorPhone = (parsed.assessorPhone as string | null) ?? null
+      const assessorEmail = (parsed.assessorEmail as string | null) ?? null
+      currentEstimate = {
+        ...currentEstimate,
+        assessorId,
+        assessorName,
+        assessorPhone,
+        assessorEmail,
+        assessor: assessorId && assessorName
+          ? {
+              id: assessorId,
+              name: assessorName,
+              phone: assessorPhone,
+              email: assessorEmail,
+              insuranceCompanyId: currentEstimate.insuranceCompany?.id ?? null,
+            }
+          : currentEstimate.assessor,
+      }
       return {
         ok: true,
         status: 200,
-        json: async () => [
-          {
-            id: 'asr-1',
-            name: 'Initial Assessor',
-            phone: '555-0199',
-            email: 'assessor@example.com',
-            insuranceCompanyId: 'ins-1',
-          },
-        ],
+        json: async () => currentEstimate,
+      } as Response
+    }
+
+    if (url === '/api/insurance-assessors' && method === 'POST') {
+      const parsed = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {}
+      const created = {
+        id: 'asr-created',
+        name: String(parsed.name || ''),
+        phone: (parsed.phone as string | null) ?? null,
+        email: (parsed.email as string | null) ?? null,
+        insuranceCompanyId: (parsed.insuranceCompanyId as string | null) ?? null,
+      }
+      currentAssessors = [...currentAssessors, created]
+      return {
+        ok: true,
+        status: 200,
+        json: async () => created,
+      } as Response
+    }
+
+    if (url.startsWith('/api/insurance-assessors') && method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => currentAssessors,
       } as Response
     }
 
@@ -291,7 +337,7 @@ async function triggerBackgroundRefresh() {
   })
 }
 
-async function renderLoadedEstimate() {
+async function renderLoadedEstimate(expectedAssessorText = 'Initial Assessor') {
   const params = Promise.resolve({ slug: 'acme', id: 'est-1' })
   await act(async () => {
     render(
@@ -302,7 +348,7 @@ async function renderLoadedEstimate() {
   })
   await screen.findByRole('heading', { name: 'EST-0001' })
   await waitFor(() => {
-    expect(getAssessorCard().getByText('Initial Assessor')).toBeInTheDocument()
+    expect(getAssessorCard().getByText(expectedAssessorText)).toBeInTheDocument()
   })
 }
 
@@ -310,6 +356,15 @@ beforeEach(() => {
   jest.clearAllMocks()
   latestRealtimeFns = []
   currentEstimate = makeEstimate()
+  currentAssessors = [
+    {
+      id: 'asr-1',
+      name: 'Initial Assessor',
+      phone: '555-0199',
+      email: 'assessor@example.com',
+      insuranceCompanyId: 'ins-1',
+    },
+  ]
   mockUseRealtimeDataMultiple.mockImplementation((fetchFns: Array<() => void | Promise<void>>) => {
     latestRealtimeFns = fetchFns
     return { refreshAll: jest.fn(), isRealtime: false, isConnected: false }
@@ -389,5 +444,73 @@ describe('InsuranceEstimateDetailPage assessor form refresh', () => {
     await waitFor(() => {
       expect(getAssessorCard().getByText('Remote Updated Assessor')).toBeInTheDocument()
     })
+  })
+
+  it('seeds assessorId and saved fields after Assessor Visit -> Save & Create -> Edit', async () => {
+    const user = userEvent.setup({ delay: null })
+    currentEstimate = makeEstimate({
+      status: 'submitted',
+      assessorId: null,
+      assessor: null,
+      assessorName: null,
+      assessorPhone: null,
+      assessorEmail: null,
+    })
+    currentAssessors = []
+    await renderLoadedEstimate('No assessor assigned')
+
+    await user.click(screen.getByRole('button', { name: 'Assessor Visit' }))
+
+    const assessorCard = getAssessorCard()
+    await user.type(assessorCard.getByPlaceholderText('Name *'), 'Nadia Al-Sabah')
+    await user.type(assessorCard.getByPlaceholderText('Phone'), '555-0300')
+    await user.type(assessorCard.getByPlaceholderText('Email'), 'nadia@example.com')
+
+    await user.click(assessorCard.getByRole('button', { name: 'Save & Create' }))
+
+    await waitFor(() => {
+      expect(assessorCard.getByText('Nadia Al-Sabah')).toBeInTheDocument()
+      expect(assessorCard.queryByPlaceholderText('Name *')).not.toBeInTheDocument()
+    })
+
+    await user.click(assessorCard.getByRole('button', { name: 'Edit' }))
+
+    expect(assessorCard.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(assessorCard.queryByRole('button', { name: 'Save & Create' })).not.toBeInTheDocument()
+    expect(assessorCard.getByPlaceholderText('Name *')).toHaveValue('Nadia Al-Sabah')
+    expect(assessorCard.getByPlaceholderText('Phone')).toHaveValue('555-0300')
+    expect(assessorCard.getByPlaceholderText('Email')).toHaveValue('nadia@example.com')
+  })
+
+  it('loads the server updated assessor fields when Edit is clicked after a background refresh', async () => {
+    const user = userEvent.setup({ delay: null })
+    await renderLoadedEstimate()
+
+    currentEstimate = makeEstimate({
+      assessorId: 'asr-2',
+      assessorName: 'Remote New Assessor',
+      assessorPhone: '555-0888',
+      assessorEmail: 'remote@example.com',
+      assessor: {
+        id: 'asr-2',
+        name: 'Remote New Assessor',
+        phone: '555-0888',
+        email: 'remote@example.com',
+        insuranceCompanyId: 'ins-1',
+      },
+    })
+
+    await triggerBackgroundRefresh()
+
+    await waitFor(() => {
+      expect(getAssessorCard().getByText('Remote New Assessor')).toBeInTheDocument()
+    })
+
+    const assessorCard = getAssessorCard()
+    await user.click(assessorCard.getByRole('button', { name: 'Edit' }))
+
+    expect(assessorCard.getByPlaceholderText('Name *')).toHaveValue('Remote New Assessor')
+    expect(assessorCard.getByPlaceholderText('Phone')).toHaveValue('555-0888')
+    expect(assessorCard.getByPlaceholderText('Email')).toHaveValue('remote@example.com')
   })
 })

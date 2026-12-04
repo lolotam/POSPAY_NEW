@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, use, useMemo, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useLayoutEffect, use, useMemo, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -397,8 +397,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
   const hasDirtyChanges = isHeaderDirty || isServicesDirty || isPartsDirty
   const hasDirtyChangesRef = useRef(hasDirtyChanges)
-  hasDirtyChangesRef.current = hasDirtyChanges
+  const savingRef = useRef(saving)
+  const assigningToAllRef = useRef(assigningToAll)
+  const gridsRef = useRef<HTMLDivElement>(null)
+  const requestSeqRef = useRef(0)
+  const minValidSeqRef = useRef(0)
   const skippedBackgroundRefreshRef = useRef(false)
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const loadWorkOrderRef = useRef<(background: boolean) => Promise<void>>(() => Promise.resolve())
+
+  useLayoutEffect(() => {
+    hasDirtyChangesRef.current = hasDirtyChanges
+    savingRef.current = saving
+    assigningToAllRef.current = assigningToAll
+  }, [hasDirtyChanges, saving, assigningToAll])
 
   // Totals calculation
   const totals = useMemo(() => {
@@ -606,30 +618,74 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // DATA FETCHING
   // ============================================
 
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current !== null) {
+      clearTimeout(retryTimerRef.current)
+      retryTimerRef.current = null
+    }
+  }, [])
+
   const loadWorkOrder = useCallback(async (background: boolean) => {
     if (isCreateMode) return
-    if (background && hasDirtyChangesRef.current) {
+
+    // Query the DOM directly because EditableGrid keeps uncommitted cell drafts in internal state without exposing it
+    const hasOpenGridCell = () =>
+      Boolean(
+        gridsRef.current?.querySelector(
+          'input:not([role="combobox"]), input[role="combobox"][aria-expanded="true"]'
+        )
+      )
+
+    const shouldSkipBackground = () =>
+      hasDirtyChangesRef.current ||
+      savingRef.current ||
+      assigningToAllRef.current ||
+      hasOpenGridCell()
+
+    const markSkipped = () => {
       skippedBackgroundRefreshRef.current = true
+      if (!hasDirtyChangesRef.current && retryTimerRef.current === null) {
+        retryTimerRef.current = setTimeout(() => {
+          retryTimerRef.current = null
+          void loadWorkOrderRef.current(true)
+        }, 2000)
+      }
+    }
+
+    if (background && shouldSkipBackground()) {
+      markSkipped()
       return
     }
+    skippedBackgroundRefreshRef.current = false
+    clearRetryTimer()
+    const seq = ++requestSeqRef.current
     if (!background) {
-      skippedBackgroundRefreshRef.current = false
+      minValidSeqRef.current = seq
     }
     let skipped = false
     try {
       const res = await fetch(`/api/work-orders/${id}`)
-      if (background && hasDirtyChangesRef.current) {
-        skippedBackgroundRefreshRef.current = true
+      if (seq < minValidSeqRef.current) {
+        skipped = true
+        return
+      }
+      if (background && shouldSkipBackground()) {
+        markSkipped()
         skipped = true
         return
       }
       if (res.ok) {
         const data = await res.json()
-        if (background && hasDirtyChangesRef.current) {
-          skippedBackgroundRefreshRef.current = true
+        if (seq < minValidSeqRef.current) {
           skipped = true
           return
         }
+        if (background && shouldSkipBackground()) {
+          markSkipped()
+          skipped = true
+          return
+        }
+        minValidSeqRef.current = seq
         setWorkOrder(data)
 
         // Populate form data from work order
@@ -689,7 +745,11 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPendingAppointments, fetchLinkedEstimate, fetchLinkedAppointment are stable
-  }, [id, isCreateMode, router, slug])
+  }, [id, isCreateMode, router, slug, clearRetryTimer])
+
+  useLayoutEffect(() => {
+    loadWorkOrderRef.current = loadWorkOrder
+  }, [loadWorkOrder])
 
   const fetchWorkOrder = useCallback(() => loadWorkOrder(false), [loadWorkOrder])
   const fetchWorkOrderBackground = useCallback(() => loadWorkOrder(true), [loadWorkOrder])
@@ -909,13 +969,20 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     }
   }, [isCreateMode, fetchWorkOrder, fetchServiceTypes, fetchItems, fetchCategories, fetchTechnicians, fetchInspections, fetchCustomers, fetchVehicles, fetchMakes, fetchCostCenters])
 
+  useEffect(() => {
+    return () => {
+      clearRetryTimer()
+    }
+  }, [clearRetryTimer])
+
   // Catch up if a background refresh was skipped while the form was dirty
   useEffect(() => {
     if (!isCreateMode && !hasDirtyChanges && skippedBackgroundRefreshRef.current) {
       skippedBackgroundRefreshRef.current = false
-      fetchWorkOrder()
+      clearRetryTimer()
+      fetchWorkOrderBackground()
     }
-  }, [isCreateMode, hasDirtyChanges, fetchWorkOrder])
+  }, [isCreateMode, hasDirtyChanges, clearRetryTimer, fetchWorkOrderBackground])
 
   // Real-time updates for edit mode
   useRealtimeDataMultiple(
@@ -1062,6 +1129,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       }
     }
 
+    minValidSeqRef.current = ++requestSeqRef.current
+    savingRef.current = true
     setSaving(true)
 
     try {
@@ -1298,6 +1367,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       console.error('Error saving work order:', error)
       setAlertModal({ open: true, title: 'Error', message: 'Failed to save work order', variant: 'error' })
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
@@ -1458,6 +1528,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // Bulk technician assignment
   async function handleAssignTechnicianToAll() {
     if (!workOrder || !bulkTechnicianId) return
+    minValidSeqRef.current = ++requestSeqRef.current
+    assigningToAllRef.current = true
     setAssigningToAll(true)
     try {
       for (const service of workOrder.services) {
@@ -1478,6 +1550,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     } catch (error) {
       console.error('Error assigning technician:', error)
     } finally {
+      assigningToAllRef.current = false
       setAssigningToAll(false)
     }
   }
@@ -1818,8 +1891,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
             </div>
           </div>
 
-          {/* Section: Services */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+          <div ref={gridsRef} className="space-y-5">
+            {/* Section: Services */}
+            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
             <div className="px-4 py-3 border-b dark:border-gray-700 flex flex-wrap justify-between items-center gap-3">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
                 <Wrench size={14} />
@@ -1893,6 +1967,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
               disabled={!canModify}
               businessType={businessType}
             />
+          </div>
           </div>
 
           {/* Payment History */}
