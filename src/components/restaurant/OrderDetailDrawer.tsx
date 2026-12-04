@@ -479,9 +479,9 @@ export function OrderDetailDrawer({
                   {order.items.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2 p-3 bg-pp-surface border border-pp-border rounded"
+                      className="flex flex-wrap items-center justify-between gap-2 p-3 bg-pp-surface border border-pp-border rounded"
                     >
-                      <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="flex items-center gap-3 flex-1 min-w-[10rem] sm:min-w-0">
                         {itemStatusIcons[item.status || 'pending']}
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-pp-fg truncate">{item.itemName}</p>
@@ -494,7 +494,7 @@ export function OrderDetailDrawer({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 flex-shrink-0">
+                      <div className="flex items-center gap-2 flex-shrink-0 ms-auto">
                         {isOpen_ && item.status === 'pending' && (
                           <>
                             <button
