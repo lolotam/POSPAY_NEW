@@ -50,8 +50,8 @@ and only then renders the client shell. Logout is still a plain HTML form that p
 ### Companies list
 
 One row per tenant. `subscriptions` is left-joined on `subscriptions.tenant_id = tenants.id`, which
-is unique, so a tenant appears once whether or not it has a subscription. The query selects only
-the displayed columns.
+is unique, so a tenant appears once whether or not it has a subscription. The query selects named
+columns only (the displayed ones, plus `plan` and `created_at`), never the whole row.
 
 | Column | Source | When missing |
 |---|---|---|

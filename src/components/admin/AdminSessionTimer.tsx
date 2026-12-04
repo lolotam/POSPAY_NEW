@@ -34,7 +34,9 @@ export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) 
 
   // Track user activity
   useEffect(() => {
-    const events = ['mousedown', 'keydown', 'scroll', 'touchstart']
+    // `pointerdown` is here because a ui-sdk modal layer cancels the outside press that would
+    // otherwise arrive as `mousedown`, and dismissing a dialog is activity too.
+    const events = ['mousedown', 'pointerdown', 'keydown', 'scroll', 'touchstart']
 
     events.forEach(event => {
       window.addEventListener(event, resetTimer, { passive: true })
@@ -99,7 +101,10 @@ export function AdminSessionTimer({ tone = 'default' }: AdminSessionTimerProps) 
       </div>
 
       {/* Warning Modal */}
+      {/* Rendered into <body>: the shell marks its content `inert` while the tablet overlay is
+          open, and a dialog rendered in place would inherit that and be unusable. */}
       <Dialog
+        container={typeof document === 'undefined' ? null : document.body}
         open={showWarning}
         onOpenChange={(open) => {
           // Any dismissal keeps the session alive.
