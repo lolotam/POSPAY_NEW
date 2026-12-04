@@ -30,13 +30,13 @@ interface Supplier {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  submitted: { label: 'Submitted', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  received: { label: 'Received', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  awarded: { label: 'Awarded', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  expired: { label: 'Expired', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  submitted: { label: 'Submitted', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  received: { label: 'Received', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  awarded: { label: 'Awarded', color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  expired: { label: 'Expired', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
 }
 
 const statusTabs = [
@@ -185,13 +185,13 @@ export default function SupplierQuotationsPage() {
           <table className="w-full text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Quotation No</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Supplier</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Status</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Valid Until</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Quotation No</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Supplier</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Status</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Valid Until</th>
                 <th className="text-center px-4 py-3 font-medium text-muted-foreground">Lead Time</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Total</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Created</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Total</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Created</th>
               </tr>
             </thead>
             <tbody>
@@ -227,7 +227,7 @@ export default function SupplierQuotationsPage() {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{q.validUntil ? formatDate(q.validUntil) : '-'}</td>
                       <td className="px-4 py-3 text-center text-muted-foreground">{q.deliveryDays ? `${q.deliveryDays} days` : '-'}</td>
-                      <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(q.total), currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(q.total), currency, { symbol: true })}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(q.createdAt)}</td>
                     </tr>
                   )

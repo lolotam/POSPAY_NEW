@@ -98,19 +98,19 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
     <Modal isOpen={isOpen} onClose={handleClose} title="New Supplier" size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/50 dark:text-red-400">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">Supplier Name *</label>
+            <label className="block text-sm font-medium mb-1">Supplier Name *</label>
             <input
               type="text"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="e.g., ABC Trading, XYZ Supplies"
               required
               autoFocus
@@ -118,34 +118,34 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">Email</label>
+            <label className="block text-sm font-medium mb-1">Email</label>
             <input
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="supplier@example.com"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">Phone</label>
+            <label className="block text-sm font-medium mb-1">Phone</label>
             <input
               type="text"
               value={formData.phone}
               onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="+94 77 123 4567"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">Tax ID</label>
+            <label className="block text-sm font-medium mb-1">Tax ID</label>
             <input
               type="text"
               value={formData.taxId}
               onChange={(e) => setFormData({ ...formData, taxId: e.target.value })}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="Tax registration number"
             />
           </div>
@@ -156,36 +156,36 @@ export function SupplierModal({ isOpen, onClose, onCreated, initialName = '' }: 
                 type="checkbox"
                 checked={formData.taxInclusive}
                 onChange={(e) => setFormData({ ...formData, taxInclusive: e.target.checked })}
-                className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
-              <span className="text-sm dark:text-gray-200">Tax Inclusive Pricing</span>
+              <span className="text-sm">Tax Inclusive Pricing</span>
             </label>
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-sm font-medium mb-1 dark:text-gray-200">Address</label>
+            <label className="block text-sm font-medium mb-1">Address</label>
             <textarea
               value={formData.address}
               onChange={(e) => setFormData({ ...formData, address: e.target.value })}
               rows={2}
-              className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               placeholder="Full address"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 border-t">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
           >
             {saving ? 'Creating...' : 'Create Supplier'}
           </button>

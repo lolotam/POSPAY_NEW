@@ -99,7 +99,7 @@ export default function QuotationComparePage() {
             <table className="w-full text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
-                  <th className="text-left px-4 py-3 font-medium text-muted-foreground min-w-[200px]">Item</th>
+                  <th className="text-start px-4 py-3 font-medium text-muted-foreground min-w-[200px]">Item</th>
                   {quotations.map(q => (
                     <th key={q.id} className="text-center px-4 py-3 font-medium text-muted-foreground min-w-[160px]">
                       <Link href={`/c/${tenantSlug}/supplier-quotations/${q.id}`} className="text-primary hover:underline">
@@ -124,14 +124,14 @@ export default function QuotationComparePage() {
                       const isBest = data.unitPrice === item.bestPrice
                       return (
                         <td key={q.id} className="px-4 py-3 text-center">
-                          <span className={`font-medium ${isBest ? 'text-green-600 dark:text-green-400' : 'text-foreground'}`}>
+                          <span className={`font-medium ${isBest ? 'text-pp-success' : 'text-foreground'}`}>
                             {displayMoney(parseFloat(data.unitPrice), currency, { symbol: true })}
                           </span>
                           <div className="text-xs text-muted-foreground">
                             x {parseFloat(data.quantity)} = {displayMoney(parseFloat(data.total), currency, { symbol: true })}
                           </div>
                           {isBest && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 mt-1">
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-pp-success-soft text-pp-success mt-1">
                               Best Price
                             </span>
                           )}
@@ -150,11 +150,11 @@ export default function QuotationComparePage() {
                     const isBestTotal = parseFloat(q.total) === minTotal
                     return (
                       <td key={q.id} className="px-4 py-3 text-center">
-                        <span className={`text-lg font-bold ${isBestTotal ? 'text-green-600 dark:text-green-400' : 'text-foreground'}`}>
+                        <span className={`text-lg font-bold ${isBestTotal ? 'text-pp-success' : 'text-foreground'}`}>
                           {displayMoney(parseFloat(q.total), currency, { symbol: true })}
                         </span>
                         {isBestTotal && quotations.length > 1 && (
-                          <div className="text-xs text-green-600 dark:text-green-400 mt-1">Lowest Total</div>
+                          <div className="text-xs text-pp-success mt-1">Lowest Total</div>
                         )}
                       </td>
                     )

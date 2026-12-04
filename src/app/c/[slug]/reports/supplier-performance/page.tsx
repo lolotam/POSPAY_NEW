@@ -97,7 +97,7 @@ export default function SupplierPerformancePage() {
         </div>
         <div className="bg-card rounded border p-4">
           <p className="text-xs text-muted-foreground">Outstanding Balance</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">{displayMoney(totalOutstanding, currency, { symbol: true })}</p>
+          <p className="text-2xl font-bold text-pp-danger mt-1">{displayMoney(totalOutstanding, currency, { symbol: true })}</p>
         </div>
       </div>
 
@@ -107,12 +107,12 @@ export default function SupplierPerformancePage() {
           <table className="w-full text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Supplier</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Orders</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Order Value</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Invoices</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Purchased</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Outstanding</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Supplier</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Orders</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Order Value</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Invoices</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Purchased</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Outstanding</th>
               </tr>
             </thead>
             <tbody>
@@ -134,12 +134,12 @@ export default function SupplierPerformancePage() {
                 data.map(s => (
                   <tr key={s.id} className="border-b hover:bg-muted/30">
                     <td className="px-4 py-3 font-medium text-foreground">{s.name}</td>
-                    <td className="px-4 py-3 text-right">{s.totalOrders}</td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(s.totalOrderValue) || 0, currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right">{s.totalInvoices}</td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(s.totalPurchased) || 0, currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right">
-                      <span className={(parseFloat(s.outstandingBalance) || 0) > 0 ? 'text-red-600' : 'text-green-600'}>
+                    <td className="px-4 py-3 text-end">{s.totalOrders}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(s.totalOrderValue) || 0, currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{s.totalInvoices}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(s.totalPurchased) || 0, currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">
+                      <span className={(parseFloat(s.outstandingBalance) || 0) > 0 ? 'text-pp-danger' : 'text-pp-success'}>
                         {displayMoney(parseFloat(s.outstandingBalance) || 0, currency, { symbol: true })}
                       </span>
                     </td>

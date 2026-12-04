@@ -74,13 +74,13 @@ interface Warehouse {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  pending_approval: { label: 'Pending Approval', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  approved: { label: 'Approved', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  partially_ordered: { label: 'Partially Ordered', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  ordered: { label: 'Ordered', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  pending_approval: { label: 'Pending Approval', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  approved: { label: 'Approved', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  partially_ordered: { label: 'Partially Ordered', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  ordered: { label: 'Ordered', color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
 }
 
 export default function PurchaseRequisitionDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -401,15 +401,15 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
       {/* Rejection info */}
       {requisition.status === 'rejected' && requisition.rejectionReason && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded p-4">
-          <p className="text-sm font-medium text-red-800 dark:text-red-200">Rejected</p>
-          <p className="text-sm text-red-700 dark:text-red-300 mt-1">{requisition.rejectionReason}</p>
+        <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
+          <p className="text-sm font-medium text-pp-danger">Rejected</p>
+          <p className="text-sm text-pp-danger mt-1">{requisition.rejectionReason}</p>
         </div>
       )}
 
       {/* Cancellation info */}
       {requisition.status === 'cancelled' && requisition.cancellationReason && (
-        <div className="bg-gray-50 dark:bg-gray-800 border rounded p-4">
+        <div className="bg-pp-surface-2 border rounded p-4">
           <p className="text-sm font-medium text-foreground">Cancelled</p>
           <p className="text-sm text-muted-foreground mt-1">{requisition.cancellationReason}</p>
         </div>
@@ -572,12 +572,12 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
           <table className="w-full text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Quantity</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Ordered</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Total</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Supplier</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Quantity</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Ordered</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Total</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Supplier</th>
               </tr>
             </thead>
             <tbody>
@@ -591,16 +591,16 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
                 requisition.items.map(item => (
                   <tr key={item.id} className="border-b">
                     <td className="px-4 py-3 font-medium text-foreground">{formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemOemPartNumber, pluCode: item.itemPluCode }, businessType)}</td>
-                    <td className="px-4 py-3 text-right">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
+                    <td className="px-4 py-3 text-end">
                       {parseFloat(item.orderedQuantity) > 0 ? (
-                        <span className={parseFloat(item.orderedQuantity) >= parseFloat(item.quantity) ? 'text-green-600' : 'text-blue-600'}>
+                        <span className={parseFloat(item.orderedQuantity) >= parseFloat(item.quantity) ? 'text-pp-success' : 'text-pp-primary'}>
                           {parseFloat(item.orderedQuantity)}
                         </span>
                       ) : '-'}
                     </td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.estimatedUnitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.estimatedTotal), currency, { symbol: true })}</td>
                     <td className="px-4 py-3 text-muted-foreground">{item.preferredSupplierName || '-'}</td>
                   </tr>
                 ))
@@ -609,8 +609,8 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
             {requisition.items.length > 0 && (
               <tfoot>
                 <tr className="bg-muted/30">
-                  <td colSpan={4} className="px-4 py-3 text-right font-medium text-foreground">Estimated Total</td>
-                  <td className="px-4 py-3 text-right font-bold text-foreground">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
+                  <td colSpan={4} className="px-4 py-3 text-end font-medium text-foreground">Estimated Total</td>
+                  <td className="px-4 py-3 text-end font-bold text-foreground">{displayMoney(parseFloat(requisition.estimatedTotal), currency, { symbol: true })}</td>
                   <td></td>
                 </tr>
               </tfoot>
@@ -621,19 +621,19 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
       {/* Approval info */}
       {requisition.approvedAt && (
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded p-4">
-          <p className="text-sm font-medium text-green-800 dark:text-green-200">
+        <div className="bg-pp-success-soft border border-pp-success rounded p-4">
+          <p className="text-sm font-medium text-pp-success">
             Approved on {formatDate(requisition.approvedAt)}
           </p>
           {requisition.approvalNotes && (
-            <p className="text-sm text-green-700 dark:text-green-300 mt-1">{requisition.approvalNotes}</p>
+            <p className="text-sm text-pp-success mt-1">{requisition.approvalNotes}</p>
           )}
         </div>
       )}
 
       {/* Reject Modal */}
       {showRejectModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
             <h3 className="text-lg font-medium text-foreground mb-4">Reject Requisition</h3>
             <textarea
@@ -650,7 +650,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
               <button
                 onClick={handleReject}
                 disabled={!rejectReason.trim() || processing}
-                className="px-3 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                className="px-3 py-2 text-sm bg-pp-danger text-pp-primary-fg rounded hover:bg-pp-danger disabled:opacity-50"
               >
                 {processing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reject'}
               </button>
@@ -661,7 +661,7 @@ export default function PurchaseRequisitionDetailPage({ params }: { params: Prom
 
       {/* Convert to PO Modal */}
       {showConvertModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
             <h3 className="text-lg font-medium text-foreground mb-4">Create Purchase Order</h3>
             <div className="space-y-3">

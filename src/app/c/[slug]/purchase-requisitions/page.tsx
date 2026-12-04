@@ -24,13 +24,13 @@ interface Requisition {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  pending_approval: { label: 'Pending Approval', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  approved: { label: 'Approved', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  partially_ordered: { label: 'Partially Ordered', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  ordered: { label: 'Ordered', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  pending_approval: { label: 'Pending Approval', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  approved: { label: 'Approved', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  partially_ordered: { label: 'Partially Ordered', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  ordered: { label: 'Ordered', color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
 }
 
 const statusTabs = [
@@ -143,13 +143,13 @@ export default function PurchaseRequisitionsPage() {
           <table className="w-full text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Requisition No</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Status</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Requested By</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Department</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Required By</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Est. Total</th>
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Created</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Requisition No</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Status</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Requested By</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Department</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Required By</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Est. Total</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Created</th>
               </tr>
             </thead>
             <tbody>
@@ -185,7 +185,7 @@ export default function PurchaseRequisitionsPage() {
                       <td className="px-4 py-3 text-muted-foreground">{req.requestedByName || '-'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{req.department || '-'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{req.requiredByDate ? formatDate(req.requiredByDate) : '-'}</td>
-                      <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
+                      <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(req.estimatedTotal), currency, { symbol: true })}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(req.createdAt)}</td>
                     </tr>
                   )

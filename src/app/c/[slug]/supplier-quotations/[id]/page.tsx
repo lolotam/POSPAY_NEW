@@ -61,13 +61,13 @@ interface Warehouse {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-gray-600', bg: 'bg-gray-100 dark:bg-gray-700' },
-  submitted: { label: 'Submitted', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  received: { label: 'Received', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20' },
-  awarded: { label: 'Awarded', color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  rejected: { label: 'Rejected', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20' },
-  expired: { label: 'Expired', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
+  submitted: { label: 'Submitted', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  received: { label: 'Received', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  awarded: { label: 'Awarded', color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  expired: { label: 'Expired', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
 }
 
 export default function SupplierQuotationDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -353,11 +353,11 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           <table className="w-full text-sm">
             <thead className="table-sticky-header">
               <tr className="border-b bg-muted/50">
-                <th className="text-left px-4 py-3 font-medium text-muted-foreground">Item</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Qty</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Tax</th>
-                <th className="text-right px-4 py-3 font-medium text-muted-foreground">Total</th>
+                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Qty</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Tax</th>
+                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -367,10 +367,10 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 quotation.items.map(item => (
                   <tr key={item.id} className="border-b">
                     <td className="px-4 py-3 font-medium text-foreground">{item.itemName}</td>
-                    <td className="px-4 py-3 text-right">{parseFloat(item.quantity)}</td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
-                    <td className="px-4 py-3 text-right font-medium">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
+                    <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.total), currency, { symbol: true })}</td>
                   </tr>
                 ))
               )}
@@ -379,18 +379,18 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
               <tfoot>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-right text-sm text-muted-foreground">Subtotal</td>
-                  <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-sm text-muted-foreground">Subtotal</td>
+                  <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-right text-sm text-muted-foreground">Tax</td>
-                  <td className="px-4 py-2 text-right font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-sm text-muted-foreground">Tax</td>
+                  <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
                 </tr>
                 <tr className="bg-muted/30">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-right text-sm font-medium text-foreground">Total</td>
-                  <td className="px-4 py-2 text-right font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-sm font-medium text-foreground">Total</td>
+                  <td className="px-4 py-2 text-end font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
                 </tr>
               </tfoot>
             )}
@@ -407,7 +407,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
 
       {/* Convert to PO Modal */}
       {showConvertModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
           <div className="bg-card rounded border p-6 w-full max-w-md mx-4">
             <h3 className="text-lg font-medium text-foreground mb-4">Award & Create Purchase Order</h3>
             <div>
