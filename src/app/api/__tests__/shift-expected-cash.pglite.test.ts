@@ -126,6 +126,8 @@ import { POST as addSalePayment } from '@/app/api/sales/[id]/payments/route'
 import { PUT as voidSale } from '@/app/api/sales/[id]/route'
 import { GET as getPosOpeningEntry } from '@/app/api/pos-opening-entries/[id]/route'
 import { POST as closePosShift } from '@/app/api/pos-opening-entries/[id]/close/route'
+import { PUT as updatePosClosingEntry } from '@/app/api/pos-closing-entries/[id]/route'
+import { POST as postCustomerCredit } from '@/app/api/customers/[id]/credit/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -234,7 +236,7 @@ interface PosSaleInput {
 interface PosReturnInput {
   returnAgainst: string
   cartItems: CartLineInput[]
-  refundMethod: 'cash' | 'card' | 'credit'
+  refundMethod?: 'cash' | 'card' | 'credit'
   total: number
   customerId?: string
 }
@@ -318,7 +320,7 @@ function buildLinkedReturnPayload(input: PosReturnInput): Record<string, unknown
     unitPrice: ci.unitPrice,
   }))
   const positiveTotal = Math.abs(input.total)
-  return {
+  const payload: Record<string, unknown> = {
     customerId: input.customerId,
     warehouseId: WAREHOUSE_ID,
     posOpeningEntryId: OPENING_ENTRY_ID,
@@ -330,8 +332,11 @@ function buildLinkedReturnPayload(input: PosReturnInput): Record<string, unknown
     isReturn: true,
     returnAgainst: input.returnAgainst,
     refundAmount: positiveTotal,
-    refundMethod: input.refundMethod,
   }
+  if (input.refundMethod !== undefined) {
+    payload.refundMethod = input.refundMethod
+  }
+  return payload
 }
 
 async function submitSale(body: Record<string, unknown>): Promise<StepOutcome> {
@@ -394,8 +399,25 @@ async function fetchShiftScreen(openingEntryId: string) {
     { params: Promise.resolve({ id: openingEntryId }) }
   )
   const body = (await response.json()) as {
+    closingEntry: Record<string, unknown> | null
+    sales: Array<Record<string, unknown>>
+    calculatedTotals: {
+      totalSales: number
+      totalReturns: number
+      netSales: number
+      totalTransactions: number
+    }
     paymentMethodBreakdown: {
+      openingBalances: Record<string, number>
+      salesByMethod: Record<string, {
+        sales: number
+        returns: number
+        netSales: number
+        transactionCount: number
+      }>
       expectedAmounts: Record<string, number>
+      varianceByMethod: Record<string, number>
+      totalVariance: number
     }
   }
   return { status: response.status, body }
@@ -416,6 +438,14 @@ async function closeShift(
   const body = (await response.json()) as {
     error?: string
     discrepancies?: string[]
+    closingEntry?: { id: string }
+    summary?: {
+      totalSales: number
+      totalReturns: number
+      netSales: number
+      totalTransactions: number
+      totalVariance: number
+    }
     reconciliation?: Array<{ paymentMethod: string; expectedAmount: string }>
   }
   return { status: response.status, body }
@@ -722,6 +752,11 @@ describe('POS shift expected cash scenario (PGlite)', () => {
 
     // Shift screen GET /api/pos-opening-entries/[id]
     expect(shiftScreen.status).toBe(200)
+    expect(shiftScreen.body.calculatedTotals.totalTransactions).toBe(9)
+    expect(shiftScreen.body.closingEntry).toBeNull()
+    for (const sale of shiftScreen.body.sales) {
+      expect('payments' in sale).toBe(false)
+    }
     expect(shiftScreen.body.paymentMethodBreakdown.expectedAmounts).toEqual({
       // Opening 10.000 + step 1 (5.000) + step 2 (3.250) + step 3 (3.000) + step 4 (2.500) + step 7 (3.000) - step 9 (5.000); step 10 credit refund = 0; step 11 voided = 0
       cash: 21.75,
@@ -737,6 +772,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
 
     // Shift close POST /api/pos-opening-entries/[id]/close succeeds with exact kept amounts
     expect(closeResult.status).toBe(200)
+    expect(closeResult.body.summary?.totalTransactions).toBe(9)
     expect(closeResult.body.reconciliation).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ paymentMethod: 'cash', expectedAmount: '21.750' }),
@@ -788,5 +824,314 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     )
     expect(posReturn.status).toBe(400)
     expect(posReturn.error).toBe('Validation failed')
+  })
+
+  it('refuses 400 when an opening method actual amount is missing, and closes 200 with bank_transfer sale without opening balance without storing a row for it', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+      { paymentMethod: 'card', openingAmount: '0.000' },
+    ])
+
+    const bankSale = await submitSale(
+      buildSalePayload({
+        cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 12.5 }],
+        total: 12.5,
+        paymentMethod: 'bank_transfer',
+        amountPaid: 12.5,
+      })
+    )
+    expect(bankSale.status).toBe(200)
+
+    // (a) Missing actual amount for opening method 'card' -> 400
+    const missingClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 10 },
+    ])
+    expect(missingClose.status).toBe(400)
+
+    // (b) Shift with bank_transfer sale and no bank_transfer opening balance closes 200 and stores no row for bank_transfer
+    const validClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 10 },
+      { paymentMethod: 'card', amount: 0 },
+    ])
+    expect(validClose.status).toBe(200)
+
+    const storedRows = await testDb
+      .select({
+        paymentMethod: schema.posClosingReconciliation.paymentMethod,
+        expectedAmount: schema.posClosingReconciliation.expectedAmount,
+      })
+      .from(schema.posClosingReconciliation)
+    expect(storedRows).toHaveLength(2)
+    expect(storedRows.map((r) => r.paymentMethod).sort()).toEqual(['card', 'cash'])
+  })
+
+  it('cannot change expected cash via manual customer credit adjustments or mismatched overpayment customerId', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+    ])
+
+    // Walk-in cash sale with change (total 2.000, tendered 5.000 -> change 3.000, kept 2.000)
+    const walkInSale = await submitSale(
+      buildSalePayload({
+        cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 2 }],
+        total: 2,
+        paymentMethod: 'cash',
+        amountPaid: 5,
+        addOverpaymentToCredit: false,
+      })
+    )
+    expect(walkInSale.status).toBe(200)
+
+    // Customer sale with change (total 2.000, tendered 5.000 -> change 3.000, kept 2.000)
+    const customerSale = await submitSale(
+      buildSalePayload({
+        customerId: CUSTOMER_ID,
+        customerName: 'POS Customer',
+        cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 2 }],
+        total: 2,
+        paymentMethod: 'cash',
+        amountPaid: 5,
+        addOverpaymentToCredit: false,
+      })
+    )
+    expect(customerSale.status).toBe(200)
+
+    // Attempt 1: manual credit route refuses type: 'overpayment'
+    const overpaymentRes = await postCustomerCredit(
+      new NextRequest(`http://localhost/api/customers/${CUSTOMER_ID}/credit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          amount: 3,
+          type: 'overpayment',
+          referenceType: 'sale',
+          referenceId: customerSale.id,
+        }),
+      }),
+      { params: Promise.resolve({ id: CUSTOMER_ID }) },
+    )
+    expect(overpaymentRes.status).toBe(400)
+
+    // Attempt 2: manual adjustment attempting to attach referenceType='sale' & referenceId is forced to manual/null
+    const manualRes = await postCustomerCredit(
+      new NextRequest(`http://localhost/api/customers/${CUSTOMER_ID}/credit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          amount: 3,
+          type: 'adjustment',
+          referenceType: 'sale',
+          referenceId: customerSale.id,
+        }),
+      }),
+      { params: Promise.resolve({ id: CUSTOMER_ID }) },
+    )
+    expect(manualRes.status).toBe(200)
+
+    // Attempt 3: even if a rogue overpayment row targets a walk-in sale or a different customerId, shift routes ignore it
+    const otherCustomerId = '66666666-6666-4666-8666-666666666667'
+    await testDb.insert(schema.customers).values({
+      id: otherCustomerId,
+      tenantId: TENANT_ID,
+      name: 'Other Customer',
+      balance: '0.000',
+    })
+    await testDb.insert(schema.customerCreditTransactions).values([
+      {
+        tenantId: TENANT_ID,
+        customerId: CUSTOMER_ID,
+        type: 'overpayment',
+        amount: '3.000',
+        balanceAfter: '11.000',
+        referenceType: 'sale',
+        referenceId: walkInSale.id!,
+      },
+      {
+        tenantId: TENANT_ID,
+        customerId: otherCustomerId,
+        type: 'overpayment',
+        amount: '3.000',
+        balanceAfter: '3.000',
+        referenceType: 'sale',
+        referenceId: customerSale.id!,
+      },
+    ])
+
+    // Expected cash remains 10.000 + 2.000 + 2.000 = 14.000
+    const screenRes = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(screenRes.status).toBe(200)
+    expect(screenRes.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(14)
+
+    const closeRes = await closeShift(OPENING_ENTRY_ID, [{ paymentMethod: 'cash', amount: 14 }])
+    expect(closeRes.status).toBe(200)
+    expect(closeRes.body.reconciliation?.[0].expectedAmount).toBe('14.000')
+  })
+
+  it('subtracts refunds table cash/card rows when a return is posted with no refundMethod', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+    ])
+
+    const originalSale = await submitSale(
+      buildSalePayload({
+        cartItems: [
+          { itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 5 },
+          { itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 },
+        ],
+        total: 8,
+        paymentMethod: 'cash',
+        amountPaid: 8,
+      })
+    )
+    expect(originalSale.status).toBe(200)
+
+    // Linked return with NO refundMethod -> sales route writes refunds row (method: 'cash') and NO payments row
+    const returnRes = await submitSale(
+      buildLinkedReturnPayload({
+        returnAgainst: originalSale.id!,
+        cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 }],
+        total: 3,
+      })
+    )
+    expect(returnRes.status).toBe(200)
+
+    const returnPayments = await testDb
+      .select()
+      .from(schema.payments)
+      .where(eq(schema.payments.saleId, returnRes.id!))
+    expect(returnPayments).toHaveLength(0)
+
+    const screenRes = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(screenRes.status).toBe(200)
+    expect(screenRes.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(15)
+
+    const closeRes = await closeShift(OPENING_ENTRY_ID, [{ paymentMethod: 'cash', amount: 15 }])
+    expect(closeRes.status).toBe(200)
+    expect(closeRes.body.reconciliation?.[0].expectedAmount).toBe('15.000')
+  })
+
+  it('freezes closed shift screen across later payments and picks the active closing entry after cancel-and-reclose', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+      { paymentMethod: 'card', openingAmount: '0.000' },
+    ])
+
+    const partialSale = await submitSale(
+      buildSalePayload({
+        customerId: CUSTOMER_ID,
+        customerName: 'POS Customer',
+        cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 8 }],
+        total: 8,
+        paymentMethod: 'cash',
+        amountPaid: 3,
+      })
+    )
+    expect(partialSale.status).toBe(200)
+
+    const firstClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 13 },
+      { paymentMethod: 'card', amount: 1 },
+    ])
+    expect(firstClose.status).toBe(200)
+    const firstClosingId = firstClose.body.closingEntry!.id
+
+    // Record a later card payment on the shift's sale AFTER closing
+    const laterPayment = await submitLaterPayment(partialSale.id!, 5, 'card')
+    expect(laterPayment.status).toBe(200)
+
+    // Re-read closed shift screen: stored figures unchanged and response shape does not leak payments/reconciliation
+    const closedScreen = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(closedScreen.status).toBe(200)
+    expect(closedScreen.body.calculatedTotals).toEqual({
+      totalSales: 8,
+      totalReturns: 0,
+      netSales: 8,
+      totalTransactions: 1,
+    })
+    expect(closedScreen.body.paymentMethodBreakdown.expectedAmounts).toEqual({
+      cash: 13,
+      card: 0,
+      bank_transfer: 0,
+      credit: 0,
+      gift_card: 0,
+    })
+    expect(closedScreen.body.paymentMethodBreakdown.salesByMethod.cash.netSales).toBe(3)
+    expect(closedScreen.body.paymentMethodBreakdown.salesByMethod.card.netSales).toBe(0)
+    expect(closedScreen.body.paymentMethodBreakdown.varianceByMethod.card).toBe(1)
+    expect(closedScreen.body.paymentMethodBreakdown.totalVariance).toBe(1)
+    expect(closedScreen.body.closingEntry).toBeTruthy()
+    expect('reconciliation' in (closedScreen.body.closingEntry ?? {})).toBe(false)
+    for (const sale of closedScreen.body.sales) {
+      expect('payments' in sale).toBe(false)
+    }
+
+    // Cancel the closing entry and re-close: screen picks the new active closing entry
+    const cancelRes = await updatePosClosingEntry(
+      new NextRequest(`http://localhost/api/pos-closing-entries/${firstClosingId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled', cancellationReason: 'Recount' }),
+      }),
+      { params: Promise.resolve({ id: firstClosingId }) },
+    )
+    expect(cancelRes?.status).toBe(200)
+
+    const secondClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 13 },
+      { paymentMethod: 'card', amount: 5 },
+    ])
+    expect(secondClose.status).toBe(200)
+    const secondClosingId = secondClose.body.closingEntry!.id
+    expect(secondClosingId).not.toBe(firstClosingId)
+
+    const reclosedScreen = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(reclosedScreen.status).toBe(200)
+    expect(reclosedScreen.body.closingEntry?.id).toBe(secondClosingId)
+    expect(reclosedScreen.body.paymentMethodBreakdown.expectedAmounts.card).toBe(5)
+    expect(reclosedScreen.body.paymentMethodBreakdown.salesByMethod.card.netSales).toBe(5)
+    expect(reclosedScreen.body.paymentMethodBreakdown.totalVariance).toBe(0)
+  })
+
+  it('validates close actualAmounts strictly, sums duplicate opening balances, and stores 13-integer-digit amounts', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '5.000' },
+      { paymentMethod: 'cash', openingAmount: '5.000' },
+    ])
+
+    // Duplicate method in actualAmounts -> 400
+    const dupClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 5 },
+      { paymentMethod: 'cash', amount: 5 },
+    ])
+    expect(dupClose.status).toBe(400)
+
+    // Too many decimals for KWD -> 400 (not silently rounded)
+    const tooManyDecimals = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 10.1234 },
+    ])
+    expect(tooManyDecimals.status).toBe(400)
+
+    // 13-integer-digit amount fits numeric(16,3) and duplicate opening balances sum to 10.000 once
+    const largeClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 1000000000000 },
+    ])
+    expect(largeClose.status).toBe(200)
+
+    const storedRows = await testDb
+      .select({
+        paymentMethod: schema.posClosingReconciliation.paymentMethod,
+        openingAmount: schema.posClosingReconciliation.openingAmount,
+        expectedAmount: schema.posClosingReconciliation.expectedAmount,
+        actualAmount: schema.posClosingReconciliation.actualAmount,
+      })
+      .from(schema.posClosingReconciliation)
+    expect(storedRows).toEqual([
+      {
+        paymentMethod: 'cash',
+        openingAmount: '10.000',
+        expectedAmount: '10.000',
+        actualAmount: '1000000000000.000',
+      },
+    ])
   })
 })

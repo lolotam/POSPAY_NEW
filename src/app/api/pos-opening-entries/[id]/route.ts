@@ -2,20 +2,31 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posOpeningEntries, sales, customerCreditTransactions } from '@/lib/db/schema'
-import { eq, and, sql, inArray } from 'drizzle-orm'
+import {
+  posOpeningEntries,
+  posClosingEntries,
+  posClosingReconciliation,
+  sales,
+  payments,
+  refunds,
+  customerCreditTransactions,
+} from '@/lib/db/schema'
+import { eq, and, ne, desc, sql, inArray } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import type { PaymentMethod } from '@/lib/db/schema'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updatePosOpeningEntrySchema } from '@/lib/validation/schemas/pos'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { addMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
+import { absMoney, addMoney, compareMoney, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
   computeShiftKeptByMethod,
+  groupPaymentsBySaleId,
+  groupRefundsBySaleId,
   sumCreditedOverpaymentsBySaleId,
+  sumOpeningBalancesByMethod,
 } from '@/lib/utils/pos-calculations'
 
 // GET a single opening entry
@@ -47,16 +58,8 @@ export async function GET(
           warehouse: true,
           balances: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
-          closingEntry: {
-            with: {
-              reconciliation: true,
-            },
-          },
           sales: {
             orderBy: (sales, { desc }) => [desc(sales.createdAt)],
-            with: {
-              payments: true,
-            },
           },
         },
       })
@@ -65,42 +68,27 @@ export async function GET(
         return NextResponse.json({ error: 'Opening entry not found' }, { status: 404 })
       }
 
-      const saleIds = entry.sales.map((s) => s.id)
-      const overpaymentRows = saleIds.length > 0
-        ? await db
-            .select({
-              referenceId: customerCreditTransactions.referenceId,
-              amount: customerCreditTransactions.amount,
-            })
-            .from(customerCreditTransactions)
-            .where(and(
-              eq(customerCreditTransactions.tenantId, session.user.tenantId),
-              eq(customerCreditTransactions.type, 'overpayment'),
-              eq(customerCreditTransactions.referenceType, 'sale'),
-              inArray(customerCreditTransactions.referenceId, saleIds),
-            ))
-        : []
+      // Load the active (non-cancelled) closing entry explicitly so cancel-and-reclose
+      // always picks the latest active closing entry without leaking reconciliation rows.
+      const [activeClosingEntry] = await db
+        .select()
+        .from(posClosingEntries)
+        .where(and(
+          eq(posClosingEntries.tenantId, session.user.tenantId),
+          eq(posClosingEntries.openingEntryId, id),
+          ne(posClosingEntries.status, 'cancelled'),
+        ))
+        .orderBy(desc(posClosingEntries.closingTime), desc(posClosingEntries.createdAt))
+        .limit(1)
 
-      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(overpaymentRows, currency)
+      // Initialize with all possible payment methods from the schema
+      const allPaymentMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card']
+      const zeroText = roundMoney('0', currency)
 
-      const shiftResult = computeShiftKeptByMethod({
-        currency,
-        sales: entry.sales.map((sale) => ({
-          status: sale.status,
-          isReturn: sale.isReturn,
-          total: toAmountText(sale.total),
-          paidAmount: toAmountText(sale.paidAmount),
-          paymentMethod: sale.paymentMethod,
-          payments: (sale.payments ?? []).map((payment) => ({
-            method: payment.method,
-            amount: toAmountText(payment.amount),
-            voidedAt: payment.voidedAt,
-          })),
-          creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
-        })),
-      })
+      // Get opening balances by payment method (summing duplicate rows of the same method)
+      const { textMap: openingBalanceTextMap, numberMap: openingBalances } =
+        sumOpeningBalancesByMethod(entry.balances, currency)
 
-      // Aggregate sales by payment method
       const paymentMethodBreakdown: Record<string, {
         sales: number
         returns: number
@@ -108,92 +96,180 @@ export async function GET(
         transactionCount: number
       }> = {}
 
-      // Initialize with all possible payment methods from the schema
-      const allPaymentMethods: PaymentMethod[] = ['cash', 'card', 'bank_transfer', 'credit', 'gift_card']
-      const zeroText = roundMoney('0', currency)
+      const expectedAmounts: Record<string, number> = {}
+      const variances: Record<string, number> = {}
+      const varianceTexts: string[] = []
 
-      allPaymentMethods.forEach(method => {
-        const mt = shiftResult.methodTotals[method]
-        paymentMethodBreakdown[method] = mt
-          ? {
-              sales: Number(mt.sales),
-              returns: Number(mt.returns),
-              netSales: Number(mt.netSales),
-              transactionCount: mt.transactionCount,
+      // Already closed shifts keep their stored figures; open shifts compute expected = opening + kept.
+      const closedSnapshot =
+        entry.status === 'closed' && activeClosingEntry
+          ? activeClosingEntry
+          : null
+
+      let calculatedTotals: {
+        totalSales: number
+        totalReturns: number
+        netSales: number
+        totalTransactions: number
+      }
+
+      if (closedSnapshot) {
+        const reconciliationRows = await db
+          .select()
+          .from(posClosingReconciliation)
+          .where(and(
+            eq(posClosingReconciliation.tenantId, session.user.tenantId),
+            eq(posClosingReconciliation.closingEntryId, closedSnapshot.id),
+          ))
+
+        const recByMethod = new Map(
+          reconciliationRows.map((rec) => [rec.paymentMethod, rec])
+        )
+
+        allPaymentMethods.forEach((method) => {
+          const rec = recByMethod.get(method)
+          if (rec) {
+            const openText = roundMoney(toAmountText(rec.openingAmount), currency)
+            const expText = roundMoney(toAmountText(rec.expectedAmount), currency)
+            const actText = roundMoney(toAmountText(rec.actualAmount), currency)
+            const netText = subMoney(expText, openText, currency)
+            const netCmp = compareMoney(netText, zeroText, currency)
+            const diffText = subMoney(actText, expText, currency)
+
+            paymentMethodBreakdown[method] = {
+              sales: netCmp > 0 ? Number(netText) : 0,
+              returns: netCmp < 0 ? Number(absMoney(netText, currency)) : 0,
+              netSales: Number(netText),
+              transactionCount: 0,
             }
-          : {
+            expectedAmounts[method] = Number(expText)
+            variances[method] = Number(diffText)
+            varianceTexts.push(diffText)
+          } else {
+            paymentMethodBreakdown[method] = {
               sales: 0,
               returns: 0,
               netSales: 0,
               transactionCount: 0,
             }
-      })
-
-      // Get opening balances by payment method
-      const openingBalanceTextMap: Record<string, string> = {}
-      const openingBalances: Record<string, number> = {}
-      entry.balances.forEach(balance => {
-        const method = balance.paymentMethod as PaymentMethod
-        if (method) {
-          const openingText = roundMoney(toAmountText(balance.openingAmount), currency)
-          openingBalanceTextMap[method] = openingText
-          openingBalances[method] = Number(openingText)
-        }
-      })
-
-      // Already closed shifts keep their stored figures; open shifts compute expected = opening + kept.
-      const closedSnapshot =
-        entry.status === 'closed' && entry.closingEntry && entry.closingEntry.status !== 'cancelled'
-          ? entry.closingEntry
-          : null
-
-      const expectedAmounts: Record<string, number> = {}
-      const variances: Record<string, number> = {}
-      const varianceTexts: string[] = []
-
-      if (closedSnapshot) {
-        const recByMethod = new Map(
-          closedSnapshot.reconciliation.map((rec) => [rec.paymentMethod, rec])
-        )
-        allPaymentMethods.forEach((method) => {
-          const rec = recByMethod.get(method)
-          if (rec) {
-            const expText = roundMoney(toAmountText(rec.expectedAmount), currency)
-            const actText = roundMoney(toAmountText(rec.actualAmount), currency)
-            const diffText = subMoney(actText, expText, currency)
-            expectedAmounts[method] = Number(expText)
-            variances[method] = Number(diffText)
-            varianceTexts.push(diffText)
-          } else {
             expectedAmounts[method] = openingBalances[method] || 0
             variances[method] = 0
           }
         })
+
+        calculatedTotals = {
+          totalSales: Number(roundMoney(toAmountText(closedSnapshot.totalSales), currency)),
+          totalReturns: Number(roundMoney(toAmountText(closedSnapshot.totalReturns), currency)),
+          netSales: Number(roundMoney(toAmountText(closedSnapshot.netSales), currency)),
+          totalTransactions: closedSnapshot.totalTransactions,
+        }
       } else {
+        const saleIds = entry.sales.map((s) => s.id)
+        const returnSaleIds = entry.sales
+          .filter((s) => s.isReturn && s.status !== 'void')
+          .map((s) => s.id)
+
+        const [paymentRows, refundRows, overpaymentRows] = await Promise.all([
+          saleIds.length > 0
+            ? db
+                .select({
+                  saleId: payments.saleId,
+                  method: payments.method,
+                  amount: payments.amount,
+                  voidedAt: payments.voidedAt,
+                })
+                .from(payments)
+                .where(and(
+                  eq(payments.tenantId, session.user.tenantId),
+                  inArray(payments.saleId, saleIds),
+                ))
+            : Promise.resolve([]),
+          returnSaleIds.length > 0
+            ? db
+                .select({
+                  saleId: refunds.saleId,
+                  method: refunds.method,
+                  amount: refunds.amount,
+                })
+                .from(refunds)
+                .where(and(
+                  eq(refunds.tenantId, session.user.tenantId),
+                  inArray(refunds.saleId, returnSaleIds),
+                ))
+            : Promise.resolve([]),
+          saleIds.length > 0
+            ? db
+                .select({
+                  referenceId: customerCreditTransactions.referenceId,
+                  customerId: customerCreditTransactions.customerId,
+                  amount: customerCreditTransactions.amount,
+                })
+                .from(customerCreditTransactions)
+                .where(and(
+                  eq(customerCreditTransactions.tenantId, session.user.tenantId),
+                  eq(customerCreditTransactions.type, 'overpayment'),
+                  eq(customerCreditTransactions.referenceType, 'sale'),
+                  inArray(customerCreditTransactions.referenceId, saleIds),
+                ))
+            : Promise.resolve([]),
+        ])
+
+        const paymentsBySaleId = groupPaymentsBySaleId(paymentRows)
+        const refundsBySaleId = groupRefundsBySaleId(refundRows)
+        const saleCustomerById = new Map(entry.sales.map((s) => [s.id, s.customerId ?? null]))
+        const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(
+          overpaymentRows,
+          currency,
+          saleCustomerById,
+        )
+
+        const shiftResult = computeShiftKeptByMethod({
+          currency,
+          sales: entry.sales.map((sale) => ({
+            status: sale.status,
+            isReturn: sale.isReturn,
+            total: toAmountText(sale.total),
+            paidAmount: toAmountText(sale.paidAmount),
+            paymentMethod: sale.paymentMethod,
+            payments: paymentsBySaleId.get(sale.id) ?? [],
+            refunds: refundsBySaleId.get(sale.id) ?? [],
+            creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
+          })),
+        })
+
         allPaymentMethods.forEach((method) => {
+          const mt = shiftResult.methodTotals[method]
+          paymentMethodBreakdown[method] = mt
+            ? {
+                sales: Number(mt.sales),
+                returns: Number(mt.returns),
+                netSales: Number(mt.netSales),
+                transactionCount: mt.transactionCount,
+              }
+            : {
+                sales: 0,
+                returns: 0,
+                netSales: 0,
+                transactionCount: 0,
+              }
+
           const openingText = openingBalanceTextMap[method] ?? zeroText
           const keptText = shiftResult.keptByMethod[method] ?? zeroText
           expectedAmounts[method] = Number(addMoney(openingText, keptText, currency))
           variances[method] = 0
         })
-      }
 
-      const calculatedTotals = closedSnapshot
-        ? {
-            totalSales: Number(roundMoney(toAmountText(closedSnapshot.totalSales), currency)),
-            totalReturns: Number(roundMoney(toAmountText(closedSnapshot.totalReturns), currency)),
-            netSales: Number(roundMoney(toAmountText(closedSnapshot.netSales), currency)),
-            totalTransactions: closedSnapshot.totalTransactions,
-          }
-        : {
-            totalSales: Number(shiftResult.totalSales),
-            totalReturns: Number(shiftResult.totalReturns),
-            netSales: Number(shiftResult.netSales),
-            totalTransactions: shiftResult.transactionCount,
-          }
+        calculatedTotals = {
+          totalSales: Number(shiftResult.totalSales),
+          totalReturns: Number(shiftResult.totalReturns),
+          netSales: Number(shiftResult.netSales),
+          totalTransactions: shiftResult.transactionCount,
+        }
+      }
 
       return NextResponse.json({
         ...entry,
+        closingEntry: activeClosingEntry ?? null,
         calculatedTotals,
         paymentMethodBreakdown: {
           openingBalances,
@@ -201,7 +277,7 @@ export async function GET(
           expectedAmounts,
           varianceByMethod: variances,
           totalVariance: closedSnapshot ? Number(sumMoney(varianceTexts, currency)) : 0,
-        }
+        },
       })
     })
   } catch (error) {

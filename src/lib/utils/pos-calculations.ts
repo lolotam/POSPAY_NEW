@@ -21,6 +21,11 @@ export interface ShiftPaymentRowInput {
   voidedAt?: Date | string | null
 }
 
+export interface ShiftRefundRowInput {
+  method: string
+  amount: string
+}
+
 export interface ShiftSaleInput {
   status: string
   isReturn: boolean
@@ -28,6 +33,7 @@ export interface ShiftSaleInput {
   paidAmount: string
   paymentMethod: string | null
   payments: readonly ShiftPaymentRowInput[]
+  refunds?: readonly ShiftRefundRowInput[]
   creditedOverpayment?: string | null
 }
 
@@ -116,31 +122,41 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
       saleKeptByMethod[method] = addMoney(saleKeptByMethod[method] ?? zero, amount, currency)
     }
 
-    if (sale.payments.length > 0) {
-      const activePayments = sale.payments.filter((p) => !p.voidedAt)
+    const activePayments = sale.payments.filter((p) => !p.voidedAt)
 
+    if (sale.isReturn) {
+      if (activePayments.length > 0) {
+        for (const payment of activePayments) {
+          addSaleKept(payment.method, roundMoney(payment.amount, currency))
+        }
+      } else if (sale.refunds && sale.refunds.length > 0) {
+        for (const refund of sale.refunds) {
+          if (refund.method && refund.method !== 'credit') {
+            addSaleKept(refund.method, subMoney(zero, absMoney(refund.amount, currency), currency))
+          }
+        }
+      }
+    } else if (sale.payments.length > 0) {
       for (const payment of activePayments) {
         addSaleKept(payment.method, roundMoney(payment.amount, currency))
       }
 
-      if (!sale.isReturn) {
-        const totalPaymentRows = sumMoney(
-          activePayments.map((p) => roundMoney(p.amount, currency)),
-          currency
-        )
-        const creditedOverpayment = sale.creditedOverpayment
-          ? roundMoney(sale.creditedOverpayment, currency)
-          : zero
-        const rawChange = subMoney(
-          subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
-          creditedOverpayment,
-          currency
-        )
-        if (compareMoney(rawChange, zero, currency) > 0) {
-          addSaleKept('cash', subMoney(zero, rawChange, currency))
-        }
+      const totalPaymentRows = sumMoney(
+        activePayments.map((p) => roundMoney(p.amount, currency)),
+        currency
+      )
+      const creditedOverpayment = sale.creditedOverpayment
+        ? roundMoney(sale.creditedOverpayment, currency)
+        : zero
+      const rawChange = subMoney(
+        subMoney(totalPaymentRows, roundMoney(sale.total, currency), currency),
+        creditedOverpayment,
+        currency
+      )
+      if (compareMoney(rawChange, zero, currency) > 0) {
+        addSaleKept('cash', subMoney(zero, rawChange, currency))
       }
-    } else if (!sale.isReturn && sale.paymentMethod && sale.paymentMethod !== 'credit') {
+    } else if (sale.paymentMethod && sale.paymentMethod !== 'credit') {
       addSaleKept(sale.paymentMethod, roundMoney(sale.paidAmount, currency))
     }
 
@@ -176,15 +192,19 @@ export function computeShiftKeptByMethod(input: ComputeShiftKeptInput): ShiftKep
 
 /**
  * Group credited overpayment rows by sale ID and sum each sale's overpayment
- * using exact decimal arithmetic.
+ * using exact decimal arithmetic. Only rows whose customerId matches the sale's
+ * customerId (when the sale has a customer) are counted.
  */
 export function sumCreditedOverpaymentsBySaleId(
-  rows: ReadonlyArray<{ referenceId: string | null; amount: string | number }>,
-  currency: string
+  rows: ReadonlyArray<{ referenceId: string | null; customerId: string | null; amount: string | number }>,
+  currency: string,
+  saleCustomerById: ReadonlyMap<string, string | null>,
 ): Map<string, string> {
   const grouped = new Map<string, string[]>()
   for (const row of rows) {
     if (!row.referenceId) continue
+    const saleCustomerId = saleCustomerById.get(row.referenceId)
+    if (!saleCustomerId || row.customerId !== saleCustomerId) continue
     const list = grouped.get(row.referenceId) ?? []
     list.push(toAmountText(row.amount))
     grouped.set(row.referenceId, list)
@@ -195,6 +215,83 @@ export function sumCreditedOverpaymentsBySaleId(
     result.set(saleId, sumMoney(amounts, currency))
   }
   return result
+}
+
+/**
+ * Sum opening balances per payment method using exact decimal arithmetic so duplicate
+ * opening balance rows of the same method are summed and each method appears once.
+ */
+export function sumOpeningBalancesByMethod(
+  balances: ReadonlyArray<{ paymentMethod: string | null; openingAmount: string | number }>,
+  currency: string,
+): {
+  methods: PaymentMethod[]
+  textMap: Record<string, string>
+  numberMap: Record<PaymentMethod, number>
+} {
+  const methods: PaymentMethod[] = []
+  const textMap: Record<string, string> = {}
+
+  for (const balance of balances) {
+    const method = balance.paymentMethod as PaymentMethod
+    if (!method) continue
+    const openingText = roundMoney(toAmountText(balance.openingAmount), currency)
+    if (method in textMap) {
+      textMap[method] = addMoney(textMap[method], openingText, currency)
+    } else {
+      textMap[method] = openingText
+      methods.push(method)
+    }
+  }
+
+  const numberMap = {} as Record<PaymentMethod, number>
+  for (const method of methods) {
+    numberMap[method] = Number(textMap[method])
+  }
+
+  return { methods, textMap, numberMap }
+}
+
+/**
+ * Group refund rows by saleId.
+ */
+export function groupRefundsBySaleId(
+  rows: ReadonlyArray<{ saleId: string; method: string; amount: string | number }>,
+): Map<string, ShiftRefundRowInput[]> {
+  const grouped = new Map<string, ShiftRefundRowInput[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.saleId) ?? []
+    list.push({
+      method: row.method,
+      amount: toAmountText(row.amount),
+    })
+    grouped.set(row.saleId, list)
+  }
+  return grouped
+}
+
+/**
+ * Group payment rows by saleId.
+ */
+export function groupPaymentsBySaleId(
+  rows: ReadonlyArray<{
+    saleId: string
+    method: string
+    amount: string | number
+    voidedAt: Date | string | null
+  }>,
+): Map<string, ShiftPaymentRowInput[]> {
+  const grouped = new Map<string, ShiftPaymentRowInput[]>()
+  for (const row of rows) {
+    const list = grouped.get(row.saleId) ?? []
+    list.push({
+      method: row.method,
+      amount: toAmountText(row.amount),
+      voidedAt: row.voidedAt,
+    })
+    grouped.set(row.saleId, list)
+  }
+  return grouped
 }
 
 export interface PaymentMethodTotal {

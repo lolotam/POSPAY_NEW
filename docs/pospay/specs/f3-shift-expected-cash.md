@@ -48,24 +48,34 @@ expected(m) = opening(m) + Σ kept(sale, m)   over the shift's sales whose statu
   change = max(0, Σ payment rows of the sale − sales.total − overpayment credited to the customer)
   ```
 
-  The credited overpayment is the `customer_credit_transactions` row of type `overpayment` that
-  references the sale. That cash stays in the drawer.
-- **The sale has no payment rows** (data written by other routes or before payment rows existed).
-  - A non-return sale adds `sales.paid_amount` once under `sales.payment_method`.
-  - A return adds nothing: a cash or card refund always writes a payment row, so a return without one
-    was refunded to store credit.
+  The credited overpayment is the `customer_credit_transactions` row of type `overpayment` with
+  `reference_type = 'sale'`, `reference_id = sale.id`, and `customer_id = sale.customer_id` (when
+  the sale has a customer). Manual credit adjustments (`POST /api/customers/[id]/credit`) refuse
+  `type: 'overpayment'` and always store `reference_type = 'manual'`, `reference_id = null`. That
+  cash stays in the drawer.
+- **The return has no active payment rows:** subtract each `refunds` row for the sale whose `method`
+  is not `credit`. (If there are no active payment rows and only a `credit` refund row — or no
+  refund row — nothing is subtracted.)
+- **A non-return sale has no payment rows** (data written by other routes or before payment rows
+  existed): add `sales.paid_amount` once under `sales.payment_method`.
 
-Store credit (`credit`) is not money in the drawer: payment rows and header amounts of method `credit`
-are ignored, so its expected amount is its opening amount.
+Store credit (`credit`) is not money in the drawer: payment rows, refund rows, and header amounts
+of method `credit` are ignored, so its expected amount is its opening amount.
 
 The shift screen and the close route use the same pure function, so the figure the cashier sees is
 the figure stored at close.
 
 The close no longer refuses a shift because a sale's method has no opening balance. Methods without an
-opening balance are not reconciled, as before. The transaction count is the number of the shift's
-non-void sales, each counted once.
+opening balance are not reconciled, as before. Duplicate opening balances of the same method are
+summed so each method is reconciled once; duplicate methods or amounts with more decimals than the
+currency in `actualAmounts` are refused with `400`. The transaction count is the number of the
+shift's non-void sales, each counted once.
 
-Shifts that are already closed keep their stored figures; nothing is recomputed.
+Shifts that are already closed keep their stored figures; nothing is recomputed: the shift screen
+loads the active closing entry (`opening_entry_id = id AND status != 'cancelled'`, ordered by
+`closing_time DESC, created_at DESC`) and its `pos_closing_reconciliation` rows directly, shows the
+stored expected amounts, and derives each method's net as `expected − opening` from those stored
+rows.
 
 ## Before and after on one shift
 
@@ -112,7 +122,8 @@ change.
   - credited overpayment;
   - refund rows;
   - void;
-  - a header-only sale and a header-only return;
+  - a header-only sale, a store-credit return, and a return without active payment rows backed by the `refunds` table;
   - a method without an opening balance;
   - a later payment.
-- The existing shift tests in `money-reports.pglite.test.ts` keep passing: they use header-only sales.
+- The existing shift tests in `money-reports.pglite.test.ts` keep passing: they use header-only sales,
+  and the card return fixture writes a negative payment row (matching the sales route).

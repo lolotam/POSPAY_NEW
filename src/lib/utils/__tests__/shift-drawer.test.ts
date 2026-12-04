@@ -2,7 +2,12 @@
  * Unit tests for computeShiftKeptByMethod (F3 shift expected-cash rule).
  */
 
-import { computeShiftKeptByMethod, type ShiftSaleInput } from '../pos-calculations'
+import {
+  computeShiftKeptByMethod,
+  sumCreditedOverpaymentsBySaleId,
+  sumOpeningBalancesByMethod,
+  type ShiftSaleInput,
+} from '../pos-calculations'
 
 interface RuleCase {
   name: string
@@ -196,7 +201,7 @@ describe('computeShiftKeptByMethod', () => {
       },
     },
     {
-      name: 'header-only return: adds nothing (store-credit return without payment rows)',
+      name: 'header-only return without refunds: adds nothing (store-credit return without payment rows)',
       currency: 'KWD',
       sales: [
         {
@@ -222,6 +227,48 @@ describe('computeShiftKeptByMethod', () => {
         totalReturns: '2.125',
         netSales: '4.000',
         transactionCount: 2,
+      },
+    },
+    {
+      name: 'return without active payment rows backed by refunds table: subtracts cash/card refunds and ignores credit refunds',
+      currency: 'KWD',
+      sales: [
+        {
+          status: 'completed',
+          isReturn: false,
+          total: '10.000',
+          paidAmount: '10.000',
+          paymentMethod: 'cash',
+          payments: [{ method: 'cash', amount: '10.000' }],
+        },
+        {
+          status: 'completed',
+          isReturn: true,
+          total: '3.250',
+          paidAmount: '0.000',
+          paymentMethod: 'cash',
+          payments: [],
+          refunds: [{ method: 'cash', amount: '3.250' }],
+        },
+        {
+          status: 'completed',
+          isReturn: true,
+          total: '2.000',
+          paidAmount: '0.000',
+          paymentMethod: 'credit',
+          payments: [{ method: 'cash', amount: '-2.000', voidedAt: '2026-03-15T10:00:00Z' }],
+          refunds: [
+            { method: 'card', amount: '1.250' },
+            { method: 'credit', amount: '0.750' },
+          ],
+        },
+      ],
+      expectedKept: { cash: '6.750', card: '-1.250', credit: '0.000' },
+      expectedTotals: {
+        totalSales: '10.000',
+        totalReturns: '5.250',
+        netSales: '4.750',
+        transactionCount: 3,
       },
     },
     {
@@ -322,5 +369,42 @@ describe('computeShiftKeptByMethod', () => {
     expect(result.totalReturns).toBe(expectedTotals.totalReturns)
     expect(result.netSales).toBe(expectedTotals.netSales)
     expect(result.transactionCount).toBe(expectedTotals.transactionCount)
+  })
+})
+
+describe('sumCreditedOverpaymentsBySaleId', () => {
+  it('only counts overpayment rows whose customerId matches the sale customerId', () => {
+    const saleCustomerById = new Map<string, string | null>([
+      ['sale-1', 'cust-1'],
+      ['sale-walkin', null],
+    ])
+    const result = sumCreditedOverpaymentsBySaleId(
+      [
+        { referenceId: 'sale-1', customerId: 'cust-1', amount: '1.000' },
+        { referenceId: 'sale-1', customerId: 'cust-other', amount: '5.000' },
+        { referenceId: 'sale-walkin', customerId: 'cust-1', amount: '2.000' },
+        { referenceId: null, customerId: 'cust-1', amount: '3.000' },
+      ],
+      'KWD',
+      saleCustomerById,
+    )
+    expect(result.get('sale-1')).toBe('1.000')
+    expect(result.has('sale-walkin')).toBe(false)
+  })
+})
+
+describe('sumOpeningBalancesByMethod', () => {
+  it('sums duplicate opening balances of the same method and lists each method once', () => {
+    const result = sumOpeningBalancesByMethod(
+      [
+        { paymentMethod: 'cash', openingAmount: '5.125' },
+        { paymentMethod: 'card', openingAmount: '0.000' },
+        { paymentMethod: 'cash', openingAmount: '4.875' },
+      ],
+      'KWD',
+    )
+    expect(result.methods).toEqual(['cash', 'card'])
+    expect(result.textMap).toEqual({ cash: '10.000', card: '0.000' })
+    expect(result.numberMap).toEqual({ cash: 10, card: 0 })
   })
 })

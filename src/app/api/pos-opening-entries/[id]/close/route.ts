@@ -7,6 +7,7 @@ import {
   posOpeningEntries,
   posClosingEntries,
   posClosingReconciliation,
+  refunds,
   customerCreditTransactions,
 } from '@/lib/db/schema'
 import { eq, and, inArray } from 'drizzle-orm'
@@ -18,14 +19,16 @@ import type { PaymentMethod } from '@/lib/db/schema'
 import {
   computeShiftKeptByMethod,
   getPaymentMethodLabel,
+  groupRefundsBySaleId,
   sumCreditedOverpaymentsBySaleId,
+  sumOpeningBalancesByMethod,
 } from '@/lib/utils/pos-calculations'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { addMoney, formatMoneyPlain, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { absMoney, addMoney, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -88,29 +91,32 @@ export async function POST(
         return NextResponse.json({ error: 'You can only close your own shifts' }, { status: 403 })
       }
 
-      // Load opening balances in exact decimal text
-      const openingBalanceTextMap: Record<string, string> = {}
-      const openingBalanceMap: Record<PaymentMethod, number> = {} as Record<PaymentMethod, number>
-      const openingPaymentMethods: PaymentMethod[] = []
+      // Load opening balances in exact decimal text (summing duplicate rows of the same method)
+      const {
+        methods: openingPaymentMethods,
+        textMap: openingBalanceTextMap,
+        numberMap: openingBalanceMap,
+      } = sumOpeningBalancesByMethod(openingEntry.balances, currency)
 
-      for (const balance of openingEntry.balances) {
-        const method = balance.paymentMethod as PaymentMethod
-        if (method) {
-          const openingText = roundMoney(toAmountText(balance.openingAmount), currency)
-          openingBalanceTextMap[method] = openingText
-          openingBalanceMap[method] = Number(openingText)
-          openingPaymentMethods.push(method)
-        }
-      }
-
-      // Validate that all opening payment methods are present in closing
+      // Validate actual amounts: reject duplicates, parse strictly at currency decimals
       const actualAmountsTextMap: Record<string, string> = {}
       const closingPaymentMethods: PaymentMethod[] = []
 
       for (const item of actualAmounts) {
         const method = item.paymentMethod as PaymentMethod
         if (method) {
-          actualAmountsTextMap[method] = roundMoney(toAmountText(item.amount), currency)
+          if (method in actualAmountsTextMap) {
+            return NextResponse.json({
+              error: `Duplicate payment method in actualAmounts: ${method}`,
+            }, { status: 400 })
+          }
+          const parsedAmount = parseMoneyInput(toAmountText(item.amount), currency)
+          if (!parsedAmount.ok) {
+            return NextResponse.json({
+              error: `Actual amount for ${method} is not valid for ${currency}: ${parsedAmount.reason}`,
+            }, { status: 400 })
+          }
+          actualAmountsTextMap[method] = parsedAmount.value
           closingPaymentMethods.push(method)
         }
       }
@@ -127,24 +133,50 @@ export async function POST(
         }, { status: 400 })
       }
 
-      // Load credited overpayments for this shift's sales (tenant-scoped, same transaction)
+      // Load refunds and credited overpayments for this shift's sales (tenant-scoped, same transaction)
       const saleIds = openingEntry.sales.map((s) => s.id)
-      const overpaymentRows = saleIds.length > 0
-        ? await db
-            .select({
-              referenceId: customerCreditTransactions.referenceId,
-              amount: customerCreditTransactions.amount,
-            })
-            .from(customerCreditTransactions)
-            .where(and(
-              eq(customerCreditTransactions.tenantId, session.user.tenantId),
-              eq(customerCreditTransactions.type, 'overpayment'),
-              eq(customerCreditTransactions.referenceType, 'sale'),
-              inArray(customerCreditTransactions.referenceId, saleIds),
-            ))
-        : []
+      const returnSaleIds = openingEntry.sales
+        .filter((s) => s.isReturn && s.status !== 'void')
+        .map((s) => s.id)
 
-      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(overpaymentRows, currency)
+      const [refundRows, overpaymentRows] = await Promise.all([
+        returnSaleIds.length > 0
+          ? db
+              .select({
+                saleId: refunds.saleId,
+                method: refunds.method,
+                amount: refunds.amount,
+              })
+              .from(refunds)
+              .where(and(
+                eq(refunds.tenantId, session.user.tenantId),
+                inArray(refunds.saleId, returnSaleIds),
+              ))
+          : Promise.resolve([]),
+        saleIds.length > 0
+          ? db
+              .select({
+                referenceId: customerCreditTransactions.referenceId,
+                customerId: customerCreditTransactions.customerId,
+                amount: customerCreditTransactions.amount,
+              })
+              .from(customerCreditTransactions)
+              .where(and(
+                eq(customerCreditTransactions.tenantId, session.user.tenantId),
+                eq(customerCreditTransactions.type, 'overpayment'),
+                eq(customerCreditTransactions.referenceType, 'sale'),
+                inArray(customerCreditTransactions.referenceId, saleIds),
+              ))
+          : Promise.resolve([]),
+      ])
+
+      const refundsBySaleId = groupRefundsBySaleId(refundRows)
+      const saleCustomerById = new Map(openingEntry.sales.map((s) => [s.id, s.customerId ?? null]))
+      const overpaymentBySaleId = sumCreditedOverpaymentsBySaleId(
+        overpaymentRows,
+        currency,
+        saleCustomerById,
+      )
 
       const shiftResult = computeShiftKeptByMethod({
         currency,
@@ -159,6 +191,7 @@ export async function POST(
             amount: toAmountText(payment.amount),
             voidedAt: payment.voidedAt,
           })),
+          refunds: refundsBySaleId.get(sale.id) ?? [],
           creditedOverpayment: overpaymentBySaleId.get(sale.id) ?? null,
         })),
       })
@@ -197,9 +230,9 @@ export async function POST(
           tenantId: session.user.tenantId,
           closingEntryId: '', // Will be set after closing entry is created
           paymentMethod: method,
-          openingAmount: toDbAmount(openingText, currency, { integerDigits: 11 }),
-          expectedAmount: toDbAmount(expectedText, currency, { integerDigits: 11 }),
-          actualAmount: toDbAmount(actualText, currency, { integerDigits: 11 }),
+          openingAmount: toDbAmount(openingText, currency, { integerDigits: 13 }),
+          expectedAmount: toDbAmount(expectedText, currency, { integerDigits: 13 }),
+          actualAmount: toDbAmount(actualText, currency, { integerDigits: 13 }),
         }
       })
 
@@ -247,8 +280,8 @@ export async function POST(
       }
 
       // Post cash over/short to GL if there's a variance
-      if (totalVariance !== 0) {
-        const absVarianceStr = formatMoneyPlain(Math.abs(totalVariance), currency)
+      if (!isZeroMoney(totalVarianceStr, currency)) {
+        const absVarianceStr = absMoney(totalVarianceStr, currency)
         await postPosShiftVarianceToGL(db, session.user.tenantId, {
           closingEntryId: closingEntry.id,
           postingDate: new Date().toISOString().split('T')[0],
@@ -327,7 +360,7 @@ export async function POST(
           openingBalances: openingBalanceMap,
           salesByMethod: salesByPaymentMethod,
           expectedAmounts: finalReconciliationValues.reduce((acc, item) => {
-            acc[item.paymentMethod] = parseFloat(item.expectedAmount)
+            acc[item.paymentMethod] = Number(roundMoney(item.expectedAmount, currency))
             return acc
           }, {} as Record<string, number>),
           varianceByMethod: finalReconciliationValues.reduce((acc, item) => {

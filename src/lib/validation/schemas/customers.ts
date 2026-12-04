@@ -74,7 +74,7 @@ export const createCustomerSchema = z.object({
 export const updateCustomerSchema = createCustomerSchema.merge(optimisticLockSchema)
 
 // POST /api/customers/[id]/credit
-const creditTransactionTypeValues = ['add', 'refund', 'overpayment', 'use', 'adjustment'] as const
+const creditTransactionTypeValues = ['add', 'refund', 'use', 'adjustment'] as const
 export const customerCreditSchema = z.object({
   amount: z.coerce.number().refine(v => v !== 0, 'Amount cannot be zero'),
   type: z.enum(creditTransactionTypeValues).default('add'),
