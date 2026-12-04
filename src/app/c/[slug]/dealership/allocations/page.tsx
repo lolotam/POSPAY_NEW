@@ -35,9 +35,9 @@ interface DealerOption {
 }
 
 const statusColors: Record<string, string> = {
-  allocated: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  returned: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  sold: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
+  allocated: 'bg-pp-info-soft text-pp-info',
+  returned: 'bg-pp-warning-soft text-pp-warning',
+  sold: 'bg-pp-success-soft text-pp-success',
 }
 
 const statusLabels: Record<string, string> = {
@@ -116,7 +116,7 @@ export default function DealerAllocationsPage() {
         <div className="flex items-center gap-2">
           <Link
             href={`/c/${tenantSlug}/dealership/allocations/new`}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             New Allocation
@@ -130,7 +130,7 @@ export default function DealerAllocationsPage() {
     >
       {/* Filter Tabs + Dealer Filter */}
       <div className="px-4 pb-2 space-y-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -138,10 +138,10 @@ export default function DealerAllocationsPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -150,14 +150,14 @@ export default function DealerAllocationsPage() {
         </div>
         {dealerOptions.length > 0 && (
           <div className="flex items-center gap-2">
-            <Filter size={14} className="text-gray-400 flex-shrink-0" />
+            <Filter size={14} className="text-pp-fg-muted flex-shrink-0" />
             <select
               value={dealerFilter}
               onChange={(e) => {
                 setDealerFilter(e.target.value)
                 setPage(1)
               }}
-              className="text-sm border border-gray-300 dark:border-gray-600 rounded px-2 py-1.5 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded px-2 py-1.5 bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">All Dealers</option>
               {dealerOptions.map((d) => (
@@ -171,22 +171,22 @@ export default function DealerAllocationsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Dealer allocations list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Dealer</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Allocated Date</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Asking Price</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Dealer</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Allocated Date</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Asking Price</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
             </tr>
           </thead>
           <tbody>
             {allocations.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
                   {loading ? 'Loading...' : search ? 'No allocations match your search' : 'No dealer allocations yet. Create your first allocation!'}
                 </td>
               </tr>
@@ -194,42 +194,42 @@ export default function DealerAllocationsPage() {
               allocations.map((alloc) => (
                 <tr
                   key={alloc.id}
-                  className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                  className="border-t border-pp-border hover:bg-pp-surface-2"
                 >
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Car size={16} className="text-gray-400 flex-shrink-0" />
+                      <Car size={16} className="text-pp-fg-muted flex-shrink-0" />
                       <div>
                         <Link
                           href={`/c/${tenantSlug}/dealership/inventory/${alloc.vehicleInventoryId}`}
-                          className="font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                          className="font-medium text-pp-accent hover:underline"
                         >
-                          {alloc.stockNo || 'N/A'}
+                          {alloc.stockNo ? <bdi dir="ltr">{alloc.stockNo}</bdi> : 'N/A'}
                         </Link>
                         {alloc.vehicleDescription && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">{alloc.vehicleDescription}</div>
+                          <div className="text-xs text-pp-fg-muted">{alloc.vehicleDescription}</div>
                         )}
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-white">{alloc.dealerName || '-'}</div>
+                    <div className="font-medium text-pp-fg">{alloc.dealerName || '-'}</div>
                     {alloc.dealerCode && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{alloc.dealerCode}</div>
+                      <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{alloc.dealerCode}</bdi></div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted">
                     {formatDate(alloc.allocatedAt)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatAmount(alloc.askingPrice, currency)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm font-medium text-pp-fg tabular-nums">
+                    <bdi dir="ltr">{formatAmount(alloc.askingPrice, currency)}</bdi>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[alloc.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[alloc.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[alloc.status] || alloc.status}
                     </span>
                     {alloc.status === 'returned' && alloc.returnedAt && (
-                      <div className="text-xs text-gray-400 mt-0.5">
+                      <div className="text-xs text-pp-fg-muted mt-0.5">
                         Returned {formatDate(alloc.returnedAt)}
                       </div>
                     )}
@@ -247,7 +247,7 @@ export default function DealerAllocationsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
     </ListPageLayout>

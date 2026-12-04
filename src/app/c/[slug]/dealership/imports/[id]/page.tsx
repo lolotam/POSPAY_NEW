@@ -80,12 +80,12 @@ interface VehicleDocument {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  in_transit: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  at_port: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-  customs_clearing: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400',
-  cleared: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  registered: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  in_transit: 'bg-pp-info-soft text-pp-info',
+  at_port: 'bg-pp-surface text-pp-info border border-pp-info',
+  customs_clearing: 'bg-pp-surface text-pp-warning border border-pp-warning',
+  cleared: 'bg-pp-success-soft text-pp-success',
+  registered: 'bg-pp-surface text-pp-success border border-pp-success',
 }
 
 const statusLabels: Record<string, string> = {
@@ -164,7 +164,7 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
   if (!data) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500 dark:text-gray-400">Import record not found</p>
+        <p className="text-pp-fg-muted">Import record not found</p>
       </div>
     )
   }
@@ -181,16 +181,16 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="flex items-center gap-2 text-sm text-pp-fg-muted flex-wrap">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/dealership/imports`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/dealership/imports`} className="hover:text-pp-accent">
           Vehicle Imports
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{data.importNo}</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium"><bdi dir="ltr">{data.importNo}</bdi></span>
       </div>
 
       {/* Header */}
@@ -198,18 +198,18 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
         <div className="flex items-center gap-4">
           <button
             onClick={() => router.push(`/c/${tenantSlug}/dealership/imports`)}
-            className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{data.importNo}</h1>
-              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[data.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{data.importNo}</bdi></h1>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[data.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                 {statusLabels[data.status] || data.status}
               </span>
             </div>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-sm text-pp-fg-muted mt-1">
               {data.importCountry ? `From ${data.importCountry}` : 'Vehicle Import Record'}
               {data.portOfEntry ? ` via ${data.portOfEntry}` : ''}
             </p>
@@ -218,16 +218,16 @@ export default function ImportDetailPage({ params }: { params: Promise<{ slug: s
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-gray-200 dark:border-gray-700">
+      <div className="border-b border-pp-border overflow-x-auto">
         <nav className="flex gap-4 -mb-px">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`pb-3 px-1 text-sm font-medium border-b-2 transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 pb-3 px-1 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 activeTab === tab.id
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -296,37 +296,37 @@ function OverviewTab({
       {/* Left Column */}
       <div className="space-y-6">
         {/* CIF Breakdown */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <DollarSign size={18} className="text-green-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">CIF Breakdown</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <DollarSign size={18} className="text-pp-success" />
+            <h2 className="text-base font-semibold text-pp-fg">CIF Breakdown</h2>
           </div>
           <div className="p-4 space-y-3">
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <ValueCard label="FOB Value" value={fob} currency={data.cifCurrency || 'USD'} />
               <ValueCard label="Freight" value={freight} currency={data.cifCurrency || 'USD'} />
               <ValueCard label="Insurance" value={insurance} currency={data.cifCurrency || 'USD'} />
             </div>
-            <hr className="border-gray-200 dark:border-gray-700" />
+            <hr className="border-pp-border" />
             <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-600 dark:text-gray-400">CIF Value ({data.cifCurrency || 'USD'})</span>
-              <span className="font-semibold text-gray-900 dark:text-white">
-                {cif.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              <span className="text-sm text-pp-fg-muted">CIF Value ({data.cifCurrency || 'USD'})</span>
+              <span className="font-semibold text-pp-fg tabular-nums">
+                <bdi dir="ltr">{cif.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
               </span>
             </div>
             <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-600 dark:text-gray-400">
+              <span className="text-sm text-pp-fg-muted">
                 Exchange Rate
               </span>
-              <span className="text-sm text-gray-700 dark:text-gray-300">
-                1 {data.cifCurrency || 'USD'} = LKR {parseFloat(data.exchangeRate || '0').toLocaleString(undefined, { maximumFractionDigits: 6 })}
+              <span className="text-sm text-pp-fg-soft tabular-nums">
+                1 {data.cifCurrency || 'USD'} = LKR <bdi dir="ltr">{parseFloat(data.exchangeRate || '0').toLocaleString(undefined, { maximumFractionDigits: 6 })}</bdi>
               </span>
             </div>
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-200 dark:border-blue-800">
+            <div className="p-3 bg-pp-info-soft rounded border border-pp-info/30">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">CIF Value (LKR)</span>
-                <span className="text-lg font-bold text-blue-600 dark:text-blue-400">
-                  LKR {cifLkr.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                <span className="text-sm font-medium text-pp-fg-soft">CIF Value (LKR)</span>
+                <span className="text-lg font-bold text-pp-info tabular-nums">
+                  LKR <bdi dir="ltr">{cifLkr.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
                 </span>
               </div>
             </div>
@@ -334,13 +334,13 @@ function OverviewTab({
         </div>
 
         {/* Tracking Info */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Ship size={18} className="text-purple-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Tracking Information</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Ship size={18} className="text-pp-info" />
+            <h2 className="text-base font-semibold text-pp-fg">Tracking Information</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Bill of Lading No" value={data.billOfLadingNo} icon={<Hash size={14} />} mono />
               <InfoField label="LC No" value={data.lcNo} icon={<FileCheck size={14} />} mono />
               <InfoField label="Customs Declaration No" value={data.customsDeclarationNo} icon={<FileText size={14} />} mono />
@@ -354,13 +354,13 @@ function OverviewTab({
         </div>
 
         {/* Vehicle Specs */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <FileText size={18} className="text-gray-600 dark:text-gray-400" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Vehicle Specifications</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <FileText size={18} className="text-pp-fg-muted" />
+            <h2 className="text-base font-semibold text-pp-fg">Vehicle Specifications</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Year of Manufacture" value={data.yearOfManufacture?.toString()} />
               <InfoField label="Engine Capacity" value={data.engineCapacityCc ? `${data.engineCapacityCc} cc` : null} />
               <InfoField label="Engine Power" value={data.enginePowerKw ? `${data.enginePowerKw} kW` : null} />
@@ -373,10 +373,10 @@ function OverviewTab({
       {/* Right Column */}
       <div className="space-y-6">
         {/* Tax Breakdown */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <FileText size={18} className="text-orange-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Tax Breakdown</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <FileText size={18} className="text-pp-warning" />
+            <h2 className="text-base font-semibold text-pp-fg">Tax Breakdown</h2>
           </div>
           <div className="p-4">
             {totalTaxes > 0 ? (
@@ -418,18 +418,18 @@ function OverviewTab({
                   amount={data.vatAmount}
                 />
 
-                <hr className="border-gray-200 dark:border-gray-700" />
+                <hr className="border-pp-border" />
                 <div className="flex justify-between items-center font-semibold text-sm">
-                  <span className="text-gray-700 dark:text-gray-300">Total Taxes</span>
-                  <span className="text-red-600 dark:text-red-400">
-                    LKR {totalTaxes.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  <span className="text-pp-fg-soft">Total Taxes</span>
+                  <span className="text-pp-danger tabular-nums">
+                    LKR <bdi dir="ltr">{totalTaxes.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
                   </span>
                 </div>
               </div>
             ) : (
               <div className="text-center py-6">
-                <AlertCircle size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <AlertCircle size={32} className="mx-auto text-pp-fg-muted mb-2" />
+                <p className="text-sm text-pp-fg-muted">
                   Taxes have not been calculated yet
                 </p>
               </div>
@@ -438,15 +438,15 @@ function OverviewTab({
         </div>
 
         {/* Total Landed Cost */}
-        <div className="bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded border border-green-200 dark:border-green-800 p-6">
+        <div className="bg-pp-success-soft rounded border border-pp-success/30 p-6">
           <div className="text-center">
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wider">Total Landed Cost</p>
-            <p className="text-3xl font-bold text-green-600 dark:text-green-400 mt-2">
-              LKR {totalLandedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">Total Landed Cost</p>
+            <p className="text-3xl font-bold text-pp-success mt-2 tabular-nums">
+              LKR <bdi dir="ltr">{totalLandedCost.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
             </p>
             {cifLkr > 0 && totalTaxes > 0 && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                CIF LKR {cifLkr.toLocaleString()} + Taxes LKR {totalTaxes.toLocaleString()}
+              <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
+                CIF LKR <bdi dir="ltr">{cifLkr.toLocaleString()}</bdi> + Taxes LKR <bdi dir="ltr">{totalTaxes.toLocaleString()}</bdi>
               </p>
             )}
           </div>
@@ -454,24 +454,24 @@ function OverviewTab({
 
         {/* Notes */}
         {data.notes && (
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">Notes</h2>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h2 className="text-base font-semibold text-pp-fg">Notes</h2>
             </div>
             <div className="p-4">
-              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{data.notes}</p>
+              <p className="text-sm text-pp-fg-soft whitespace-pre-wrap">{data.notes}</p>
             </div>
           </div>
         )}
 
         {/* Timestamps */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Clock size={18} className="text-gray-500" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Record Info</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Clock size={18} className="text-pp-fg-muted" />
+            <h2 className="text-base font-semibold text-pp-fg">Record Info</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Created" value={data.createdAt ? new Date(data.createdAt).toLocaleString() : null} />
               <InfoField label="Last Updated" value={data.updatedAt ? new Date(data.updatedAt).toLocaleString() : null} />
             </div>
@@ -517,12 +517,12 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h3 className="text-sm font-medium text-pp-fg-soft">
           {documents.length} document{documents.length !== 1 ? 's' : ''} attached
         </h3>
         <label
-          className={`flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded hover:bg-blue-100 dark:hover:bg-blue-900/30 cursor-pointer ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-accent bg-pp-accent-soft border border-pp-accent/30 rounded hover:bg-pp-accent-soft/80 cursor-pointer ${uploading ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
           <input type="file" multiple className="hidden" onChange={handleDocumentUpload} disabled={uploading} />
           <Upload size={16} />
@@ -531,61 +531,61 @@ function DocumentsTab({ documents, importId, tenantSlug: _tenantSlug }: { docume
       </div>
 
       {documents.length === 0 ? (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-8 text-center">
-          <FileText size={36} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">No documents attached to this import record</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+        <div className="bg-pp-surface rounded border border-pp-border p-8 text-center">
+          <FileText size={36} className="mx-auto text-pp-fg-muted mb-3" />
+          <p className="text-sm text-pp-fg-muted">No documents attached to this import record</p>
+          <p className="text-xs text-pp-fg-muted mt-1">
             Upload bills of lading, customs declarations, invoices, and other related documents
           </p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <table className="w-full">
-            <thead className="table-sticky-header">
-              <tr className="border-b border-gray-200 dark:border-gray-700">
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Document</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Doc No</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Date</th>
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-pp-surface-2 table-sticky-header">
+              <tr className="border-b border-pp-border">
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Document</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Doc No</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Date</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {documents.map((doc) => (
-                <tr key={doc.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr key={doc.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <FileText size={16} className="text-gray-400" />
+                      <FileText size={16} className="text-pp-fg-muted" />
                       <div>
-                        <p className="text-sm font-medium text-gray-900 dark:text-white">{doc.name}</p>
+                        <p className="text-sm font-medium text-pp-fg">{doc.name}</p>
                         {doc.description && (
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{doc.description}</p>
+                          <p className="text-xs text-pp-fg-muted">{doc.description}</p>
                         )}
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="text-sm text-gray-700 dark:text-gray-300 capitalize">
+                    <span className="text-sm text-pp-fg-soft capitalize">
                       {doc.documentType.replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <span className="text-sm text-gray-700 dark:text-gray-300 font-mono">
-                      {doc.documentNo || '-'}
+                    <span className="text-sm text-pp-fg-soft font-mono">
+                      {doc.documentNo ? <bdi dir="ltr">{doc.documentNo}</bdi> : '-'}
                     </span>
                   </td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
                       doc.isExpired
-                        ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                        ? 'bg-pp-danger-soft text-pp-danger'
                         : doc.status === 'valid'
-                          ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                          : 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
+                          ? 'bg-pp-success-soft text-pp-success'
+                          : 'bg-pp-surface-2 text-pp-fg-soft'
                     }`}>
                       {doc.isExpired ? 'Expired' : doc.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-muted">
                     {doc.issueDate || new Date(doc.createdAt).toLocaleDateString()}
                   </td>
                 </tr>
@@ -612,7 +612,7 @@ function TimelineTab({ data }: { data: VehicleImport }) {
   const currentIndex = steps.findIndex(s => s.status === data.status)
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-6">
+    <div className="bg-pp-surface rounded border border-pp-border p-6">
       <div className="space-y-0">
         {steps.map((step, index) => {
           const isCompleted = index < currentIndex
@@ -625,41 +625,41 @@ function TimelineTab({ data }: { data: VehicleImport }) {
               <div className="flex flex-col items-center">
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                   isCompleted
-                    ? 'bg-green-100 dark:bg-green-900/30'
+                    ? 'bg-pp-success-soft'
                     : isCurrent
-                      ? 'bg-blue-100 dark:bg-blue-900/30 ring-2 ring-blue-500'
-                      : 'bg-gray-100 dark:bg-gray-700'
+                      ? 'bg-pp-info-soft ring-2 ring-pp-ring'
+                      : 'bg-pp-surface-2'
                 }`}>
                   {isCompleted ? (
-                    <svg className="w-4 h-4 text-green-600 dark:text-green-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg className="w-4 h-4 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                     </svg>
                   ) : (
                     <div className={`w-2.5 h-2.5 rounded-full ${
-                      isCurrent ? 'bg-blue-600 dark:bg-blue-400' : 'bg-gray-300 dark:bg-gray-500'
+                      isCurrent ? 'bg-pp-info' : 'bg-pp-fg-muted'
                     }`} />
                   )}
                 </div>
                 {index < steps.length - 1 && (
                   <div className={`w-0.5 h-12 ${
-                    isCompleted ? 'bg-green-300 dark:bg-green-700' : 'bg-gray-200 dark:bg-gray-600'
+                    isCompleted ? 'bg-pp-success/40' : 'bg-pp-border'
                   }`} />
                 )}
               </div>
               {/* Content */}
               <div className="pb-8">
                 <p className={`text-sm font-medium ${
-                  isFuture ? 'text-gray-400 dark:text-gray-500' : 'text-gray-900 dark:text-white'
+                  isFuture ? 'text-pp-fg-muted' : 'text-pp-fg'
                 }`}>
                   {step.label}
                 </p>
                 <p className={`text-xs mt-0.5 ${
-                  isFuture ? 'text-gray-300 dark:text-gray-600' : 'text-gray-500 dark:text-gray-400'
+                  isFuture ? 'text-pp-fg-muted' : 'text-pp-fg-soft'
                 }`}>
                   {step.description}
                 </p>
                 {isCurrent && (
-                  <span className="inline-flex mt-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
+                  <span className="inline-flex mt-1.5 px-2 py-0.5 rounded-full text-xs font-medium bg-pp-info-soft text-pp-info">
                     Current Status
                   </span>
                 )}
@@ -686,12 +686,12 @@ function InfoField({
 }) {
   return (
     <div>
-      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+      <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider flex items-center gap-1">
         {icon}
         {label}
       </span>
-      <p className={`mt-0.5 text-sm text-gray-900 dark:text-white ${mono ? 'font-mono' : ''}`}>
-        {value || <span className="text-gray-400 dark:text-gray-500">-</span>}
+      <p className={`mt-0.5 text-sm text-pp-fg ${mono ? 'font-mono' : ''}`}>
+        {value ? (mono ? <bdi dir="ltr">{value}</bdi> : value) : <span className="text-pp-fg-muted">-</span>}
       </p>
     </div>
   )
@@ -699,11 +699,11 @@ function InfoField({
 
 function ValueCard({ label, value, currency }: { label: string; value: number; currency: string }) {
   return (
-    <div className="bg-gray-50 dark:bg-gray-900 rounded p-3">
-      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{label}</div>
-      <div className="text-sm font-bold text-gray-900 dark:text-white mt-1">
+    <div className="bg-pp-surface-2 rounded p-3">
+      <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{label}</div>
+      <div className="text-sm font-bold text-pp-fg mt-1 tabular-nums">
         {value > 0
-          ? `${currency} ${value.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
+          ? <>{currency} <bdi dir="ltr">{value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi></>
           : '-'
         }
       </div>
@@ -717,16 +717,16 @@ function TaxRow({ label, rate, amount, rateNote }: { label: string; rate: string
 
   return (
     <div className="flex justify-between items-center text-sm">
-      <span className="text-gray-600 dark:text-gray-400">
+      <span className="text-pp-fg-soft">
         {label}
         {rateNum !== null && (
-          <span className="ml-1 text-xs text-gray-400 dark:text-gray-500">
+          <span className="ms-1 text-xs text-pp-fg-muted">
             ({rateNum}%{rateNote ? ` ${rateNote}` : ''})
           </span>
         )}
       </span>
-      <span className="text-gray-900 dark:text-white font-medium">
-        LKR {amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+      <span className="text-pp-fg font-medium tabular-nums">
+        LKR <bdi dir="ltr">{amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}</bdi>
       </span>
     </div>
   )

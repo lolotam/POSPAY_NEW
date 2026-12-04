@@ -25,11 +25,11 @@ interface VehicleWarranty {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  expired: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  claimed: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  cancelled: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400',
+  active: 'bg-pp-success-soft text-pp-success',
+  expired: 'bg-pp-danger-soft text-pp-danger',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  claimed: 'bg-pp-info-soft text-pp-info',
+  cancelled: 'bg-pp-surface-2 text-pp-fg-muted',
 }
 
 const statusLabels: Record<string, string> = {
@@ -118,7 +118,7 @@ export default function VehicleWarrantiesPage() {
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -126,10 +126,10 @@ export default function VehicleWarrantiesPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -139,25 +139,25 @@ export default function VehicleWarrantiesPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Vehicle warranties list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Warranty Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Provider</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Policy #</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Start Date</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">End Date</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Warranty Type</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Provider</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Policy #</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Start Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">End Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
             {warranties.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No warranties match your search' : 'No warranty records yet.'}
                 </td>
               </tr>
@@ -167,39 +167,39 @@ export default function VehicleWarrantiesPage() {
                   (new Date(w.endDate).getTime() - Date.now()) < 30 * 24 * 60 * 60 * 1000
 
                 return (
-                  <tr key={w.id} className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                  <tr key={w.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck size={16} className="text-gray-400 flex-shrink-0" />
-                        <span className="font-medium text-gray-900 dark:text-white">{w.vehicleName || '-'}</span>
+                        <ShieldCheck size={16} className="text-pp-fg-muted flex-shrink-0" />
+                        <span className="font-medium text-pp-fg">{w.vehicleName || '-'}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                    <td className="px-4 py-3 text-pp-fg-soft">
                       {warrantyTypeLabels[w.warrantyType] || w.warrantyType}
                     </td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{w.provider}</td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400 font-mono text-sm">
-                      {w.policyNumber || '-'}
+                    <td className="px-4 py-3 text-pp-fg-muted">{w.provider}</td>
+                    <td className="px-4 py-3 text-pp-fg-muted font-mono text-xs sm:text-sm">
+                      {w.policyNumber ? <bdi dir="ltr">{w.policyNumber}</bdi> : '-'}
                     </td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-3 text-pp-fg-muted">
                       {w.startDate ? new Date(w.startDate).toLocaleDateString() : '-'}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={isExpiringSoon ? 'text-orange-600 dark:text-orange-400 font-medium' : 'text-gray-600 dark:text-gray-400'}>
+                      <span className={isExpiringSoon ? 'text-pp-warning font-medium' : 'text-pp-fg-muted'}>
                         {w.endDate ? new Date(w.endDate).toLocaleDateString() : '-'}
                         {isExpiringSoon && ' (expiring soon)'}
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[w.status] || 'bg-gray-100 text-gray-700'}`}>
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[w.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                         {statusLabels[w.status] || w.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end">
                       <button
                         onClick={() => setDeleteId(w.id)}
                         aria-label={`Delete warranty for ${w.vehicleName}`}
-                        className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
                       >
                         <Trash2 size={18} />
                       </button>
@@ -218,7 +218,7 @@ export default function VehicleWarrantiesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
 

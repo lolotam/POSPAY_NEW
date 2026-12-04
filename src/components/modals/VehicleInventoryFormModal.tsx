@@ -5,6 +5,7 @@ import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Car, DollarSign, Settings2, Info } from 'lucide-react'
@@ -261,25 +262,50 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
   ]
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title={editItem ? 'Edit Vehicle' : 'Add Vehicle'} size="2xl">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={editItem ? 'Edit Vehicle' : 'Add Vehicle'}
+      size="2xl"
+      footer={
+        <div className="flex items-center justify-end gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleClose}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-normal text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="vehicle-inventory-form"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : editItem ? 'Update Vehicle' : 'Add Vehicle'}
+          </Button>
+        </div>
+      }
+    >
       <form id="vehicle-inventory-form" onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
-          <div className="p-3 mb-4 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-4 border-b dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 mb-4 border-b border-pp-border overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 activeTab === tab.key
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.icon}
@@ -292,7 +318,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
         <div className="flex-1 overflow-y-auto space-y-4">
           {activeTab === 'basic' && (
             <>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="stockNo">Stock No</FormLabel>
                   <FormInput
@@ -318,7 +344,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="makeId">Make *</FormLabel>
                   <FormSelect
@@ -349,7 +375,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <FormLabel htmlFor="year">Year</FormLabel>
                   <FormInput
@@ -385,7 +411,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="exteriorColor">Exterior Color</FormLabel>
                   <FormInput
@@ -406,7 +432,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="vin">VIN</FormLabel>
                   <FormInput
@@ -434,7 +460,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
 
           {activeTab === 'details' && (
             <>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="bodyType">Body Type</FormLabel>
                   <FormSelect
@@ -466,7 +492,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="transmission">Transmission</FormLabel>
                   <FormSelect
@@ -500,7 +526,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <FormLabel htmlFor="drivetrain">Drivetrain</FormLabel>
                   <FormSelect
@@ -534,7 +560,7 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
                   onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
                   placeholder="Vehicle description and notes..."
                   rows={4}
-                  className="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="w-full rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                 />
               </div>
             </>
@@ -542,9 +568,9 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
 
           {activeTab === 'pricing' && (
             <>
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-3 flex items-start gap-2 mb-4">
-                <Info size={16} className="text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-blue-700 dark:text-blue-300">
+              <div className="bg-pp-info-soft border border-pp-info/30 rounded p-3 flex items-start gap-2 mb-4">
+                <Info size={16} className="text-pp-info flex-shrink-0 mt-0.5" />
+                <p className="text-sm text-pp-info">
                   Set competitive pricing for this vehicle. The margin is calculated automatically based on purchase and asking prices.
                 </p>
               </div>
@@ -590,32 +616,32 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
 
               {/* Margin Preview */}
               {formData.purchasePrice && formData.askingPrice && (
-                <div className="mt-4 p-4 bg-gray-50 dark:bg-gray-900 rounded">
-                  <div className="grid grid-cols-3 gap-4 text-center">
+                <div className="mt-4 p-4 bg-pp-surface-2 rounded">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
                     <div>
-                      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Cost</div>
-                      <div className="text-lg font-bold text-gray-900 dark:text-white">
-                        {displayMoney(parseFloat(formData.purchasePrice), currency)}
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Cost</div>
+                      <div className="text-lg font-bold text-pp-fg tabular-nums">
+                        <bdi dir="ltr">{displayMoney(parseFloat(formData.purchasePrice), currency)}</bdi>
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Profit</div>
-                      <div className={`text-lg font-bold ${
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Profit</div>
+                      <div className={`text-lg font-bold tabular-nums ${
                         parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice) >= 0
-                          ? 'text-green-600 dark:text-green-400'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-success'
+                          : 'text-pp-danger'
                       }`}>
-                        {displayMoney((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)), currency)}
+                        <bdi dir="ltr">{displayMoney((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)), currency)}</bdi>
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Margin</div>
-                      <div className={`text-lg font-bold ${
+                      <div className="text-xs font-medium text-pp-fg-muted uppercase">Margin</div>
+                      <div className={`text-lg font-bold tabular-nums ${
                         parseFloat(formData.askingPrice) >= parseFloat(formData.purchasePrice)
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-info'
+                          : 'text-pp-danger'
                       }`}>
-                        {((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)) / parseFloat(formData.purchasePrice) * 100).toFixed(1)}%
+                        <bdi dir="ltr">{((parseFloat(formData.askingPrice) - parseFloat(formData.purchasePrice)) / parseFloat(formData.purchasePrice) * 100).toFixed(1)}%</bdi>
                       </div>
                     </div>
                   </div>
@@ -623,24 +649,6 @@ export function VehicleInventoryFormModal({ isOpen, onClose, onSuccess, editItem
               )}
             </>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-end gap-3 pt-4 mt-4 border-t dark:border-gray-700">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {saving ? 'Saving...' : editItem ? 'Update Vehicle' : 'Add Vehicle'}
-          </button>
         </div>
       </form>
     </Modal>

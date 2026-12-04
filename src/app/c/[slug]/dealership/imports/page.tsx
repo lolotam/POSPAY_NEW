@@ -37,12 +37,12 @@ interface VehicleImport {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
-  in_transit: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  at_port: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-  customs_clearing: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  cleared: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  registered: 'bg-teal-100 text-teal-800 dark:bg-teal-900/30 dark:text-teal-400',
+  pending: 'bg-pp-surface-2 text-pp-fg-soft',
+  in_transit: 'bg-pp-info-soft text-pp-info',
+  at_port: 'bg-pp-surface text-pp-info border border-pp-info',
+  customs_clearing: 'bg-pp-warning-soft text-pp-warning',
+  cleared: 'bg-pp-success-soft text-pp-success',
+  registered: 'bg-pp-surface text-pp-success border border-pp-success',
 }
 
 const statusLabels: Record<string, string> = {
@@ -105,7 +105,7 @@ export default function VehicleImportsPage() {
         <div className="flex items-center gap-2">
           <Link
             href={`/c/${tenantSlug}/dealership/imports/new`}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Ship size={16} />
             New Import
@@ -119,7 +119,7 @@ export default function VehicleImportsPage() {
     >
       {/* Filter Tabs */}
       <div className="px-4 pb-2">
-        <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700 overflow-x-auto">
+        <div className="flex gap-1 border-b border-pp-border overflow-x-auto">
           {statusTabs.map((tab) => (
             <button
               key={tab.key}
@@ -127,10 +127,10 @@ export default function VehicleImportsPage() {
                 setStatusFilter(tab.key)
                 setPage(1)
               }}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 statusFilter === tab.key
-                  ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.label}
@@ -140,25 +140,25 @@ export default function VehicleImportsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 list-container-xl overflow-x-auto mx-4">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto mx-4">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Vehicle imports list</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Import No</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Supplier</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">CIF Value (LKR)</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total Taxes</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Landed Cost</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Import No</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Supplier</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">CIF Value (LKR)</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Total Taxes</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Landed Cost</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Date</th>
             </tr>
           </thead>
           <tbody>
             {imports.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {loading ? 'Loading...' : search ? 'No imports match your search' : 'No vehicle imports yet. Create your first import!'}
                 </td>
               </tr>
@@ -166,44 +166,44 @@ export default function VehicleImportsPage() {
               imports.map((item) => (
                 <tr
                   key={item.id}
-                  className="border-t border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
-                  <td className="px-4 py-3 font-medium text-blue-600 dark:text-blue-400">
+                  <td className="px-4 py-3 font-medium text-pp-accent">
                     <Link href={`/c/${tenantSlug}/dealership/imports/${item.id}`}>
-                      {item.importNo}
+                      <bdi dir="ltr">{item.importNo}</bdi>
                     </Link>
                   </td>
                   <td className="px-4 py-3">
                     {item.vehicleInventoryId ? (
                       <Link
                         href={`/c/${tenantSlug}/dealership/inventory/${item.vehicleInventoryId}`}
-                        className="text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                        className="text-pp-accent hover:underline inline-flex items-center gap-1"
                       >
                         {item.vehicleDescription || item.stockNo || 'View Vehicle'}
-                        <ExternalLink size={12} />
+                        <ExternalLink size={12} className="rtl:-scale-x-100" />
                       </Link>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">Not linked</span>
+                      <span className="text-pp-fg-muted">Not linked</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {item.supplierName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-gray-900 dark:text-white">
-                    {formatAmount(item.cifValueLkr)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm text-pp-fg tabular-nums">
+                    <bdi dir="ltr">{formatAmount(item.cifValueLkr)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm text-gray-700 dark:text-gray-300">
-                    {formatAmount(item.totalTaxes)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm text-pp-fg-soft tabular-nums">
+                    <bdi dir="ltr">{formatAmount(item.totalTaxes)}</bdi>
                   </td>
-                  <td className="px-4 py-3 text-right font-mono text-sm font-medium text-gray-900 dark:text-white">
-                    {formatAmount(item.totalLandedCost)}
+                  <td className="px-4 py-3 text-end font-mono text-xs sm:text-sm font-medium text-pp-fg tabular-nums">
+                    <bdi dir="ltr">{formatAmount(item.totalLandedCost)}</bdi>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[item.status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[item.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {statusLabels[item.status] || item.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-sm text-pp-fg-muted">
                     {formatDate(item.createdAt)}
                   </td>
                 </tr>
@@ -219,7 +219,7 @@ export default function VehicleImportsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t border-gray-200 dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
     </ListPageLayout>

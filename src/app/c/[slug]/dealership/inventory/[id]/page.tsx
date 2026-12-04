@@ -46,11 +46,11 @@ interface VehicleDetail {
 }
 
 const statusColors: Record<string, string> = {
-  available: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  reserved: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  sold: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  in_transit: 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400',
-  in_preparation: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400',
+  available: 'bg-pp-success-soft text-pp-success',
+  reserved: 'bg-pp-warning-soft text-pp-warning',
+  sold: 'bg-pp-info-soft text-pp-info',
+  in_transit: 'bg-pp-surface text-pp-info border border-pp-info',
+  in_preparation: 'bg-pp-surface text-pp-warning border border-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {
@@ -107,7 +107,7 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
   if (!vehicle) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500 dark:text-gray-400">Vehicle not found</p>
+        <p className="text-pp-fg-muted">Vehicle not found</p>
       </div>
     )
   }
@@ -120,16 +120,16 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="flex items-center gap-2 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-accent" aria-label="Dashboard">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/dealership/inventory`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/dealership/inventory`} className="hover:text-pp-accent">
           Vehicle Inventory
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">{vehicle.stockNo}</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium"><bdi dir="ltr">{vehicle.stockNo}</bdi></span>
       </div>
 
       {/* Header */}
@@ -137,21 +137,21 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
         <div className="flex items-center gap-4">
           <button
             onClick={() => router.push(`/c/${tenantSlug}/dealership/inventory`)}
-            className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-2xl font-bold text-pp-fg">
                 {vehicle.year} {vehicle.make} {vehicle.model}
               </h1>
-              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-gray-100 text-gray-700'}`}>
+              <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${statusColors[vehicle.status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                 {statusLabels[vehicle.status] || vehicle.status}
               </span>
             </div>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Stock # {vehicle.stockNo}
+            <p className="text-sm text-pp-fg-muted mt-1">
+              Stock # <bdi dir="ltr">{vehicle.stockNo}</bdi>
               {vehicle.trim ? ` | ${vehicle.trim}` : ''}
             </p>
           </div>
@@ -161,13 +161,13 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
       {/* Two Column Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left - Vehicle Info */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <Car size={18} className="text-blue-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Vehicle Information</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <Car size={18} className="text-pp-info" />
+            <h2 className="text-base font-semibold text-pp-fg">Vehicle Information</h2>
           </div>
           <div className="p-4 space-y-3">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Make" value={vehicle.make} />
               <InfoField label="Model" value={vehicle.model} />
               <InfoField label="Year" value={vehicle.year?.toString()} />
@@ -179,8 +179,8 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
               <InfoField label="Body Type" value={vehicle.bodyType} capitalize />
               <InfoField label="Mileage" value={vehicle.mileage != null ? `${vehicle.mileage.toLocaleString()} mi` : null} />
             </div>
-            <hr className="border-gray-200 dark:border-gray-700" />
-            <div className="grid grid-cols-2 gap-4">
+            <hr className="border-pp-border" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <InfoField label="Engine" value={vehicle.engine} icon={<Settings2 size={14} />} />
               <InfoField label="Transmission" value={vehicle.transmission} />
               <InfoField label="Fuel Type" value={vehicle.fuelType} icon={<Fuel size={14} />} capitalize />
@@ -188,16 +188,16 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
             </div>
             {vehicle.location && (
               <>
-                <hr className="border-gray-200 dark:border-gray-700" />
+                <hr className="border-pp-border" />
                 <InfoField label="Location" value={vehicle.location} />
               </>
             )}
             {vehicle.description && (
               <>
-                <hr className="border-gray-200 dark:border-gray-700" />
+                <hr className="border-pp-border" />
                 <div>
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Description</span>
-                  <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{vehicle.description}</p>
+                  <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Description</span>
+                  <p className="mt-1 text-sm text-pp-fg-soft whitespace-pre-wrap">{vehicle.description}</p>
                 </div>
               </>
             )}
@@ -206,35 +206,35 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
 
         {/* Right - Pricing */}
         <div className="space-y-6">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-              <DollarSign size={18} className="text-green-600" />
-              <h2 className="text-base font-semibold text-gray-900 dark:text-white">Pricing</h2>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+              <DollarSign size={18} className="text-pp-success" />
+              <h2 className="text-base font-semibold text-pp-fg">Pricing</h2>
             </div>
             <div className="p-4 space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-gray-50 dark:bg-gray-900 rounded p-3">
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Purchase Price</div>
-                  <div className="text-lg font-bold text-gray-900 dark:text-white mt-1">
-                    {purchasePrice > 0 ? displayMoney(purchasePrice, currency) : '-'}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-pp-surface-2 rounded p-3">
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Purchase Price</div>
+                  <div className="text-lg font-bold text-pp-fg mt-1 tabular-nums">
+                    {purchasePrice > 0 ? <bdi dir="ltr">{displayMoney(purchasePrice, currency)}</bdi> : '-'}
                   </div>
                 </div>
-                <div className="bg-green-50 dark:bg-green-900/20 rounded p-3">
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Asking Price</div>
-                  <div className="text-lg font-bold text-green-600 dark:text-green-400 mt-1">
-                    {askingPrice > 0 ? displayMoney(askingPrice, currency) : '-'}
+                <div className="bg-pp-success-soft rounded p-3">
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Asking Price</div>
+                  <div className="text-lg font-bold text-pp-success mt-1 tabular-nums">
+                    {askingPrice > 0 ? <bdi dir="ltr">{displayMoney(askingPrice, currency)}</bdi> : '-'}
                   </div>
                 </div>
-                <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded p-3">
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Minimum Price</div>
-                  <div className="text-lg font-bold text-yellow-600 dark:text-yellow-400 mt-1">
-                    {minimumPrice > 0 ? displayMoney(minimumPrice, currency) : '-'}
+                <div className="bg-pp-warning-soft rounded p-3">
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Minimum Price</div>
+                  <div className="text-lg font-bold text-pp-warning mt-1 tabular-nums">
+                    {minimumPrice > 0 ? <bdi dir="ltr">{displayMoney(minimumPrice, currency)}</bdi> : '-'}
                   </div>
                 </div>
-                <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3">
-                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Margin</div>
-                  <div className={`text-lg font-bold mt-1 ${
-                    margin && parseFloat(margin) > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-red-600 dark:text-red-400'
+                <div className="bg-pp-info-soft rounded p-3">
+                  <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Margin</div>
+                  <div className={`text-lg font-bold mt-1 tabular-nums ${
+                    margin && parseFloat(margin) > 0 ? 'text-pp-info' : 'text-pp-danger'
                   }`}>
                     {margin ? `${margin}%` : '-'}
                   </div>
@@ -245,16 +245,16 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
 
           {/* Features */}
           {vehicle.features && vehicle.features.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-              <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-                <h2 className="text-base font-semibold text-gray-900 dark:text-white">Features</h2>
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border">
+                <h2 className="text-base font-semibold text-pp-fg">Features</h2>
               </div>
               <div className="p-4">
                 <div className="flex flex-wrap gap-2">
                   {vehicle.features.map((feature, idx) => (
                     <span
                       key={idx}
-                      className="px-2.5 py-1 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs rounded-full"
+                      className="px-2.5 py-1 bg-pp-surface-2 text-pp-fg-soft text-xs rounded-full"
                     >
                       {feature}
                     </span>
@@ -275,15 +275,15 @@ export default function VehicleDetailPage({ params }: { params: Promise<{ slug: 
 
       {/* Photos Section */}
       {vehicle.photos && vehicle.photos.length > 0 && (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center gap-2">
-            <ImageIcon size={18} className="text-purple-600" />
-            <h2 className="text-base font-semibold text-gray-900 dark:text-white">Photos</h2>
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center gap-2">
+            <ImageIcon size={18} className="text-pp-info" />
+            <h2 className="text-base font-semibold text-pp-fg">Photos</h2>
           </div>
           <div className="p-4">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
               {vehicle.photos.map((photo, idx) => (
-                <div key={idx} className="relative aspect-video bg-gray-100 dark:bg-gray-700 rounded overflow-hidden">
+                <div key={idx} className="relative aspect-video bg-pp-surface-2 rounded overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photo}
@@ -352,12 +352,12 @@ function InfoField({
 }) {
   return (
     <div>
-      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1">
+      <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider flex items-center gap-1">
         {icon}
         {label}
       </span>
-      <p className={`mt-0.5 text-sm text-gray-900 dark:text-white ${mono ? 'font-mono' : ''} ${capitalize ? 'capitalize' : ''}`}>
-        {value || <span className="text-gray-400 dark:text-gray-500">-</span>}
+      <p className={`mt-0.5 text-sm text-pp-fg ${mono ? 'font-mono' : ''} ${capitalize ? 'capitalize' : ''}`}>
+        {value ? (mono ? <bdi dir="ltr">{value}</bdi> : value) : <span className="text-pp-fg-muted">-</span>}
       </p>
     </div>
   )
