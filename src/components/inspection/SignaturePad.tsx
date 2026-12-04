@@ -123,7 +123,7 @@ export function SignaturePad({
 
   return (
     <div className="space-y-2">
-      <div className="relative border-2 border-dashed border-gray-300 rounded overflow-hidden bg-white">
+      <div className="relative border-2 border-dashed border-pp-border-strong rounded overflow-hidden bg-pp-surface">
         <canvas
           ref={canvasRef}
           width={width}
@@ -140,7 +140,7 @@ export function SignaturePad({
 
         {!hasSignature && !readonly && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <span className="text-gray-400 text-sm">Sign here</span>
+            <span className="text-pp-fg-muted text-sm">Sign here</span>
           </div>
         )}
       </div>
@@ -150,7 +150,7 @@ export function SignaturePad({
           <button
             type="button"
             onClick={handleClear}
-            className="flex items-center gap-2 px-3 py-2 text-sm border rounded hover:bg-gray-50"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
           >
             <Eraser size={16} />
             Clear
@@ -159,7 +159,7 @@ export function SignaturePad({
             type="button"
             onClick={handleSave}
             disabled={!hasSignature}
-            className="flex items-center gap-2 px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Check size={16} />
             Save Signature

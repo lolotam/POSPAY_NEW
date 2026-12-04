@@ -52,9 +52,9 @@ interface WorkOrder {
 
 // Simplified workflow statuses
 const statusColors: Record<string, string> = {
-  draft: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  invoiced: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
+  draft: 'bg-pp-warning-soft text-pp-warning',
+  invoiced: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -64,10 +64,10 @@ const statusLabels: Record<string, string> = {
 }
 
 const paymentStatusColors: Record<string, string> = {
-  paid: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  partial: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  unpaid: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  void: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+  paid: 'bg-pp-success-soft text-pp-success',
+  partial: 'bg-pp-warning-soft text-pp-warning',
+  unpaid: 'bg-pp-danger-soft text-pp-danger',
+  void: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const paymentStatusLabels: Record<string, string> = {
@@ -124,14 +124,14 @@ export default function WorkOrdersPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={14} />
             Export
           </button>
           <button
             onClick={() => router.push(`/c/${slug}/work-orders/new`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             New Work Order
           </button>
@@ -146,7 +146,7 @@ export default function WorkOrdersPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Statuses</option>
             {Object.entries(statusLabels).map(([value, label]) => (
@@ -154,31 +154,31 @@ export default function WorkOrdersPage() {
             ))}
           </select>
           {statusFilter && (
-            <button onClick={() => setStatusFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={() => setStatusFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">List of work orders</caption>
-          <thead className="bg-gray-50 dark:bg-gray-700">
+          <thead className="bg-pp-surface-2">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Order No</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Customer</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Total</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Payment</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Created</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Order No</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Customer</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Vehicle</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Total</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Payment</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Created</th>
             </tr>
           </thead>
           <tbody>
             {workOrders.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || statusFilter ? 'No work orders match your filters' : 'No work orders yet. Create your first work order!'}
                 </td>
               </tr>
@@ -187,11 +187,11 @@ export default function WorkOrdersPage() {
                 <tr
                   key={wo.id}
                   onClick={() => handleRowClick(wo.id)}
-                  className="border-t dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                  className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
                   <td className="px-4 py-3">
-                    <span className="font-medium text-blue-600 dark:text-blue-400">
-                      {wo.orderNo}
+                    <span className="font-medium text-pp-accent">
+                      <bdi dir="ltr">{wo.orderNo}</bdi>
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -199,27 +199,27 @@ export default function WorkOrdersPage() {
                       {statusLabels[wo.status]}
                     </span>
                     {wo.status === 'cancelled' && wo.cancellationReason && (
-                      <p className="text-xs text-red-600 dark:text-red-400 mt-1" title={wo.cancellationReason}>
+                      <p className="text-xs text-pp-danger mt-1" title={wo.cancellationReason}>
                         {wo.cancellationReason.length > 30 ? `${wo.cancellationReason.slice(0, 30)}...` : wo.cancellationReason}
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {wo.customer?.name || '-'}
                   </td>
                   <td className="px-4 py-3">
                     {wo.vehicle ? (
                       <div className="flex items-center gap-2">
-                        <Car size={16} className="text-gray-400" />
-                        <span className="text-gray-600 dark:text-gray-300">
-                          {wo.vehicle.licensePlate && <span className="font-medium">[{wo.vehicle.licensePlate}]</span>}{' '}
+                        <Car size={16} className="text-pp-fg-muted" />
+                        <span className="text-pp-fg-soft">
+                          {wo.vehicle.licensePlate && <span className="font-medium">[<bdi dir="ltr">{wo.vehicle.licensePlate}</bdi>]</span>}{' '}
                           {wo.vehicle.year ? `${wo.vehicle.year} ` : ''}{wo.vehicle.make} {wo.vehicle.model}
                         </span>
                       </div>
                     ) : '-'}
                   </td>
-                  <td className="px-4 py-3 text-right font-medium dark:text-white">
-                    {displayMoney(parseFloat(wo.total), currency)}
+                  <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
+                    <bdi dir="ltr">{displayMoney(parseFloat(wo.total), currency)}</bdi>
                   </td>
                   <td className="px-4 py-3">
                     {wo.paymentStatus ? (
@@ -227,10 +227,10 @@ export default function WorkOrdersPage() {
                         {paymentStatusLabels[wo.paymentStatus]}
                       </span>
                     ) : (
-                      <span className="text-gray-400 text-xs">-</span>
+                      <span className="text-pp-fg-muted text-xs">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-500 dark:text-gray-400 text-sm">
+                  <td className="px-4 py-3 text-pp-fg-muted text-xs sm:text-sm">
                     {new Date(wo.createdAt).toLocaleDateString()}{' '}
                     {new Date(wo.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </td>
@@ -247,7 +247,7 @@ export default function WorkOrdersPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </ListPageLayout>

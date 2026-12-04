@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react'
 import { toast } from '@/components/ui/toast'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { VehicleMakeModal } from './VehicleMakeModal'
 import { VehicleModelModal } from './VehicleModelModal'
@@ -211,17 +213,42 @@ export function VehicleModal({
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={handleClose} title="New Vehicle" size="lg">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      <Modal
+        isOpen={isOpen}
+        onClose={handleClose}
+        title="New Vehicle"
+        size="lg"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="vehicle-modal-form"
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
+              {saving ? 'Creating...' : 'Create Vehicle'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="vehicle-modal-form" onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="p-3 bg-red-50 text-red-600 rounded text-sm">
+            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-1">Customer</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Customer</label>
               <CreatableSelect
                 options={customers.map(c => ({ value: c.id, label: c.name }))}
                 value={formData.customerId}
@@ -236,7 +263,7 @@ export function VehicleModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">Make *</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Make *</label>
               <CreatableSelect
                 options={makes.map(m => ({ value: m.id, label: m.name }))}
                 value={formData.makeId}
@@ -251,7 +278,7 @@ export function VehicleModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">Model *</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Model *</label>
               <CreatableSelect
                 options={models.map(m => ({ value: m.id, label: m.name }))}
                 value={formData.modelId}
@@ -267,75 +294,58 @@ export function VehicleModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">Year</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year</label>
+              <Input
                 type="number"
                 min="1900"
                 max="2100"
                 value={formData.year}
                 onChange={(e) => setFormData({ ...formData, year: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">License Plate</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">License Plate</label>
+              <Input
                 type="text"
                 value={formData.licensePlate}
                 onChange={(e) => setFormData({ ...formData, licensePlate: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g., ABC-1234"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">VIN / Chassis Number</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">VIN / Chassis Number</label>
+              <Input
                 type="text"
                 value={formData.vin}
                 onChange={(e) => setFormData({ ...formData, vin: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               />
             </div>
 
 
             <div>
-              <label className="block text-sm font-medium mb-1">Color</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Color</label>
+              <Input
                 type="text"
                 value={formData.color}
                 onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-1">Notes</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Notes</label>
               <textarea
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 rows={2}
               />
             </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Creating...' : 'Create Vehicle'}
-            </button>
           </div>
         </form>
       </Modal>

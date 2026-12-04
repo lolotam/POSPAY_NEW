@@ -237,9 +237,9 @@ interface PartGridRow {
 // ============================================
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-yellow-100 text-yellow-800',
-  invoiced: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  draft: 'bg-pp-info-soft text-pp-info',
+  invoiced: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -609,7 +609,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         const stock = typeof value === 'number' ? value : 0
         const lowStock = stock < row.quantity
         return (
-          <span className={lowStock ? 'text-red-600 font-medium' : 'text-gray-500'}>
+          <span className={lowStock ? 'text-pp-danger font-medium' : 'text-pp-fg-muted'}>
             {stock.toFixed(0)}
           </span>
         )
@@ -1651,36 +1651,36 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   }
 
   return (
-    <div className="-m-5 flex flex-col h-[calc(100vh-3rem)]">
+    <div className="-m-5 flex flex-col h-[calc(100dvh-3rem)]">
       {/* ===================== STICKY PAGE HEAD ===================== */}
-      <div className="sticky top-0 z-20 bg-white dark:bg-gray-800 border-b px-6 py-3 flex-shrink-0">
+      <div className="sticky top-0 z-20 bg-pp-surface border-b border-pp-border px-4 sm:px-6 py-3 flex-shrink-0">
         {/* Row 1: Breadcrumb */}
-        <nav className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 mb-2">
-          <Link href={`/c/${slug}/dashboard`} className="hover:text-gray-700 dark:hover:text-gray-200">
+        <nav className="flex items-center flex-wrap gap-1 text-xs text-pp-fg-muted mb-2">
+          <Link href={`/c/${slug}/dashboard`} className="hover:text-pp-fg">
             <Home size={14} />
           </Link>
-          <ChevronRight size={12} />
-          <Link href={`/c/${slug}/work-orders`} className="hover:text-gray-700 dark:hover:text-gray-200">
+          <ChevronRight size={12} className="rtl:-scale-x-100" />
+          <Link href={`/c/${slug}/work-orders`} className="hover:text-pp-fg">
             Auto Service
           </Link>
-          <ChevronRight size={12} />
-          <Link href={`/c/${slug}/work-orders`} className="hover:text-gray-700 dark:hover:text-gray-200">
+          <ChevronRight size={12} className="rtl:-scale-x-100" />
+          <Link href={`/c/${slug}/work-orders`} className="hover:text-pp-fg">
             Work Orders
           </Link>
-          <ChevronRight size={12} />
-          <span className="text-gray-800 dark:text-gray-100 font-medium">
-            {isCreateMode ? 'New' : workOrder?.orderNo}
+          <ChevronRight size={12} className="rtl:-scale-x-100" />
+          <span className="text-pp-fg font-medium">
+            {isCreateMode ? 'New' : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
           </span>
         </nav>
 
         {/* Row 2: Title + Status Badge + Saved indicator */}
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              {isCreateMode ? 'New Work Order' : workOrder?.orderNo}
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="text-xl font-bold text-pp-fg truncate">
+              {isCreateMode ? 'New Work Order' : <bdi dir="ltr">{workOrder?.orderNo}</bdi>}
             </h1>
             {justSaved && (
-              <span className="flex items-center gap-1 text-xs font-medium text-green-600 dark:text-green-400 animate-pulse">
+              <span className="flex items-center gap-1 text-xs font-medium text-pp-success animate-pulse">
                 <CheckCircle size={14} /> Saved
               </span>
             )}
@@ -1695,30 +1695,30 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
       {/* ===================== CONNECTIONS BAR ===================== */}
       {!isCreateMode && (linkedEstimate || linkedAppointment || workOrder?.saleId) && (
-        <div className="flex items-center gap-2 px-6 py-2 bg-gray-50 dark:bg-gray-800/50 border-b flex-shrink-0 flex-wrap">
-          <span className="text-xs text-gray-500 dark:text-gray-400 mr-1">Connections:</span>
+        <div className="flex items-center gap-2 px-4 sm:px-6 py-2 bg-pp-surface-2 border-b border-pp-border flex-shrink-0 flex-wrap">
+          <span className="text-xs text-pp-fg-muted me-1">Connections:</span>
           {workOrder?.saleId && (
-            <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400">
+            <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-success-soft text-pp-success hover:opacity-90">
               <CreditCard size={12} />
               Invoice
             </Link>
           )}
           {paymentEntriesData.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info">
               <CreditCard size={12} />
               {paymentEntriesData.length} Payment{paymentEntriesData.length !== 1 ? 's' : ''}
             </span>
           )}
           {linkedEstimate && (
-            <Link href={`/c/${slug}/insurance-estimates/${linkedEstimate.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/30 dark:text-purple-400">
+            <Link href={`/c/${slug}/insurance-estimates/${linkedEstimate.id}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info hover:opacity-90">
               <FileText size={12} />
-              Estimate {linkedEstimate.estimateNo}
+              Estimate <bdi dir="ltr">{linkedEstimate.estimateNo}</bdi>
             </Link>
           )}
           {linkedAppointment && (
-            <Link href={`/c/${slug}/appointments?date=${linkedAppointment.scheduledDate}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-indigo-100 text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400">
+            <Link href={`/c/${slug}/appointments?date=${linkedAppointment.scheduledDate}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-info-soft text-pp-info hover:opacity-90">
               <Calendar size={12} />
-              Appointment {linkedAppointment.scheduledDate}
+              Appointment <bdi dir="ltr">{linkedAppointment.scheduledDate}</bdi>
             </Link>
           )}
         </div>
@@ -1726,38 +1726,38 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
       {/* ===================== WARNING BANNERS ===================== */}
       {!isCreateMode && workOrder?.status === 'cancelled' && workOrder.cancellationReason && (
-        <div className="px-6 py-3 bg-red-50 dark:bg-red-900/20 border-b border-red-200 dark:border-red-800 flex-shrink-0">
-          <p className="text-sm text-red-700 dark:text-red-400">
+        <div className="px-4 sm:px-6 py-3 bg-pp-danger-soft border-b border-pp-danger flex-shrink-0">
+          <p className="text-sm text-pp-danger">
             <span className="font-medium">Cancellation Reason:</span> {workOrder.cancellationReason}
           </p>
         </div>
       )}
 
       {!isCreateMode && pendingAppointments.length > 0 && workOrder?.status === 'draft' && (
-        <div className="px-6 py-3 bg-amber-50 dark:bg-amber-900/20 border-b border-amber-200 dark:border-amber-800 flex-shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-pp-warning-soft border-b border-pp-warning flex-shrink-0">
           <div className="flex items-start gap-3">
-            <AlertCircle size={18} className="text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
-            <div className="flex-1">
-              <h3 className="font-medium text-amber-800 dark:text-amber-300 text-sm">
+            <AlertCircle size={18} className="text-pp-warning mt-0.5 flex-shrink-0" />
+            <div className="flex-1 min-w-0">
+              <h3 className="font-medium text-pp-warning text-sm">
                 This vehicle has {pendingAppointments.length} scheduled appointment{pendingAppointments.length !== 1 ? 's' : ''}
               </h3>
               <div className="mt-2 space-y-2">
                 {pendingAppointments.map(apt => (
-                  <div key={apt.id} className="flex items-center justify-between bg-white dark:bg-gray-800 p-2.5 rounded border border-amber-200 dark:border-amber-700">
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                  <div key={apt.id} className="flex flex-wrap items-center justify-between gap-2 bg-pp-surface p-2.5 rounded border border-pp-warning">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-1 text-pp-warning">
                         <Calendar size={13} />
                         <span className="text-xs font-medium">{fDate(apt.scheduledDate)}</span>
                       </div>
-                      <div className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                      <div className="flex items-center gap-1 text-pp-warning">
                         <Clock size={13} />
-                        <span className="text-xs">{apt.scheduledTime.slice(0, 5)}</span>
+                        <span className="text-xs"><bdi dir="ltr">{apt.scheduledTime.slice(0, 5)}</bdi></span>
                       </div>
-                      {apt.serviceType && <span className="text-xs text-gray-600 dark:text-gray-400">{apt.serviceType.name}</span>}
+                      {apt.serviceType && <span className="text-xs text-pp-fg-soft">{apt.serviceType.name}</span>}
                     </div>
                     <button
                       onClick={() => linkAppointmentToWorkOrder(apt.id)}
-                      className="px-2.5 py-1 bg-amber-600 text-white text-xs rounded hover:bg-amber-700"
+                      className="min-h-[44px] xl:min-h-0 px-2.5 py-1 bg-pp-warning text-pp-primary-fg text-xs rounded hover:opacity-90"
                     >
                       Link to This Order
                     </button>
@@ -1772,12 +1772,12 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
       {/* ===================== FORM BODY + SIDEBAR ===================== */}
       <div className="flex-1 flex overflow-hidden">
         {/* LEFT: Form Sections */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-5">
 
           {/* Section: Vehicle & Customer */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Car size={14} />
                 Vehicle & Customer
               </h2>
@@ -1800,10 +1800,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       createLabel="Add new vehicle"
                     />
                   ) : (
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1">
+                    <p className="text-sm font-medium text-pp-fg mt-1">
                       {workOrder?.vehicle ? (
                         <>
-                          {workOrder.vehicle.licensePlate && <span className="text-blue-600 dark:text-blue-400 font-bold">[{workOrder.vehicle.licensePlate}]</span>}{' '}
+                          {workOrder.vehicle.licensePlate && <span className="text-pp-accent font-bold">[<bdi dir="ltr">{workOrder.vehicle.licensePlate}</bdi>]</span>}{' '}
                           {workOrder.vehicle.year ? `${workOrder.vehicle.year} ` : ''}
                           {workOrder.vehicle.make} {workOrder.vehicle.model}
                         </>
@@ -1825,10 +1825,10 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       createLabel="Add new customer"
                     />
                   ) : (
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1">{workOrder?.customer?.name || 'No customer'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1">{workOrder?.customer?.name || 'No customer'}</p>
                   )}
                   {selectedCustomer && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{selectedCustomer.phone || 'No phone'}</p>
+                    <p className="text-xs text-pp-fg-muted mt-1">{selectedCustomer.phone ? <bdi dir="ltr">{selectedCustomer.phone}</bdi> : 'No phone'}</p>
                   )}
                 </div>
               </div>
@@ -1846,7 +1846,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       placeholder="Enter odometer reading"
                     />
                   ) : (
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1">{workOrder?.odometerIn?.toLocaleString() || '-'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1 tabular-nums">{workOrder?.odometerIn?.toLocaleString() || '-'}</p>
                   )}
                 </div>
 
@@ -1863,7 +1863,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       ))}
                     </FormSelect>
                   ) : (
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1 capitalize">{workOrder?.priority || 'normal'}</p>
+                    <p className="text-sm font-medium text-pp-fg mt-1 capitalize">{workOrder?.priority || 'normal'}</p>
                   )}
                 </div>
 
@@ -1880,8 +1880,8 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                       required={true}
                     />
                   ) : (
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1">
-                      {workOrder?.warehouse ? `${workOrder.warehouse.name} (${workOrder.warehouse.code})` : 'Not assigned'}
+                    <p className="text-sm font-medium text-pp-fg mt-1">
+                      {workOrder?.warehouse ? <>{workOrder.warehouse.name} (<bdi dir="ltr">{workOrder.warehouse.code}</bdi>)</> : 'Not assigned'}
                     </p>
                   )}
                 </div>
@@ -1901,7 +1901,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                         ))}
                       </FormSelect>
                     ) : (
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 mt-1">
+                      <p className="text-sm font-medium text-pp-fg mt-1">
                         {costCenters.find(cc => cc.id === workOrder?.costCenterId)?.name || 'None'}
                       </p>
                     )}
@@ -1911,7 +1911,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
               {/* Mismatch warning */}
               {hasMismatch && (
-                <div className="p-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-700 rounded text-sm text-orange-700 dark:text-orange-400 flex items-start gap-2">
+                <div className="p-3 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning flex items-start gap-2">
                   <AlertCircle size={16} className="mt-0.5 flex-shrink-0" />
                   <span>The selected vehicle belongs to a different customer.</span>
                 </div>
@@ -1920,9 +1920,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           </div>
 
           {/* Section: Notes */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted">
                 Notes
               </h2>
             </div>
@@ -1937,7 +1937,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     placeholder="Describe the customer's complaint..."
                   />
                 ) : (
-                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">{workOrder?.customerComplaint || <span className="text-gray-400">No complaint recorded</span>}</p>
+                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.customerComplaint || <span className="text-pp-fg-muted">No complaint recorded</span>}</p>
                 )}
               </div>
               <div>
@@ -1950,7 +1950,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     placeholder="Enter diagnosis..."
                   />
                 ) : (
-                  <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">{workOrder?.diagnosis || <span className="text-gray-400">No diagnosis added</span>}</p>
+                  <p className="text-sm text-pp-fg-soft mt-1">{workOrder?.diagnosis || <span className="text-pp-fg-muted">No diagnosis added</span>}</p>
                 )}
               </div>
             </div>
@@ -1958,18 +1958,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
           <div ref={gridsRef} className="space-y-5">
             {/* Section: Services */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700 flex flex-wrap justify-between items-center gap-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
+            <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border flex flex-wrap justify-between items-center gap-3">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Wrench size={14} />
                 Services
               </h2>
               {!isCreateMode && canModify && services.filter(s => !s.isDeleted).length > 0 && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={bulkTechnicianId}
                     onChange={(e) => setBulkTechnicianId(e.target.value)}
-                    className="px-2 py-1 text-xs border rounded dark:bg-gray-700 dark:border-gray-600 dark:text-gray-200"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs border border-pp-border-strong rounded bg-pp-surface text-pp-fg"
                     disabled={assigningToAll}
                   >
                     <option value="">Select Technician</option>
@@ -1980,7 +1980,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                   <button
                     onClick={handleAssignTechnicianToAll}
                     disabled={!bulkTechnicianId || assigningToAll}
-                    className="px-2 py-1 text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs bg-pp-surface-2 text-pp-fg-soft rounded hover:bg-pp-surface-3 disabled:opacity-50"
                   >
                     {assigningToAll ? 'Assigning...' : 'Assign to All'}
                   </button>
@@ -2007,9 +2007,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
           </div>
 
           {/* Section: Parts */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                 <Package size={14} />
                 Parts
               </h2>
@@ -2037,58 +2037,58 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
           {/* Payment History */}
           {!isCreateMode && workOrder?.status === 'invoiced' && (salePayments.length > 0 || paymentEntriesData.length > 0) && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => setShowPaymentHistory(!showPaymentHistory)}
-                className="w-full px-4 py-3 flex justify-between items-center hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex justify-between items-center hover:bg-pp-surface-2 rounded"
               >
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                   <CreditCard size={14} />
                   Payment History
                 </h2>
-                <span className="text-xs text-gray-400">{showPaymentHistory ? 'Hide' : 'Show'}</span>
+                <span className="text-xs text-pp-fg-muted">{showPaymentHistory ? 'Hide' : 'Show'}</span>
               </button>
               {showPaymentHistory && (
-                <div className="border-t dark:border-gray-700">
+                <div className="border-t border-pp-border">
                   <div className="overflow-x-auto">
-                    <table className="w-full">
-                      <thead className="bg-gray-50 dark:bg-gray-700/50">
+                    <table className="w-full text-xs sm:text-sm">
+                      <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Method</th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
-                          <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Amount</th>
-                          <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">By</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Method</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Reference</th>
+                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">By</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                      <tbody className="divide-y divide-pp-border">
                         {salePayments.map((payment) => (
-                          <tr key={payment.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                            <td className="px-3 py-2 text-sm">{fDate(payment.createdAt)}</td>
-                            <td className="px-3 py-2 text-sm capitalize">{payment.method}</td>
-                            <td className="px-3 py-2 text-sm text-gray-500">{payment.reference || '-'}</td>
-                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{formatCurrencyWithSymbol(parseFloat(payment.amount), currency)}</td>
-                            <td className="px-3 py-2 text-sm text-gray-500">{payment.receivedBy || '-'}</td>
+                          <tr key={payment.id} className="hover:bg-pp-surface-2">
+                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(payment.createdAt)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm capitalize">{payment.method}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.reference ? <bdi dir="ltr">{payment.reference}</bdi> : '-'}</td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(payment.amount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">{payment.receivedBy || '-'}</td>
                           </tr>
                         ))}
                         {paymentEntriesData.map((pe) => (
-                          <tr key={pe.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/30">
-                            <td className="px-3 py-2 text-sm">{fDate(pe.postingDate)}</td>
-                            <td className="px-3 py-2 text-sm">
-                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400">
+                          <tr key={pe.id} className="hover:bg-pp-surface-2">
+                            <td className="px-3 py-2 text-xs sm:text-sm">{fDate(pe.postingDate)}</td>
+                            <td className="px-3 py-2 text-xs sm:text-sm">
+                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
                                 Payment Entry
                               </span>
                             </td>
-                            <td className="px-3 py-2 text-sm">
+                            <td className="px-3 py-2 text-xs sm:text-sm">
                               <Link
                                 href={`/c/${slug}/accounting/payment-entries/${pe.paymentEntryId}`}
-                                className="text-blue-600 dark:text-blue-400 hover:underline"
+                                className="text-pp-accent hover:underline"
                               >
-                                {pe.entryNumber}
+                                <bdi dir="ltr">{pe.entryNumber}</bdi>
                               </Link>
                             </td>
-                            <td className="px-3 py-2 text-right text-sm font-medium text-green-600">{formatCurrencyWithSymbol(parseFloat(pe.allocatedAmount), currency)}</td>
-                            <td className="px-3 py-2 text-sm text-gray-500">-</td>
+                            <td className="px-3 py-2 text-end text-xs sm:text-sm font-medium text-pp-success tabular-nums"><bdi>{formatCurrencyWithSymbol(parseFloat(pe.allocatedAmount), currency)}</bdi></td>
+                            <td className="px-3 py-2 text-xs sm:text-sm text-pp-fg-muted">-</td>
                           </tr>
                         ))}
                       </tbody>
@@ -2102,25 +2102,25 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         </div>
 
         {/* RIGHT: Sidebar */}
-        <div className="w-80 flex-shrink-0 overflow-y-auto border-l dark:border-gray-700 hidden lg:block bg-gray-50/50 dark:bg-gray-900/30">
+        <div className="w-80 flex-shrink-0 overflow-y-auto border-s border-pp-border hidden lg:block bg-pp-surface-2">
           <div className="p-4 space-y-4">
 
             {/* Order Summary */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3">Order Summary</h3>
+            <div className="bg-pp-surface rounded border border-pp-border p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">Order Summary</h3>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Services</span>
-                  <span className="dark:text-gray-200">{displayMoney(totals.servicesTotal, currency)}</span>
+                  <span className="text-pp-fg-soft">Services</span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.servicesTotal, currency)}</bdi></span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Parts</span>
-                  <span className="dark:text-gray-200">{displayMoney(totals.partsTotal, currency)}</span>
+                  <span className="text-pp-fg-soft">Parts</span>
+                  <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.partsTotal, currency)}</bdi></span>
                 </div>
-                <div className="border-t dark:border-gray-700 pt-2 mt-2">
+                <div className="border-t border-pp-border pt-2 mt-2">
                   <div className="flex justify-between text-base font-bold">
-                    <span className="dark:text-gray-100">Total</span>
-                    <span className="dark:text-gray-100">{displayMoney(totals.total, currency)}</span>
+                    <span className="text-pp-fg">Total</span>
+                    <span className="text-pp-fg tabular-nums"><bdi dir="ltr">{displayMoney(totals.total, currency)}</bdi></span>
                   </div>
                 </div>
               </div>
@@ -2128,49 +2128,49 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
             {/* Details */}
             {!isCreateMode && workOrder && (
-              <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3">Details</h3>
+              <div className="bg-pp-surface rounded border border-pp-border p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3">Details</h3>
                 <div className="space-y-2.5 text-sm">
                   <div className="flex justify-between">
-                    <span className="text-gray-500 dark:text-gray-400">Status</span>
+                    <span className="text-pp-fg-muted">Status</span>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[workOrder.status]}`}>
                       {statusLabels[workOrder.status]}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-gray-500 dark:text-gray-400">Priority</span>
-                    <span className="capitalize dark:text-gray-200">{workOrder.priority}</span>
+                    <span className="text-pp-fg-muted">Priority</span>
+                    <span className="capitalize text-pp-fg">{workOrder.priority}</span>
                   </div>
                   {workOrder.assignedUser && (
                     <div className="flex justify-between">
-                      <span className="text-gray-500 dark:text-gray-400">Assigned</span>
-                      <span className="dark:text-gray-200">{workOrder.assignedUser.fullName}</span>
+                      <span className="text-pp-fg-muted">Assigned</span>
+                      <span className="text-pp-fg">{workOrder.assignedUser.fullName}</span>
                     </div>
                   )}
                   {workOrder.warehouse && (
                     <div className="flex justify-between">
-                      <span className="text-gray-500 dark:text-gray-400">Warehouse</span>
-                      <span className="dark:text-gray-200">{workOrder.warehouse.name}</span>
+                      <span className="text-pp-fg-muted">Warehouse</span>
+                      <span className="text-pp-fg">{workOrder.warehouse.name}</span>
                     </div>
                   )}
                   {workOrder.saleId && (
                     <div className="flex justify-between">
-                      <span className="text-gray-500 dark:text-gray-400">Invoice</span>
-                      <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="text-blue-600 dark:text-blue-400 hover:underline text-xs">View Invoice</Link>
+                      <span className="text-pp-fg-muted">Invoice</span>
+                      <Link href={`/c/${slug}/sales/${workOrder.saleId}`} className="text-pp-accent hover:underline text-xs">View Invoice</Link>
                     </div>
                   )}
-                  <div className="border-t dark:border-gray-700 pt-2 mt-2 space-y-1.5">
+                  <div className="border-t border-pp-border pt-2 mt-2 space-y-1.5">
                     <div className="flex justify-between text-xs">
-                      <span className="text-gray-400">Created</span>
-                      <span className="text-gray-500 dark:text-gray-400">
+                      <span className="text-pp-fg-muted">Created</span>
+                      <span className="text-pp-fg-muted">
                         {fDate(workOrder.createdAt)}
                         {workOrder.createdByUser && ` by ${workOrder.createdByUser.fullName}`}
                       </span>
                     </div>
                     {workOrder.updatedAt && (
                       <div className="flex justify-between text-xs">
-                        <span className="text-gray-400">Modified</span>
-                        <span className="text-gray-500 dark:text-gray-400">{fDate(workOrder.updatedAt)}</span>
+                        <span className="text-pp-fg-muted">Modified</span>
+                        <span className="text-pp-fg-muted">{fDate(workOrder.updatedAt)}</span>
                       </div>
                     )}
                   </div>
@@ -2180,18 +2180,18 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
             {/* Inspections (sidebar - compact) */}
             {!isCreateMode && formData.vehicleId && (
-              <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3 flex items-center gap-2">
+              <div className="bg-pp-surface rounded border border-pp-border p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted mb-3 flex items-center gap-2">
                   <ClipboardCheck size={14} />
                   Inspections
                 </h3>
                 {inspections.length === 0 ? (
                   <div className="space-y-2">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">No inspections yet.</p>
+                    <p className="text-xs text-pp-fg-muted">No inspections yet.</p>
                     {canModify && (
                       <button
                         onClick={() => openInspectionModal('check_in')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-700"
+                        className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-success text-pp-primary-fg rounded hover:opacity-90"
                       >
                         <Plus size={14} />
                         Start Check-in
@@ -2215,7 +2215,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     {canModify && inspections.some(i => i.inspectionType === 'check_in' && i.status === 'completed') && !inspections.some(i => i.inspectionType === 'check_out') && (
                       <button
                         onClick={() => openInspectionModal('check_out')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 w-full justify-center"
+                        className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover w-full justify-center"
                       >
                         <Plus size={14} />
                         Start Check-out
@@ -2228,7 +2228,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
 
             {/* Service History (sidebar - collapsible) */}
             {!isCreateMode && formData.vehicleId && (
-              <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+              <div className="bg-pp-surface rounded border border-pp-border">
                 <button
                   onClick={() => {
                     if (!showServiceHistory && serviceHistory.length === 0) {
@@ -2236,34 +2236,35 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                     }
                     setShowServiceHistory(!showServiceHistory)
                   }}
-                  className="w-full px-4 py-3 flex justify-between items-center hover:bg-gray-50 dark:hover:bg-gray-700/50 rounded"
+                  className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex justify-between items-center hover:bg-pp-surface-2 rounded"
                 >
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 flex items-center gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-pp-fg-muted flex items-center gap-2">
                     <Clock size={14} />
                     Service History
                   </h3>
-                  <span className="text-xs text-gray-400">{showServiceHistory ? 'Hide' : 'Show'}</span>
+                  <span className="text-xs text-pp-fg-muted">{showServiceHistory ? 'Hide' : 'Show'}</span>
                 </button>
                 {showServiceHistory && (
-                  <div className="border-t dark:border-gray-700 p-3 max-h-64 overflow-y-auto">
+                  <div className="border-t border-pp-border p-3 max-h-64 overflow-y-auto">
                     {serviceHistory.length === 0 ? (
-                      <p className="text-xs text-gray-500 dark:text-gray-400">No previous service records.</p>
+                      <p className="text-xs text-pp-fg-muted">No previous service records.</p>
                     ) : (
                       <div className="space-y-2">
                         {serviceHistory.map((entry) => (
-                          <Link key={entry.id} href={`/c/${slug}/work-orders/${entry.id}`} className="block p-2.5 border dark:border-gray-700 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                          <Link key={entry.id} href={`/c/${slug}/work-orders/${entry.id}`} className="block p-2.5 border border-pp-border rounded hover:bg-pp-surface-2">
                             <div className="flex justify-between items-start mb-1">
-                              <span className="text-xs font-medium text-blue-600 dark:text-blue-400">{entry.orderNo}</span>
+                              <span className="text-xs font-medium text-pp-accent"><bdi dir="ltr">{entry.orderNo}</bdi></span>
                               <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-                                entry.status === 'invoiced' ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' :
-                                entry.status === 'cancelled' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' :
-                                'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+                                entry.status === 'invoiced' ? 'bg-pp-success-soft text-pp-success' :
+                                entry.status === 'cancelled' ? 'bg-pp-danger-soft text-pp-danger' :
+                                'bg-pp-info-soft text-pp-info'
                               }`}>{entry.status}</span>
                             </div>
-                            <div className="text-xs text-gray-500 dark:text-gray-400">
+                            <div className="text-xs text-pp-fg-muted">
                               {fDate(entry.createdAt)}
                               {entry.odometerIn && ` - ${entry.odometerIn.toLocaleString()} km`}
-                              {` - ${formatCurrencyWithSymbol(parseFloat(entry.total), currency)}`}
+                              {' - '}
+                              <bdi>{formatCurrencyWithSymbol(parseFloat(entry.total), currency)}</bdi>
                             </div>
                           </Link>
                         ))}
@@ -2415,46 +2416,46 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
         documentType="work_order"
       >
         {linkedEstimate && (
-          <div className="p-3 bg-purple-50 border border-purple-200 rounded">
-            <p className="text-purple-800 text-sm font-medium mb-3">
-              Linked to estimate <span className="font-bold">{linkedEstimate.estimateNo}</span>. What should happen to it? <span className="text-red-600">*</span>
+          <div className="p-3 bg-pp-info-soft border border-pp-info rounded">
+            <p className="text-pp-info text-sm font-medium mb-3">
+              Linked to estimate <span className="font-bold"><bdi dir="ltr">{linkedEstimate.estimateNo}</bdi></span>. What should happen to it? <span className="text-pp-danger">*</span>
             </p>
             <div className="space-y-2">
-              <label className="flex items-start gap-2 p-2 rounded border cursor-pointer hover:bg-purple-100">
+              <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="estimateAction" value="revert" checked={estimateAction === 'revert'} onChange={() => setEstimateAction('revert')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-purple-800">Revert to Approved</span>
-                  <p className="text-xs text-purple-600">Estimate can be converted to a new work order</p>
+                  <span className="font-medium text-pp-fg">Revert to Approved</span>
+                  <p className="text-xs text-pp-fg-soft">Estimate can be converted to a new work order</p>
                 </div>
               </label>
-              <label className="flex items-start gap-2 p-2 rounded border cursor-pointer hover:bg-purple-100">
+              <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="estimateAction" value="cancel" checked={estimateAction === 'cancel'} onChange={() => setEstimateAction('cancel')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-purple-800">Also Cancel Estimate</span>
-                  <p className="text-xs text-purple-600">Both will be cancelled</p>
+                  <span className="font-medium text-pp-fg">Also Cancel Estimate</span>
+                  <p className="text-xs text-pp-fg-soft">Both will be cancelled</p>
                 </div>
               </label>
             </div>
           </div>
         )}
         {linkedAppointment && (
-          <div className="p-3 bg-indigo-50 border border-indigo-200 rounded">
-            <p className="text-indigo-800 text-sm font-medium mb-3">
-              Linked to appointment on <span className="font-bold">{linkedAppointment.scheduledDate}</span>. What should happen to it? <span className="text-red-600">*</span>
+          <div className="p-3 bg-pp-info-soft border border-pp-info rounded">
+            <p className="text-pp-info text-sm font-medium mb-3">
+              Linked to appointment on <span className="font-bold"><bdi dir="ltr">{linkedAppointment.scheduledDate}</bdi></span>. What should happen to it? <span className="text-pp-danger">*</span>
             </p>
             <div className="space-y-2">
-              <label className="flex items-start gap-2 p-2 rounded border cursor-pointer hover:bg-indigo-100">
+              <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="appointmentAction" value="revert" checked={appointmentAction === 'revert'} onChange={() => setAppointmentAction('revert')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-indigo-800">Revert to Scheduled</span>
-                  <p className="text-xs text-indigo-600">Appointment can be converted to a new work order</p>
+                  <span className="font-medium text-pp-fg">Revert to Scheduled</span>
+                  <p className="text-xs text-pp-fg-soft">Appointment can be converted to a new work order</p>
                 </div>
               </label>
-              <label className="flex items-start gap-2 p-2 rounded border cursor-pointer hover:bg-indigo-100">
+              <label className="flex items-start gap-2 p-2 rounded border border-pp-border cursor-pointer hover:bg-pp-surface-2">
                 <input type="radio" name="appointmentAction" value="cancel" checked={appointmentAction === 'cancel'} onChange={() => setAppointmentAction('cancel')} className="mt-1" />
                 <div>
-                  <span className="font-medium text-indigo-800">Also Cancel Appointment</span>
-                  <p className="text-xs text-indigo-600">Both will be cancelled</p>
+                  <span className="font-medium text-pp-fg">Also Cancel Appointment</span>
+                  <p className="text-xs text-pp-fg-soft">Both will be cancelled</p>
                 </div>
               </label>
             </div>

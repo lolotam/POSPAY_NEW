@@ -148,17 +148,21 @@ export default function InsuranceCompaniesPage() {
       moduleHref="/auto-service"
       title="Insurance Company"
       actionContent={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             onClick={seedSriLankanInsurers}
             disabled={seeding}
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 border border-pp-border-strong bg-pp-surface text-pp-fg shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            <Building2 size={18} className="mr-1" />
+            <Building2 size={18} className="me-1" />
             {seeding ? 'Adding...' : 'Add Sri Lankan Insurers'}
           </Button>
-          <Button onClick={() => setShowModal(true)}>
-            <Plus size={18} className="mr-1" />
+          <Button
+            onClick={() => setShowModal(true)}
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+          >
+            <Plus size={18} className="me-1" />
             Add Company
           </Button>
         </div>
@@ -168,21 +172,21 @@ export default function InsuranceCompaniesPage() {
       onRefresh={fetchCompanies}
       searchPlaceholder="Search insurance companies..."
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto list-container-xl">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">List of insurance companies</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Company</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Contact</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Claim Hotline</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Partner</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Threshold</th>
-              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Company</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Contact</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Claim Hotline</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Partner</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Threshold</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {companies.length === 0 ? (
               <tr>
                 <td colSpan={7}>
@@ -192,8 +196,12 @@ export default function InsuranceCompaniesPage() {
                     description={search ? 'Try adjusting your search terms' : 'Add Sri Lankan insurers or create your own'}
                     action={
                       !search && (
-                        <Button onClick={() => setShowModal(true)} size="sm">
-                          <Plus size={16} className="mr-1" />
+                        <Button
+                          onClick={() => setShowModal(true)}
+                          size="sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                        >
+                          <Plus size={16} className="me-1" />
                           Add Company
                         </Button>
                       )
@@ -203,16 +211,16 @@ export default function InsuranceCompaniesPage() {
               </tr>
             ) : (
               companies.map((company) => (
-                <tr key={company.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                <tr key={company.id} className="hover:bg-pp-surface-2 transition-colors">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                        <Building2 className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                      <div className="w-10 h-10 bg-pp-info-soft rounded-full flex items-center justify-center flex-shrink-0">
+                        <Building2 className="w-5 h-5 text-pp-info" />
                       </div>
                       <div>
-                        <div className="font-medium text-gray-900 dark:text-white">{company.name}</div>
+                        <div className="font-medium text-pp-fg">{company.name}</div>
                         {company.shortName && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">{company.shortName}</div>
+                          <div className="text-xs text-pp-fg-muted">{company.shortName}</div>
                         )}
                       </div>
                     </div>
@@ -220,50 +228,50 @@ export default function InsuranceCompaniesPage() {
                   <td className="px-4 py-3">
                     <div className="space-y-1">
                       {company.phone && (
-                        <div className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                          <Phone size={14} className="text-gray-400" />
-                          <span>{company.phone}</span>
+                        <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                          <Phone size={14} className="text-pp-fg-muted" />
+                          <span><bdi dir="ltr">{company.phone}</bdi></span>
                         </div>
                       )}
                       {company.email && (
-                        <div className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                          <Mail size={14} className="text-gray-400" />
-                          <span>{company.email}</span>
+                        <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                          <Mail size={14} className="text-pp-fg-muted" />
+                          <span><bdi dir="ltr">{company.email}</bdi></span>
                         </div>
                       )}
                       {!company.phone && !company.email && (
-                        <span className="text-sm text-gray-400 dark:text-gray-500">-</span>
+                        <span className="text-sm text-pp-fg-muted">-</span>
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                    {company.claimHotline || '-'}
+                  <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                    {company.claimHotline ? <bdi dir="ltr">{company.claimHotline}</bdi> : '-'}
                   </td>
                   <td className="px-4 py-3 text-center">
                     {company.isPartnerGarage && (
-                      <CheckCircle className="inline text-green-600 dark:text-green-400" size={18} />
+                      <CheckCircle className="inline text-pp-success" size={18} />
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right text-sm text-gray-600 dark:text-gray-400">
+                  <td className="px-4 py-3 text-end text-sm text-pp-fg-soft tabular-nums">
                     {company.estimateThreshold
-                      ? `${currency} ${parseFloat(company.estimateThreshold).toLocaleString()}`
+                      ? <>{currency} <bdi dir="ltr">{parseFloat(company.estimateThreshold).toLocaleString()}</bdi></>
                       : '-'}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <StatusBadge status={company.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end whitespace-nowrap">
                     <button
                       onClick={() => handleEdit(company)}
                       aria-label={`Edit ${company.name}`}
-                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                     >
                       <Pencil size={16} />
                     </button>
                     <button
                       onClick={() => setDeleteConfirm({ open: true, id: company.id, name: company.name })}
                       aria-label={`Delete ${company.name}`}
-                      className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded ml-1 transition-colors"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -280,7 +288,7 @@ export default function InsuranceCompaniesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 pagination-sticky"
         />
       </div>
 

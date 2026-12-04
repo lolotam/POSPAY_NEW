@@ -765,35 +765,36 @@ export function InspectionModal({
   ]
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded shadow-xl w-full max-w-4xl mx-4 max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-[color:var(--pp-overlay)] flex items-center justify-center z-50 p-2 sm:p-4">
+      <div className="bg-pp-surface text-pp-fg rounded-pp-lg shadow-pp-lg border border-pp-border w-full max-w-4xl max-w-[calc(100dvw-1rem)] max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b shrink-0">
-          <div>
-            <h2 className="text-lg font-semibold">
+        <div className="flex items-center justify-between gap-2 p-4 border-b border-pp-border shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold text-pp-fg">
               {inspectionType === 'check_in' ? 'Check-in' : 'Check-out'} Inspection
             </h2>
-            <p className="text-sm text-gray-500">
-              {workOrder.orderNo} - {workOrder.vehicle?.licensePlate && `[${workOrder.vehicle.licensePlate}] `}
+            <p className="text-sm text-pp-fg-muted">
+              <bdi dir="ltr">{workOrder.orderNo}</bdi> - {workOrder.vehicle?.licensePlate && <>[<bdi dir="ltr">{workOrder.vehicle.licensePlate}</bdi>] </>}
               {workOrder.vehicle?.year && `${workOrder.vehicle.year} `}
               {workOrder.vehicle?.make} {workOrder.vehicle?.model}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {inspection && (
               isCompleted ? (
-                <span className="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm font-medium">
+                <span className="px-3 py-1 bg-pp-success-soft text-pp-success rounded-full text-sm font-medium">
                   Completed
                 </span>
               ) : (
-                <span className="px-3 py-1 bg-yellow-100 text-yellow-700 rounded-full text-sm font-medium">
+                <span className="px-3 py-1 bg-pp-warning-soft text-pp-warning rounded-full text-sm font-medium">
                   In Progress
                 </span>
               )
             )}
             <button
               onClick={onClose}
-              className="p-2 hover:bg-gray-100 rounded"
+              aria-label="Close"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded"
             >
               <X size={20} />
             </button>
@@ -802,18 +803,18 @@ export function InspectionModal({
 
         {loading ? (
           <div className="flex-1 flex items-center justify-center p-8">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-            <span className="ml-2 text-gray-500">Loading inspection...</span>
+            <Loader2 className="w-8 h-8 animate-spin text-pp-accent" />
+            <span className="ms-2 text-pp-fg-muted">Loading inspection...</span>
           </div>
         ) : error ? (
           // Issue #8: Error state with retry button
           <div className="flex-1 flex flex-col items-center justify-center p-8">
-            <AlertCircle className="w-12 h-12 text-red-500 mb-4" />
-            <p className="text-gray-700 font-medium mb-2">Failed to load inspection</p>
-            <p className="text-gray-500 text-sm mb-4 text-center max-w-md">{error}</p>
+            <AlertCircle className="w-12 h-12 text-pp-danger mb-4" />
+            <p className="text-pp-fg-soft font-medium mb-2">Failed to load inspection</p>
+            <p className="text-pp-fg-muted text-sm mb-4 text-center max-w-md">{error}</p>
             <button
               onClick={handleRetry}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
             >
               <RefreshCw size={16} />
               Retry
@@ -821,40 +822,40 @@ export function InspectionModal({
           </div>
         ) : !inspection ? (
           <div className="flex-1 flex items-center justify-center p-8">
-            <p className="text-gray-500">No inspection data available</p>
+            <p className="text-pp-fg-muted">No inspection data available</p>
           </div>
         ) : (
           <>
             {/* Tabs */}
-            <div className="flex gap-1 p-2 bg-gray-100 shrink-0">
+            <div className="flex gap-1 p-2 bg-pp-surface-2 shrink-0 overflow-x-auto">
               {tabs.map(tab => {
                 const Icon = tab.icon
                 return (
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium transition-colors ${
+                    className={`min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                       activeTab === tab.id
-                        ? 'bg-white text-blue-600 shadow-sm'
-                        : 'text-gray-600 hover:text-gray-900'
+                        ? 'bg-pp-surface text-pp-accent shadow-pp-xs'
+                        : 'text-pp-fg-soft hover:text-pp-fg'
                     }`}
                   >
                     <Icon size={18} />
                     <span className="hidden sm:inline">{tab.label}</span>
                     {tab.id === 'checklist' && totalItems > 0 && (
                       <span className={`text-xs px-1.5 py-0.5 rounded-full ${
-                        answeredItems === totalItems ? 'bg-green-100 text-green-700' : 'bg-gray-200'
+                        answeredItems === totalItems ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-surface-3 text-pp-fg-soft'
                       }`}>
                         {answeredItems}/{totalItems}
                       </span>
                     )}
                     {tab.id === 'diagram' && damageMarks.length > 0 && (
-                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700">
+                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-pp-warning-soft text-pp-warning">
                         {damageMarks.length}
                       </span>
                     )}
                     {tab.id === 'photos' && photos.length > 0 && (
-                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                      <span className="text-xs px-1.5 py-0.5 rounded-full bg-pp-info-soft text-pp-info">
                         {photos.length}
                       </span>
                     )}
@@ -876,8 +877,8 @@ export function InspectionModal({
                       readonly={isReadOnly}
                     />
                   ) : (
-                    <div className="text-center py-8 text-gray-500">
-                      <ClipboardList size={32} className="mx-auto mb-2 text-gray-400" />
+                    <div className="text-center py-8 text-pp-fg-muted">
+                      <ClipboardList size={32} className="mx-auto mb-2 text-pp-fg-muted" />
                       <p>No checklist template available</p>
                       {!workOrder?.vehicle?.vehicleTypeId ? (
                         <p className="text-sm">Please assign a Vehicle Type to this vehicle first</p>
@@ -906,27 +907,27 @@ export function InspectionModal({
 
                       {damageMarks.length > 0 && (
                         <div className="mt-4">
-                          <h3 className="font-medium mb-2">Damage Marks ({damageMarks.length})</h3>
+                          <h3 className="font-medium text-pp-fg mb-2">Damage Marks ({damageMarks.length})</h3>
                           <div className="space-y-2">
                             {damageMarks.map(mark => (
                               <div
                                 key={mark.id}
-                                className="flex items-center gap-3 p-2 bg-gray-50 rounded cursor-pointer hover:bg-gray-100"
+                                className="flex items-center gap-3 p-2 bg-pp-surface-2 rounded cursor-pointer hover:bg-pp-surface-3"
                                 onClick={() => handleSelectMark(mark)}
                               >
                                 <span className={`px-2 py-0.5 text-xs rounded ${
-                                  mark.severity === 'minor' ? 'bg-yellow-100 text-yellow-700' :
-                                  mark.severity === 'moderate' ? 'bg-orange-100 text-orange-700' :
-                                  'bg-red-100 text-red-700'
+                                  mark.severity === 'minor' ? 'bg-pp-warning-soft text-pp-warning' :
+                                  mark.severity === 'moderate' ? 'bg-pp-warning-soft text-pp-warning' :
+                                  'bg-pp-danger-soft text-pp-danger'
                                 }`}>
                                   {mark.severity}
                                 </span>
                                 <span className="text-sm capitalize">{mark.damageType}</span>
                                 {mark.isPreExisting && (
-                                  <span className="text-xs text-gray-500">(pre-existing)</span>
+                                  <span className="text-xs text-pp-fg-muted">(pre-existing)</span>
                                 )}
                                 {mark.description && (
-                                  <span className="text-sm text-gray-500 truncate flex-1">{mark.description}</span>
+                                  <span className="text-sm text-pp-fg-muted truncate flex-1">{mark.description}</span>
                                 )}
                               </div>
                             ))}
@@ -935,8 +936,8 @@ export function InspectionModal({
                       )}
                     </>
                   ) : (
-                    <div className="text-center py-8 text-gray-500">
-                      <Car size={32} className="mx-auto mb-2 text-gray-400" />
+                    <div className="text-center py-8 text-pp-fg-muted">
+                      <Car size={32} className="mx-auto mb-2 text-pp-fg-muted" />
                       <p className="font-medium">No diagram uploaded</p>
                       {!workOrder?.vehicle?.vehicleTypeId ? (
                         <p className="text-sm mt-2">Please assign a Vehicle Type to this vehicle first</p>
@@ -955,9 +956,9 @@ export function InspectionModal({
                 <div>
                   {!isReadOnly && (
                     <div className="mb-4">
-                      <label className="flex items-center justify-center gap-2 p-4 border-2 border-dashed rounded cursor-pointer hover:bg-gray-50">
-                        <Camera size={20} className="text-gray-400" />
-                        <span className="text-gray-600">Upload Photo</span>
+                      <label className="min-h-[44px] flex items-center justify-center gap-2 p-4 border-2 border-dashed border-pp-border-strong rounded cursor-pointer hover:bg-pp-surface-2">
+                        <Camera size={20} className="text-pp-fg-muted" />
+                        <span className="text-pp-fg-soft">Upload Photo</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -970,7 +971,7 @@ export function InspectionModal({
                   )}
 
                   {photos.length > 0 ? (
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                       {photos.map(photo => (
                         <div key={photo.id} className="relative group">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -982,20 +983,21 @@ export function InspectionModal({
                           {!isReadOnly && (
                             <button
                               onClick={() => handleDeletePhoto(photo.id)}
-                              className="absolute top-2 right-2 p-1 bg-red-600 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
+                              aria-label="Delete photo"
+                              className="absolute top-2 end-2 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 bg-pp-danger text-pp-primary-fg rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
                             >
                               <Trash2 size={14} />
                             </button>
                           )}
                           {photo.caption && (
-                            <p className="text-xs text-gray-500 mt-1 truncate">{photo.caption}</p>
+                            <p className="text-xs text-pp-fg-muted mt-1 truncate">{photo.caption}</p>
                           )}
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="text-center py-8 text-gray-500">
-                      <Camera size={32} className="mx-auto mb-2 text-gray-400" />
+                    <div className="text-center py-8 text-pp-fg-muted">
+                      <Camera size={32} className="mx-auto mb-2 text-pp-fg-muted" />
                       <p>No photos yet</p>
                     </div>
                   )}
@@ -1006,24 +1008,24 @@ export function InspectionModal({
               {activeTab === 'summary' && (
                 <div className="space-y-6">
                   {/* Progress summary */}
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="text-center p-3 bg-gray-50 rounded">
-                      <div className="text-2xl font-bold text-blue-600">{answeredItems}/{totalItems}</div>
-                      <div className="text-sm text-gray-500">Checklist Items</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="text-center p-3 bg-pp-surface-2 rounded">
+                      <div className="text-2xl font-bold text-pp-info tabular-nums">{answeredItems}/{totalItems}</div>
+                      <div className="text-sm text-pp-fg-muted">Checklist Items</div>
                     </div>
-                    <div className="text-center p-3 bg-gray-50 rounded">
-                      <div className="text-2xl font-bold text-orange-600">{damageMarks.length}</div>
-                      <div className="text-sm text-gray-500">Damage Marks</div>
+                    <div className="text-center p-3 bg-pp-surface-2 rounded">
+                      <div className="text-2xl font-bold text-pp-warning tabular-nums">{damageMarks.length}</div>
+                      <div className="text-sm text-pp-fg-muted">Damage Marks</div>
                     </div>
-                    <div className="text-center p-3 bg-gray-50 rounded">
-                      <div className="text-2xl font-bold text-green-600">{photos.length}</div>
-                      <div className="text-sm text-gray-500">Photos</div>
+                    <div className="text-center p-3 bg-pp-surface-2 rounded">
+                      <div className="text-2xl font-bold text-pp-success tabular-nums">{photos.length}</div>
+                      <div className="text-sm text-pp-fg-muted">Photos</div>
                     </div>
                   </div>
 
                   {/* Fuel Level */}
                   <div>
-                    <label className="block text-sm font-medium mb-2">Fuel Level</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">Fuel Level</label>
                     <FuelGauge
                       value={fuelLevel}
                       onChange={!isReadOnly ? setFuelLevel : undefined}
@@ -1033,33 +1035,33 @@ export function InspectionModal({
 
                   {/* Odometer */}
                   <div>
-                    <label className="block text-sm font-medium mb-1">Odometer Reading (km)</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Odometer Reading (km)</label>
                     <input
                       type="number"
                       value={odometerReading}
                       onChange={(e) => setOdometerReading(e.target.value)}
                       disabled={isReadOnly}
                       placeholder="Enter odometer reading"
-                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                     />
                   </div>
 
                   {/* Notes */}
                   <div>
-                    <label className="block text-sm font-medium mb-1">Notes</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-1">Notes</label>
                     <textarea
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       disabled={isReadOnly}
                       placeholder="Additional notes..."
                       rows={3}
-                      className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                      className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
                     />
                   </div>
 
                   {/* Customer Signature */}
                   <div>
-                    <label className="block text-sm font-medium mb-2">Customer Signature</label>
+                    <label className="block text-sm font-medium text-pp-fg-soft mb-2">Customer Signature</label>
                     <SignaturePad
                       onSave={handleSignatureSave}
                       existingSignature={inspection.customerSignature}
@@ -1072,18 +1074,18 @@ export function InspectionModal({
 
             {/* Footer Actions */}
             {!isReadOnly && (
-              <div className="flex gap-3 p-4 border-t bg-gray-50 shrink-0">
+              <div className="flex flex-wrap gap-3 p-4 border-t border-pp-border bg-pp-surface-2 shrink-0">
                 <button
                   onClick={handleSaveDraft}
                   disabled={saving}
-                  className="px-4 py-2 border rounded hover:bg-gray-100 disabled:opacity-50"
+                  className="min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Draft'}
                 </button>
                 <button
                   onClick={handleComplete}
                   disabled={completing}
-                  className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                  className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 disabled:opacity-50"
                 >
                   {completing ? (
                     <Loader2 className="w-4 h-4 animate-spin" />

@@ -63,12 +63,12 @@ interface Appointment {
 }
 
 const statusColors: Record<string, string> = {
-  scheduled: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  confirmed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  arrived: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  completed: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  no_show: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200',
+  scheduled: 'bg-pp-info-soft text-pp-info',
+  confirmed: 'bg-pp-success-soft text-pp-success',
+  arrived: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-info-soft text-pp-info',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -91,10 +91,10 @@ const validStatusTransitions: Record<string, string[]> = {
 }
 
 const statusButtonColors: Record<string, string> = {
-  confirmed: 'bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900 dark:text-green-300 dark:hover:bg-green-800',
-  arrived: 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200 dark:bg-yellow-900 dark:text-yellow-300 dark:hover:bg-yellow-800',
-  completed: 'bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900 dark:text-purple-300 dark:hover:bg-purple-800',
-  no_show: 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600',
+  confirmed: 'bg-pp-success-soft text-pp-success hover:bg-pp-success/20',
+  arrived: 'bg-pp-warning-soft text-pp-warning hover:bg-pp-warning/20',
+  completed: 'bg-pp-info-soft text-pp-info hover:bg-pp-info/20',
+  no_show: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3',
 }
 
 function formatDuration(minutes: number): string {
@@ -337,23 +337,23 @@ export default function AppointmentsPage() {
       moduleHref="/auto-service"
       title="Appointment"
       actionContent={
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {/* Export */}
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={14} />
             Export
           </button>
           {/* View toggle */}
-          <div className="flex items-center border dark:border-gray-600 rounded overflow-hidden">
+          <div className="flex items-center border border-pp-border-strong rounded overflow-hidden">
             <button
               onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1 px-3 py-1.5 text-sm ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm ${
                 viewMode === 'list'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600'
+                  ? 'bg-pp-primary text-pp-primary-fg'
+                  : 'bg-pp-surface text-pp-fg-soft hover:bg-pp-surface-2'
               }`}
               aria-label="List view"
             >
@@ -362,10 +362,10 @@ export default function AppointmentsPage() {
             </button>
             <button
               onClick={() => setViewMode('calendar')}
-              className={`flex items-center gap-1 px-3 py-1.5 text-sm ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm ${
                 viewMode === 'calendar'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-600'
+                  ? 'bg-pp-primary text-pp-primary-fg'
+                  : 'bg-pp-surface text-pp-fg-soft hover:bg-pp-surface-2'
               }`}
               aria-label="Calendar view"
             >
@@ -375,7 +375,7 @@ export default function AppointmentsPage() {
           </div>
           <button
             onClick={() => router.push(`/c/${slug}/appointments/new`)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             aria-label="Create new appointment"
           >
             <Plus size={16} aria-hidden="true" />
@@ -392,7 +392,7 @@ export default function AppointmentsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
           >
             <option value="">All Statuses</option>
             {Object.entries(statusLabels).map(([value, label]) => (
@@ -403,10 +403,10 @@ export default function AppointmentsPage() {
             type="date"
             value={dateFilter}
             onChange={(e) => setDateFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
           />
           {hasFilters && (
-            <button onClick={() => { setDateFilter(''); setStatusFilter(''); }} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={() => { setDateFilter(''); setStatusFilter(''); }} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -428,65 +428,65 @@ export default function AppointmentsPage() {
       ) : (
         <>
           {sortedDates.length === 0 ? (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-8 text-center text-gray-500 dark:text-gray-400">
+            <div className="bg-pp-surface rounded border border-pp-border p-8 text-center text-pp-fg-muted">
               {search || dateFilter || statusFilter ? 'No appointments match your filters.' : 'No appointments found. Create your first appointment!'}
             </div>
           ) : (
             <div className="space-y-6 list-container-xl">
               {sortedDates.map(date => (
-                <div key={date} className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-                  <div className="px-4 py-3 bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600 flex items-center gap-2">
-                    <Calendar size={18} className="text-gray-400" />
-                    <span className="font-medium dark:text-white">
+                <div key={date} className="bg-pp-surface rounded border border-pp-border">
+                  <div className="px-4 py-3 bg-pp-surface-2 border-b border-pp-border flex flex-wrap items-center gap-2">
+                    <Calendar size={18} className="text-pp-fg-muted" />
+                    <span className="font-medium text-pp-fg">
                       {new Date(date).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                     </span>
-                    <span className="text-sm text-gray-500 dark:text-gray-400">
+                    <span className="text-sm text-pp-fg-muted">
                       ({groupedAppointments[date].length} appointment{groupedAppointments[date].length !== 1 ? 's' : ''})
                     </span>
                   </div>
-                  <div className="divide-y dark:divide-gray-700">
+                  <div className="divide-y divide-pp-border">
                     {groupedAppointments[date]
                       .sort((a, b) => a.scheduledTime.localeCompare(b.scheduledTime))
                       .map(apt => (
                         <div key={apt.id} className={`p-4 ${
-                          apt.status === 'cancelled' ? 'bg-red-50/50 dark:bg-red-900/10 opacity-75' :
-                          apt.status === 'no_show' ? 'bg-orange-50/50 dark:bg-orange-900/10 opacity-75' :
-                          apt.status === 'completed' ? 'bg-green-50/50 dark:bg-green-900/10' :
-                          'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                          apt.status === 'cancelled' ? 'bg-pp-danger-soft/50 opacity-75' :
+                          apt.status === 'no_show' ? 'bg-pp-warning-soft/50 opacity-75' :
+                          apt.status === 'completed' ? 'bg-pp-success-soft/50' :
+                          'hover:bg-pp-surface-2'
                         }`}>
-                          <div className="flex justify-between items-start">
-                            <div className="flex gap-4">
-                              <div className="text-center min-w-[80px]">
-                                <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
+                          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
+                            <div className="flex gap-3 sm:gap-4 min-w-0">
+                              <div className="text-center min-w-[80px] shrink-0">
+                                <div className="flex items-center gap-1 text-pp-fg-soft">
                                   <Clock size={14} />
-                                  <span className="font-medium">{apt.scheduledTime.slice(0, 5)}</span>
-                                  <span className="text-xs text-gray-400">{timezoneAbbr}</span>
+                                  <span className="font-medium"><bdi dir="ltr">{apt.scheduledTime.slice(0, 5)}</bdi></span>
+                                  <span className="text-xs text-pp-fg-muted">{timezoneAbbr}</span>
                                 </div>
-                                <div className="text-xs text-gray-400">{formatDuration(apt.durationMinutes)}</div>
+                                <div className="text-xs text-pp-fg-muted">{formatDuration(apt.durationMinutes)}</div>
                               </div>
-                              <div>
-                                <div className="font-medium dark:text-white">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-medium text-pp-fg">
                                   {apt.customer?.name || 'No customer'}
                                 </div>
                                 {apt.vehicle && (
-                                  <div className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1">
+                                  <div className="text-sm text-pp-fg-soft flex items-center gap-1 flex-wrap">
                                     <Car size={14} />
-                                    {apt.vehicle.licensePlate && <span className="font-medium">[{apt.vehicle.licensePlate}]</span>}
+                                    {apt.vehicle.licensePlate && <span className="font-medium">[<bdi dir="ltr">{apt.vehicle.licensePlate}</bdi>]</span>}
                                     {apt.vehicle.year ? `${apt.vehicle.year} ` : ''}
                                     {apt.vehicle.make} {apt.vehicle.model}
                                   </div>
                                 )}
                                 {apt.serviceType && (
-                                  <div className="text-sm text-gray-600 dark:text-gray-400">{apt.serviceType.name}</div>
+                                  <div className="text-sm text-pp-fg-soft">{apt.serviceType.name}</div>
                                 )}
                                 {apt.notes && (
-                                  <div className="text-sm text-gray-500 dark:text-gray-500 mt-1">{apt.notes}</div>
+                                  <div className="text-sm text-pp-fg-muted mt-1">{apt.notes}</div>
                                 )}
                               </div>
                             </div>
-                            <div className="flex flex-col items-end gap-2">
+                            <div className="flex flex-col items-start sm:items-end gap-2">
                               {/* Status transition buttons */}
-                              <div className="flex items-center gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
                                 <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[apt.status]}`}>
                                   {statusLabels[apt.status]}
                                 </span>
@@ -495,28 +495,28 @@ export default function AppointmentsPage() {
                                     key={nextStatus}
                                     onClick={() => handleStatusChange(apt.id, nextStatus)}
                                     disabled={processingAction}
-                                    className={`px-2 py-1 text-xs font-medium rounded-full transition-colors disabled:opacity-50 ${statusButtonColors[nextStatus]}`}
+                                    className={`min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium rounded-full transition-colors disabled:opacity-50 ${statusButtonColors[nextStatus]}`}
                                     title={`Mark as ${statusLabels[nextStatus]}`}
                                   >
                                     → {statusLabels[nextStatus]}
                                   </button>
                                 ))}
                               </div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                               {apt.workOrder ? (
                                 <Link
                                   href={`/work-orders/${apt.workOrder.id}`}
-                                  className="inline-flex items-center gap-1 px-2 py-1 bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 rounded-full text-xs font-medium hover:bg-purple-200 dark:hover:bg-purple-800 transition-colors"
+                                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-pp-info-soft text-pp-info rounded-full text-xs font-medium hover:bg-pp-info/20 transition-colors"
                                   aria-label={`View work order ${apt.workOrder.orderNo}`}
                                 >
                                   <Wrench size={12} />
-                                  {apt.workOrder.orderNo}
+                                  <bdi dir="ltr">{apt.workOrder.orderNo}</bdi>
                                 </Link>
                               ) : apt.status !== 'cancelled' && apt.status !== 'no_show' && apt.status !== 'completed' && (
                                 <button
                                   onClick={() => setCreateWOConfirm({ open: true, id: apt.id })}
                                   disabled={processingAction}
-                                  className="p-1 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/50 rounded disabled:opacity-50"
+                                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded disabled:opacity-50"
                                   title="Create Work Order"
                                   aria-label="Create work order from this appointment"
                                 >
@@ -526,7 +526,7 @@ export default function AppointmentsPage() {
                               <button
                                 onClick={() => handleEdit(apt)}
                                 disabled={processingAction || ['completed', 'cancelled', 'no_show'].includes(apt.status)}
-                                className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded disabled:opacity-50 disabled:cursor-not-allowed"
                                 title={['completed', 'cancelled', 'no_show'].includes(apt.status) ? 'Cannot edit terminal appointment' : 'Edit'}
                                 aria-label="Edit appointment"
                               >
@@ -537,7 +537,7 @@ export default function AppointmentsPage() {
                                   <button
                                     onClick={() => handleStatusChange(apt.id, 'no_show')}
                                     disabled={processingAction}
-                                    className="px-2 py-1 text-xs font-medium rounded-full bg-gray-100 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-500 disabled:opacity-50"
+                                    className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium rounded-full bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 disabled:opacity-50"
                                     title="Mark as No Show"
                                     aria-label="Mark as no show"
                                   >
@@ -546,7 +546,7 @@ export default function AppointmentsPage() {
                                   <button
                                     onClick={() => handleCancelClick(apt.id)}
                                     disabled={processingAction}
-                                    className="p-1 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/50 rounded disabled:opacity-50"
+                                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-warning hover:bg-pp-warning-soft rounded disabled:opacity-50"
                                     title="Cancel Appointment"
                                     aria-label="Cancel this appointment"
                                   >
@@ -557,7 +557,7 @@ export default function AppointmentsPage() {
                               <button
                                 onClick={() => setDeleteConfirm({ open: true, id: apt.id })}
                                 disabled={processingAction || apt.status === 'completed'}
-                                className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded disabled:opacity-50 disabled:cursor-not-allowed"
                                 title={apt.status === 'completed' ? 'Cannot delete completed appointment' : 'Delete'}
                                 aria-label="Delete appointment"
                               >
@@ -565,7 +565,7 @@ export default function AppointmentsPage() {
                               </button>
                               </div>
                               {apt.status === 'cancelled' && apt.cancellationReason && (
-                                <p className="text-xs text-red-600 dark:text-red-400" title={apt.cancellationReason}>
+                                <p className="text-xs text-pp-danger" title={apt.cancellationReason}>
                                   Reason: {apt.cancellationReason.length > 40 ? `${apt.cancellationReason.slice(0, 40)}...` : apt.cancellationReason}
                                 </p>
                               )}
@@ -581,7 +581,7 @@ export default function AppointmentsPage() {
 
           {/* Pagination */}
           {pagination.total > 0 && (
-            <div className="mt-4 bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+            <div className="mt-4 bg-pp-surface rounded border border-pp-border">
               <Pagination
                 page={pagination.page}
                 pageSize={pagination.pageSize}

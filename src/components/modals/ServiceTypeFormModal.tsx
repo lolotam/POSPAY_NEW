@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { toast } from '@/components/ui/toast'
 import { isValidPositiveNumber } from '@/lib/utils/validation'
@@ -174,28 +176,54 @@ export function ServiceTypeFormModal({ isOpen, onClose, onSaved, editServiceType
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={handleClose} title={editServiceType ? 'Edit Service Type' : 'New Service Type'} size="xl">
-        <form onSubmit={handleSubmit} className="space-y-6">
+      <Modal
+        isOpen={isOpen}
+        onClose={handleClose}
+        title={editServiceType ? 'Edit Service Type' : 'New Service Type'}
+        size="xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="default"
+              onClick={handleClose}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="service-type-form"
+              variant="default"
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : editServiceType ? 'Update' : 'Create'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="service-type-form" onSubmit={handleSubmit} className="space-y-6">
           {error && (
-            <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">Name *</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name *</label>
+              <Input
                 type="text"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
                 required
                 autoFocus
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Group</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Group</label>
               <CreatableSelect
                 options={groups.map(g => ({ value: g.id, label: g.name }))}
                 value={formData.groupId}
@@ -210,99 +238,92 @@ export function ServiceTypeFormModal({ isOpen, onClose, onSaved, editServiceType
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Default Hours</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Default Hours</label>
+              <Input
                 type="number"
                 step="0.25"
                 min="0"
                 value={formData.defaultHours}
                 onChange={(e) => setFormData({ ...formData, defaultHours: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
                 placeholder="e.g., 1.5"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Default Rate (per hour)</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Default Rate (per hour)</label>
+              <Input
                 type="number"
                 step={moneyInputStep(currency)}
                 min="0"
                 value={formData.defaultRate}
                 onChange={(e) => setFormData({ ...formData, defaultRate: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
                 placeholder="e.g., 75.00"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-1">Description</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Description</label>
               <textarea
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
                 rows={2}
               />
             </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Saving...' : editServiceType ? 'Update' : 'Create'}
-            </button>
           </div>
         </form>
       </Modal>
 
       {/* Group Creation Modal */}
-      <Modal isOpen={showGroupModal} onClose={() => { setShowGroupModal(false); setPendingGroupName(''); setGroupFormData({ name: '', description: '' }) }} title="New Group" size="md">
-        <form onSubmit={handleGroupSubmit} className="space-y-4">
+      <Modal
+        isOpen={showGroupModal}
+        onClose={() => { setShowGroupModal(false); setPendingGroupName(''); setGroupFormData({ name: '', description: '' }) }}
+        title="New Group"
+        size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => { setShowGroupModal(false); setPendingGroupName(''); setGroupFormData({ name: '', description: '' }) }}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="service-type-group-form"
+              variant="default"
+              disabled={savingGroup}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {savingGroup ? 'Creating...' : 'Create Group'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="service-type-group-form" onSubmit={handleGroupSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1">Group Name *</label>
-            <input
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Group Name *</label>
+            <Input
               type="text"
               value={groupFormData.name}
               onChange={(e) => setGroupFormData({ ...groupFormData, name: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
               placeholder="e.g., Engine Services"
               required
               autoFocus
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1">Description</label>
-            <input
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Description</label>
+            <Input
               type="text"
               value={groupFormData.description}
               onChange={(e) => setGroupFormData({ ...groupFormData, description: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
               placeholder="Optional description"
             />
-          </div>
-          <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
-            <button
-              type="button"
-              onClick={() => { setShowGroupModal(false); setPendingGroupName(''); setGroupFormData({ name: '', description: '' }) }}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={savingGroup}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-            >
-              {savingGroup ? 'Creating...' : 'Create Group'}
-            </button>
           </div>
         </form>
       </Modal>

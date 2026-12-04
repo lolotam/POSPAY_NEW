@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormTextarea, FormField } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
@@ -109,10 +110,31 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
       onClose={handleClose}
       title={editType ? 'Edit Vehicle Type' : 'Create Vehicle Type'}
       size={isMobile ? 'full' : 'md'}
+      footer={
+        <div className="flex flex-col sm:flex-row justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleClose}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="vehicle-type-form"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+          >
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {editType ? 'Update' : 'Create'}
+          </Button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form id="vehicle-type-form" onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
@@ -138,7 +160,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
             ))}
           </FormSelect>
           {editType && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Body type cannot be changed after creation</p>
+            <p className="text-xs text-pp-fg-muted mt-1">Body type cannot be changed after creation</p>
           )}
         </FormField>
 
@@ -152,7 +174,7 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
               max={20}
               className="w-24"
             />
-            <span className="text-sm text-gray-500 dark:text-gray-400">wheels</span>
+            <span className="text-sm text-pp-fg-muted">wheels</span>
           </div>
         </FormField>
 
@@ -164,24 +186,6 @@ export function VehicleTypeFormModal({ isOpen, onClose, onSaved, editType }: Veh
             placeholder="Optional description"
           />
         </FormField>
-
-        <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t dark:border-gray-700">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300 touch-target"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2 justify-center touch-target"
-          >
-            {saving && <Loader2 size={16} className="animate-spin" />}
-            {editType ? 'Update' : 'Create'}
-          </button>
-        </div>
       </form>
     </Modal>
   )

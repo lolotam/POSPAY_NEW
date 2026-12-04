@@ -1,7 +1,10 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { X, Search, ChevronDown, ChevronRight, FileText, Check, Link2 } from 'lucide-react'
+import { Search, ChevronDown, ChevronRight, FileText, Check, Link2 } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface Attachment {
   id: string
@@ -132,84 +135,109 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-semibold">Browse Existing Attachments</h2>
-          <button
-            onClick={onClose}
-            className="p-1 hover:bg-gray-100 rounded"
-          >
-            <X size={20} />
-          </button>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Browse Existing Attachments"
+      size="xl"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm text-pp-fg-soft">
+            {selectedIds.size > 0 && (
+              <span className="font-medium">{selectedIds.size} file{selectedIds.size !== 1 ? 's' : ''} selected</span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={onClose}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={handleLinkSelected}
+              disabled={selectedIds.size === 0 || linking}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              <Link2 size={16} aria-hidden="true" />
+              {linking ? 'Linking...' : 'Link Selected'}
+            </Button>
+          </div>
         </div>
-
+      }
+    >
+      <div className="space-y-4">
         {/* Search bar */}
-        <div className="p-4 border-b bg-gray-50">
+        <div className="pb-4 border-b border-pp-border">
           <div className="relative">
-            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
+            <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               placeholder="Search files..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
             />
           </div>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div>
           {loading ? (
-            <div className="text-center py-8 text-gray-500">Loading...</div>
+            <div className="text-center py-8 text-pp-fg-muted">Loading...</div>
           ) : filteredGroups.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">
+            <div className="text-center py-8 text-pp-fg-muted">
               {searchQuery ? 'No attachments match your search' : 'No attachments found in other estimates'}
             </div>
           ) : (
             <div className="space-y-4">
               {filteredGroups.map(group => (
-                <div key={group.estimateId} className="border rounded overflow-hidden">
+                <div key={group.estimateId} className="border border-pp-border rounded overflow-hidden">
                   {/* Estimate header */}
                   <button
+                    type="button"
                     onClick={() => toggleEstimateExpand(group.estimateId)}
-                    className="w-full flex items-center gap-3 p-3 bg-gray-50 hover:bg-gray-100 text-left"
+                    className="min-h-[44px] xl:min-h-0 w-full flex items-center gap-3 p-3 bg-pp-surface-2 hover:bg-pp-surface-3 text-start"
                   >
                     {expandedEstimates.has(group.estimateId) ? (
-                      <ChevronDown size={18} className="text-gray-500" />
+                      <ChevronDown size={18} className="text-pp-fg-muted" />
                     ) : (
-                      <ChevronRight size={18} className="text-gray-500" />
+                      <ChevronRight size={18} className="text-pp-fg-muted rtl:-scale-x-100" />
                     )}
-                    <div className="flex-1">
-                      <div className="font-medium">{group.estimateNo}</div>
-                      <div className="text-sm text-gray-500">
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-pp-fg"><bdi dir="ltr">{group.estimateNo}</bdi></div>
+                      <div className="text-sm text-pp-fg-muted">
                         {group.customerName}
                         {group.vehicleInfo && ` - ${group.vehicleInfo}`}
                       </div>
                     </div>
-                    <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                    <span className="text-xs bg-pp-info-soft text-pp-info px-2 py-0.5 rounded-full">
                       {group.attachments.length} file{group.attachments.length !== 1 ? 's' : ''}
                     </span>
                   </button>
 
                   {/* Attachments grid */}
                   {expandedEstimates.has(group.estimateId) && (
-                    <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                       {group.attachments.map(attachment => {
                         const isSelected = selectedIds.has(attachment.id)
                         return (
                           <button
+                            type="button"
                             key={attachment.id}
                             onClick={() => toggleAttachmentSelection(attachment.id)}
-                            className={`relative text-left rounded border-2 overflow-hidden transition-colors ${
+                            className={`relative text-start rounded border-2 overflow-hidden transition-colors ${
                               isSelected
-                                ? 'border-blue-500 ring-2 ring-blue-200'
-                                : 'border-transparent hover:border-gray-300'
+                                ? 'border-pp-accent ring-2 ring-pp-ring/30'
+                                : 'border-transparent hover:border-pp-border-strong'
                             }`}
                           >
                             {/* Thumbnail */}
-                            <div className="aspect-square bg-gray-100">
+                            <div className="aspect-square bg-pp-surface-2">
                               {attachment.fileType.startsWith('image/') ? (
                                 /* eslint-disable-next-line @next/next/no-img-element */
                                 <img
@@ -219,30 +247,30 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
                                 />
                               ) : (
                                 <div className="flex items-center justify-center w-full h-full">
-                                  <FileText size={32} className="text-gray-400" />
+                                  <FileText size={32} className="text-pp-fg-muted" />
                                 </div>
                               )}
                             </div>
 
                             {/* Selection indicator */}
-                            <div className={`absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center ${
+                            <div className={`absolute top-2 end-2 w-6 h-6 rounded-full flex items-center justify-center ${
                               isSelected
-                                ? 'bg-blue-500 text-white'
-                                : 'bg-white/80 border border-gray-300'
+                                ? 'bg-pp-accent text-pp-accent-fg'
+                                : 'bg-pp-surface/80 border border-pp-border-strong'
                             }`}>
                               {isSelected && <Check size={14} />}
                             </div>
 
                             {/* Info */}
                             <div className="p-2">
-                              <p className="text-xs font-medium truncate" title={attachment.fileName}>
+                              <p className="text-xs font-medium text-pp-fg truncate" title={attachment.fileName}>
                                 {attachment.fileName}
                               </p>
-                              <p className="text-xs text-gray-500">
+                              <p className="text-xs text-pp-fg-muted">
                                 {formatFileSize(attachment.fileSize)}
                               </p>
                               {attachment.category && (
-                                <span className="inline-block mt-1 px-1.5 py-0.5 bg-blue-100 text-blue-700 text-xs rounded">
+                                <span className="inline-block mt-1 px-1.5 py-0.5 bg-pp-info-soft text-pp-info text-xs rounded">
                                   {attachment.category}
                                 </span>
                               )}
@@ -257,36 +285,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
             </div>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="p-4 border-t flex items-center justify-between bg-gray-50">
-          <div className="text-sm text-gray-600">
-            {selectedIds.size > 0 && (
-              <span className="font-medium">{selectedIds.size} file{selectedIds.size !== 1 ? 's' : ''} selected</span>
-            )}
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 text-gray-600 border rounded hover:bg-gray-100"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={handleLinkSelected}
-              disabled={selectedIds.size === 0 || linking}
-              className={`flex items-center gap-2 px-4 py-2 rounded text-white ${
-                selectedIds.size === 0 || linking
-                  ? 'bg-gray-300 cursor-not-allowed'
-                  : 'bg-blue-600 hover:bg-blue-700'
-              }`}
-            >
-              <Link2 size={16} />
-              {linking ? 'Linking...' : 'Link Selected'}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }
