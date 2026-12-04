@@ -98,7 +98,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             type="button"
             variant="outline"
             onClick={onClose}
-            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors border-0 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:hover:bg-pp-surface-3"
           >
             Cancel
           </Button>
@@ -107,7 +107,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             variant="default"
             onClick={handleConfirm}
             disabled={selected.size !== quantity}
-            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 active:bg-pp-primary-hover"
           >
             Add to Cart
           </Button>

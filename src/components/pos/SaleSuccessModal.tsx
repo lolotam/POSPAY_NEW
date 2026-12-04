@@ -61,7 +61,7 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
               type="button"
               variant="outline"
               onClick={() => onPrintReceipt(lastSaleId)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full py-3.5 border-2 border-pp-border text-pp-fg-soft rounded-2xl font-medium hover:bg-pp-surface-2 transition-colors flex items-center justify-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full py-3.5 border-2 border-pp-border text-pp-fg-soft rounded-2xl font-medium hover:bg-pp-surface-2 transition-colors flex items-center justify-center gap-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
             >
               <Printer size={18} aria-hidden="true" />
               Print Receipt

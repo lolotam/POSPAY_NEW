@@ -142,7 +142,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
             variant="default"
             onClick={handleConfirm}
             disabled={!!validationError}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:bg-pp-primary-hover"
           >
             Add to Cart
           </Button>

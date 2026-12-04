@@ -117,7 +117,7 @@ export function DiscountModal({
             type="button"
             variant="outline"
             onClick={onClose}
-            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 border-2 border-pp-border bg-transparent text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             Cancel
           </Button>
@@ -126,7 +126,7 @@ export function DiscountModal({
             variant="default"
             onClick={handleApply}
             disabled={!allowDiscount || numericValue <= 0}
-            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50 active:bg-pp-primary-hover"
           >
             Apply
           </Button>
@@ -148,7 +148,7 @@ export function DiscountModal({
               type="button"
               onClick={() => { setType('percentage'); setValue(''); setError('') }}
               disabled={!allowDiscount}
-              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
+              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 type === 'percentage'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border bg-pp-surface text-pp-fg-soft hover:border-pp-border'
@@ -161,7 +161,7 @@ export function DiscountModal({
               type="button"
               onClick={() => { setType('fixed'); setValue(''); setError('') }}
               disabled={!allowDiscount}
-              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
+              className={`min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                 type === 'fixed'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border bg-pp-surface text-pp-fg-soft hover:border-pp-border'

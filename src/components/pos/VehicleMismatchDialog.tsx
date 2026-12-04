@@ -67,7 +67,7 @@ export function VehicleMismatchDialog({
           type="button"
           variant="default"
           onClick={onUseVehicleOwner}
-          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
           Use Vehicle Owner
         </Button>
@@ -75,7 +75,7 @@ export function VehicleMismatchDialog({
           type="button"
           variant="outline"
           onClick={onCancel}
-          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
         >
           Cancel
         </Button>
