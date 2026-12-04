@@ -11,6 +11,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { computePosExclusiveTax } from '@/lib/pos/cart-money'
 import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
@@ -250,7 +251,7 @@ export async function POST(request: NextRequest) {
     const parsed = await validateBody(request, createSaleSchema)
     if (!parsed.success) return parsed.response
 
-    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount: _tipAmount, giftCardId } = parsed.data
+    const { customerId, vehicleId, customerName, vehiclePlate, vehicleDescription, cartItems, paymentMethod, subtotal, discount, discountType, discountReason, tax, taxRate: _bodyTaxRate, taxInclusive: _bodyTaxInclusive, taxBreakdown: bodyTaxBreakdown, total, amountPaid, creditAmount, addOverpaymentToCredit, isReturn, returnAgainst, refundAmount, refundMethod, warehouseId: providedWarehouseId, posOpeningEntryId, loyaltyPointsRedeemed, costCenterId: providedCostCenterId, workOrderId, restaurantOrderId, tipAmount, giftCardId } = parsed.data
 
     // Check permission: createSales for regular sales, processReturns for returns
     if (isReturn) {
@@ -345,14 +346,12 @@ export async function POST(request: NextRequest) {
       let resolvedVehiclePlate = vehiclePlate
       let resolvedVehicleDescription = vehicleDescription
 
-      // Get customer name if not provided (RLS scopes the query)
-      if (customerId && !resolvedCustomerName) {
-        const customer = await db.query.customers.findFirst({
-          where: eq(customers.id, customerId),
-        })
-        if (customer) {
-          resolvedCustomerName = customer.name
-        }
+      // Load sale customer details and any missing name (RLS scopes the query).
+      const customer = customerId && (!isReturn || !resolvedCustomerName)
+        ? await db.query.customers.findFirst({ where: eq(customers.id, customerId) })
+        : undefined
+      if (customer && !resolvedCustomerName) {
+        resolvedCustomerName = customer.name
       }
 
       // Get vehicle info if not provided (RLS scopes the query)
@@ -467,19 +466,20 @@ export async function POST(request: NextRequest) {
     }
 
     // The amounts the client sends are rounded at the currency's decimals.
-    const finalSubtotal = moneyNumber(subtotal, currency)
+    let finalSubtotal = moneyNumber(subtotal, currency)
     const finalDiscount = moneyNumber(discount || 0, currency)
     const finalTax = moneyNumber(tax || 0, currency)
-    const finalTotal = moneyNumber(total, currency)
+    let finalTotal = moneyNumber(total, currency)
 
     // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
     let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
+    let storedBreakdown = (bodyTaxBreakdown || null) as TaxBreakdownItem[] | null
 
     // Issue #4: Server-side total validation
     if (!isReturn) {
       const calculatedSubtotal = moneyNumber(sumMoney(expandedCartItems.map(item => item.total), currency), currency)
-      // The tolerance is a money amount, not a percentage.
-      if (Math.abs(calculatedSubtotal - finalSubtotal) > 0.05) {
+      // The subtotal must equal the stored line totals at currency precision.
+      if (compareMoney(calculatedSubtotal, finalSubtotal, currency) !== 0) {
         return NextResponse.json({
           error: 'Cart total mismatch. Please refresh and try again.',
         }, { status: 400 })
@@ -508,7 +508,10 @@ export async function POST(request: NextRequest) {
           itemId: ci.itemId || null,
           lineTotal: ci.total,
         }))
-        serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, { type: 'sales' })
+        serverTaxResult = await recalculateDocumentTax(db, session.user.tenantId, saleLineItems, {
+          type: 'sales',
+          taxExempt: customer?.taxExempt === true,
+        })
         if (serverTaxResult.taxBreakdown && serverTaxResult.taxBreakdown.length > 0) {
           // Validate server-computed tax vs client tax (allow small rounding diff)
           if (Math.abs(serverTaxResult.totalTax - finalTax) > 0.50) {
@@ -518,6 +521,46 @@ export async function POST(request: NextRequest) {
           }
         }
       }
+
+      storedBreakdown = bodyTaxBreakdown?.length
+        ? bodyTaxBreakdown.map(item => ({ ...item, accountId: item.accountId ?? null }))
+        : serverTaxResult?.taxBreakdown ?? null
+      const exclusiveTax = computePosExclusiveTax(storedBreakdown ?? [], currency)
+      let loyaltyValue = '0'
+      if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+        if (!customerId || !customer) {
+          return NextResponse.json({ error: 'A customer is required to redeem loyalty points' }, { status: 400 })
+        }
+        const activeLoyalty = await db.query.loyaltyPrograms.findFirst({
+          where: eq(loyaltyPrograms.status, 'active'),
+        })
+        if (!activeLoyalty) {
+          return NextResponse.json({ error: 'No active loyalty program' }, { status: 400 })
+        }
+        if ((customer.loyaltyPoints || 0) < loyaltyPointsRedeemed) {
+          return NextResponse.json({ error: 'Insufficient loyalty points' }, { status: 400 })
+        }
+        const tiers = await db.select().from(loyaltyTiers).where(and(
+          eq(loyaltyTiers.tenantId, session.user.tenantId),
+          eq(loyaltyTiers.isActive, true),
+        ))
+        const redeemRate = tiers.find(t => t.tier === (customer.loyaltyTier || 'bronze'))?.redeemRate ?? '1'
+        // Integer points times a two-decimal rate is exact; round the final product once.
+        const pointsAtRate = mulMoney(String(loyaltyPointsRedeemed), redeemRate, currency)
+        loyaltyValue = mulMoney(activeLoyalty.conversionFactor, pointsAtRate, currency)
+      }
+      const tip = toAmountText(tipAmount ?? 0)
+      let serverTotal = addMoney(
+        subMoney(addMoney(subMoney(calculatedSubtotal, finalDiscount, currency), exclusiveTax, currency), loyaltyValue, currency),
+        tip,
+        currency,
+      )
+      if (compareMoney(serverTotal, '0', currency) < 0) serverTotal = roundMoney('0', currency)
+      if (compareMoney(serverTotal, finalTotal, currency) !== 0) {
+        return NextResponse.json({ error: 'Cart total mismatch. Please refresh and try again.' }, { status: 400 })
+      }
+      finalSubtotal = calculatedSubtotal
+      finalTotal = moneyNumber(serverTotal, currency)
     }
 
       // PRE-TRANSACTION STOCK CHECK (for early validation and user feedback)
@@ -684,7 +727,7 @@ export async function POST(request: NextRequest) {
         let txDiscount = finalDiscount
         let txTax = finalTax
         let txTotal = finalTotal
-        let txTaxBreakdown: TaxBreakdownItem[] | null = (bodyTaxBreakdown || serverTaxResult?.taxBreakdown || null) as TaxBreakdownItem[] | null
+        let txTaxBreakdown: TaxBreakdownItem[] | null = storedBreakdown
         let txRefundAmountText = isReturn ? moneyText(refundAmount ?? 0, currency) : roundMoney('0', currency)
         let txCartItems: ExpandedCartItem[] = expandedCartItems
         let txOriginalSaleTotal = finalTotal
