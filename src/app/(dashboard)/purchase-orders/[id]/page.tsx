@@ -137,13 +137,13 @@ interface ReceiptRecord {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
-  submitted: { label: 'Submitted', color: 'text-pp-primary', bgColor: 'bg-pp-info-soft border-pp-primary', dotColor: 'bg-pp-primary' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-fg-soft' },
+  submitted: { label: 'Submitted', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
   confirmed: { label: 'To Receive', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  partially_received: { label: 'Partially Received', color: 'text-pp-accent', bgColor: 'bg-pp-accent-soft border-pp-accent', dotColor: 'bg-pp-accent' },
-  fully_received: { label: 'Fully Received', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
+  partially_received: { label: 'Partially Received', color: 'text-pp-accent-soft-fg', bgColor: 'bg-pp-accent-soft border-pp-accent', dotColor: 'bg-pp-accent' },
+  fully_received: { label: 'Fully Received', color: 'text-pp-primary', bgColor: 'bg-pp-surface-2 border-pp-primary', dotColor: 'bg-pp-primary' },
   invoice_created: { label: 'Completed', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bgColor: 'bg-pp-surface-3 border-pp-border-strong', dotColor: 'bg-pp-fg-muted' },
 }
 
 export default function PurchaseOrderDetailPage() {
@@ -926,7 +926,7 @@ export default function PurchaseOrderDetailPage() {
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -1349,7 +1349,7 @@ export default function PurchaseOrderDetailPage() {
                     size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
                     aria-label={`Delete ${attachment.fileName}`}
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
                   </Button>
@@ -1376,9 +1376,9 @@ export default function PurchaseOrderDetailPage() {
                       <bdi dir="ltr">{inv.purchaseNo}</bdi>
                     </Link>
                     <span className={`text-xs px-1.5 py-0.5 rounded ${
-                      inv.status === 'cancelled' ? 'bg-pp-surface-2 text-pp-fg-soft' :
+                      inv.status === 'cancelled' ? 'bg-pp-surface-3 text-pp-fg-muted' :
                       inv.status === 'paid' ? 'bg-pp-success-soft text-pp-success' :
-                      inv.status === 'draft' ? 'bg-pp-surface-2 text-pp-fg-muted' :
+                      inv.status === 'draft' ? 'bg-pp-surface-2 text-pp-fg-soft' :
                       'bg-pp-warning-soft text-pp-warning'
                     }`}>
                       {inv.status}
@@ -1422,7 +1422,7 @@ export default function PurchaseOrderDetailPage() {
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
                       <option value="">Select Warehouse</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -1760,7 +1760,7 @@ export default function PurchaseOrderDetailPage() {
                       value={headerForm.notes}
                       onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                       rows={3}
-                      className="w-full px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
+                      className="w-full px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
                       placeholder="Add terms or notes..."
                     />
                   ) : (

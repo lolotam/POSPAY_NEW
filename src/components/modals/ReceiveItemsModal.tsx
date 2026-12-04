@@ -359,7 +359,7 @@ export function ReceiveItemsModal({
             <textarea
               value={overallNotes}
               onChange={(e) => setOverallNotes(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               rows={2}
               placeholder="Add notes about this delivery..."
             />

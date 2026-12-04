@@ -53,21 +53,21 @@ interface Warehouse {
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string }> = {
   draft: {
     label: 'Draft',
-    color: 'text-pp-danger',
-    bgColor: 'bg-pp-danger-soft',
-    borderColor: 'border-s-pp-danger',
+    color: 'text-pp-fg-soft',
+    bgColor: 'bg-pp-surface-2',
+    borderColor: 'border-s-pp-border',
   },
   submitted: {
     label: 'To Receive and Bill',
-    color: 'text-pp-warning',
-    bgColor: 'bg-pp-warning-soft',
-    borderColor: 'border-s-pp-warning',
+    color: 'text-pp-info',
+    bgColor: 'bg-pp-info-soft',
+    borderColor: 'border-s-pp-info',
   },
   confirmed: {
     label: 'To Receive',
-    color: 'text-pp-primary',
-    bgColor: 'bg-pp-info-soft',
-    borderColor: 'border-s-pp-primary',
+    color: 'text-pp-warning',
+    bgColor: 'bg-pp-warning-soft',
+    borderColor: 'border-s-pp-warning',
   },
   invoice_created: {
     label: 'Completed',
@@ -77,8 +77,8 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
   },
   cancelled: {
     label: 'Cancelled',
-    color: 'text-pp-fg-soft',
-    bgColor: 'bg-pp-surface-2',
+    color: 'text-pp-fg-muted',
+    bgColor: 'bg-pp-surface-3',
     borderColor: 'border-s-pp-border-strong',
   },
 }
@@ -432,7 +432,7 @@ export default function PurchaseOrdersPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Statuses</option>
             {Object.entries(statusConfig).map(([status, config]) => (
@@ -442,7 +442,7 @@ export default function PurchaseOrdersPage() {
           <select
             value={supplierFilter}
             onChange={(e) => setSupplierFilter(e.target.value)}
-            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Suppliers</option>
             {suppliers.map((supplier) => (
@@ -452,7 +452,7 @@ export default function PurchaseOrdersPage() {
           <select
             value={warehouseFilter}
             onChange={(e) => setWarehouseFilter(e.target.value)}
-            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="w-full sm:w-auto max-w-full min-h-[44px] xl:min-h-0 px-3 py-1.5 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Warehouses</option>
             {warehouses.map((warehouse) => (
@@ -481,14 +481,16 @@ export default function PurchaseOrdersPage() {
           {/* Table Header */}
           <div className="bg-pp-surface border-b border-pp-border">
             <div className="flex items-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
-              <div className="w-12 px-4 py-3 flex items-center justify-center">
-                <input
-                  type="checkbox"
-                  aria-label="Select all purchase orders"
-                  checked={orders.length > 0 && selectedIds.size === orders.length}
-                  onChange={toggleSelectAll}
-                  className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                />
+              <div className="w-12 min-w-[44px] xl:min-w-0 px-0 py-0 xl:px-4 xl:py-3 flex items-center justify-center">
+                <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all purchase orders"
+                    checked={orders.length > 0 && selectedIds.size === orders.length}
+                    onChange={toggleSelectAll}
+                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                  />
+                </label>
               </div>
               <button
                 type="button"
@@ -568,14 +570,16 @@ export default function PurchaseOrdersPage() {
                       isSelected ? 'bg-pp-info-soft' : ''
                     }`}
                   >
-                    <div className="w-12 px-4 py-3 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${order.orderNo}`}
-                        checked={isSelected}
-                        onChange={() => toggleSelect(order.id)}
-                        className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                      />
+                    <div className="w-12 min-w-[44px] xl:min-w-0 px-0 py-0 xl:px-4 xl:py-3 flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                      <label className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${order.orderNo}`}
+                          checked={isSelected}
+                          onChange={() => toggleSelect(order.id)}
+                          className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                        />
+                      </label>
                     </div>
                     <div className="flex-1 px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -604,11 +608,11 @@ export default function PurchaseOrdersPage() {
                     <div className="w-40 px-4 py-3">
                       <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${status.color}`}>
                         <span className={`w-2 h-2 rounded-full ${
-                          order.status === 'draft' ? 'bg-pp-danger' :
-                          order.status === 'submitted' ? 'bg-pp-warning' :
-                          order.status === 'confirmed' ? 'bg-pp-primary' :
+                          order.status === 'draft' ? 'bg-pp-fg-soft' :
+                          order.status === 'submitted' ? 'bg-pp-info' :
+                          order.status === 'confirmed' ? 'bg-pp-warning' :
                           order.status === 'invoice_created' ? 'bg-pp-success' :
-                          order.status === 'cancelled' ? 'bg-pp-border-strong' :
+                          order.status === 'cancelled' ? 'bg-pp-fg-muted' :
                           'bg-pp-border-strong'
                         }`} />
                         {status.label}
@@ -643,7 +647,7 @@ export default function PurchaseOrdersPage() {
                   value={pagination.pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
                   aria-label="Items per page"
-                  className="min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                  className="min-h-[44px] xl:min-h-0 px-2 py-1 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
                 >
                   <option value="20">20</option>
                   <option value="50">50</option>

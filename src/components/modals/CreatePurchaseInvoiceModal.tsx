@@ -123,7 +123,7 @@ export function CreatePurchaseInvoiceModal({
               <select
                 value={costCenterId}
                 onChange={(e) => setCostCenterId(e.target.value)}
-                className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                 required
               >
                 <option value="">Select Cost Center</option>

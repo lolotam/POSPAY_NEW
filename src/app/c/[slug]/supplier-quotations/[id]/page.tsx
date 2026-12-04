@@ -65,12 +65,12 @@ interface Warehouse {
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
   draft: { label: 'Draft', color: 'text-pp-fg-soft', bg: 'bg-pp-surface-2' },
-  submitted: { label: 'Submitted', color: 'text-pp-primary', bg: 'bg-pp-info-soft' },
+  submitted: { label: 'Submitted', color: 'text-pp-info', bg: 'bg-pp-info-soft' },
   received: { label: 'Received', color: 'text-pp-success', bg: 'bg-pp-success-soft' },
-  awarded: { label: 'Awarded', color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  awarded: { label: 'Awarded', color: 'text-pp-accent-soft-fg', bg: 'bg-pp-accent-soft' },
   rejected: { label: 'Rejected', color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
   expired: { label: 'Expired', color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-3' },
 }
 
 export default function SupplierQuotationDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -218,18 +218,18 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+        <Loader2 className="h-6 w-6 animate-spin text-pp-primary" />
       </div>
     )
   }
 
   if (!quotation) {
     return (
-      <div className="text-center py-20 text-muted-foreground">
+      <div className="text-center py-20 text-pp-fg-muted">
         <p>Quotation not found</p>
         <Link
           href={`/c/${tenantSlug}/supplier-quotations`}
-          className="text-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
+          className="text-pp-primary hover:underline mt-2 inline-flex items-center min-h-[44px] xl:min-h-0"
         >
           Back to list
         </Link>
@@ -246,23 +246,23 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-pp-fg-muted">
         <Link
           href={`/c/${tenantSlug}/dashboard`}
           aria-label="Dashboard"
-          className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
+          className="hover:text-pp-fg inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"
         >
           <Home className="h-4 w-4" />
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <Link
           href={`/c/${tenantSlug}/supplier-quotations`}
-          className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0"
+          className="hover:text-pp-fg inline-flex items-center min-h-[44px] xl:min-h-0"
         >
           Supplier Quotations
         </Link>
         <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
-        <span className="text-foreground font-medium"><bdi dir="ltr">{quotation.quotationNo}</bdi></span>
+        <span className="text-pp-fg font-medium"><bdi dir="ltr">{quotation.quotationNo}</bdi></span>
       </div>
 
       {/* Header */}
@@ -279,13 +279,13 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
             <ArrowLeft className="h-4 w-4 rtl:-scale-x-100" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold text-foreground"><bdi dir="ltr">{quotation.quotationNo}</bdi></h1>
+            <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{quotation.quotationNo}</bdi></h1>
             <div className="flex flex-wrap items-center gap-3 mt-1">
               <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium ${status.color} ${status.bg}`}>
                 {status.label}
               </span>
-              <span className="text-sm text-muted-foreground">{quotation.supplierName}</span>
-              <span className="text-sm text-muted-foreground">{formatDate(quotation.createdAt)}</span>
+              <span className="text-sm text-pp-fg-muted">{quotation.supplierName}</span>
+              <span className="text-sm text-pp-fg-muted">{formatDate(quotation.createdAt)}</span>
             </div>
           </div>
         </div>
@@ -294,33 +294,33 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
 
       {/* Details */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-card rounded border p-4">
-          <h3 className="text-xs text-muted-foreground mb-1">Supplier</h3>
-          <p className="text-sm font-medium text-foreground">{quotation.supplierName}</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <h3 className="text-xs text-pp-fg-muted mb-1">Supplier</h3>
+          <p className="text-sm font-medium text-pp-fg">{quotation.supplierName}</p>
           {quotation.supplierReference && (
-            <p className="text-xs text-muted-foreground mt-1">Ref: <bdi dir="ltr">{quotation.supplierReference}</bdi></p>
+            <p className="text-xs text-pp-fg-muted mt-1">Ref: <bdi dir="ltr">{quotation.supplierReference}</bdi></p>
           )}
         </div>
-        <div className="bg-card rounded border p-4">
-          <h3 className="text-xs text-muted-foreground mb-1">Valid Until</h3>
-          <p className="text-sm font-medium text-foreground">{quotation.validUntil ? formatDate(quotation.validUntil) : '-'}</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <h3 className="text-xs text-pp-fg-muted mb-1">Valid Until</h3>
+          <p className="text-sm font-medium text-pp-fg">{quotation.validUntil ? formatDate(quotation.validUntil) : '-'}</p>
           {quotation.deliveryDays && (
-            <p className="text-xs text-muted-foreground mt-1">Delivery: {quotation.deliveryDays} days</p>
+            <p className="text-xs text-pp-fg-muted mt-1">Delivery: {quotation.deliveryDays} days</p>
           )}
         </div>
-        <div className="bg-card rounded border p-4">
-          <h3 className="text-xs text-muted-foreground mb-1">Total</h3>
-          <p className="text-lg font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <h3 className="text-xs text-pp-fg-muted mb-1">Total</h3>
+          <p className="text-lg font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</p>
           {quotation.paymentTerms && (
-            <p className="text-xs text-muted-foreground mt-1">{quotation.paymentTerms}</p>
+            <p className="text-xs text-pp-fg-muted mt-1">{quotation.paymentTerms}</p>
           )}
         </div>
       </div>
 
       {/* Items */}
-      <div className="bg-card rounded border">
-        <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b">
-          <h3 className="text-sm font-medium text-foreground">Items ({quotation.items.length})</h3>
+      <div className="bg-pp-surface rounded border border-pp-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-pp-border">
+          <h3 className="text-sm font-medium text-pp-fg">Items ({quotation.items.length})</h3>
           {canAddItems && canManage && (
             <Button
               type="button"
@@ -334,10 +334,10 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         </div>
 
         {showAddItem && (
-          <div className="p-4 bg-muted/30 border-b space-y-3">
+          <div className="p-4 bg-pp-surface-2 border-b border-pp-border space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
               <div className="md:col-span-2">
-                <label className="text-xs text-muted-foreground">Item</label>
+                <label className="text-xs text-pp-fg-muted">Item</label>
                 <AsyncCreatableSelect
                   fetchOptions={searchItems}
                   value=""
@@ -351,10 +351,10 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                   placeholder="Search items..."
                   createLabel="Use custom name"
                 />
-                {newItemName && <p className="text-xs text-muted-foreground mt-1">Selected: {newItemName}</p>}
+                {newItemName && <p className="text-xs text-pp-fg-muted mt-1">Selected: {newItemName}</p>}
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Quantity</label>
+                <label className="text-xs text-pp-fg-muted">Quantity</label>
                 <Input
                   type="number"
                   value={newItemQty}
@@ -365,7 +365,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Unit Price</label>
+                <label className="text-xs text-pp-fg-muted">Unit Price</label>
                 <Input
                   type="number"
                   value={newItemPrice}
@@ -376,7 +376,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
                 />
               </div>
               <div>
-                <label className="text-xs text-muted-foreground">Tax</label>
+                <label className="text-xs text-pp-fg-muted">Tax</label>
                 <Input
                   type="number"
                   value={newItemTax}
@@ -410,24 +410,24 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
           </div>
         )}
 
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[70dvh]">
           <table className="w-full text-xs md:text-sm">
-            <thead className="table-sticky-header">
-              <tr className="border-b bg-muted/50">
-                <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
-                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Qty</th>
-                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Unit Price</th>
-                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Tax</th>
-                <th className="text-end px-4 py-3 font-medium text-muted-foreground">Total</th>
+            <thead className="sticky top-0 z-10 bg-pp-surface-2">
+              <tr className="border-b border-pp-border bg-pp-surface-2">
+                <th className="text-start px-4 py-3 font-medium text-pp-fg-muted">Item</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Qty</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Unit Price</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Tax</th>
+                <th className="text-end px-4 py-3 font-medium text-pp-fg-muted">Total</th>
               </tr>
             </thead>
             <tbody>
               {quotation.items.length === 0 ? (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">No items</td></tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">No items</td></tr>
               ) : (
                 quotation.items.map(item => (
-                  <tr key={item.id} className="border-b">
-                    <td className="px-4 py-3 font-medium text-foreground">{item.itemName}</td>
+                  <tr key={item.id} className="border-b border-pp-border">
+                    <td className="px-4 py-3 font-medium text-pp-fg">{item.itemName}</td>
                     <td className="px-4 py-3 text-end">{parseFloat(item.quantity)}</td>
                     <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.unitPrice), currency, { symbol: true })}</td>
                     <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.tax), currency, { symbol: true })}</td>
@@ -438,20 +438,20 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
             </tbody>
             {quotation.items.length > 0 && (
               <tfoot>
-                <tr className="bg-muted/30">
+                <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm text-muted-foreground">Subtotal</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm text-pp-fg-muted">Subtotal</td>
                   <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.subtotal), currency, { symbol: true })}</td>
                 </tr>
-                <tr className="bg-muted/30">
+                <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm text-muted-foreground">Tax</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm text-pp-fg-muted">Tax</td>
                   <td className="px-4 py-2 text-end font-medium">{displayMoney(parseFloat(quotation.taxAmount), currency, { symbol: true })}</td>
                 </tr>
-                <tr className="bg-muted/30">
+                <tr className="bg-pp-surface-2">
                   <td colSpan={3}></td>
-                  <td className="px-4 py-2 text-end text-xs md:text-sm font-medium text-foreground">Total</td>
-                  <td className="px-4 py-2 text-end font-bold text-foreground">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
+                  <td className="px-4 py-2 text-end text-xs md:text-sm font-medium text-pp-fg">Total</td>
+                  <td className="px-4 py-2 text-end font-bold text-pp-fg">{displayMoney(parseFloat(quotation.total), currency, { symbol: true })}</td>
                 </tr>
               </tfoot>
             )}
@@ -460,16 +460,16 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
       </div>
 
       {quotation.notes && (
-        <div className="bg-card rounded border p-4">
-          <h3 className="text-xs text-muted-foreground mb-1">Notes</h3>
-          <p className="text-sm text-foreground">{quotation.notes}</p>
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <h3 className="text-xs text-pp-fg-muted mb-1">Notes</h3>
+          <p className="text-sm text-pp-fg">{quotation.notes}</p>
         </div>
       )}
 
       {/* Convert to PO Modal */}
       <Modal
         isOpen={showConvertModal}
-        onClose={() => setShowConvertModal(false)}
+        onClose={() => { if (!processing) setShowConvertModal(false) }}
         title="Award & Create Purchase Order"
         size="sm"
         footer={
@@ -477,6 +477,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
             <Button
               type="button"
               variant="outline"
+              disabled={processing}
               onClick={() => setShowConvertModal(false)}
               className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
             >
@@ -494,7 +495,7 @@ export default function SupplierQuotationDetailPage({ params }: { params: Promis
         }
       >
         <div>
-          <label className="text-xs text-muted-foreground">Warehouse *</label>
+          <label className="text-xs text-pp-fg-muted">Warehouse *</label>
           <select
             value={convertWarehouseId}
             onChange={e => setConvertWarehouseId(e.target.value)}

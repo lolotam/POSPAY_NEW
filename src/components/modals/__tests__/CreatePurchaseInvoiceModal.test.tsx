@@ -48,6 +48,24 @@ function renderModal(overrides: Partial<React.ComponentProps<typeof CreatePurcha
 }
 
 describe('CreatePurchaseInvoiceModal', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date('2026-12-04T12:00:00Z'),
+      doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    })
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      })
+    }
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
   it('validates required supplierInvoiceNo and emits trimmed payload on Create Invoice submit', async () => {
     const user = userEvent.setup({ delay: null })
     const today = new Date().toISOString().split('T')[0]
@@ -123,8 +141,4 @@ describe('CreatePurchaseInvoiceModal', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Creating...' })).toBeDisabled()
   })
-
-  it.todo(
-    'sending supplier, warehouse, items, and unit prices (e.g. 1.235 and 2.005) or asserting rendered KWD totals text: CreatePurchaseInvoiceModal only collects { supplierInvoiceNo, supplierBillDate, costCenterId? } for an existing PO (orderNo) and delegates via onConfirm without fetch or line-item pricing/totals',
-  )
 })

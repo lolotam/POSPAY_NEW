@@ -144,11 +144,16 @@ describe('AgedPayablesPage', () => {
   const originalFetch = global.fetch
 
   beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date('2026-12-04T12:00:00Z'),
+      doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    })
     jest.clearAllMocks()
     global.fetch = createFetchMock()
   })
 
   afterEach(() => {
+    jest.useRealTimers()
     global.fetch = originalFetch
   })
 

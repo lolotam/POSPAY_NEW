@@ -276,7 +276,7 @@ export default function SuppliersPage() {
             <div className="overflow-x-auto flex-1">
               <table className="w-full text-xs md:text-sm">
                 <caption className="sr-only">List of suppliers</caption>
-                <thead className="bg-pp-surface-2 table-sticky-header">
+                <thead className="sticky top-0 z-10 bg-pp-surface-2">
                   <tr>
                     <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Supplier</th>
                     <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Contact</th>
@@ -350,7 +350,7 @@ export default function SuppliersPage() {
                         </td>
                         <td className="px-4 py-3 text-end">
                           <span className={`font-medium ${parseFloat(supplier.balance) < 0 ? 'text-pp-danger' : 'text-pp-fg'}`}>
-                            <bdi>{displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}</bdi>
+                            {displayMoney(parseFloat(supplier.balance), currency, { symbol: true })}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
@@ -392,7 +392,7 @@ export default function SuppliersPage() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t px-4"
+              className="border-t border-pp-border px-4"
             />
           </div>
         </div>
@@ -499,14 +499,14 @@ export default function SuppliersPage() {
                                   </LabelBadge>
                                 </td>
                                 <td className={`px-3 py-2 text-end font-medium ${isIncrease ? 'text-pp-success' : 'text-pp-danger'}`}>
-                                  <bdi>{isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}</bdi>
+                                  {isIncrease ? '+' : ''}{displayMoney(amount, currency, { symbol: true })}
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="flex items-center justify-center gap-1 text-xs text-pp-fg-muted">
-                                    <bdi>{displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}</bdi>
+                                    {displayMoney(parseFloat(record.previousBalance), currency, { symbol: true })}
                                     <ArrowRight size={12} className="rtl:-scale-x-100" />
                                     <span className="font-medium text-pp-fg-soft">
-                                      <bdi>{displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}</bdi>
+                                      {displayMoney(parseFloat(record.newBalance), currency, { symbol: true })}
                                     </span>
                                   </div>
                                 </td>
@@ -518,7 +518,7 @@ export default function SuppliersPage() {
                                       onClick={(e) => e.stopPropagation()}
                                     >
                                       <bdi dir="ltr">{record.referenceDetails.purchaseNo}</bdi>
-                                      <ExternalLink size={12} className="rtl:-scale-x-100" />
+                                      <ExternalLink size={12} />
                                     </a>
                                   ) : record.notes ? (
                                     <span className="text-pp-fg-muted text-xs">{record.notes}</span>
@@ -540,7 +540,7 @@ export default function SuppliersPage() {
 
                     {/* History Pagination */}
                     {balanceHistory.pagination.totalPages > 1 && (
-                      <div className="flex items-center justify-between pt-3 border-t mt-3">
+                      <div className="flex items-center justify-between pt-3 border-t border-pp-border mt-3">
                         <span className="text-sm text-pp-fg-muted">
                           Page {balanceHistory.pagination.page} of {balanceHistory.pagination.totalPages}
                         </span>
@@ -604,7 +604,7 @@ export default function SuppliersPage() {
                                 {ic.itemSku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{ic.itemSku}</bdi></div>}
                               </td>
                               <td className="px-3 py-2 text-end font-mono text-pp-fg">
-                                <bdi>{displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}</bdi>
+                                {displayMoney(parseFloat(ic.lastCostPrice), currency, { symbol: true })}
                               </td>
                               <td className="px-3 py-2 text-end text-pp-fg-soft">
                                 {parseFloat(ic.totalPurchasedQty).toFixed(0)}
@@ -620,7 +620,7 @@ export default function SuppliersPage() {
                     </div>
 
                     {itemCosts.pagination.totalPages > 1 && (
-                      <div className="flex items-center justify-between pt-3 border-t mt-3">
+                      <div className="flex items-center justify-between pt-3 border-t border-pp-border mt-3">
                         <span className="text-sm text-pp-fg-muted">
                           Page {itemCosts.pagination.page} of {itemCosts.pagination.totalPages}
                         </span>

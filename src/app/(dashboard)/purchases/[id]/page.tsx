@@ -127,11 +127,11 @@ interface EditableItem {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
+  draft: { label: 'Draft', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-fg-soft' },
   pending: { label: 'Unpaid', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
   partial: { label: 'Partly Paid', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
   paid: { label: 'Paid', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
-  cancelled: { label: 'Cancelled', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bgColor: 'bg-pp-surface-3 border-pp-border-strong', dotColor: 'bg-pp-fg-muted' },
 }
 
 const paymentMethodLabels: Record<string, string> = {
@@ -920,7 +920,7 @@ export default function PurchaseDetailPage() {
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -934,7 +934,7 @@ export default function PurchaseDetailPage() {
                 <select
                   value={createFormData.costCenterId}
                   onChange={(e) => setCreateFormData({ ...createFormData, costCenterId: e.target.value })}
-                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
+                  className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-[16px] md:text-sm"
                 >
                   <option value="">Select Cost Center</option>
                   {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
@@ -1415,7 +1415,7 @@ export default function PurchaseDetailPage() {
                     size="icon"
                     onClick={() => handleDeleteAttachment(attachment.id)}
                     aria-label={`Delete ${attachment.fileName}`}
-                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity p-1"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-7 xl:w-7 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-1"
                   >
                     <Trash2 size={12} />
                   </Button>
@@ -1508,7 +1508,7 @@ export default function PurchaseDetailPage() {
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
                       <option value="">Select Warehouse</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -1527,7 +1527,7 @@ export default function PurchaseDetailPage() {
                     <select
                       value={headerForm.costCenterId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, costCenterId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+                      className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
                     >
                       <option value="">Select Cost Center</option>
                       {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
@@ -1794,7 +1794,7 @@ export default function PurchaseDetailPage() {
                           <tr key={je.id} className="hover:bg-pp-surface-2">
                             <td className="px-3 py-2 text-xs md:text-sm">{formatDate(je.postingDate)}</td>
                             <td className="px-3 py-2 text-xs md:text-sm">
-                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent">
+                              <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent-soft-fg">
                                 Journal Entry
                               </span>
                             </td>
@@ -1832,7 +1832,7 @@ export default function PurchaseDetailPage() {
                       value={headerForm.notes}
                       onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                       rows={3}
-                      className="w-full px-3 py-2 border border-pp-border rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
+                      className="w-full px-3 py-2 border border-pp-border rounded text-[16px] md:text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
                       placeholder="Add notes..."
                     />
                   ) : (
