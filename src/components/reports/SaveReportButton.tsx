@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Bookmark, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 
 interface SaveReportButtonProps {
@@ -17,15 +19,16 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      if (!saving && dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setOpen(false)
       }
     }
     if (open) document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [open])
+  }, [open, saving])
 
   async function handleSave() {
+    if (saving) return
     if (!name.trim()) { toast.error('Please enter a name'); return }
     setSaving(true)
     try {
@@ -54,41 +57,51 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
 
   return (
     <div className="relative" ref={dropdownRef}>
-      <button
+      <Button
+        type="button"
+        variant="outline"
+        disabled={saving}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 border border-gray-300 dark:border-gray-600 rounded hover:border-blue-300 dark:hover:border-blue-500 transition-colors"
+        className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-primary hover:border-pp-primary active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 dark:active:bg-pp-surface-3"
       >
         <Bookmark size={14} />
         Save
-      </button>
+      </Button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-gray-800 rounded shadow-lg border dark:border-gray-700 p-3 z-50">
-          <p className="text-sm font-medium text-gray-900 dark:text-white mb-2">Save Report Filters</p>
-          <input
+        <div className="absolute end-0 top-full mt-1 w-72 max-w-[calc(100vw-2rem)] bg-pp-surface rounded shadow-pp-lg border border-pp-border p-3 z-50">
+          <p className="text-sm font-medium text-pp-fg mb-2">Save Report Filters</p>
+          <Input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Report name..."
-            className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 mb-2"
-            onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }}
+            aria-label="Report name"
+            className="w-full h-auto min-h-[44px] xl:h-8 xl:min-h-0 px-3 py-2 text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg border-pp-border-strong dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary mb-2"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave() } }}
+            readOnly={saving}
             autoFocus
           />
-          <div className="flex justify-end gap-2">
-            <button
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={saving}
               onClick={() => setOpen(false)}
-              className="px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleSave}
               disabled={saving || !name.trim()}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:h-8 xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving && <Loader2 size={12} className="animate-spin" />}
               Save
-            </button>
+            </Button>
           </div>
         </div>
       )}

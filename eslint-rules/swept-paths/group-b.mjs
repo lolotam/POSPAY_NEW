@@ -63,6 +63,10 @@ const sweptPaths = [
   'src/components/modals/SupplierFormModal.tsx',
   'src/components/modals/SupplierModal.tsx',
   'src/components/print/PrintPreview.tsx',
+  // P2.11 reports and activity log
+  'src/app/c/\\[slug\\]/activity-log/**',
+  'src/components/reports/**',
+  'src/app/c/\\[slug\\]/reports/page.tsx',
 ]
 
 export default sweptPaths
