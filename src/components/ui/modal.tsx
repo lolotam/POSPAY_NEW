@@ -193,9 +193,9 @@ const sizeClasses = {
   '2xl': 'max-w-5xl',
   '3xl': 'max-w-6xl',
   '4xl': 'max-w-7xl',
-  '5xl': 'max-w-[90vw]',
-  full: 'max-w-[95vw] md:max-w-[95vw]',
-  mobile: 'max-w-[95vw] w-[95vw] mx-auto', // Mobile-optimized full width with margins
+  '5xl': 'max-w-[90dvw]',
+  full: 'max-w-[95dvw]',
+  mobile: 'max-w-[95dvw] w-[95dvw] mx-auto', // Mobile-optimized full width with margins
 }
 
 // ============================================
@@ -243,7 +243,7 @@ export function Modal({
     >
       <SdkDialogBackdrop
         className={cn(
-          'bg-black/50',
+          'bg-[var(--pp-overlay)]',
           !disableAnimation &&
             'transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0',
         )}
@@ -255,8 +255,8 @@ export function Modal({
         finalFocus={resolveFinalFocus}
         onClick={(e) => e.stopPropagation()}
         className={cn(
-          'fixed inset-0 z-50 m-auto bg-white dark:bg-gray-800 rounded-md shadow-xl border-0 p-0 gap-0 overflow-hidden',
-          'w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] h-fit max-h-[90vh] flex flex-col',
+          'fixed inset-0 z-50 m-auto bg-pp-surface text-pp-fg rounded-pp-md shadow-pp-md border-0 p-0 gap-0 overflow-hidden',
+          'w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] h-fit max-h-[90dvh] flex flex-col',
           !disableAnimation
             ? 'transition-all duration-200 data-starting-style:opacity-0 data-starting-style:translate-y-4 data-ending-style:opacity-0 data-ending-style:translate-y-4'
             : 'transition-none',
@@ -265,14 +265,14 @@ export function Modal({
         )}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <SdkDialogTitle className="m-0 text-base font-semibold text-gray-900 dark:text-white pr-8">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border flex-shrink-0">
+          <SdkDialogTitle className="m-0 text-base font-semibold text-pp-fg pe-10">
             {title}
           </SdkDialogTitle>
           {showCloseButton && (
             <SdkDialogClose
               ref={closeButtonRef}
-              className="absolute top-3 right-3 h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="absolute top-2 end-2 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
               aria-label="Close dialog"
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />
@@ -281,13 +281,13 @@ export function Modal({
         </div>
 
         {/* Content - scrollable */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 text-sm text-pp-fg-soft">
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
-          <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex-shrink-0 bg-gray-50 dark:bg-gray-800/50 rounded-b-md">
+          <div className="px-4 py-3 border-t border-pp-border flex-shrink-0 bg-pp-surface-2 rounded-b-pp-md">
             {footer}
           </div>
         )}
@@ -397,27 +397,27 @@ export function Drawer({
         }
       }}
     >
-      <SdkDrawerBackdrop className="bg-black/50" />
+      <SdkDrawerBackdrop className="bg-[var(--pp-overlay)]" />
       <SdkDrawerContent
         ref={setContentRef}
         keepMounted={isExiting}
         initialFocus={initialFocus}
         finalFocus={resolveFinalFocus}
         className={cn(
-          'w-full h-full max-h-none bg-white dark:bg-gray-800 shadow-xl border-0 p-0 gap-0 flex flex-col',
+          'w-full h-full max-h-none bg-pp-surface text-pp-fg shadow-pp-md border-0 p-0 gap-0 flex flex-col',
           drawerSizes[size],
           className,
         )}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex-shrink-0">
-          <SdkDrawerTitle className="m-0 text-base font-semibold text-gray-900 dark:text-white">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border flex-shrink-0">
+          <SdkDrawerTitle className="m-0 text-base font-semibold text-pp-fg">
             {title}
           </SdkDrawerTitle>
           {showCloseButton && (
             <SdkDrawerClose
               ref={closeButtonRef}
-              className="h-auto w-auto border-0 bg-transparent p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
               aria-label="Close drawer"
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />
@@ -432,7 +432,7 @@ export function Drawer({
 
         {/* Footer */}
         {footer && (
-          <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700 flex-shrink-0">
+          <div className="px-4 py-3 border-t border-pp-border flex-shrink-0">
             {footer}
           </div>
         )}

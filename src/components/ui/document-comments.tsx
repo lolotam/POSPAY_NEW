@@ -8,6 +8,8 @@ import { Timeline, TimelineItemData } from '@/components/ui/timeline'
 import { useRealtimeData } from '@/hooks'
 import type { EntityType } from '@/lib/websocket/events'
 import { formatDistanceToNow } from 'date-fns'
+import { Button } from './button'
+import { Input } from './input'
 
 interface Comment {
   id: string
@@ -155,41 +157,47 @@ export function DocumentCommentsAndActivity({
   }))
 
   return (
-    <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
-      {/* Tabs */}
-      <div className="flex border-b border-gray-200 dark:border-gray-700">
-        <button
+    <div className="rounded-pp-lg border border-pp-border bg-pp-surface">
+      {/* Tabs — two independent Button controls: two Tab stops, click/Enter/Space */}
+      <div className="flex border-b border-pp-border">
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={activeTab === 'comments'}
           onClick={() => setActiveTab('comments')}
-          className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
             activeTab === 'comments'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+              ? 'border-pp-accent text-pp-accent hover:bg-pp-surface-2 hover:text-pp-accent'
+              : 'border-transparent text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg'
           }`}
         >
-          <MessageSquare size={14} />
+          <MessageSquare size={14} aria-hidden="true" />
           Comments
           {comments.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 text-[10px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-full">
+            <span className="ms-1 px-1.5 py-0.5 text-[10px] font-semibold bg-pp-surface-2 text-pp-fg-soft rounded-full">
               {comments.length}
             </span>
           )}
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={activeTab === 'activity'}
           onClick={() => setActiveTab('activity')}
-          className={`flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
             activeTab === 'activity'
-              ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-              : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400'
+              ? 'border-pp-accent text-pp-accent hover:bg-pp-surface-2 hover:text-pp-accent'
+              : 'border-transparent text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg'
           }`}
         >
-          <History size={14} />
+          <History size={14} aria-hidden="true" />
           Activity
           {activityLogs.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 text-[10px] font-semibold bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-full">
+            <span className="ms-1 px-1.5 py-0.5 text-[10px] font-semibold bg-pp-surface-2 text-pp-fg-soft rounded-full">
               {activityLogs.length}
             </span>
           )}
-        </button>
+        </Button>
       </div>
 
       {/* Content */}
@@ -198,59 +206,67 @@ export function DocumentCommentsAndActivity({
           <div className="space-y-3">
             {/* Comment input */}
             <div className="flex gap-2">
-              <input
+              <Input
                 type="text"
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment() } }}
                 placeholder="Add a comment..."
-                className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                aria-label="Add a comment"
+                className="flex-1 min-h-[44px] xl:min-h-0 border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-pp-ring"
                 disabled={posting}
               />
-              <button
+              <Button
+                type="button"
                 onClick={handleAddComment}
                 disabled={posting || !newComment.trim()}
-                className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                aria-label="Send comment"
+                title="Send comment"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3"
               >
-                {posting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-              </button>
+                {posting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
+              </Button>
             </div>
 
             {/* Comments list */}
             <div className="space-y-2 max-h-[300px] overflow-y-auto">
               {loadingComments ? (
                 <div className="flex justify-center py-4">
-                  <Loader2 size={20} className="animate-spin text-gray-400" />
+                  <Loader2 size={20} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
                 </div>
               ) : comments.length === 0 ? (
-                <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-4">No comments yet</p>
+                <p className="text-sm text-pp-fg-muted text-center py-4">No comments yet</p>
               ) : (
                 comments.map(comment => (
                   <div key={comment.id} className="flex gap-2 group">
-                    <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    <div className="w-7 h-7 rounded-full bg-pp-accent-soft flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <span className="text-xs font-semibold text-pp-accent-soft-fg">
                         {(comment.user?.fullName || 'U')[0].toUpperCase()}
                       </span>
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">
+                        <span className="text-xs font-semibold text-pp-fg">
                           {comment.user?.fullName || 'Unknown'}
                         </span>
-                        <span className="text-[10px] text-gray-400">
+                        <span className="text-[10px] text-pp-fg-muted">
                           {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
                         </span>
                         {comment.userId === session?.user?.id && (
-                          <button
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleDeleteComment(comment.id)}
-                            className="opacity-0 group-hover:opacity-100 p-0.5 text-gray-300 hover:text-red-500 transition-all"
+                            aria-label="Delete comment"
                             title="Delete comment"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100"
                           >
-                            <Trash2 size={12} />
-                          </button>
+                            <Trash2 size={12} aria-hidden="true" />
+                          </Button>
                         )}
                       </div>
-                      <p className="text-sm text-gray-600 dark:text-gray-400 whitespace-pre-wrap break-words">{comment.content}</p>
+                      <p className="text-sm text-pp-fg-soft whitespace-pre-wrap break-words">{comment.content}</p>
                     </div>
                   </div>
                 ))
@@ -261,10 +277,10 @@ export function DocumentCommentsAndActivity({
           <div className="max-h-[300px] overflow-y-auto">
             {loadingActivity ? (
               <div className="flex justify-center py-4">
-                <Loader2 size={20} className="animate-spin text-gray-400" />
+                <Loader2 size={20} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
               </div>
             ) : timelineItems.length === 0 ? (
-              <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-4">No activity recorded</p>
+              <p className="text-sm text-pp-fg-muted text-center py-4">No activity recorded</p>
             ) : (
               <Timeline items={timelineItems} />
             )}

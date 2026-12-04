@@ -332,9 +332,14 @@ export function LinkField({
             onChange('', undefined)
             return
           }
+          // Escape restores what the user had before the text was deleted, so the
+          // preserved object wins over a freshly fetched option with the same value.
+          const preserved =
+            preservedOptionRef.current?.value === nextValue ? preservedOptionRef.current : null
           const matched =
-            options.find((opt) => opt.value === nextValue) ??
-            (preservedOptionRef.current?.value === nextValue ? preservedOptionRef.current : null)
+            details.reason === 'escape-key'
+              ? preserved ?? options.find((opt) => opt.value === nextValue)
+              : options.find((opt) => opt.value === nextValue) ?? preserved
           if (matched) {
             clearDebounce()
             selectedOptionRef.current = matched

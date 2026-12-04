@@ -86,12 +86,12 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
   return (
     <>
       <div className={cn(
-        'flex items-center justify-between gap-3 px-4 py-3',
-        'bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700',
+        'flex items-center justify-between gap-3 px-4 py-3 flex-wrap',
+        'bg-pp-surface border-t border-pp-border',
         'sticky bottom-0 z-10',
         className
       )}>
-        {/* Left side - secondary/danger actions */}
+        {/* Start side - secondary/danger actions */}
         <div className="flex items-center gap-2 flex-wrap">
           {leftActions.map(action => (
             <Button
@@ -102,14 +102,14 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
               disabled={action.disabled || action.loading}
               loading={action.loading}
               leftIcon={action.loading ? undefined : action.icon}
-              className={action.className}
+              className={cn('min-h-[44px] xl:min-h-0', action.className)}
             >
               {action.label}
             </Button>
           ))}
         </div>
 
-        {/* Right side - primary actions */}
+        {/* End side - primary actions */}
         <div className="flex items-center gap-2 flex-wrap">
           {rightActions.map(action => (
             <Button
@@ -120,7 +120,7 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
               disabled={action.disabled || action.loading}
               loading={action.loading}
               leftIcon={action.loading ? undefined : action.icon}
-              className={action.className}
+              className={cn('min-h-[44px] xl:min-h-0', action.className)}
             >
               {action.label}
             </Button>
