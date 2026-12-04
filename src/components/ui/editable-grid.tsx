@@ -2,7 +2,10 @@
 
 import { useState, useRef, useCallback, useEffect, KeyboardEvent } from 'react'
 import { Plus, Trash2, ChevronDown, ChevronRight, Save, RotateCcw } from 'lucide-react'
+import { Checkbox } from '@ui-sdk/react/checkbox'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
+import { Input } from './input'
 import { LinkField, LinkFieldOption } from './link-field'
 
 // ============================================
@@ -151,9 +154,9 @@ function EditableCell<T extends Record<string, unknown>>({
     return (
       <div className={cn(
         'px-2 py-1.5 text-sm',
-        column.align === 'right' && 'text-right',
+        column.align === 'right' && 'text-end',
         column.align === 'center' && 'text-center',
-        'text-gray-700 dark:text-gray-300'
+        'text-pp-fg-soft'
       )}>
         {column.render ? column.render(displayValue, row, rowIndex) : (
           column.type === 'readonly' && typeof displayValue === 'number'
@@ -169,8 +172,8 @@ function EditableCell<T extends Record<string, unknown>>({
     return (
       <div
         className={cn(
-          'px-2 py-1.5 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded',
-          column.align === 'right' && 'text-right',
+          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+          column.align === 'right' && 'text-end',
           column.align === 'center' && 'text-center',
         )}
         onClick={!disabled && column.editable !== false ? onStartEdit : undefined}
@@ -180,16 +183,25 @@ function EditableCell<T extends Record<string, unknown>>({
     )
   }
 
-  // Checkbox
+  // Checkbox — ui-sdk owns the checked state and the change contract; its root
+  // renders a native checkbox so the grid keeps a real form control.
   if (column.type === 'checkbox') {
     return (
-      <div className="flex justify-center">
-        <input
-          type="checkbox"
+      <div className="flex justify-center items-center min-h-11 xl:min-h-0">
+        <Checkbox
           checked={Boolean(value)}
-          onChange={(e) => onChange(e.target.checked)}
           disabled={disabled || column.editable === false}
-          className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+          onCheckedChange={(next) => onChange(next === true)}
+          aria-label={column.label}
+          render={(props, state) => (
+            <input
+              {...(props as Record<string, unknown>)}
+              type="checkbox"
+              checked={state.checked}
+              onChange={() => {}}
+              className="size-4 rounded border-pp-border-strong accent-pp-accent"
+            />
+          )}
         />
       </div>
     )
@@ -209,8 +221,8 @@ function EditableCell<T extends Record<string, unknown>>({
         onKeyDown={handleKeyDownLocal}
         disabled={disabled || column.editable === false}
         className={cn(
-          'w-full px-2 py-1.5 text-sm bg-transparent border-0 focus:ring-2 focus:ring-blue-500 rounded',
-          'dark:bg-gray-800 dark:text-white',
+          'w-full min-h-11 xl:min-h-0 px-2 py-1.5 text-sm bg-transparent text-pp-fg border-0 rounded',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
       >
@@ -254,9 +266,9 @@ function EditableCell<T extends Record<string, unknown>>({
       return (
         <div
           className={cn(
-            'px-2 py-1.5 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded',
-            column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : 'text-left',
-            'text-gray-900 dark:text-white'
+            'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+            column.align === 'right' ? 'text-end' : column.align === 'center' ? 'text-center' : 'text-start',
+            'text-pp-fg'
           )}
           onClick={!disabled && column.editable !== false ? onStartEdit : undefined}
         >
@@ -269,7 +281,7 @@ function EditableCell<T extends Record<string, unknown>>({
     }
 
     return (
-      <input
+      <Input
         ref={inputRef as React.RefObject<HTMLInputElement>}
         type="number"
         value={localValue !== undefined && localValue !== null ? String(localValue) : ''}
@@ -282,9 +294,8 @@ function EditableCell<T extends Record<string, unknown>>({
         disabled={disabled || column.editable === false}
         placeholder={column.placeholder}
         className={cn(
-          'w-full px-2 py-1 text-sm border border-blue-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-500',
-          'dark:bg-gray-800 dark:text-white dark:border-blue-400',
-          column.align === 'right' && 'text-right',
+          'min-h-11 xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
+          column.align === 'right' && 'text-end',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
         autoFocus
@@ -297,19 +308,19 @@ function EditableCell<T extends Record<string, unknown>>({
     return (
       <div
         className={cn(
-          'px-2 py-1.5 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded min-h-[28px]',
-          column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : 'text-left',
-          'text-gray-900 dark:text-white'
+          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+          column.align === 'right' ? 'text-end' : column.align === 'center' ? 'text-center' : 'text-start',
+          'text-pp-fg'
         )}
         onClick={!disabled && column.editable !== false ? onStartEdit : undefined}
       >
-        {String(value ?? '') || <span className="text-gray-400">{column.placeholder || '-'}</span>}
+        {String(value ?? '') || <span className="text-pp-fg-muted">{column.placeholder || '-'}</span>}
       </div>
     )
   }
 
   return (
-    <input
+    <Input
       ref={inputRef as React.RefObject<HTMLInputElement>}
       type="text"
       value={String(localValue ?? '')}
@@ -319,9 +330,8 @@ function EditableCell<T extends Record<string, unknown>>({
       disabled={disabled || column.editable === false}
       placeholder={column.placeholder}
       className={cn(
-        'w-full px-2 py-1 text-sm border border-blue-500 rounded focus:outline-none focus:ring-2 focus:ring-blue-500',
-        'dark:bg-gray-800 dark:text-white dark:border-blue-400',
-        column.align === 'right' && 'text-right',
+        'min-h-11 xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
+        column.align === 'right' && 'text-end',
         disabled && 'opacity-50 cursor-not-allowed'
       )}
       autoFocus
@@ -635,13 +645,13 @@ export function EditableGrid<T extends Record<string, unknown>>({
   }, {} as Record<string, number>)
 
   return (
-    <div className={cn('border dark:border-gray-700 rounded overflow-hidden', className)}>
+    <div className={cn('border border-pp-border rounded overflow-hidden', className)}>
       <div className="overflow-auto" style={{ maxHeight }}>
         <table ref={tableRef} className="w-full text-sm">
-          <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0 z-10">
+          <thead className="bg-pp-surface-2 sticky top-0 z-10">
             <tr>
               {showRowNumbers && (
-                <th className="w-10 px-2 py-2 text-center text-xs font-medium text-gray-500 dark:text-gray-400 border-b dark:border-gray-700">
+                <th className="w-10 px-2 py-2 text-center text-xs font-medium text-pp-fg-muted border-b border-pp-border">
                   #
                 </th>
               )}
@@ -649,28 +659,28 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 <th
                   key={String(col.key)}
                   className={cn(
-                    'px-2 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 border-b dark:border-gray-700',
-                    col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'
+                    'px-2 py-2 text-xs font-medium text-pp-fg-muted border-b border-pp-border',
+                    col.align === 'right' ? 'text-end' : col.align === 'center' ? 'text-center' : 'text-start'
                   )}
                   style={{ width: col.width, minWidth: col.minWidth }}
                 >
                   {col.label}
-                  {col.required && <span className="text-red-500 ml-0.5">*</span>}
+                  {col.required && <span className="text-pp-danger ms-0.5">*</span>}
                 </th>
               ))}
               {showDeleteButton && (
-                <th className="w-10 px-2 py-2 text-center text-xs font-medium text-gray-500 dark:text-gray-400 border-b dark:border-gray-700">
+                <th className="w-10 px-2 py-2 text-center text-xs font-medium text-pp-fg-muted border-b border-pp-border">
 
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {data.length === 0 ? (
               <tr>
                 <td
                   colSpan={visibleColumns.length + (showRowNumbers ? 1 : 0) + (showDeleteButton ? 1 : 0)}
-                  className="px-4 py-8 text-center text-gray-500 dark:text-gray-400"
+                  className="px-4 py-8 text-center text-pp-fg-muted"
                 >
                   {emptyMessage}
                 </td>
@@ -684,24 +694,25 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 return (
                   <tbody key={groupValue}>
                     {!isUngrouped && (
-                      <tr className="bg-blue-50 dark:bg-blue-900/20">
+                      <tr className="bg-pp-accent-soft">
                         <td
                           colSpan={visibleColumns.length + (showRowNumbers ? 1 : 0) + (showDeleteButton ? 1 : 0)}
                           className="px-2 py-2"
                         >
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
                             onClick={() => isGroupCollapsible && toggleGroup(groupValue)}
-                            className="flex items-center gap-2 text-sm font-medium text-blue-700 dark:text-blue-300"
+                            className="min-h-11 xl:min-h-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
                           >
                             {isGroupCollapsible && (
-                              isCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />
+                              isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />
                             )}
                             {groupHeader ? groupHeader(groupValue, rows.map(r => r.row)) : groupValue}
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
+                            <span className="text-xs text-pp-fg-muted">
                               ({rows.length} items)
                             </span>
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                     )}
@@ -709,13 +720,13 @@ export function EditableGrid<T extends Record<string, unknown>>({
                       <tr
                         key={String(row[idField]) || originalIndex}
                         className={cn(
-                          'hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors',
-                          !isUngrouped && 'bg-blue-50/30 dark:bg-blue-900/10',
-                          highlightNewRows && newRowIds.has(String(row[idField])) && 'animate-pulse bg-green-50 dark:bg-green-900/20'
+                          'hover:bg-pp-surface-2 transition-colors',
+                          !isUngrouped && 'bg-pp-accent-soft/30',
+                          highlightNewRows && newRowIds.has(String(row[idField])) && 'animate-pulse bg-pp-success-soft'
                         )}
                       >
                         {showRowNumbers && (
-                          <td className="px-2 py-1 text-center text-xs text-gray-400 dark:text-gray-500">
+                          <td className="px-2 py-1 text-center text-xs text-pp-fg-muted">
                             {originalIndex + 1}
                           </td>
                         )}
@@ -724,7 +735,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             key={String(col.key)}
                             className={cn(
                               'px-1 py-0.5',
-                              col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left'
+                              col.align === 'right' ? 'text-end' : col.align === 'center' ? 'text-center' : 'text-start'
                             )}
                           >
                             <EditableCell
@@ -744,15 +755,18 @@ export function EditableGrid<T extends Record<string, unknown>>({
                         ))}
                         {showDeleteButton && (
                           <td className="px-1 py-0.5 text-center">
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="icon"
                               onClick={() => handleDeleteRow(originalIndex)}
                               disabled={disabled || loading}
-                              className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors disabled:opacity-50"
+                              aria-label="Delete row"
                               title="Delete row"
+                              className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                             >
-                              <Trash2 size={14} />
-                            </button>
+                              <Trash2 size={14} aria-hidden="true" />
+                            </Button>
                           </td>
                         )}
                       </tr>
@@ -770,15 +784,15 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 <tr
                   key={rowId || String(rowIndex)}
                   className={cn(
-                    'hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors',
-                    highlightNewRows && newRowIds.has(rowId) && 'animate-pulse bg-green-50 dark:bg-green-900/20',
-                    isDirty && !isPendingDeletion && 'bg-amber-50 dark:bg-amber-900/20 border-l-2 border-l-amber-400',
-                    isPendingDeletion && 'bg-red-50 dark:bg-red-900/20 opacity-60 border-l-2 border-l-red-400'
+                    'hover:bg-pp-surface-2 transition-colors',
+                    highlightNewRows && newRowIds.has(rowId) && 'animate-pulse bg-pp-success-soft',
+                    isDirty && !isPendingDeletion && 'bg-pp-warning-soft border-s-2 border-s-pp-warning',
+                    isPendingDeletion && 'bg-pp-danger-soft opacity-60 border-s-2 border-s-pp-danger'
                   )}
                 >
                   {showRowNumbers && (
                     <td className={cn(
-                      "px-2 py-1 text-center text-xs text-gray-400 dark:text-gray-500",
+                      "px-2 py-1 text-center text-xs text-pp-fg-muted",
                       isPendingDeletion && 'line-through'
                     )}>
                       {rowIndex + 1}
@@ -789,8 +803,8 @@ export function EditableGrid<T extends Record<string, unknown>>({
                       key={String(col.key)}
                       className={cn(
                         'px-1 py-0.5',
-                        col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left',
-                        isPendingDeletion && 'line-through text-gray-400 dark:text-gray-500'
+                        col.align === 'right' ? 'text-end' : col.align === 'center' ? 'text-center' : 'text-start',
+                        isPendingDeletion && 'line-through text-pp-fg-muted'
                       )}
                     >
                       <EditableCell
@@ -811,15 +825,18 @@ export function EditableGrid<T extends Record<string, unknown>>({
                   {showDeleteButton && (
                     <td className="px-1 py-0.5 text-center">
                       {!isPendingDeletion && (
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => handleDeleteRow(rowIndex)}
                           disabled={disabled || loading}
-                          className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded transition-colors disabled:opacity-50"
+                          aria-label="Delete row"
                           title="Delete row"
+                          className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                         >
-                          <Trash2 size={14} />
-                        </button>
+                          <Trash2 size={14} aria-hidden="true" />
+                        </Button>
                       )}
                     </td>
                   )}
@@ -829,7 +846,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
           </tbody>
           {/* Footer totals */}
           {footerTotals && totals && data.length > 0 && (
-            <tfoot className="bg-gray-50 dark:bg-gray-800 border-t dark:border-gray-700">
+            <tfoot className="bg-pp-surface-2 border-t border-pp-border">
               <tr>
                 {showRowNumbers && <td className="px-2 py-2"></td>}
                 {visibleColumns.map((col) => {
@@ -840,8 +857,8 @@ export function EditableGrid<T extends Record<string, unknown>>({
                       key={String(col.key)}
                       className={cn(
                         'px-2 py-2 text-sm font-medium',
-                        col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left',
-                        'text-gray-900 dark:text-white'
+                        col.align === 'right' ? 'text-end' : col.align === 'center' ? 'text-center' : 'text-start',
+                        'text-pp-fg'
                       )}
                     >
                       {totalConfig ? (
@@ -863,47 +880,50 @@ export function EditableGrid<T extends Record<string, unknown>>({
 
       {/* Footer: Add row button and Save Changes (manual save mode) */}
       {(showAddButton || (manualSave && hasDirtyRows)) && (
-        <div className="px-2 py-2 bg-gray-50 dark:bg-gray-800 border-t dark:border-gray-700 flex items-center justify-between">
+        <div className="px-2 py-2 bg-pp-surface-2 border-t border-pp-border flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
             {showAddButton && (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={handleAddRow}
                 disabled={disabled || loading}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded transition-colors disabled:opacity-50"
+                className="min-h-11 xl:min-h-0 px-3 text-sm text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
               >
-                <Plus size={16} />
+                <Plus size={16} aria-hidden="true" />
                 {addButtonLabel}
-              </button>
+              </Button>
             )}
           </div>
 
           {/* Manual Save Mode: Save/Discard buttons */}
           {manualSave && hasDirtyRows && (
             <div className="flex items-center gap-2">
-              <span className="text-xs text-amber-600 dark:text-amber-400">
+              <span className="text-xs text-pp-warning">
                 {dirtyRowIds.size > 0 && `${dirtyRowIds.size} unsaved ${dirtyRowIds.size === 1 ? 'change' : 'changes'}`}
                 {dirtyRowIds.size > 0 && pendingDeletions.size > 0 && ', '}
-                {pendingDeletions.size > 0 && <span className="text-red-600 dark:text-red-400">{pendingDeletions.size} pending {pendingDeletions.size === 1 ? 'deletion' : 'deletions'}</span>}
+                {pendingDeletions.size > 0 && <span className="text-pp-danger">{pendingDeletions.size} pending {pendingDeletions.size === 1 ? 'deletion' : 'deletions'}</span>}
               </span>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={handleDiscardChanges}
                 disabled={disabled || loading}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors disabled:opacity-50"
+                className="min-h-11 xl:min-h-0 px-3 text-sm text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg"
               >
-                <RotateCcw size={14} />
+                <RotateCcw size={14} aria-hidden="true" />
                 Discard
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="success"
                 onClick={handleSaveChanges}
                 disabled={disabled || loading}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-green-600 text-white hover:bg-green-700 rounded transition-colors disabled:opacity-50"
+                className="min-h-11 xl:min-h-0 px-3 text-sm"
               >
-                <Save size={14} />
+                <Save size={14} aria-hidden="true" />
                 Save Changes
-              </button>
+              </Button>
             </div>
           )}
         </div>

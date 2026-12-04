@@ -428,14 +428,12 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
   })
 
   describe('manual save and discard', () => {
-    it('tracks dirty changes, calls onRowChange only for link with option, supports edits-only and deletion-only saves, and clears on resolve', async () => {
-      const user = userEvent.setup({ delay: null })
+    function renderManualGrid() {
       const opt1: LinkFieldOption = { value: 'p1', label: 'Part One' }
       const fetchOptions = jest.fn().mockResolvedValue([opt1])
-      const onDataChange = jest.fn()
       const onRowChange = jest.fn()
       const saveDeferred = createDeferred<void>()
-      const onSaveChanges = jest.fn(() => saveDeferred.promise)
+      const onSaveChanges = jest.fn((..._args: unknown[]) => saveDeferred.promise)
 
       const columns: ColumnDef<TestRow>[] = [
         { key: 'name', label: 'Name', type: 'text' },
@@ -455,10 +453,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
           <EditableGrid
             columns={columns}
             data={data}
-            onChange={(next) => {
-              setData(next)
-              onDataChange(next)
-            }}
+            onChange={setData}
             onRowChange={onRowChange}
             manualSave
             onSaveChanges={onSaveChanges}
@@ -467,44 +462,43 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       }
 
       render(<Wrapper />)
+      return { opt1, onRowChange, saveDeferred, onSaveChanges }
+    }
 
-      expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument()
+    it('in manual mode calls onRowChange only for a link selected with an option, not on clear', async () => {
+      const user = userEvent.setup({ delay: null })
+      const { opt1, onRowChange } = renderManualGrid()
 
-      // Edit r2 first, then r1 -> Save Changes must emit in current data order (r1 before r2)
-      await user.click(screen.getByText('Second'))
-      const r2Input = screen.getByRole('textbox')
-      await user.clear(r2Input)
-      await user.type(r2Input, 'Second-v1{Enter}')
-      expect(onRowChange).not.toHaveBeenCalled()
-
-      // Overwrite same key on r2 -> keeps latest raw value
-      await user.click(screen.getByText('Second-v1'))
-      const r2Input2 = screen.getByRole('textbox')
-      await user.clear(r2Input2)
-      await user.type(r2Input2, 'Second-v2{Enter}')
-
-      // Edit r1
-      await user.click(screen.getByText('First'))
-      const r1Input = screen.getByRole('textbox')
-      await user.clear(r1Input)
-      await user.type(r1Input, 'First-v1{Enter}')
-      expect(onRowChange).not.toHaveBeenCalled()
-
-      // Link select WITH option on r1 calls onRowChange even in manualSave mode
       const linkInput = screen.getAllByRole('combobox')[0]
       await user.click(linkInput)
-      const optEl = await screen.findByRole('option', { name: /Part One/ })
-      await user.click(optEl)
+      await user.click(await screen.findByRole('option', { name: /Part One/ }))
       expect(onRowChange).toHaveBeenCalledTimes(1)
       expect(onRowChange.mock.calls[0][4]).toBe(opt1)
 
-      // Link clear (option is undefined) does NOT call onRowChange in manualSave mode
       await user.click(screen.getAllByRole('button', { name: 'Clear selection' })[0])
       expect(onRowChange).toHaveBeenCalledTimes(1)
+    })
 
+    it('tracks the latest text edit per key, deletes temp- rows at once, saves edits-only in data order and clears on resolve', async () => {
+      const user = userEvent.setup({ delay: null })
+      const { onRowChange, saveDeferred, onSaveChanges } = renderManualGrid()
+
+      expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument()
+
+      // Edit r2 twice (latest raw value wins), then r1: save emits in data order (r1 before r2)
+      await user.click(screen.getByText('Second'))
+      await user.clear(screen.getByRole('textbox'))
+      await user.type(screen.getByRole('textbox'), 'Second-v1{Enter}')
+      await user.click(screen.getByText('Second-v1'))
+      await user.clear(screen.getByRole('textbox'))
+      await user.type(screen.getByRole('textbox'), 'Second-v2{Enter}')
+      await user.click(screen.getByText('First'))
+      await user.clear(screen.getByRole('textbox'))
+      await user.type(screen.getByRole('textbox'), 'First-v1{Enter}')
+      expect(onRowChange).not.toHaveBeenCalled()
       expect(screen.getByText('2 unsaved changes')).toBeInTheDocument()
 
-      // Delete temp- row in manualSave mode -> removed immediately via onChange, NOT in pending deletions
+      // Delete temp- row in manualSave mode -> removed immediately, NOT a pending deletion
       const tempRowEl = screen.getByRole('row', { name: /TempRow/ })
       await user.click(within(tempRowEl).getByRole('button', { name: 'Delete row' }))
       expect(screen.queryByText('TempRow')).not.toBeInTheDocument()
@@ -516,26 +510,16 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       expect(onSaveChanges.mock.calls[0]).toHaveLength(2)
       expect(onSaveChanges.mock.calls[0][1]).toBeUndefined()
       expect(onSaveChanges.mock.calls[0][0]).toEqual([
-        {
-          row: expect.objectContaining({ id: 'r1', name: 'First-v1', itemId: '' }),
-          index: 0,
-          changes: { name: 'First-v1', itemId: '' },
-        },
-        {
-          row: expect.objectContaining({ id: 'r2', name: 'Second-v2' }),
-          index: 1,
-          changes: { name: 'Second-v2' },
-        },
+        { row: expect.objectContaining({ id: 'r1', name: 'First-v1' }), index: 0, changes: { name: 'First-v1' } },
+        { row: expect.objectContaining({ id: 'r2', name: 'Second-v2' }), index: 1, changes: { name: 'Second-v2' } },
       ])
 
-      // Dirty bar remains until promise resolves
+      // Dirty bar remains until the promise resolves
       expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument()
-
       await act(async () => {
         saveDeferred.resolve()
         await saveDeferred.promise
       })
-
       expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument()
     })
 
