@@ -656,7 +656,7 @@ export default function SalesOrderDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
           <div className="flex items-center gap-2 text-pp-fg-muted">
@@ -791,7 +791,7 @@ export default function SalesOrderDetailPage() {
   const canCreateInvoice = isConfirmed || isPartiallyFulfilled
 
   return (
-    <div className="min-h-screen bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5">
       {/* ===== BREADCRUMB ===== */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
@@ -941,9 +941,9 @@ export default function SalesOrderDetailPage() {
       </div>
 
       {/* ===== MAIN CONTENT ===== */}
-      <div className="flex gap-6 p-6">
+      <div className="flex flex-col lg:flex-row gap-6 p-4 md:p-6">
         {/* Left Column - Main Info */}
-        <div className="flex-1 space-y-4">
+        <div className="flex-1 min-w-0 space-y-4">
           {/* Customer & Warehouse Section */}
           <div className="bg-pp-surface rounded border border-pp-border">
             <button
@@ -1267,7 +1267,7 @@ export default function SalesOrderDetailPage() {
         </div>
 
         {/* Right Column - Sidebar Info */}
-        <div className="w-72 space-y-4 flex-shrink-0">
+        <div className="w-full lg:w-72 space-y-4 flex-shrink-0">
           {/* Summary Card */}
           <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">

@@ -41,14 +41,16 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
   allLabel: string
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [showLeftArrow, setShowLeftArrow] = useState(false)
-  const [showRightArrow, setShowRightArrow] = useState(false)
+  const [showStartArrow, setShowStartArrow] = useState(false)
+  const [showEndArrow, setShowEndArrow] = useState(false)
 
   const checkScroll = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
-    setShowLeftArrow(el.scrollLeft > 0)
-    setShowRightArrow(el.scrollLeft < el.scrollWidth - el.clientWidth - 1)
+    // scrollLeft is negative in RTL, so measure the distance from the start edge.
+    const fromStart = Math.abs(el.scrollLeft)
+    setShowStartArrow(fromStart > 0)
+    setShowEndArrow(fromStart < el.scrollWidth - el.clientWidth - 1)
   }, [])
 
   useEffect(() => {
@@ -61,8 +63,12 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
     }
   }, [checkScroll, categories.length])
 
-  const scroll = (dir: 'left' | 'right') => {
-    scrollRef.current?.scrollBy({ left: dir === 'left' ? -200 : 200, behavior: 'smooth' })
+  const scroll = (towards: 'start' | 'end') => {
+    const el = scrollRef.current
+    if (!el) return
+    const rtl = getComputedStyle(el).direction === 'rtl'
+    const step = towards === 'end' ? 200 : -200
+    el.scrollBy({ left: rtl ? -step : step, behavior: 'smooth' })
   }
 
   const pillClasses = (active: boolean) =>
@@ -72,12 +78,14 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
 
   return (
     <div className="relative bg-pp-surface border-b">
-      {showLeftArrow && (
+      {showStartArrow && (
         <button
-          onClick={() => scroll('left')}
-          className="absolute start-0 top-0 z-10 h-full px-1 bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
+          type="button"
+          aria-label="Scroll categories back"
+          onClick={() => scroll('start')}
+          className="absolute start-0 top-0 z-10 h-full px-1 bg-gradient-to-r rtl:bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
         >
-          <ChevronLeft size={16} className="text-pp-fg-muted" />
+          <ChevronLeft size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>
       )}
       <div
@@ -94,12 +102,14 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
           </button>
         ))}
       </div>
-      {showRightArrow && (
+      {showEndArrow && (
         <button
-          onClick={() => scroll('right')}
-          className="absolute end-0 top-0 z-10 h-full px-1 bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
+          type="button"
+          aria-label="Scroll categories forward"
+          onClick={() => scroll('end')}
+          className="absolute end-0 top-0 z-10 h-full px-1 bg-gradient-to-l rtl:bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
         >
-          <ChevronRight size={16} className="text-pp-fg-muted" />
+          <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>
       )}
     </div>

@@ -165,14 +165,22 @@ describe('POSPaymentModal', () => {
 
     await user.click(completeBtn)
     expect(onCompleteSale).toHaveBeenCalledTimes(1)
-    // Passed directly to onClick, so no structured payment payload is emitted (only the click event)
-    expect(onCompleteSale.mock.calls[0]).toHaveLength(1)
-    expect(onCompleteSale.mock.calls[0][0]).toMatchObject({ type: 'click' })
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onClose).toHaveBeenCalledTimes(1)
-    expect(onClose.mock.calls[0]).toHaveLength(1)
-    expect(onClose.mock.calls[0][0]).toMatchObject({ type: 'click' })
+  })
+
+  it('cannot be dismissed while the sale is processing', async () => {
+    const user = userEvent.setup({ delay: null })
+    const { onClose, onCompleteSale } = renderPaymentModal({ overrides: { processing: true } })
+
+    expect(await screen.findByRole('button', { name: /Processing/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Close dialog' })).not.toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onCompleteSale).not.toHaveBeenCalled()
   })
 
   it('shows Balance Due and keeps Complete Sale enabled for partial cash amount, while disabling Complete Sale for credit without customer', async () => {

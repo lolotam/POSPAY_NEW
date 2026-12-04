@@ -1500,7 +1500,7 @@ export default function POSPage() {
 
   if (config.redirectToDealPipeline) {
     return (
-      <div className="flex items-center justify-center h-screen bg-pp-surface-2">
+      <div className="flex items-center justify-center h-dvh bg-pp-surface-2">
         <Loader2 className="w-8 h-8 animate-spin text-pp-primary" />
       </div>
     )
@@ -1508,7 +1508,7 @@ export default function POSPage() {
 
   if (shiftLoading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-pp-surface-2">
+      <div className="flex items-center justify-center h-dvh bg-pp-surface-2">
         <div className="text-center">
           <Loader2 className="w-12 h-12 animate-spin text-pp-primary mx-auto" />
           <p className="text-pp-fg-muted mt-4 font-medium">Loading POS...</p>
@@ -1519,7 +1519,7 @@ export default function POSPage() {
 
   if (loading && items.length === 0 && activeShift) {
     return (
-      <div className="flex items-center justify-center h-screen">
+      <div className="flex items-center justify-center h-dvh">
         <LoadingSpinner size="xl" text="Loading POS..." />
       </div>
     )
@@ -1527,7 +1527,7 @@ export default function POSPage() {
 
   if (!shiftLoading && !activeShift) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gradient-to-br from-pp-surface-2 to-pp-surface-2">
+      <div className="flex items-center justify-center h-dvh bg-gradient-to-br from-pp-surface-2 to-pp-surface-2">
         <div className="bg-pp-surface rounded-3xl shadow-pp-lg w-full max-w-md p-8 m-4 text-center">
           <div className="w-20 h-20 bg-gradient-to-br from-pp-success to-pp-success rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-pp-lg">
             <Clock size={40} className="text-pp-primary-fg" />

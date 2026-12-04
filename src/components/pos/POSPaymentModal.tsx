@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { Loader2, Wallet, Gift, Banknote, CreditCard, Building2, Smartphone, Search, CheckCircle, AlertTriangle } from 'lucide-react'
@@ -147,10 +147,16 @@ export function POSPaymentModal({
     return amounts.slice(0, 5)
   }, [payableTotal, remainingAfterCredit, paymentMethod, currency])
 
+  // A sale or refund in flight must not be dismissed: the old overlay disabled its close button while processing.
+  const closeUnlessProcessing = useCallback(() => {
+    if (!processing) onClose()
+  }, [processing, onClose])
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={closeUnlessProcessing}
+      showCloseButton={!processing}
       title={isReturnMode ? 'Process Refund' : 'Payment'}
       size="md"
       footer={
@@ -171,10 +177,10 @@ export function POSPaymentModal({
             disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active'))}
             className={`min-h-[44px] xl:min-h-0 flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
-                ? 'bg-pp-danger'
+                ? 'bg-pp-danger hover:bg-pp-danger active:bg-pp-danger'
                 : balanceDue > 0
-                ? 'bg-pp-warning'
-                : 'bg-pp-success'
+                ? 'bg-pp-warning hover:bg-pp-warning active:bg-pp-warning'
+                : 'bg-pp-success hover:bg-pp-success active:bg-pp-success'
             }`}
           >
             {processing ? (
@@ -205,7 +211,7 @@ export function POSPaymentModal({
             {isReturnMode ? 'Refund Amount' : 'Total Amount'}
             {!isReturnMode && (tipAmount || 0) > 0 && ' (incl. tip)'}
           </p>
-          <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary-fg'}`}>
+          <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-fg'}`}>
             {currencyCode} {displayMoney(Math.abs(isReturnMode ? total : payableTotal), currencyCode)}
           </p>
         </div>

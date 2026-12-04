@@ -508,7 +508,7 @@ export default function SalesInvoiceDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-pp-surface-2 -m-5">
+      <div className="min-h-dvh bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
           <div className="flex items-center gap-2 text-pp-fg-muted">
@@ -809,7 +809,7 @@ export default function SalesInvoiceDetailPage() {
   const canVoid = !isVoid && !sale.isReturn
 
   return (
-    <div className="min-h-screen bg-pp-surface-2 -m-5">
+    <div className="min-h-dvh bg-pp-surface-2 -m-5">
       {/* Breadcrumb */}
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
@@ -855,7 +855,7 @@ export default function SalesInvoiceDetailPage() {
           {canPay && sale.customerId && (
             <button
               onClick={() => router.push(getPaymentEntryUrl())}
-              className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors flex items-center gap-1.5"
+              className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors flex items-center gap-1.5"
             >
               <Plus size={14} />
               Add Payment
