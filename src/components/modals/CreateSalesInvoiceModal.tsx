@@ -95,55 +95,55 @@ export function CreateSalesInvoiceModal({
     <Modal isOpen={isOpen} onClose={onClose} title={`Create Sales Invoice - ${orderNo}`} size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
-        <div className="flex items-start gap-3 p-4 bg-blue-50 border border-blue-200 rounded">
-          <FileText className="text-blue-600 shrink-0 mt-0.5" size={24} />
+        <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
+          <FileText className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-blue-800 font-semibold">Create Sales Invoice</p>
-            <p className="text-blue-700 text-sm mt-1">
+            <p className="text-pp-info font-semibold">Create Sales Invoice</p>
+            <p className="text-pp-primary text-sm mt-1">
               Select the quantities to fulfill from this sales order. A new sales invoice will be created.
             </p>
           </div>
         </div>
 
         {/* Items table */}
-        <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded">
+        <div className="overflow-x-auto border border-pp-border rounded">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-700">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 uppercase">Item</th>
-                <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase w-24">Ordered</th>
-                <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase w-24">Fulfilled</th>
-                <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase w-24">Remaining</th>
-                <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase w-28">Fulfill Qty</th>
+                <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Ordered</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Fulfilled</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Remaining</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Fulfill Qty</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {items.map(item => {
                 const remaining = item.quantity - item.fulfilledQuantity
                 const currentQty = fulfilledQtys[item.id] || 0
                 const isOverfill = currentQty > remaining
 
                 return (
-                  <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                    <td className="px-4 py-2 font-medium text-gray-900 dark:text-white">{item.displayName || item.itemName}</td>
-                    <td className="px-4 py-2 text-right text-gray-600">{item.quantity}</td>
-                    <td className="px-4 py-2 text-right text-gray-600">{item.fulfilledQuantity}</td>
-                    <td className="px-4 py-2 text-right font-medium text-gray-900 dark:text-white">{remaining}</td>
-                    <td className="px-4 py-2 text-right">
+                  <tr key={item.id} className="hover:bg-pp-surface-2">
+                    <td className="px-4 py-2 font-medium text-pp-fg">{item.displayName || item.itemName}</td>
+                    <td className="px-4 py-2 text-end text-pp-fg-soft">{item.quantity}</td>
+                    <td className="px-4 py-2 text-end text-pp-fg-soft">{item.fulfilledQuantity}</td>
+                    <td className="px-4 py-2 text-end font-medium text-pp-fg">{remaining}</td>
+                    <td className="px-4 py-2 text-end">
                       {remaining > 0 ? (
                         <input
                           type="number"
                           value={currentQty}
                           onChange={(e) => handleQtyChange(item.id, e.target.value)}
-                          className={`w-24 px-2 py-1 text-right border rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white ${
-                            isOverfill ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'
+                          className={`w-24 px-2 py-1 text-end border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring ${
+                            isOverfill ? 'border-pp-danger' : 'border-pp-border'
                           }`}
                           min="0"
                           max={remaining}
                           step="any"
                         />
                       ) : (
-                        <span className="text-green-600 text-xs font-medium">Fully fulfilled</span>
+                        <span className="text-pp-success text-xs font-medium">Fully fulfilled</span>
                       )}
                     </td>
                   </tr>
@@ -156,13 +156,13 @@ export function CreateSalesInvoiceModal({
         {/* Cost Center */}
         {requireCostCenter && (
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Cost Center <span className="text-red-500">*</span>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Cost Center <span className="text-pp-danger">*</span>
             </label>
             <select
               value={costCenterId}
               onChange={(e) => setCostCenterId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
               <option value="">Select Cost Center</option>
@@ -173,13 +173,13 @@ export function CreateSalesInvoiceModal({
 
         {/* Notes */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
             Notes
           </label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             rows={2}
             placeholder="Optional notes for this invoice..."
           />
@@ -187,14 +187,14 @@ export function CreateSalesInvoiceModal({
 
         {/* Warnings */}
         {hasOverfill && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded text-red-700">
+          <div className="flex items-center gap-2 p-3 bg-pp-danger-soft border border-pp-danger rounded text-pp-danger">
             <AlertCircle size={18} />
             <span className="text-sm">Fulfill quantity cannot exceed remaining quantity.</span>
           </div>
         )}
 
         {!hasValidQtys && (
-          <div className="flex items-center gap-2 p-3 bg-amber-50 border border-amber-200 rounded text-amber-700">
+          <div className="flex items-center gap-2 p-3 bg-pp-warning-soft border border-pp-warning rounded text-pp-warning">
             <AlertCircle size={18} />
             <span className="text-sm">At least one item must have a fulfill quantity greater than 0.</span>
           </div>
@@ -206,14 +206,14 @@ export function CreateSalesInvoiceModal({
             type="button"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+            className="px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={!canSubmit || processing}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {processing ? (
               'Creating...'

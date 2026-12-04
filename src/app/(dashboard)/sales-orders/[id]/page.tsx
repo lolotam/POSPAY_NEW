@@ -140,11 +140,11 @@ interface EditableItem {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  draft: { label: 'Draft', color: 'text-red-600', bgColor: 'bg-red-50 border-red-200', dotColor: 'bg-red-500' },
-  confirmed: { label: 'Confirmed', color: 'text-blue-600', bgColor: 'bg-blue-50 border-blue-200', dotColor: 'bg-blue-500' },
-  partially_fulfilled: { label: 'Partially Fulfilled', color: 'text-orange-600', bgColor: 'bg-orange-50 border-orange-200', dotColor: 'bg-orange-500' },
-  fulfilled: { label: 'Fulfilled', color: 'text-green-600', bgColor: 'bg-green-50 border-green-200', dotColor: 'bg-green-500' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-600', bgColor: 'bg-gray-100 border-gray-300', dotColor: 'bg-gray-500' },
+  draft: { label: 'Draft', color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft border-pp-danger', dotColor: 'bg-pp-danger' },
+  confirmed: { label: 'Confirmed', color: 'text-pp-primary', bgColor: 'bg-pp-info-soft border-pp-primary', dotColor: 'bg-pp-primary' },
+  partially_fulfilled: { label: 'Partially Fulfilled', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+  fulfilled: { label: 'Fulfilled', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
 }
 
 export default function SalesOrderDetailPage() {
@@ -656,39 +656,39 @@ export default function SalesOrderDetailPage() {
   // ==================== CREATE MODE ====================
   if (isCreateMode) {
     return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+      <div className="min-h-screen bg-pp-surface-2 -m-5">
         {/* Breadcrumb */}
-        <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+        <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+          <div className="flex items-center gap-2 text-pp-fg-muted">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} />
-            <span className="text-gray-400">Selling</span>
+            <span className="text-pp-fg-muted">Selling</span>
             <ChevronRight size={14} />
-            <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-blue-600 dark:hover:text-blue-400">
+            <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
               Sales Order
             </Link>
             <ChevronRight size={14} />
-            <span className="text-gray-900 dark:text-white font-medium">New</span>
+            <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
 
         {/* Header */}
-        <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">New Sales Order</h1>
+        <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
+          <h1 className="text-xl font-semibold text-pp-fg">New Sales Order</h1>
         </div>
 
         {/* Form */}
         <div className="p-6 max-w-4xl">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 mb-4">
-            <div className="px-4 py-3 font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border mb-4">
+            <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
               Customer and Warehouse
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Customer <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Customer <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchCustomers}
@@ -704,38 +704,38 @@ export default function SalesOrderDetailPage() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                  Warehouse <span className="text-red-500">*</span>
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                  Warehouse <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
                   <option value="">Select Warehouse</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
                   Expected Delivery Date
                 </label>
                 <input
                   type="date"
                   value={createFormData.expectedDeliveryDate}
                   onChange={(e) => setCreateFormData({ ...createFormData, expectedDeliveryDate: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
+                <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
                   Delivery Address
                 </label>
                 <input
                   type="text"
                   value={createFormData.deliveryAddress}
                   onChange={(e) => setCreateFormData({ ...createFormData, deliveryAddress: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   placeholder="Delivery address"
                 />
                 {customerAddresses.length > 0 && (
@@ -745,7 +745,7 @@ export default function SalesOrderDetailPage() {
                         key={addr.label}
                         type="button"
                         onClick={() => setCreateFormData({ ...createFormData, deliveryAddress: addr.formatted })}
-                        className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
+                        className="text-xs text-pp-primary hover:text-pp-info hover:underline"
                       >
                         Use {addr.label}
                       </button>
@@ -761,13 +761,13 @@ export default function SalesOrderDetailPage() {
             <button
               onClick={handleCreate}
               disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              className="px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
             >
               {saving ? 'Creating...' : 'Create'}
             </button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'}
-              className="px-4 py-2 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              className="px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </Link>
@@ -779,7 +779,7 @@ export default function SalesOrderDetailPage() {
 
   // ==================== VIEW/EDIT MODE ====================
   if (!order) {
-    return <div className="text-center py-8 text-gray-500">Sales order not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">Sales order not found</div>
   }
 
   const isDraft = order.status === 'draft'
@@ -791,42 +791,42 @@ export default function SalesOrderDetailPage() {
   const canCreateInvoice = isConfirmed || isPartiallyFulfilled
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 -m-5">
+    <div className="min-h-screen bg-pp-surface-2 -m-5">
       {/* ===== BREADCRUMB ===== */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-blue-600 dark:hover:text-blue-400">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center gap-2 text-pp-fg-muted">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} />
-          <span className="text-gray-400">Selling</span>
+          <span className="text-pp-fg-muted">Selling</span>
           <ChevronRight size={14} />
-          <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
             Sales Order
           </Link>
           <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">{order.orderNo}</span>
+          <span className="text-pp-fg font-medium">{order.orderNo}</span>
         </div>
       </div>
 
       {/* ===== HEADER ===== */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+      <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{order.orderNo}</h1>
+            <h1 className="text-xl font-semibold text-pp-fg">{order.orderNo}</h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
             </span>
             {hasUnsavedChanges && (
-              <span className="text-xs text-orange-600 dark:text-orange-400 font-medium">Not Saved</span>
+              <span className="text-xs text-pp-warning font-medium">Not Saved</span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
             <button
               onClick={() => setLiked(!liked)}
-              className={`p-2 rounded transition-colors ${liked ? 'text-red-500' : 'text-gray-400 hover:text-gray-600'}`}
+              className={`p-2 rounded transition-colors ${liked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
             </button>
@@ -834,17 +834,17 @@ export default function SalesOrderDetailPage() {
             <div className="relative">
               <button
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
               >
                 Menu <ChevronDown size={14} />
               </button>
               {showMenuDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMenuDropdown(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+                  <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     <button
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
-                      className="w-full px-3 py-2 text-left text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"
+                      className="w-full px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
                       <Printer size={14} /> Print
                     </button>
@@ -853,25 +853,25 @@ export default function SalesOrderDetailPage() {
               )}
             </div>
 
-            <button onClick={() => fetchOrder()} className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors">
+            <button onClick={() => fetchOrder()} className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
               <RotateCw size={16} />
             </button>
 
             <div className="relative">
               <button
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
               >
                 <MoreHorizontal size={16} />
               </button>
               {showMoreDropdown && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setShowMoreDropdown(false)} />
-                  <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-50">
+                  <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     {isDraft && (
                       <button
                         onClick={() => { setShowMoreDropdown(false); handleDelete() }}
-                        className="w-full px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2"
+                        className="w-full px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
                         <Trash2 size={14} /> Delete
                       </button>
@@ -891,7 +891,7 @@ export default function SalesOrderDetailPage() {
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
                   {saving ? 'Saving...' : 'Save'}
                 </button>
@@ -899,7 +899,7 @@ export default function SalesOrderDetailPage() {
                 <button
                   onClick={() => setShowConfirmConfirm(true)}
                   disabled={saving || editingItems.length === 0}
-                  className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Confirm
                 </button>
@@ -907,7 +907,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-red-300 text-red-600 text-sm font-medium rounded hover:bg-red-50 disabled:opacity-50 transition-colors"
+                className="px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
                 Cancel
               </button>
@@ -919,7 +919,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCreateInvoiceModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center gap-1.5"
+                className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center gap-1.5"
               >
                 <FileText size={14} />
                 Create Invoice
@@ -927,7 +927,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-red-300 text-red-600 text-sm font-medium rounded hover:bg-red-50 disabled:opacity-50 transition-colors"
+                className="px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
                 Cancel Order
               </button>
@@ -935,7 +935,7 @@ export default function SalesOrderDetailPage() {
           )}
 
           {(isFulfilled || isCancelled) && (
-            <span className="text-sm text-gray-500">This order is {order.status.replace('_', ' ')} and read-only.</span>
+            <span className="text-sm text-pp-fg-muted">This order is {order.status.replace('_', ' ')} and read-only.</span>
           )}
         </div>
       </div>
@@ -945,10 +945,10 @@ export default function SalesOrderDetailPage() {
         {/* Left Column - Main Info */}
         <div className="flex-1 space-y-4">
           {/* Customer & Warehouse Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('customer')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><User size={16} /> Customer & Warehouse</span>
               {sectionsOpen.customer ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -956,8 +956,8 @@ export default function SalesOrderDetailPage() {
             {sectionsOpen.customer && (
               <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                    Customer {isDraft && <span className="text-red-500">*</span>}
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                    Customer {isDraft && <span className="text-pp-danger">*</span>}
                   </label>
                   {isDraft ? (
                     <LinkField
@@ -974,56 +974,56 @@ export default function SalesOrderDetailPage() {
                       displayValue={headerForm.customerName}
                     />
                   ) : (
-                    <div className="px-3 py-2 text-sm text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-700 rounded">
+                    <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded">
                       {order.customerName || 'Walk-in'}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">
-                    Warehouse <span className="text-red-500">*</span>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
+                    Warehouse <span className="text-pp-danger">*</span>
                   </label>
                   {isDraft ? (
                     <select
                       value={headerForm.warehouseId}
                       onChange={(e) => { setHeaderForm({ ...headerForm, warehouseId: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     >
                       <option value="">Select</option>
                       {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                     </select>
                   ) : (
-                    <div className="px-3 py-2 text-sm text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-700 rounded flex items-center gap-2">
-                      <Warehouse size={14} className="text-gray-400" />
+                    <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
+                      <Warehouse size={14} className="text-pp-fg-muted" />
                       {order.warehouseName}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Expected Delivery</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Expected Delivery</label>
                   {isDraft ? (
                     <input
                       type="date"
                       value={headerForm.expectedDeliveryDate}
                       onChange={(e) => { setHeaderForm({ ...headerForm, expectedDeliveryDate: e.target.value }); setHasUnsavedChanges(true) }}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                      className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                     />
                   ) : (
-                    <div className="px-3 py-2 text-sm text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-700 rounded flex items-center gap-2">
-                      <Calendar size={14} className="text-gray-400" />
+                    <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded flex items-center gap-2">
+                      <Calendar size={14} className="text-pp-fg-muted" />
                       {order.expectedDeliveryDate ? formatDate(order.expectedDeliveryDate) : 'Not set'}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 uppercase mb-1">Delivery Address</label>
+                  <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">Delivery Address</label>
                   {isDraft ? (
                     <>
                       <input
                         type="text"
                         value={headerForm.deliveryAddress}
                         onChange={(e) => { setHeaderForm({ ...headerForm, deliveryAddress: e.target.value }); setHasUnsavedChanges(true) }}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                        className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                         placeholder="Delivery address"
                       />
                       {customerAddresses.length > 0 && (
@@ -1036,7 +1036,7 @@ export default function SalesOrderDetailPage() {
                                 setHeaderForm({ ...headerForm, deliveryAddress: addr.formatted })
                                 setHasUnsavedChanges(true)
                               }}
-                              className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:underline"
+                              className="text-xs text-pp-primary hover:text-pp-info hover:underline"
                             >
                               Use {addr.label}
                             </button>
@@ -1045,7 +1045,7 @@ export default function SalesOrderDetailPage() {
                       )}
                     </>
                   ) : (
-                    <div className="px-3 py-2 text-sm text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-700 rounded">
+                    <div className="px-3 py-2 text-sm text-pp-fg bg-pp-surface-2 rounded">
                       {order.deliveryAddress || 'Not set'}
                     </div>
                   )}
@@ -1055,10 +1055,10 @@ export default function SalesOrderDetailPage() {
           </div>
 
           {/* Items Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><Package size={16} /> Items ({editingItems.length})</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1066,21 +1066,21 @@ export default function SalesOrderDetailPage() {
             {sectionsOpen.items && (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-700">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-8">#</th>
-                      <th className="text-left px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Item</th>
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-24">Qty</th>
-                      {!isDraft && <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-24">Fulfilled</th>}
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Rate</th>
-                      <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-28">Amount</th>
+                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
+                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
+                      {!isDraft && <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Fulfilled</th>}
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
                       {isDraft && <th className="w-10"></th>}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {editingItems.map((item, index) => (
-                      <tr key={item.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-2 text-gray-500">{index + 1}</td>
+                      <tr key={item.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-2 text-pp-fg-muted">{index + 1}</td>
                         <td className="px-4 py-2">
                           {isDraft ? (
                             <LinkField
@@ -1094,19 +1094,19 @@ export default function SalesOrderDetailPage() {
                             />
                           ) : (
                             <div>
-                              <span className="font-medium text-gray-900 dark:text-white">
+                              <span className="font-medium text-pp-fg">
                                 {formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                               </span>
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-4 py-2 text-end">
                           {isDraft ? (
                             <input
                               type="number"
                               value={item.quantity}
                               onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                              className="w-20 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                              className="w-20 px-2 py-1 text-end border border-pp-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring"
                               min="0"
                               step="any"
                             />
@@ -1115,19 +1115,19 @@ export default function SalesOrderDetailPage() {
                           )}
                         </td>
                         {!isDraft && (
-                          <td className="px-4 py-2 text-right">
-                            <span className={parseFloat(String(order.items[index]?.fulfilledQuantity || '0')) >= item.quantity ? 'text-green-600' : 'text-orange-600'}>
+                          <td className="px-4 py-2 text-end">
+                            <span className={parseFloat(String(order.items[index]?.fulfilledQuantity || '0')) >= item.quantity ? 'text-pp-success' : 'text-pp-warning'}>
                               {order.items[index]?.fulfilledQuantity || '0'}
                             </span>
                           </td>
                         )}
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-4 py-2 text-end">
                           {isDraft ? (
                             <input
                               type="number"
                               value={item.unitPrice}
                               onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
-                              className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                              className="w-24 px-2 py-1 text-end border border-pp-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-pp-ring"
                               min="0"
                               step={moneyInputStep(currency)}
                             />
@@ -1135,14 +1135,14 @@ export default function SalesOrderDetailPage() {
                             <span>{displayMoney(item.unitPrice, currency)}</span>
                           )}
                         </td>
-                        <td className="px-4 py-2 text-right font-medium">
+                        <td className="px-4 py-2 text-end font-medium">
                           {displayMoney(item.total, currency)}
                         </td>
                         {isDraft && (
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleDeleteRow(index)}
-                              className="text-gray-400 hover:text-red-500 transition-colors"
+                              className="text-pp-fg-muted hover:text-pp-danger transition-colors"
                             >
                               <X size={16} />
                             </button>
@@ -1154,10 +1154,10 @@ export default function SalesOrderDetailPage() {
                 </table>
 
                 {isDraft && (
-                  <div className="px-4 py-3 border-t border-gray-100 dark:border-gray-700">
+                  <div className="px-4 py-3 border-t border-pp-border">
                     <button
                       onClick={handleAddRow}
-                      className="flex items-center gap-1.5 text-sm text-blue-600 dark:text-blue-400 hover:text-blue-700"
+                      className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
                     >
                       <Plus size={14} />
                       Add Row
@@ -1166,14 +1166,14 @@ export default function SalesOrderDetailPage() {
                 )}
 
                 {/* Totals in table */}
-                <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700/50">
+                <div className="px-4 py-3 border-t border-pp-border bg-pp-surface-2">
                   <div className="flex justify-end">
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
-                        <span className="text-gray-500">Total Qty</span>
+                        <span className="text-pp-fg-muted">Total Qty</span>
                         <span className="font-medium">{totalQty}</span>
                       </div>
-                      <div className="flex justify-between text-sm font-semibold text-gray-900 dark:text-white border-t pt-1">
+                      <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
                         <span>Grand Total</span>
                         <span>{displayMoney(totalAmount, currency)}</span>
                       </div>
@@ -1186,37 +1186,37 @@ export default function SalesOrderDetailPage() {
 
           {/* Linked Invoices Section */}
           {order.linkedInvoices && order.linkedInvoices.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('invoices')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+                className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><FileText size={16} /> Linked Invoices ({order.linkedInvoices.length})</span>
                 {sectionsOpen.invoices ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {sectionsOpen.invoices && (
-                <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                <div className="divide-y divide-pp-border">
                   {order.linkedInvoices.map((invoice) => (
-                    <div key={invoice.id} className="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+                    <div key={invoice.id} className="px-4 py-3 hover:bg-pp-surface-2 transition-colors">
                       <div className="flex items-center justify-between">
                         <Link
                           href={tenantSlug ? `/c/${tenantSlug}/sales/${invoice.id}` : `/sales/${invoice.id}`}
                           className="flex-1"
                         >
-                          <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{invoice.invoiceNo}</span>
-                          <span className="text-xs text-gray-500 ml-2">{formatDate(invoice.createdAt)}</span>
+                          <span className="text-sm font-medium text-pp-primary">{invoice.invoiceNo}</span>
+                          <span className="text-xs text-pp-fg-muted ms-2">{formatDate(invoice.createdAt)}</span>
                         </Link>
                         <div className="flex items-center gap-3">
                           <span className={`text-xs px-2 py-0.5 rounded ${
-                            invoice.status === 'completed' ? 'bg-green-100 text-green-700' :
-                            invoice.status === 'void' ? 'bg-gray-100 text-gray-600' :
-                            'bg-yellow-100 text-yellow-700'
+                            invoice.status === 'completed' ? 'bg-pp-success-soft text-pp-success' :
+                            invoice.status === 'void' ? 'bg-pp-surface-2 text-pp-fg-soft' :
+                            'bg-pp-warning-soft text-pp-warning'
                           }`}>{invoice.status}</span>
                           <span className="text-sm font-medium">{displayMoney(parseFloat(invoice.total), currency)}</span>
                           {invoice.status === 'pending' && (
                             <Link
                               href={tenantSlug ? `/c/${tenantSlug}/sales/${invoice.id}` : `/sales/${invoice.id}`}
-                              className="px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+                              className="px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                             >
                               Pay
                             </Link>
@@ -1224,7 +1224,7 @@ export default function SalesOrderDetailPage() {
                         </div>
                       </div>
                       {invoice.status === 'void' && invoice.voidReason && (
-                        <p className="text-xs text-gray-500 mt-1">Void reason: {invoice.voidReason}</p>
+                        <p className="text-xs text-pp-fg-muted mt-1">Void reason: {invoice.voidReason}</p>
                       )}
                     </div>
                   ))}
@@ -1234,10 +1234,10 @@ export default function SalesOrderDetailPage() {
           )}
 
           {/* Notes Section */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('moreInfo')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-gray-900 dark:text-white border-b border-gray-100 dark:border-gray-700"
+              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span>Notes</span>
               {sectionsOpen.moreInfo ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1248,7 +1248,7 @@ export default function SalesOrderDetailPage() {
                   value={isDraft ? headerForm.notes : (order.notes || '')}
                   onChange={(e) => { setHeaderForm({ ...headerForm, notes: e.target.value }); setHasUnsavedChanges(true) }}
                   readOnly={!isDraft}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white text-sm"
+                  className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   rows={3}
                   placeholder="Add notes..."
                 />
@@ -1258,10 +1258,10 @@ export default function SalesOrderDetailPage() {
 
           {/* Cancellation Info */}
           {isCancelled && order.cancellationReason && (
-            <div className="bg-red-50 dark:bg-red-900/20 rounded border border-red-200 dark:border-red-700 px-4 py-3">
-              <p className="text-sm font-medium text-red-800 dark:text-red-300">Cancellation Reason</p>
-              <p className="text-sm text-red-700 dark:text-red-400 mt-1">{order.cancellationReason}</p>
-              {order.cancelledAt && <p className="text-xs text-red-500 mt-1">Cancelled on {formatDate(order.cancelledAt)}</p>}
+            <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
+              <p className="text-sm font-medium text-pp-danger">Cancellation Reason</p>
+              <p className="text-sm text-pp-danger mt-1">{order.cancellationReason}</p>
+              {order.cancelledAt && <p className="text-xs text-pp-danger mt-1">Cancelled on {formatDate(order.cancelledAt)}</p>}
             </div>
           )}
         </div>
@@ -1269,35 +1269,35 @@ export default function SalesOrderDetailPage() {
         {/* Right Column - Sidebar Info */}
         <div className="w-72 space-y-4 flex-shrink-0">
           {/* Summary Card */}
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4 space-y-3">
+          <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Created by</span>
-              <span className="text-gray-900 dark:text-white">{order.createdByName || 'Unknown'}</span>
+              <span className="text-pp-fg-muted">Created by</span>
+              <span className="text-pp-fg">{order.createdByName || 'Unknown'}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Created on</span>
-              <span className="text-gray-900 dark:text-white">{formatDate(order.createdAt)}</span>
+              <span className="text-pp-fg-muted">Created on</span>
+              <span className="text-pp-fg">{formatDate(order.createdAt)}</span>
             </div>
             {order.confirmedAt && (
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Confirmed on</span>
-                <span className="text-gray-900 dark:text-white">{formatDate(order.confirmedAt)}</span>
+                <span className="text-pp-fg-muted">Confirmed on</span>
+                <span className="text-pp-fg">{formatDate(order.confirmedAt)}</span>
               </div>
             )}
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Warehouse</span>
-              <span className="text-gray-900 dark:text-white">{order.warehouseName}</span>
+              <span className="text-pp-fg-muted">Warehouse</span>
+              <span className="text-pp-fg">{order.warehouseName}</span>
             </div>
             {order.expectedDeliveryDate && (
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500">Expected delivery</span>
-                <span className="text-gray-900 dark:text-white">{formatDate(order.expectedDeliveryDate)}</span>
+                <span className="text-pp-fg-muted">Expected delivery</span>
+                <span className="text-pp-fg">{formatDate(order.expectedDeliveryDate)}</span>
               </div>
             )}
-            <hr className="border-gray-200 dark:border-gray-700" />
+            <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
-              <span className="text-gray-900 dark:text-white">Total</span>
-              <span className="text-gray-900 dark:text-white">{displayMoney(parseFloat(order.total), currency)}</span>
+              <span className="text-pp-fg">Total</span>
+              <span className="text-pp-fg">{displayMoney(parseFloat(order.total), currency)}</span>
             </div>
           </div>
         </div>
