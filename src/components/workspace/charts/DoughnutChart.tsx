@@ -182,7 +182,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
             x={cx}
             y={cy - 6}
             textAnchor="middle"
-            fill="#6b7280"
+            fill="var(--pp-fg-muted)"
             fontSize={11}
             fontWeight={400}
           >
@@ -192,7 +192,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
             x={cx}
             y={cy + 14}
             textAnchor="middle"
-            fill="#111827"
+            fill="var(--pp-fg)"
             fontSize={18}
             fontWeight={600}
           >
@@ -238,7 +238,7 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
                 gap: '8px',
                 padding: '4px 8px',
                 borderRadius: '4px',
-                backgroundColor: hoveredIndex === seg.index ? '#f3f4f6' : 'transparent',
+                backgroundColor: hoveredIndex === seg.index ? 'var(--pp-surface-2)' : 'transparent',
                 cursor: 'pointer',
                 transition: 'background-color 0.15s ease',
               }}
@@ -254,10 +254,10 @@ export default function DoughnutChart({ labels, datasets, height = 300, color = 
                   flexShrink: 0,
                 }}
               />
-              <span style={{ fontSize: 12, color: '#374151', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 12, color: 'var(--pp-fg-soft)', whiteSpace: 'nowrap' }}>
                 {seg.label}
               </span>
-              <span style={{ fontSize: 11, color: '#9ca3af', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 11, color: 'var(--pp-fg-muted)', whiteSpace: 'nowrap' }}>
                 {seg.percentage.toFixed(1)}%
               </span>
             </div>

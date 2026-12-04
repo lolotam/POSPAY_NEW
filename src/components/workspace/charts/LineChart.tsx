@@ -146,7 +146,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
                 y1={y}
                 x2={svgWidth - paddingRight}
                 y2={y}
-                stroke="#e5e7eb"
+                stroke="var(--pp-border)"
                 strokeWidth={1}
                 strokeDasharray={tick === 0 ? undefined : '4,4'}
               />
@@ -154,7 +154,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
                 x={paddingLeft - 8}
                 y={y + 4}
                 textAnchor="end"
-                fill="#9ca3af"
+                fill="var(--pp-fg-muted)"
                 fontSize={11}
               >
                 {formatValue(tick)}
@@ -169,7 +169,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
           y1={paddingTop + chartHeight}
           x2={svgWidth - paddingRight}
           y2={paddingTop + chartHeight}
-          stroke="#d1d5db"
+          stroke="var(--pp-border-strong)"
           strokeWidth={1}
         />
 
@@ -275,7 +275,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
               x={x}
               y={y}
               textAnchor={shouldRotateLabels ? 'end' : 'middle'}
-              fill="#6b7280"
+              fill="var(--pp-fg-muted)"
               fontSize={11}
               transform={shouldRotateLabels ? `rotate(-35, ${x}, ${y})` : undefined}
             >
@@ -295,7 +295,7 @@ export default function LineChart({ labels, datasets, height = 300, color = 'blu
                 <g key={`legend-${di}`}>
                   <line x1={legendX} y1={legendY - 4} x2={legendX + 14} y2={legendY - 4} stroke={legendColor} strokeWidth={2.5} strokeLinecap="round" />
                   <circle cx={legendX + 7} cy={legendY - 4} r={3} fill="white" stroke={legendColor} strokeWidth={2} />
-                  <text x={legendX + 20} y={legendY} fill="#6b7280" fontSize={11}>
+                  <text x={legendX + 20} y={legendY} fill="var(--pp-fg-muted)" fontSize={11}>
                     {dataset.label}
                   </text>
                 </g>

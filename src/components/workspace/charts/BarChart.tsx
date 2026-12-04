@@ -107,7 +107,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                 y1={y}
                 x2={svgWidth - paddingRight}
                 y2={y}
-                stroke="#e5e7eb"
+                stroke="var(--pp-border)"
                 strokeWidth={1}
                 strokeDasharray={tick === 0 ? undefined : '4,4'}
               />
@@ -115,7 +115,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
                 x={paddingLeft - 8}
                 y={y + 4}
                 textAnchor="end"
-                fill="#9ca3af"
+                fill="var(--pp-fg-muted)"
                 fontSize={11}
               >
                 {formatValue(tick)}
@@ -130,7 +130,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
           y1={paddingTop + chartHeight}
           x2={svgWidth - paddingRight}
           y2={paddingTop + chartHeight}
-          stroke="#d1d5db"
+          stroke="var(--pp-border-strong)"
           strokeWidth={1}
         />
 
@@ -205,7 +205,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
               x={shouldRotateLabels ? x : x}
               y={shouldRotateLabels ? y : y}
               textAnchor={shouldRotateLabels ? 'end' : 'middle'}
-              fill="#6b7280"
+              fill="var(--pp-fg-muted)"
               fontSize={11}
               transform={shouldRotateLabels ? `rotate(-35, ${x}, ${y})` : undefined}
             >
@@ -224,7 +224,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
               return (
                 <g key={`legend-${di}`}>
                   <rect x={legendX} y={legendY - 8} width={10} height={10} fill={legendColor} rx={2} />
-                  <text x={legendX + 14} y={legendY} fill="#6b7280" fontSize={11}>
+                  <text x={legendX + 14} y={legendY} fill="var(--pp-fg-muted)" fontSize={11}>
                     {dataset.label}
                   </text>
                 </g>
