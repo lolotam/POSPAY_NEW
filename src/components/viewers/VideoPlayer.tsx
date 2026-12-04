@@ -19,16 +19,16 @@ export default function VideoPlayer({ filePath, fileName, fileType }: VideoPlaye
 
   if (isKnownUnsupported || error) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
-        <AlertCircle size={48} className="text-amber-400 mb-4" />
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
+        <AlertCircle size={48} className="text-pp-warning mb-4" />
         <p className="text-lg mb-2">Video format not supported in browser</p>
-        <p className="text-sm text-gray-400 mb-4">
+        <p className="text-sm text-pp-fg-muted mb-4">
           {fileType || fileName.split('.').pop()?.toUpperCase()} files cannot be played in the browser. Please download to view.
         </p>
         <a
           href={filePath}
           download={fileName}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition flex items-center gap-2"
+          className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
           Download {fileName}
@@ -43,7 +43,7 @@ export default function VideoPlayer({ filePath, fileName, fileType }: VideoPlaye
         src={filePath}
         controls
         controlsList="nodownload"
-        className="max-w-full max-h-[calc(100vh-10rem)] rounded shadow-lg bg-black"
+        className="max-w-full max-h-[calc(100dvh-10rem)] rounded shadow-pp-lg bg-pp-bg"
         onError={() => setError(true)}
       >
         Your browser does not support this video format.

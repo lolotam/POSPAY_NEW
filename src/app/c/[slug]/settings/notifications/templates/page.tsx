@@ -98,9 +98,9 @@ export default function TemplatesPage() {
 
   const getChannelBadge = (channel: string) => {
     const styles: Record<string, string> = {
-      sms: 'bg-blue-100 text-blue-800',
-      email: 'bg-purple-100 text-purple-800',
-      both: 'bg-green-100 text-green-800',
+      sms: 'bg-pp-info-soft text-pp-info',
+      email: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+      both: 'bg-pp-success-soft text-pp-success',
     }
     return (
       <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[channel]}`}>
@@ -124,59 +124,69 @@ export default function TemplatesPage() {
           <select
             value={channelFilter}
             onChange={(e) => setChannelFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
           >
             {Object.entries(channelLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
           </select>
           {channelFilter !== 'all' && (
-            <button onClick={() => setChannelFilter('all')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setChannelFilter('all')}
+              aria-label="Clear channel filter"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+            >
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+      <div className="bg-pp-surface rounded border border-pp-border">
         <div className="list-container-xl">
           {loading ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading...</div>
+            <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
           ) : templates.length === 0 ? (
             <div className="p-8 text-center">
-              <p className="text-gray-500 dark:text-gray-400">
+              <p className="text-pp-fg-muted">
                 {search || channelFilter !== 'all' ? 'No templates match your filters' : 'No templates found'}
               </p>
               {!search && channelFilter === 'all' && (
-                <Button variant="outline" className="mt-4" onClick={handleCreate}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-4 h-auto min-h-[44px] xl:min-h-0 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+                  onClick={handleCreate}
+                >
                   Create your first template
                 </Button>
               )}
             </div>
           ) : (
-            <div className="divide-y dark:divide-gray-700">
+            <div className="divide-y divide-pp-border">
               {templates.map((template) => (
                 <div
                   key={template.id}
-                  className="p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center justify-between"
+                  className="p-4 hover:bg-pp-surface-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-medium dark:text-white">{template.name}</h3>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-medium text-pp-fg">{template.name}</h3>
                       {getChannelBadge(template.channel)}
                       {template.isAutoTrigger && template.triggerEvent && (
-                        <span className="px-2 py-1 rounded-full text-xs bg-orange-100 text-orange-800">
+                        <span className="px-2 py-1 rounded-full text-xs bg-pp-warning-soft text-pp-warning">
                           Auto: {template.triggerEvent.replace('.', ' ')}
                         </span>
                       )}
                       {!template.isActive && (
-                        <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600">
+                        <span className="px-2 py-1 rounded-full text-xs bg-pp-surface-2 text-pp-fg-soft">
                           Inactive
                         </span>
                       )}
                     </div>
 
-                    <div className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <div className="mt-1 text-sm text-pp-fg-muted">
                       {template.smsContent && (
                         <p className="truncate max-w-lg">
                           SMS: {template.smsContent.substring(0, 60)}...
@@ -190,19 +200,22 @@ export default function TemplatesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => handleEdit(template)}
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
                     >
                       Edit
                     </Button>
                     <Button
+                      type="button"
                       variant="outline"
                       size="sm"
                       onClick={() => handleDelete(template.id)}
-                      className="text-red-600 hover:text-red-700"
+                      className="h-auto min-h-[44px] xl:min-h-0 py-1.5 border-pp-border-strong bg-pp-surface text-pp-danger hover:bg-pp-danger-soft shadow-none active:bg-pp-danger-soft dark:bg-pp-surface dark:text-pp-danger dark:border-pp-border-strong dark:hover:bg-pp-danger-soft"
                     >
                       Delete
                     </Button>
@@ -220,7 +233,7 @@ export default function TemplatesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
 

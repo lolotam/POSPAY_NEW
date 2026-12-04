@@ -8,6 +8,8 @@ import { Pagination } from '@/components/ui/pagination'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 
 interface ServiceType {
@@ -278,13 +280,14 @@ export default function LaborGuidesPage() {
       moduleHref="/settings"
       title="Labor Guides"
       actionContent={
-        <button
+        <Button
+          type="button"
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Labor Guide
-        </button>
+        </Button>
       }
       search={search}
       setSearch={setSearch}
@@ -295,7 +298,7 @@ export default function LaborGuidesPage() {
           <select
             value={filterServiceTypeId}
             onChange={(e) => setFilterServiceTypeId(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">All Service Types</option>
             {serviceTypes.map(st => (
@@ -305,7 +308,7 @@ export default function LaborGuidesPage() {
           <select
             value={filterMakeId}
             onChange={(e) => setFilterMakeId(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">All Makes</option>
             {makes.map(m => (
@@ -314,8 +317,10 @@ export default function LaborGuidesPage() {
           </select>
           {(filterServiceTypeId || filterMakeId) && (
             <button
+              type="button"
               onClick={() => { setFilterServiceTypeId(''); setFilterMakeId('') }}
-              className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5"
+              aria-label="Clear filters"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
             >
               <X size={14} />
             </button>
@@ -323,37 +328,38 @@ export default function LaborGuidesPage() {
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 m-4 flex flex-col overflow-hidden">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border m-4 flex flex-col overflow-hidden">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">Labor guides list</caption>
-          <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900 border-b dark:border-gray-700">
+          <thead className="table-sticky-header bg-pp-surface-2 border-b border-pp-border">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Service Type
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Vehicle Make
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Model
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Year Range
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Hours
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 Actions
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {laborGuides.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={6} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <Clock size={32} className="text-gray-300 dark:text-gray-600" />
+                    <Clock size={32} className="text-pp-fg-muted" />
                     <p>No labor guides yet</p>
                     <p className="text-sm">Add labor guides to define standard hours for services by vehicle.</p>
                   </div>
@@ -361,48 +367,50 @@ export default function LaborGuidesPage() {
               </tr>
             ) : (
               laborGuides.map((guide) => (
-                <tr key={guide.id} className="hover:bg-gray-50 dark:hover:bg-gray-750">
+                <tr key={guide.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
-                      <Clock size={16} className="text-blue-500 flex-shrink-0" />
-                      <span className="font-medium text-gray-900 dark:text-white">
+                      <Clock size={16} className="text-pp-accent flex-shrink-0" />
+                      <span className="font-medium text-pp-fg">
                         {guide.serviceType?.name || 'Unknown'}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {guide.make ? (
                       <div className="flex items-center gap-1.5">
-                        <Car size={14} className="text-gray-400" />
+                        <Car size={14} className="text-pp-fg-muted" />
                         {guide.make.name}
                       </div>
                     ) : (
-                      <span className="text-gray-400 dark:text-gray-500">All Makes</span>
+                      <span className="text-pp-fg-muted">All Makes</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {guide.model?.name || (
-                      <span className="text-gray-400 dark:text-gray-500">All Models</span>
+                      <span className="text-pp-fg-muted">All Models</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                  <td className="px-4 py-3 text-pp-fg-soft">
                     {formatYearRange(guide.yearFrom, guide.yearTo)}
                   </td>
-                  <td className="px-4 py-3 text-right">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full text-sm font-medium">
+                  <td className="px-4 py-3 text-end">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-pp-info-soft text-pp-info rounded-full text-sm font-medium">
                       <Clock size={12} />
                       {parseFloat(guide.hours).toFixed(2)} hrs
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <button
+                      type="button"
                       onClick={() => handleEdit(guide)}
                       aria-label={`Edit labor guide for ${guide.serviceType?.name || 'Unknown'}`}
-                      className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-accent hover:bg-pp-accent-soft rounded"
                     >
                       <Pencil size={16} />
                     </button>
                     <button
+                      type="button"
                       onClick={() =>
                         setDeleteConfirm({
                           open: true,
@@ -411,7 +419,7 @@ export default function LaborGuidesPage() {
                         })
                       }
                       aria-label={`Delete labor guide for ${guide.serviceType?.name || 'Unknown'}`}
-                      className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded ml-1"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded ms-1"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -421,6 +429,7 @@ export default function LaborGuidesPage() {
             )}
           </tbody>
         </table>
+        </div>
         <Pagination
           page={pagination.page}
           pageSize={pagination.pageSize}
@@ -428,7 +437,7 @@ export default function LaborGuidesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
 
@@ -438,10 +447,30 @@ export default function LaborGuidesPage() {
         onClose={closeFormModal}
         title={editingGuide ? 'Edit Labor Guide' : 'New Labor Guide'}
         size="xl"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeFormModal}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="labor-guide-form"
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : editingGuide ? 'Update Guide' : 'Create Guide'}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form id="labor-guide-form" onSubmit={handleSubmit} className="space-y-6">
           {formError && (
-            <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {formError}
             </div>
           )}
@@ -449,11 +478,11 @@ export default function LaborGuidesPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Service Type */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-1">Service Type *</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Service Type *</label>
               <select
                 value={formData.serviceTypeId}
                 onChange={(e) => setFormData({ ...formData, serviceTypeId: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                 required
               >
                 <option value="">Select a service type</option>
@@ -465,7 +494,7 @@ export default function LaborGuidesPage() {
 
             {/* Vehicle Make */}
             <div>
-              <label className="block text-sm font-medium mb-1">Vehicle Make</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Vehicle Make</label>
               <select
                 value={formData.makeId}
                 onChange={(e) => {
@@ -475,25 +504,25 @@ export default function LaborGuidesPage() {
                     modelId: '', // Reset model when make changes
                   })
                 }}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
               >
                 <option value="">All Makes</option>
                 {makes.map(m => (
                   <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-pp-fg-muted">
                 Leave empty to apply to all makes
               </p>
             </div>
 
             {/* Vehicle Model */}
             <div>
-              <label className="block text-sm font-medium mb-1">Vehicle Model</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Vehicle Model</label>
               <select
                 value={formData.modelId}
                 onChange={(e) => setFormData({ ...formData, modelId: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 disabled:opacity-50 disabled:bg-gray-100 dark:disabled:bg-gray-900"
+                className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent disabled:opacity-50 disabled:bg-pp-surface-2"
                 disabled={!formData.makeId}
               >
                 <option value="">All Models</option>
@@ -501,73 +530,56 @@ export default function LaborGuidesPage() {
                   <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
               </select>
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-pp-fg-muted">
                 {formData.makeId ? 'Leave empty to apply to all models' : 'Select a make first'}
               </p>
             </div>
 
             {/* Year From */}
             <div>
-              <label className="block text-sm font-medium mb-1">Year From</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year From</label>
+              <Input
                 type="number"
                 min="1900"
                 max="2100"
                 value={formData.yearFrom}
                 onChange={(e) => setFormData({ ...formData, yearFrom: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g., 2018"
               />
             </div>
 
             {/* Year To */}
             <div>
-              <label className="block text-sm font-medium mb-1">Year To</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year To</label>
+              <Input
                 type="number"
                 min="1900"
                 max="2100"
                 value={formData.yearTo}
                 onChange={(e) => setFormData({ ...formData, yearTo: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g., 2024"
               />
             </div>
 
             {/* Hours */}
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium mb-1">Labor Hours *</label>
-              <input
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Labor Hours *</label>
+              <Input
                 type="number"
                 step="0.25"
                 min="0.25"
                 value={formData.hours}
                 onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
-                className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                 placeholder="e.g., 2.5"
                 required
               />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-pp-fg-muted">
                 Standard labor hours for this service on the specified vehicle
               </p>
             </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
-            <button
-              type="button"
-              onClick={closeFormModal}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Saving...' : editingGuide ? 'Update Guide' : 'Create Guide'}
-            </button>
           </div>
         </form>
       </Modal>

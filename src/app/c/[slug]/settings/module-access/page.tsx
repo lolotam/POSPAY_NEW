@@ -6,6 +6,7 @@ import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
+import { Button } from '@/components/ui/button'
 import { Loader2, Shield, Save } from 'lucide-react'
 import { getRolesForBusinessType, ROLE_HIERARCHY, type UserRole } from '@/lib/auth/roles'
 
@@ -134,61 +135,62 @@ export default function ModuleAccessPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   return (
     <PermissionGuard permission="manageModuleAccess">
-      <div className="p-6 space-y-6">
+      <div className="p-4 sm:p-6 space-y-6">
         <Breadcrumb items={[{ label: 'Settings' }, { label: 'Module Access' }]} />
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Module Access Control</h2>
-            <p className="text-sm text-gray-500 mt-1">
+            <h2 className="text-lg font-semibold text-pp-fg">Module Access Control</h2>
+            <p className="text-sm text-pp-fg-muted mt-1">
               Control which modules each role can access. Unchecked modules will be hidden from the sidebar.
             </p>
           </div>
-          <button
+          <Button
+            type="button"
             onClick={handleSave}
             disabled={saving || !dirty}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             Save Changes
-          </button>
+          </Button>
         </div>
 
-        <div className="bg-white rounded border overflow-x-auto">
-          <table className="w-full">
-            <thead className="table-sticky-header">
-              <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-pp-surface-2 table-sticky-header">
+              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                 <th className="px-4 py-3 min-w-[160px]">Module</th>
                 {visibleRoles.map((role) => (
                   <th key={role} className="px-4 py-3 text-center">
                     <div className="text-[11px] leading-tight">{ROLE_LABELS[role] || role}</div>
-                    <div className="text-[9px] text-gray-400 font-normal">L{ROLE_HIERARCHY[role as UserRole] || 0}</div>
+                    <div className="text-[9px] text-pp-fg-muted font-normal">L{ROLE_HIERARCHY[role as UserRole] || 0}</div>
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-pp-border">
               {visibleModuleKeys.map((moduleKey) => (
-                <tr key={moduleKey} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                  <td className="px-4 py-3 text-sm font-medium flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-gray-400" />
+                <tr key={moduleKey} className="hover:bg-pp-surface-2">
+                  <td className="px-4 py-3 text-sm font-medium text-pp-fg flex items-center gap-2 whitespace-nowrap">
+                    <Shield className="w-4 h-4 text-pp-fg-muted shrink-0" aria-hidden="true" />
                     {MODULE_LABELS[moduleKey]}
                   </td>
                   {visibleRoles.map((role) => (
                     <td key={role} className="px-4 py-3 text-center">
-                      <label className="inline-flex items-center">
+                      <label className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={isEnabled(moduleKey, role)}
                           onChange={() => toggle(moduleKey, role)}
-                          className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                          className="w-4 h-4 accent-pp-accent rounded border-pp-border-strong focus:ring-pp-ring"
                         />
                       </label>
                     </td>
@@ -199,7 +201,7 @@ export default function ModuleAccessPage() {
           </table>
         </div>
 
-        <div className="text-sm text-gray-500 bg-amber-50 border border-amber-200 rounded p-3">
+        <div className="text-sm text-pp-warning bg-pp-warning-soft border border-pp-warning/30 rounded p-3">
           <strong>Note:</strong> Module access controls visibility only. Permission checks still apply at the API level.
           Modules with no row default to enabled for all roles.
         </div>

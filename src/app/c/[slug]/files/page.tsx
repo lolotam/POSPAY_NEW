@@ -16,6 +16,7 @@ const DocumentViewer = dynamic(() => import('@/components/ui/document-viewer').t
 const MoveToFolderModal = dynamic(() => import('@/components/files/MoveToFolderModal').then(m => ({ default: m.MoveToFolderModal })), { ssr: false })
 import { useFileClipboard } from '@/lib/stores/file-clipboard-store'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import {
@@ -79,17 +80,17 @@ type ViewMode = 'grid' | 'list'
 type TypeFilter = 'all' | 'image' | 'document' | 'starred'
 
 function getFileIcon(file: FileRecord, size = 18) {
-  if (file.isFolder) return <Folder size={size} className="text-amber-500" />
-  if (!file.fileType) return <File size={size} className="text-gray-400" />
-  if (file.fileType.startsWith('image/')) return <ImageIcon size={size} className="text-blue-500" />
-  if (file.fileType === 'application/pdf') return <FileText size={size} className="text-red-500" />
+  if (file.isFolder) return <Folder size={size} className="text-pp-warning" />
+  if (!file.fileType) return <File size={size} className="text-pp-fg-muted" />
+  if (file.fileType.startsWith('image/')) return <ImageIcon size={size} className="text-pp-info" />
+  if (file.fileType === 'application/pdf') return <FileText size={size} className="text-pp-danger" />
   if (file.fileType.includes('spreadsheet') || file.fileType.includes('excel') || file.fileType.includes('csv'))
-    return <FileSpreadsheet size={size} className="text-green-500" />
+    return <FileSpreadsheet size={size} className="text-pp-success" />
   if (file.fileType.includes('wordprocessingml') || file.fileType === 'application/msword')
-    return <FileText size={size} className="text-blue-600" />
+    return <FileText size={size} className="text-pp-info" />
   if (file.fileType.startsWith('video/'))
-    return <Video size={size} className="text-purple-500" />
-  return <File size={size} className="text-gray-400" />
+    return <Video size={size} className="text-pp-accent" />
+  return <File size={size} className="text-pp-fg-muted" />
 }
 
 function getFileIconLarge(file: FileRecord) {
@@ -793,15 +794,16 @@ export default function FilesPage() {
       moduleHref="/files"
       title="File Manager"
       actionContent={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Clipboard indicator */}
           {clipboard.mode && clipboard.fileIds.length > 0 && (
-            <div className="flex items-center gap-1.5 px-2 py-1 text-xs bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-700 rounded">
+            <div className="flex items-center gap-1.5 px-2 py-1 text-xs bg-pp-warning-soft text-pp-warning border border-pp-warning rounded">
               {clipboard.mode === 'cut' ? <Scissors size={12} /> : <Copy size={12} />}
               <span>{clipboard.fileIds.length} {clipboard.mode === 'cut' ? 'cut' : 'copied'}</span>
               <button
+                type="button"
                 onClick={() => clipboard.clear()}
-                className="ml-1 hover:text-amber-900 dark:hover:text-amber-100"
+                className="ms-1 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-fg"
                 title="Clear clipboard"
               >
                 ×
@@ -811,11 +813,12 @@ export default function FilesPage() {
 
           {/* Collections sidebar toggle */}
           <button
+            type="button"
             onClick={() => setShowCollections(!showCollections)}
-            className={`p-1.5 transition-colors rounded ${
+            className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 transition-colors rounded ${
               showCollections
-                ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
+                ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
             title={showCollections ? 'Hide collections' : 'Show collections'}
           >
@@ -823,24 +826,26 @@ export default function FilesPage() {
           </button>
 
           {/* View toggle */}
-          <div className="flex items-center border dark:border-gray-600 rounded-md overflow-hidden">
+          <div className="flex items-center border border-pp-border-strong rounded-md overflow-hidden">
             <button
+              type="button"
               onClick={() => changeViewMode('grid')}
-              className={`p-1.5 transition-colors ${
+              className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 transition-colors ${
                 viewMode === 'grid'
-                  ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                  : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
+                  ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                  : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
               title="Grid view"
             >
               <LayoutGrid size={16} />
             </button>
             <button
+              type="button"
               onClick={() => changeViewMode('list')}
-              className={`p-1.5 transition-colors ${
+              className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 transition-colors ${
                 viewMode === 'list'
-                  ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400'
-                  : 'text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'
+                  ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                  : 'text-pp-fg-muted hover:bg-pp-surface-2'
               }`}
               title="List view"
             >
@@ -848,20 +853,25 @@ export default function FilesPage() {
             </button>
           </div>
 
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setShowFolderModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+            aria-label="New Folder"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border-strong rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2 transition-colors"
           >
             <FolderPlus size={16} />
             <span className="hidden sm:inline">New Folder</span>
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={() => setShowUploadModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors"
+            aria-label="Upload"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Upload size={16} />
             <span className="hidden sm:inline">Upload</span>
-          </button>
+          </Button>
         </div>
       }
       search={search}
@@ -869,15 +879,16 @@ export default function FilesPage() {
       onRefresh={refresh}
       searchPlaceholder="Search files..."
       filterContent={
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(['all', 'image', 'document', 'starred'] as TypeFilter[]).map((filter) => (
             <button
               key={filter}
+              type="button"
               onClick={() => handleTypeFilter(filter)}
-              className={`px-3 py-1 text-xs font-medium rounded-full transition-colors flex items-center gap-1 ${
+              className={`min-h-[44px] xl:min-h-0 px-3 py-1 text-xs font-medium rounded-full transition-colors flex items-center gap-1 ${
                 typeFilter === filter
-                  ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-600'
+                  ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                  : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3'
               }`}
             >
               {filter === 'starred' && <Star size={10} fill={typeFilter === 'starred' ? 'currentColor' : 'none'} />}
@@ -888,7 +899,7 @@ export default function FilesPage() {
       }
     >
       {/* Main content area with optional sidebars */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col md:flex-row flex-1 overflow-hidden relative">
         {/* Collections sidebar */}
         {showCollections && (
           <CollectionSidebar
@@ -902,16 +913,17 @@ export default function FilesPage() {
         <div className="flex-1 flex flex-col overflow-hidden min-w-0">
           {/* Folder breadcrumbs */}
           {typeFilter === 'all' && !activeCollectionId && (
-            <div className="flex items-center gap-1 text-sm px-4 py-2 bg-white dark:bg-gray-800 border-b dark:border-gray-700 flex-wrap flex-shrink-0">
+            <div className="flex items-center gap-1 text-sm px-4 py-2 bg-pp-surface border-b border-pp-border flex-wrap flex-shrink-0">
               {folderPath.map((crumb, i) => (
                 <span key={crumb.id ?? 'root'} className="flex items-center gap-1">
-                  {i > 0 && <ChevronRight size={14} className="text-gray-400" />}
+                  {i > 0 && <ChevronRight size={14} className="text-pp-fg-muted rtl:-scale-x-100" />}
                   <button
+                    type="button"
                     onClick={() => navigateToBreadcrumb(i)}
-                    className={`px-1.5 py-0.5 rounded hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1 ${
+                    className={`min-h-[44px] xl:min-h-0 px-1.5 py-0.5 rounded hover:bg-pp-surface-2 flex items-center gap-1 ${
                       i === folderPath.length - 1
-                        ? 'font-medium text-gray-900 dark:text-white'
-                        : 'text-gray-500 dark:text-gray-400'
+                        ? 'font-medium text-pp-fg'
+                        : 'text-pp-fg-muted'
                     }`}
                   >
                     {i === 0 && <Home size={14} />}
@@ -924,13 +936,14 @@ export default function FilesPage() {
 
           {/* Active collection indicator */}
           {activeCollectionId && (
-            <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 dark:bg-blue-900/20 border-b dark:border-gray-700 flex-shrink-0">
-              <span className="text-xs text-blue-700 dark:text-blue-300 font-medium">
+            <div className="flex items-center gap-2 px-4 py-2 bg-pp-accent-soft border-b border-pp-border flex-shrink-0">
+              <span className="text-xs text-pp-accent-soft-fg font-medium">
                 Filtered by collection
               </span>
               <button
+                type="button"
                 onClick={() => setActiveCollectionId(null)}
-                className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                className="min-h-[44px] xl:min-h-0 text-xs text-pp-accent hover:text-pp-accent-hover hover:underline"
               >
                 Clear filter
               </button>
@@ -988,7 +1001,7 @@ export default function FilesPage() {
           </div>
 
           {/* Pagination */}
-          <div className="bg-white dark:bg-gray-800 border-t dark:border-gray-700 flex-shrink-0">
+          <div className="bg-pp-surface border-t border-pp-border flex-shrink-0">
             <Pagination
               page={pagination.page}
               pageSize={pagination.pageSize}
@@ -1121,14 +1134,14 @@ const GridView = React.memo(function GridView({
 }: ViewProps) {
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-800 p-4">
+      <div className="bg-pp-surface p-4">
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
           {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden animate-pulse">
-              <div className="h-[140px] bg-gray-100 dark:bg-gray-700" />
+            <div key={i} className="border border-pp-border rounded overflow-hidden animate-pulse">
+              <div className="h-[140px] bg-pp-surface-2" />
               <div className="p-2 space-y-1.5">
-                <div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-3/4" />
-                <div className="h-2 bg-gray-100 dark:bg-gray-700 rounded w-1/2" />
+                <div className="h-3 bg-pp-surface-2 rounded w-3/4" />
+                <div className="h-2 bg-pp-surface-2 rounded w-1/2" />
               </div>
             </div>
           ))}
@@ -1139,8 +1152,8 @@ const GridView = React.memo(function GridView({
 
   if (files.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-800 border dark:border-gray-700 px-4 py-16 text-center text-gray-500 dark:text-gray-400">
-        <File size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
+      <div className="bg-pp-surface border border-pp-border px-4 py-16 text-center text-pp-fg-muted">
+        <File size={40} className="mx-auto mb-3 text-pp-fg-muted" />
         <p>{search ? 'No files match your search' : 'This folder is empty'}</p>
         <p className="text-sm mt-1">Upload files or create a folder to get started</p>
       </div>
@@ -1148,7 +1161,7 @@ const GridView = React.memo(function GridView({
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 p-4">
+    <div className="bg-pp-surface p-4">
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
         {files.map((file, index) => (
           <FileCard
@@ -1221,16 +1234,16 @@ const FileCard = React.memo(function FileCard({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
-      className={`group relative border rounded overflow-hidden cursor-pointer hover:shadow-md transition-all bg-white dark:bg-gray-800 ${
+      className={`group relative border rounded overflow-hidden cursor-pointer hover:shadow-pp-md transition-all bg-pp-surface ${
         isCut ? 'opacity-50' : ''
       } ${
         isSelected
-          ? 'border-blue-500 dark:border-blue-400 ring-1 ring-blue-500/50'
-          : 'border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-500'
+          ? 'border-pp-accent ring-1 ring-pp-ring/50'
+          : 'border-pp-border hover:border-pp-accent'
       }`}
     >
       {/* Thumbnail / Icon area */}
-      <div className="h-[140px] flex items-center justify-center bg-gray-50 dark:bg-gray-900/50 overflow-hidden relative">
+      <div className="h-[140px] flex items-center justify-center bg-pp-surface-2 overflow-hidden relative">
         {showThumbnail ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -1243,26 +1256,27 @@ const FileCard = React.memo(function FileCard({
             fetchPriority={index < 6 ? 'high' : 'low'}
           />
         ) : file.isFolder ? (
-          <Folder size={48} className="text-amber-400" />
+          <Folder size={48} className="text-pp-warning" />
         ) : (
           getFileIconLarge(file)
         )}
 
-        {/* Checkbox overlay - top left */}
+        {/* Checkbox overlay - top start */}
         <div
-          className={`absolute top-2 left-2 transition-opacity ${
+          className={`absolute top-2 start-2 transition-opacity ${
             isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
           }`}
         >
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onToggleSelect(e)
             }}
             className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
               isSelected
-                ? 'bg-blue-600 border-blue-600 text-white'
-                : 'bg-white/90 dark:bg-gray-800/90 border-gray-300 dark:border-gray-500 hover:border-blue-500'
+                ? 'bg-pp-accent border-pp-accent text-pp-primary-fg'
+                : 'bg-pp-surface/90 border-pp-border-strong hover:border-pp-accent'
             }`}
             aria-label={isSelected ? 'Deselect' : 'Select'}
           >
@@ -1274,21 +1288,22 @@ const FileCard = React.memo(function FileCard({
           </button>
         </div>
 
-        {/* Star - top left next to checkbox */}
+        {/* Star - top start next to checkbox */}
         {!file.isFolder && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onToggleStar(e)
             }}
-            className={`absolute top-2 left-9 transition-opacity ${
+            className={`absolute top-2 start-9 transition-opacity ${
               file.isStarred ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
             }`}
             title={file.isStarred ? 'Unstar' : 'Star'}
           >
             <Star
               size={14}
-              className={file.isStarred ? 'text-amber-400 fill-amber-400' : 'text-white/80 hover:text-amber-400'}
+              className={file.isStarred ? 'text-pp-warning fill-pp-warning' : 'text-pp-fg-muted hover:text-pp-warning'}
               fill={file.isStarred ? 'currentColor' : 'none'}
             />
           </button>
@@ -1308,63 +1323,64 @@ const FileCard = React.memo(function FileCard({
             }}
             onBlur={onRenameCommit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full text-sm font-medium text-gray-900 dark:text-white bg-white dark:bg-gray-700 border border-blue-500 rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full text-sm font-medium text-pp-fg bg-pp-surface border border-pp-accent rounded px-1 py-0.5 focus:outline-none focus:ring-1 focus:ring-pp-ring"
             autoFocus
           />
         ) : (
-          <p className="text-sm font-medium text-gray-900 dark:text-white truncate" title={file.fileName}>
+          <p className="text-sm font-medium text-pp-fg truncate" title={file.fileName}>
             {file.fileName}
           </p>
         )}
         <div className="flex items-center gap-1.5 mt-1">
           {!file.isFolder && (
-            <span className="text-xs text-gray-500 dark:text-gray-400">
+            <span className="text-xs text-pp-fg-muted">
               {formatSize(file.fileSize)}
             </span>
           )}
           {!file.isFolder && (
             <>
-              <span className="text-xs text-gray-300 dark:text-gray-600">&middot;</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">
+              <span className="text-xs text-pp-border-strong">&middot;</span>
+              <span className="text-xs text-pp-fg-muted">
                 {formatDate(file.createdAt)}
               </span>
             </>
           )}
           {file.isFolder && (
-            <span className="text-xs text-gray-500 dark:text-gray-400">Folder</span>
+            <span className="text-xs text-pp-fg-muted">Folder</span>
           )}
         </div>
       </div>
 
       {/* Badges & actions overlay */}
-      <div className="absolute top-2 right-2 flex items-center gap-1">
+      <div className="absolute top-2 end-2 flex items-center gap-1">
         {file.isPrivate && (
-          <span className="p-1 bg-black/50 rounded" title="Private">
-            <Lock size={12} className="text-white" />
+          <span className="p-1 bg-pp-surface/90 border border-pp-border rounded" title="Private">
+            <Lock size={12} className="text-pp-fg" />
           </span>
         )}
       </div>
 
       {/* Hover actions */}
-      <div className="absolute bottom-12 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute bottom-12 end-2 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
         {!file.isFolder && (
           <a
             href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="p-1.5 bg-white dark:bg-gray-700 rounded-md shadow-sm border dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 bg-pp-surface rounded-md shadow-pp-xs border border-pp-border text-pp-fg-soft hover:text-pp-accent transition-colors"
             title="Download"
           >
             <Download size={14} />
           </a>
         )}
         <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation()
             onDelete(e)
           }}
-          className="p-1.5 bg-white dark:bg-gray-700 rounded-md shadow-sm border dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 bg-pp-surface rounded-md shadow-pp-xs border border-pp-border text-pp-fg-soft hover:text-pp-danger transition-colors"
           title="Delete"
         >
           <Trash2 size={14} />
@@ -1397,19 +1413,19 @@ const ListView = React.memo(function ListView({
   onContextMenu,
 }: ViewProps) {
   return (
-    <div className="bg-white dark:bg-gray-800">
-      <table className="w-full">
+    <div className="bg-pp-surface overflow-x-auto">
+      <table className="w-full text-xs sm:text-sm">
         <caption className="sr-only">List of files</caption>
-        <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
-          <tr className="text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase border-b dark:border-gray-700">
+        <thead className="table-sticky-header bg-pp-surface-2">
+          <tr className="text-start text-xs font-medium text-pp-fg-muted uppercase border-b border-pp-border">
             <th scope="col" className="px-2 py-3 w-10">
               {/* Select all placeholder */}
             </th>
-            <th scope="col" className="px-4 py-3">Name</th>
-            <th scope="col" className="px-4 py-3 hidden md:table-cell">Type</th>
-            <th scope="col" className="px-4 py-3 hidden md:table-cell">Size</th>
-            <th scope="col" className="px-4 py-3 hidden lg:table-cell">Uploaded By</th>
-            <th scope="col" className="px-4 py-3 hidden md:table-cell">Date</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">Name</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">Type</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">Size</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">Uploaded By</th>
+            <th scope="col" className="px-4 py-3 whitespace-nowrap">Date</th>
             <th scope="col" className="px-4 py-3 w-20"></th>
           </tr>
         </thead>
@@ -1417,20 +1433,20 @@ const ListView = React.memo(function ListView({
           {loading ? (
             <>
               {Array.from({ length: 8 }).map((_, i) => (
-                <tr key={i} className="border-b dark:border-gray-700 animate-pulse">
-                  <td className="px-2 py-3"><div className="w-4 h-4 bg-gray-100 dark:bg-gray-700 rounded" /></td>
-                  <td className="px-4 py-3"><div className="flex items-center gap-2"><div className="w-5 h-5 bg-gray-100 dark:bg-gray-700 rounded" /><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-32" /></div></td>
-                  <td className="px-4 py-3 hidden md:table-cell"><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-16" /></td>
-                  <td className="px-4 py-3 hidden md:table-cell"><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-12" /></td>
-                  <td className="px-4 py-3 hidden lg:table-cell"><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-20" /></td>
-                  <td className="px-4 py-3 hidden md:table-cell"><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-16" /></td>
-                  <td className="px-4 py-3"><div className="h-3 bg-gray-100 dark:bg-gray-700 rounded w-8" /></td>
+                <tr key={i} className="border-b border-pp-border animate-pulse">
+                  <td className="px-2 py-3"><div className="w-4 h-4 bg-pp-surface-2 rounded" /></td>
+                  <td className="px-4 py-3"><div className="flex items-center gap-2"><div className="w-5 h-5 bg-pp-surface-2 rounded" /><div className="h-3 bg-pp-surface-2 rounded w-32" /></div></td>
+                  <td className="px-4 py-3"><div className="h-3 bg-pp-surface-2 rounded w-16" /></td>
+                  <td className="px-4 py-3"><div className="h-3 bg-pp-surface-2 rounded w-12" /></td>
+                  <td className="px-4 py-3"><div className="h-3 bg-pp-surface-2 rounded w-20" /></td>
+                  <td className="px-4 py-3"><div className="h-3 bg-pp-surface-2 rounded w-16" /></td>
+                  <td className="px-4 py-3"><div className="h-3 bg-pp-surface-2 rounded w-8" /></td>
                 </tr>
               ))}
             </>
           ) : files.length === 0 ? (
             <tr>
-              <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+              <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                 {search ? 'No files match your search' : 'This folder is empty'}
               </td>
             </tr>
@@ -1443,12 +1459,12 @@ const ListView = React.memo(function ListView({
                 <tr
                   key={file.id}
                   data-file-row
-                  className={`border-b dark:border-gray-700 last:border-b-0 cursor-pointer transition-colors ${
+                  className={`border-b border-pp-border last:border-b-0 cursor-pointer transition-colors ${
                     isCut ? 'opacity-50' : ''
                   } ${
                     isSelected
-                      ? 'bg-blue-50 dark:bg-blue-900/20'
-                      : 'hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                      ? 'bg-pp-accent-soft'
+                      : 'hover:bg-pp-surface-2'
                   }`}
                   onClick={() => onFileClick(file)}
                   onDoubleClick={() => onFileDoubleClick(file)}
@@ -1457,14 +1473,15 @@ const ListView = React.memo(function ListView({
                   {/* Checkbox */}
                   <td className="px-2 py-3" onClick={(e) => e.stopPropagation()}>
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation()
                         onToggleSelect(file.id, e.shiftKey)
                       }}
                       className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
                         isSelected
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'border-gray-300 dark:border-gray-500 hover:border-blue-500'
+                          ? 'bg-pp-accent border-pp-accent text-pp-primary-fg'
+                          : 'border-pp-border-strong hover:border-pp-accent'
                       }`}
                       aria-label={isSelected ? 'Deselect' : 'Select'}
                     >
@@ -1489,26 +1506,27 @@ const ListView = React.memo(function ListView({
                           }}
                           onBlur={onRenameCommit}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-sm font-medium text-gray-900 dark:text-white bg-white dark:bg-gray-700 border border-blue-500 rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-blue-500 w-48"
+                          className="text-sm font-medium text-pp-fg bg-pp-surface border border-pp-accent rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-pp-ring w-48 max-w-full"
                           autoFocus
                         />
                       ) : (
-                        <span className="text-sm font-medium text-gray-900 dark:text-white truncate max-w-xs">
+                        <span className="text-xs sm:text-sm font-medium text-pp-fg truncate max-w-xs">
                           {file.fileName}
                         </span>
                       )}
-                      {file.isPrivate && <Lock size={12} className="text-gray-400 flex-shrink-0" />}
+                      {file.isPrivate && <Lock size={12} className="text-pp-fg-muted flex-shrink-0" />}
                       {/* Star icon */}
                       {!file.isFolder && (
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation()
                             onToggleStar(file, e)
                           }}
                           className={`flex-shrink-0 p-0.5 rounded transition-colors ${
                             file.isStarred
-                              ? 'text-amber-400'
-                              : 'text-gray-300 dark:text-gray-600 hover:text-amber-400'
+                              ? 'text-pp-warning'
+                              : 'text-pp-fg-muted hover:text-pp-warning'
                           }`}
                           title={file.isStarred ? 'Unstar' : 'Star'}
                         >
@@ -1521,13 +1539,13 @@ const ListView = React.memo(function ListView({
                           {file.tags.slice(0, 2).map((tag) => (
                             <span
                               key={tag}
-                              className="inline-block bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-[10px] px-1.5 py-0 rounded-full"
+                              className="inline-block bg-pp-info-soft text-pp-info text-[10px] px-1.5 py-0 rounded-full"
                             >
                               {tag}
                             </span>
                           ))}
                           {file.tags.length > 2 && (
-                            <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                            <span className="text-[10px] text-pp-fg-muted">
                               +{file.tags.length - 2}
                             </span>
                           )}
@@ -1535,16 +1553,16 @@ const ListView = React.memo(function ListView({
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 hidden md:table-cell">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {file.isFolder ? 'Folder' : (file.fileType?.split('/')[1] || '-')}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 hidden md:table-cell">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {file.isFolder ? '-' : formatSize(file.fileSize)}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 hidden lg:table-cell">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {file.uploadedByUser?.fullName || '-'}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 hidden md:table-cell">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-muted whitespace-nowrap">
                     {formatDate(file.createdAt)}
                   </td>
                   <td className="px-4 py-3">
@@ -1554,15 +1572,16 @@ const ListView = React.memo(function ListView({
                           href={file.isPrivate ? `/api/files/${file.id}/download` : file.fileUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="p-1 text-gray-400 hover:text-blue-600 rounded"
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent rounded"
                           title="Download"
                         >
                           <Download size={14} />
                         </a>
                       )}
                       <button
+                        type="button"
                         onClick={(e) => onDelete(file, e)}
-                        className="p-1 text-gray-400 hover:text-red-600 rounded"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger rounded"
                         title="Delete"
                       >
                         <Trash2 size={14} />

@@ -64,23 +64,23 @@ export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerP
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-gray-400">Loading document...</p>
+        <p className="text-sm text-pp-fg-muted">Loading document...</p>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
-        <AlertCircle size={48} className="text-amber-400 mb-4" />
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
+        <AlertCircle size={48} className="text-pp-warning mb-4" />
         <p className="text-lg mb-2">Cannot preview document</p>
-        <p className="text-sm text-gray-400 mb-4">{error}</p>
+        <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={filePath}
           download={fileName}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition flex items-center gap-2"
+          className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
           Download {fileName}
@@ -92,16 +92,16 @@ export default function DocxViewer({ filePath, fileName, fileType }: DocxViewerP
   return (
     <div className="w-full max-w-4xl mx-auto p-4">
       <div
-        className="bg-white rounded shadow-lg overflow-auto"
-        style={{ maxHeight: 'calc(100vh - 10rem)' }}
+        className="bg-pp-surface border border-pp-border rounded shadow-pp-md overflow-auto"
+        style={{ maxHeight: 'calc(100dvh - 10rem)' }}
       >
         <div
           className="p-8 prose prose-sm max-w-none
-            prose-headings:text-gray-900 prose-p:text-gray-700
-            prose-a:text-blue-600 prose-strong:text-gray-900
+            prose-headings:text-pp-fg prose-p:text-pp-fg-soft
+            prose-a:text-pp-accent prose-strong:text-pp-fg
             prose-table:border-collapse
-            prose-th:border prose-th:border-gray-300 prose-th:px-3 prose-th:py-2 prose-th:bg-gray-50
-            prose-td:border prose-td:border-gray-300 prose-td:px-3 prose-td:py-2
+            prose-th:border prose-th:border-pp-border-strong prose-th:px-3 prose-th:py-2 prose-th:bg-pp-surface-2
+            prose-td:border prose-td:border-pp-border prose-td:px-3 prose-td:py-2
             prose-img:max-w-full prose-img:rounded"
           dangerouslySetInnerHTML={{ __html: html }}
         />

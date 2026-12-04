@@ -7,6 +7,7 @@ import {
   ArrowDownToLine, ArrowUpFromLine, Clock, CheckCircle2, AlertTriangle,
 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
+import { Button } from '@/components/ui/button'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
 import { useExport } from '@/hooks/useExport'
@@ -25,23 +26,23 @@ interface ActivityLog {
 }
 
 const entityIcons: Record<string, string> = {
-  items: 'bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400',
-  customers: 'bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400',
-  suppliers: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400',
-  categories: 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400',
-  vehicles: 'bg-cyan-100 dark:bg-cyan-900/30 text-cyan-600 dark:text-cyan-400',
-  'service-types': 'bg-teal-100 dark:bg-teal-900/30 text-teal-600 dark:text-teal-400',
-  sales: 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
-  purchases: 'bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400',
-  'purchase-orders': 'bg-orange-100 dark:bg-orange-900/30 text-orange-600 dark:text-orange-400',
-  'sales-orders': 'bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400',
-  'work-orders': 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400',
-  'stock-movements': 'bg-gray-100 dark:bg-gray-900/30 text-gray-600 dark:text-gray-400',
-  appointments: 'bg-pink-100 dark:bg-pink-900/30 text-pink-600 dark:text-pink-400',
-  'activity-logs': 'bg-slate-100 dark:bg-slate-900/30 text-slate-600 dark:text-slate-400',
-  'restaurant-orders': 'bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400',
-  'waste-log': 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400',
-  refunds: 'bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400',
+  items: 'bg-pp-info-soft text-pp-info',
+  customers: 'bg-pp-info-soft text-pp-info',
+  suppliers: 'bg-pp-success-soft text-pp-success',
+  categories: 'bg-pp-warning-soft text-pp-warning',
+  vehicles: 'bg-pp-info-soft text-pp-info',
+  'service-types': 'bg-pp-success-soft text-pp-success',
+  sales: 'bg-pp-success-soft text-pp-success',
+  purchases: 'bg-pp-warning-soft text-pp-warning',
+  'purchase-orders': 'bg-pp-warning-soft text-pp-warning',
+  'sales-orders': 'bg-pp-success-soft text-pp-success',
+  'work-orders': 'bg-pp-info-soft text-pp-info',
+  'stock-movements': 'bg-pp-surface-2 text-pp-fg-soft',
+  appointments: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  'activity-logs': 'bg-pp-surface-2 text-pp-fg-soft',
+  'restaurant-orders': 'bg-pp-danger-soft text-pp-danger',
+  'waste-log': 'bg-pp-warning-soft text-pp-warning',
+  refunds: 'bg-pp-danger-soft text-pp-danger',
 }
 
 export default function ImportExportSettingsPage() {
@@ -87,55 +88,58 @@ export default function ImportExportSettingsPage() {
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}`} className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+      <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label="Home">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-fg-soft transition-colors">
           Settings
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Import / Export</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium">Import / Export</span>
       </nav>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Import / Export Data</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <h1 className="text-2xl font-bold text-pp-fg">Import / Export Data</h1>
+          <p className="text-sm text-pp-fg-muted mt-1">
             Bulk import data from CSV/Excel files or export your data for backup and analysis
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
             onClick={openImport}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border-pp-border-strong rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2 transition-colors"
           >
             <Upload size={16} />
             Import Data
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={() => handleExport('')}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Download size={16} />
             Export Data
-          </button>
+          </Button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Import Section */}
-        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded">
-          <div className="p-4 border-b border-gray-200 dark:border-gray-700">
+        <div className="bg-pp-surface border border-pp-border rounded">
+          <div className="p-4 border-b border-pp-border">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-green-100 dark:bg-green-900/30 rounded">
-                <ArrowUpFromLine size={18} className="text-green-600 dark:text-green-400" />
+              <div className="p-1.5 bg-pp-success-soft rounded">
+                <ArrowUpFromLine size={18} className="text-pp-success" />
               </div>
               <div>
-                <h2 className="font-semibold text-gray-900 dark:text-white">Import Data</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Upload CSV or Excel files to create/update records</p>
+                <h2 className="font-semibold text-pp-fg">Import Data</h2>
+                <p className="text-xs text-pp-fg-muted">Upload CSV or Excel files to create/update records</p>
               </div>
             </div>
           </div>
@@ -143,37 +147,40 @@ export default function ImportExportSettingsPage() {
             {importableEntities.map((entity) => (
               <div
                 key={entity.name}
-                className="flex items-center justify-between p-3 rounded border border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 rounded border border-pp-border hover:bg-pp-surface-2 transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <div className={`p-1.5 rounded ${entityIcons[entity.name] || 'bg-gray-100 text-gray-600'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`p-1.5 rounded shrink-0 ${entityIcons[entity.name] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                     <FileSpreadsheet size={16} />
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">{entity.label}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-pp-fg truncate">{entity.label}</p>
+                    <p className="text-xs text-pp-fg-muted">
                       {entity.fields.filter(f => !f.exportOnly).length} importable fields
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
+                    type="button"
                     onClick={() => handleTemplateDownload(entity.name, 'xlsx')}
-                    className="px-2 py-1 text-xs text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-fg-soft hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                     title="Download Excel template"
                   >
                     XLSX
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleTemplateDownload(entity.name, 'csv')}
-                    className="px-2 py-1 text-xs text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-fg-soft hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                     title="Download CSV template"
                   >
                     CSV
                   </button>
                   <button
+                    type="button"
                     onClick={openImport}
-                    className="px-2.5 py-1 text-xs font-medium text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-900/20 rounded hover:bg-green-100 dark:hover:bg-green-900/40 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-success bg-pp-success-soft rounded hover:bg-pp-success-soft/80 transition-colors"
                   >
                     Import
                   </button>
@@ -184,15 +191,15 @@ export default function ImportExportSettingsPage() {
         </div>
 
         {/* Export Section */}
-        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded">
-          <div className="p-4 border-b border-gray-200 dark:border-gray-700">
+        <div className="bg-pp-surface border border-pp-border rounded">
+          <div className="p-4 border-b border-pp-border">
             <div className="flex items-center gap-2">
-              <div className="p-1.5 bg-blue-100 dark:bg-blue-900/30 rounded">
-                <ArrowDownToLine size={18} className="text-blue-600 dark:text-blue-400" />
+              <div className="p-1.5 bg-pp-info-soft rounded">
+                <ArrowDownToLine size={18} className="text-pp-info" />
               </div>
               <div>
-                <h2 className="font-semibold text-gray-900 dark:text-white">Export Data</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Download your data as CSV or Excel files</p>
+                <h2 className="font-semibold text-pp-fg">Export Data</h2>
+                <p className="text-xs text-pp-fg-muted">Download your data as CSV or Excel files</p>
               </div>
             </div>
           </div>
@@ -200,25 +207,26 @@ export default function ImportExportSettingsPage() {
             {exportableEntities.map((entity) => (
               <div
                 key={entity.name}
-                className="flex items-center justify-between p-3 rounded border border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                className="flex items-center justify-between gap-2 p-3 rounded border border-pp-border hover:bg-pp-surface-2 transition-colors"
               >
-                <div className="flex items-center gap-3">
-                  <div className={`p-1.5 rounded ${entityIcons[entity.name] || 'bg-gray-100 text-gray-600'}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`p-1.5 rounded shrink-0 ${entityIcons[entity.name] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                     <FileSpreadsheet size={16} />
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">{entity.label}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-pp-fg truncate">{entity.label}</p>
+                    <p className="text-xs text-pp-fg-muted">
                       {entity.fields.filter(f => !f.importOnly).length} fields
                       {entity.children && entity.children.length > 0 && (
-                        <span className="ml-1 text-blue-500">+ line items</span>
+                        <span className="ms-1 text-pp-accent">+ line items</span>
                       )}
                     </p>
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleExport(entity.name)}
-                  className="px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-info bg-pp-info-soft rounded hover:bg-pp-info-soft/80 transition-colors shrink-0"
                 >
                   Export
                 </button>
@@ -229,64 +237,64 @@ export default function ImportExportSettingsPage() {
       </div>
 
       {/* Recent Activity */}
-      <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded">
-        <div className="p-4 border-b border-gray-200 dark:border-gray-700">
+      <div className="bg-pp-surface border border-pp-border rounded">
+        <div className="p-4 border-b border-pp-border">
           <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-gray-100 dark:bg-gray-700 rounded">
-              <Clock size={18} className="text-gray-600 dark:text-gray-400" />
+            <div className="p-1.5 bg-pp-surface-2 rounded">
+              <Clock size={18} className="text-pp-fg-soft" />
             </div>
             <div>
-              <h2 className="font-semibold text-gray-900 dark:text-white">Recent Activity</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">Last 20 import/export operations</p>
+              <h2 className="font-semibold text-pp-fg">Recent Activity</h2>
+              <p className="text-xs text-pp-fg-muted">Last 20 import/export operations</p>
             </div>
           </div>
         </div>
-        <div className="divide-y divide-gray-100 dark:divide-gray-700">
+        <div className="divide-y divide-pp-border">
           {loadingActivity ? (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400 text-sm">Loading activity...</div>
+            <div className="p-8 text-center text-pp-fg-muted text-sm">Loading activity...</div>
           ) : recentActivity.length === 0 ? (
             <div className="p-8 text-center">
-              <FileSpreadsheet size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-              <p className="text-sm text-gray-500 dark:text-gray-400">No import/export activity yet</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Activity will appear here after your first import or export</p>
+              <FileSpreadsheet size={32} className="mx-auto text-pp-border-strong mb-2" />
+              <p className="text-sm text-pp-fg-muted">No import/export activity yet</p>
+              <p className="text-xs text-pp-fg-muted mt-1">Activity will appear here after your first import or export</p>
             </div>
           ) : (
             recentActivity.map((log) => (
               <div key={log.id} className="px-4 py-3 flex items-center gap-3">
-                <div className={`p-1.5 rounded ${
+                <div className={`p-1.5 rounded shrink-0 ${
                   log.action === 'import'
-                    ? 'bg-green-100 dark:bg-green-900/30'
-                    : 'bg-blue-100 dark:bg-blue-900/30'
+                    ? 'bg-pp-success-soft'
+                    : 'bg-pp-info-soft'
                 }`}>
                   {log.action === 'import' ? (
-                    <ArrowUpFromLine size={14} className="text-green-600 dark:text-green-400" />
+                    <ArrowUpFromLine size={14} className="text-pp-success" />
                   ) : (
-                    <ArrowDownToLine size={14} className="text-blue-600 dark:text-blue-400" />
+                    <ArrowDownToLine size={14} className="text-pp-info" />
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm text-gray-900 dark:text-white truncate">
+                  <p className="text-sm text-pp-fg truncate">
                     {log.description || `${log.action === 'import' ? 'Imported' : 'Exported'} ${log.entityType}`}
                   </p>
-                  <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-pp-fg-muted">
                     <span>{new Date(log.createdAt).toLocaleDateString()}</span>
                     <span>{new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                     {log.metadata && (
                       <>
                         {(log.metadata as Record<string, unknown>).format && (
-                          <span className="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-[10px] uppercase">
+                          <span className="px-1.5 py-0.5 bg-pp-surface-2 rounded text-[10px] uppercase">
                             {String((log.metadata as Record<string, unknown>).format)}
                           </span>
                         )}
                         {(log.metadata as Record<string, unknown>).imported !== undefined && (
                           <span className="flex items-center gap-0.5">
-                            <CheckCircle2 size={10} className="text-green-500" />
+                            <CheckCircle2 size={10} className="text-pp-success" />
                             {String((log.metadata as Record<string, unknown>).imported)}
                           </span>
                         )}
                         {(log.metadata as Record<string, unknown>).skipped !== undefined && Number((log.metadata as Record<string, unknown>).skipped) > 0 && (
                           <span className="flex items-center gap-0.5">
-                            <AlertTriangle size={10} className="text-yellow-500" />
+                            <AlertTriangle size={10} className="text-pp-warning" />
                             {String((log.metadata as Record<string, unknown>).skipped)} skipped
                           </span>
                         )}

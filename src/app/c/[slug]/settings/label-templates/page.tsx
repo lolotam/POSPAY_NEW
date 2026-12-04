@@ -93,7 +93,7 @@ export default function LabelTemplatesPage() {
       actionContent={
         <Link
           href={`/c/${tenantSlug}/settings/label-templates/new`}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Template
@@ -104,71 +104,76 @@ export default function LabelTemplatesPage() {
       onRefresh={fetchTemplates}
       searchPlaceholder="Search templates..."
     >
-      <div className="bg-white rounded border list-container-xl">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto list-container-xl">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">List of label templates</caption>
-          <thead className="bg-gray-50 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Size</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600">Elements</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600">Default</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted">Size</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted">Elements</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted">Default</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No templates match your search' : 'No label templates yet. Create your first template!'}
                 </td>
               </tr>
             ) : (
               filtered.map((t) => (
-                <tr key={t.id} className="border-t hover:bg-gray-50">
+                <tr key={t.id} className="border-t border-pp-border hover:bg-pp-surface-2">
                   <td className="px-4 py-3">
                     <Link
                       href={`/c/${tenantSlug}/settings/label-templates/${t.id}`}
-                      className="text-blue-600 hover:underline font-medium"
+                      className="text-pp-accent hover:underline font-medium"
                     >
                       {t.name}
                     </Link>
                     {t.description && (
-                      <div className="text-xs text-gray-500 mt-0.5">{t.description}</div>
+                      <div className="text-xs text-pp-fg-muted mt-0.5">{t.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
+                  <td className="px-4 py-3 text-pp-fg-soft whitespace-nowrap">
                     {parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm
                   </td>
-                  <td className="px-4 py-3 text-center text-sm text-gray-600">
+                  <td className="px-4 py-3 text-center text-pp-fg-soft">
                     {Array.isArray(t.elements) ? t.elements.length : 0}
                   </td>
                   <td className="px-4 py-3 text-center">
                     {t.isDefault ? (
-                      <Star size={16} className="text-yellow-500 fill-yellow-500 inline" />
+                      <Star size={16} className="text-pp-warning fill-current inline" aria-label="Default template" />
                     ) : (
                       <button
+                        type="button"
                         onClick={() => handleSetDefault(t.id)}
-                        className="text-gray-400 hover:text-yellow-500"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-warning rounded"
                         title="Set as default"
+                        aria-label="Set as default"
                       >
                         <Star size={16} className="inline" />
                       </button>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <Link
                         href={`/c/${tenantSlug}/settings/label-templates/${t.id}`}
-                        className="p-1 text-gray-500 hover:text-blue-600 rounded"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-accent rounded"
                         title="Edit"
+                        aria-label="Edit"
                       >
                         <MoreHorizontal size={18} />
                       </Link>
                       <button
+                        type="button"
                         onClick={() => setDeleteId(t.id)}
-                        className="p-1 text-gray-500 hover:text-red-600 rounded"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger rounded"
                         title="Delete"
+                        aria-label="Delete"
                       >
                         <Trash2 size={18} />
                       </button>

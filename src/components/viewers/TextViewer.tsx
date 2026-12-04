@@ -101,23 +101,23 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-gray-400">Loading {mode === 'csv' ? 'spreadsheet' : 'text file'}...</p>
+        <p className="text-sm text-pp-fg-muted">Loading {mode === 'csv' ? 'spreadsheet' : 'text file'}...</p>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
-        <AlertCircle size={48} className="text-red-400 mb-4" />
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
+        <AlertCircle size={48} className="text-pp-danger mb-4" />
         <p className="text-lg mb-2">Failed to load file</p>
-        <p className="text-sm text-gray-400 mb-4">{error}</p>
+        <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={filePath}
           download={fileName}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition flex items-center gap-2"
+          className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
           Download Instead
@@ -133,19 +133,19 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
     return (
       <div className="w-full max-w-6xl mx-auto p-4">
         {csvData.truncated && (
-          <div className="mb-2 px-3 py-1.5 bg-amber-900/50 text-amber-300 text-xs rounded">
+          <div className="mb-2 px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs rounded">
             Showing first {MAX_CSV_ROWS.toLocaleString()} of {csvData.totalLines.toLocaleString()} rows
           </div>
         )}
-        <div className="bg-white rounded shadow-lg overflow-auto" style={{ maxHeight: 'calc(100vh - 10rem)' }}>
-          <table className="w-full border-collapse text-sm">
+        <div className="bg-pp-surface border border-pp-border rounded shadow-pp-md overflow-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
+          <table className="w-full border-collapse text-xs sm:text-sm">
             <thead className="sticky top-0 z-10">
-              <tr className="bg-gray-100 text-gray-600">
-                <th className="sticky left-0 z-20 bg-gray-200 text-gray-500 text-xs font-normal px-2 py-1.5 border-b border-r border-gray-300 w-12 text-center">
+              <tr className="bg-pp-surface-2 text-pp-fg-soft">
+                <th className="sticky start-0 z-20 bg-pp-surface-3 text-pp-fg-muted text-xs font-normal px-2 py-1.5 border-b border-e border-pp-border-strong w-12 text-center">
                   #
                 </th>
                 {Array.from({ length: maxCols }, (_, i) => (
-                  <th key={i} className="px-3 py-1.5 border-b border-r border-gray-300 text-xs font-medium text-left whitespace-nowrap">
+                  <th key={i} className="px-3 py-1.5 border-b border-e border-pp-border-strong text-xs font-medium text-start whitespace-nowrap">
                     {getColumnLabel(i)}
                   </th>
                 ))}
@@ -153,12 +153,12 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
             </thead>
             <tbody>
               {csvData.rows.map((row, rowIdx) => (
-                <tr key={rowIdx} className="hover:bg-blue-50/50">
-                  <td className="sticky left-0 bg-gray-50 text-gray-400 text-xs px-2 py-1 border-b border-r border-gray-200 text-center font-mono">
+                <tr key={rowIdx} className="hover:bg-pp-surface-2">
+                  <td className="sticky start-0 bg-pp-surface-2 text-pp-fg-muted text-xs px-2 py-1 border-b border-e border-pp-border text-center font-mono">
                     {rowIdx + 1}
                   </td>
                   {Array.from({ length: maxCols }, (_, colIdx) => (
-                    <td key={colIdx} className="px-3 py-1 border-b border-r border-gray-100 text-gray-800 whitespace-nowrap max-w-[300px] truncate">
+                    <td key={colIdx} className="px-3 py-1 border-b border-e border-pp-border text-pp-fg whitespace-nowrap max-w-[300px] truncate">
                       {row[colIdx] || ''}
                     </td>
                   ))}
@@ -176,19 +176,19 @@ export default function TextViewer({ filePath, fileName, fileType, mode: modePro
     return (
       <div className="w-full max-w-5xl mx-auto p-4">
         {textLines.truncated && (
-          <div className="mb-2 px-3 py-1.5 bg-amber-900/50 text-amber-300 text-xs rounded">
+          <div className="mb-2 px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs rounded">
             Showing first {MAX_LINES.toLocaleString()} of {textLines.totalLines.toLocaleString()} lines
           </div>
         )}
-        <div className="bg-gray-900 rounded shadow-lg overflow-auto" style={{ maxHeight: 'calc(100vh - 10rem)' }}>
-          <table className="w-full font-mono text-sm">
+        <div className="bg-pp-surface border border-pp-border rounded shadow-pp-md overflow-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
+          <table className="w-full font-mono text-xs sm:text-sm">
             <tbody>
               {textLines.lines.map((line, i) => (
-                <tr key={i} className="hover:bg-gray-800/50">
-                  <td className="text-gray-500 text-right px-3 py-0.5 select-none border-r border-gray-700 sticky left-0 bg-gray-900 w-12 text-xs">
+                <tr key={i} className="hover:bg-pp-surface-2">
+                  <td className="text-pp-fg-muted text-end px-3 py-0.5 select-none border-e border-pp-border sticky start-0 bg-pp-surface-2 w-12 text-xs">
                     {i + 1}
                   </td>
-                  <td className="text-gray-200 px-3 py-0.5 whitespace-pre">{line}</td>
+                  <td className="text-pp-fg px-3 py-0.5 whitespace-pre">{line}</td>
                 </tr>
               ))}
             </tbody>

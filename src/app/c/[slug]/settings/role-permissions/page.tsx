@@ -4,6 +4,9 @@ import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { Breadcrumb } from '@/components/ui/page-header'
 import {
@@ -58,12 +61,12 @@ const ROLE_LABELS: Record<string, string> = {
 }
 
 const HIERARCHY_COLORS: Record<number, string> = {
-  100: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  80: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  70: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  60: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  40: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400',
-  30: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-400',
+  100: 'bg-pp-danger-soft text-pp-danger',
+  80: 'bg-pp-warning-soft text-pp-warning border border-pp-warning/40',
+  70: 'bg-pp-warning-soft text-pp-warning',
+  60: 'bg-pp-info-soft text-pp-info',
+  40: 'bg-pp-success-soft text-pp-success',
+  30: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 function getHierarchyBadge(level: number): string {
@@ -264,11 +267,11 @@ export default function RolePermissionsPage() {
 
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+            <h1 className="text-2xl font-bold text-pp-fg flex items-center gap-2">
               <Shield size={24} />
               Role Permissions
             </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-sm text-pp-fg-muted mt-1">
               Customize what each role can access across your business
             </p>
           </div>
@@ -276,14 +279,14 @@ export default function RolePermissionsPage() {
 
         {loading ? (
           <div className="flex items-center justify-center py-20">
-            <Loader2 size={24} className="animate-spin text-gray-400" />
+            <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
           </div>
         ) : (
-          <div className="flex gap-4 min-h-[600px]">
+          <div className="flex flex-col lg:flex-row gap-4 min-h-[600px]">
             {/* Left Panel - Role List */}
-            <div className="w-72 flex-shrink-0 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-              <div className="p-3 border-b border-gray-200 dark:border-gray-700">
-                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Built-in Roles</h3>
+            <div className="w-full lg:w-72 flex-shrink-0 bg-pp-surface border border-pp-border rounded-lg overflow-hidden">
+              <div className="p-3 border-b border-pp-border">
+                <h3 className="text-sm font-semibold text-pp-fg-soft">Built-in Roles</h3>
               </div>
               <div className="max-h-[380px] overflow-y-auto">
                 {builtinRoles.map(role => {
@@ -292,17 +295,18 @@ export default function RolePermissionsPage() {
                   const overrideCount = overrideCounts[role] || 0
                   return (
                     <button
+                      type="button"
                       key={role}
                       onClick={() => { setSelectedRole(role); setIsCustomRole(false); setDirty(false) }}
-                      className={`w-full px-3 py-2.5 text-left flex items-center gap-2 transition-colors ${
+                      className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                         isSelected
-                          ? 'bg-blue-50 dark:bg-blue-900/20 border-r-2 border-blue-600'
-                          : 'hover:bg-gray-50 dark:hover:bg-gray-800'
+                          ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
+                          : 'hover:bg-pp-surface-2'
                       }`}
                     >
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className={`text-sm font-medium truncate ${isSelected ? 'text-blue-700 dark:text-blue-300' : 'text-gray-900 dark:text-white'}`}>
+                          <span className={`text-sm font-medium truncate ${isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'}`}>
                             {ROLE_LABELS[role]}
                           </span>
                           <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${getHierarchyBadge(level)}`}>
@@ -310,44 +314,47 @@ export default function RolePermissionsPage() {
                           </span>
                         </div>
                         {overrideCount > 0 && (
-                          <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                          <span className="text-[11px] text-pp-warning">
                             {overrideCount} override{overrideCount > 1 ? 's' : ''}
                           </span>
                         )}
                       </div>
-                      {isSelected && <ChevronRight size={14} className="text-blue-500 flex-shrink-0" />}
+                      {isSelected && <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />}
                     </button>
                   )
                 })}
               </div>
 
               {/* Custom Roles Section */}
-              <div className="border-t border-gray-200 dark:border-gray-700">
+              <div className="border-t border-pp-border">
                 <div className="p-3 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Custom Roles</h3>
+                  <h3 className="text-sm font-semibold text-pp-fg-soft">Custom Roles</h3>
                   <button
+                    type="button"
                     onClick={() => setShowCreateModal(true)}
-                    className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 hover:bg-pp-surface-2 rounded transition-colors"
                     title="Create custom role"
+                    aria-label="Create custom role"
                   >
-                    <Plus size={16} className="text-gray-500" />
+                    <Plus size={16} className="text-pp-fg-muted" />
                   </button>
                 </div>
                 <div className="max-h-[200px] overflow-y-auto">
                   {data?.customRoles.length === 0 && (
-                    <p className="px-3 pb-3 text-xs text-gray-400">No custom roles yet</p>
+                    <p className="px-3 pb-3 text-xs text-pp-fg-muted">No custom roles yet</p>
                   )}
                   {data?.customRoles.map(cr => {
                     const isSelected = selectedRole === cr.id && isCustomRole
                     const baseLevel = ROLE_HIERARCHY[cr.baseRole as UserRole] || 0
                     return (
                       <button
+                        type="button"
                         key={cr.id}
                         onClick={() => { setSelectedRole(cr.id); setIsCustomRole(true); setDirty(false) }}
-                        className={`w-full px-3 py-2.5 text-left flex items-center gap-2 transition-colors ${
+                        className={`min-h-[44px] xl:min-h-0 w-full px-3 py-2.5 text-start flex items-center gap-2 transition-colors ${
                           isSelected
-                            ? 'bg-blue-50 dark:bg-blue-900/20 border-r-2 border-blue-600'
-                            : 'hover:bg-gray-50 dark:hover:bg-gray-800'
+                            ? 'bg-pp-accent-soft border-e-2 border-pp-accent'
+                            : 'hover:bg-pp-surface-2'
                         }`}
                       >
                         <div className="flex-1 min-w-0">
@@ -355,15 +362,15 @@ export default function RolePermissionsPage() {
                             {cr.color && (
                               <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: cr.color }} />
                             )}
-                            <span className={`text-sm font-medium truncate ${isSelected ? 'text-blue-700 dark:text-blue-300' : 'text-gray-900 dark:text-white'}`}>
+                            <span className={`text-sm font-medium truncate ${isSelected ? 'text-pp-accent-soft-fg' : 'text-pp-fg'}`}>
                               {cr.name}
                             </span>
                           </div>
-                          <span className="text-[11px] text-gray-400">
+                          <span className="text-[11px] text-pp-fg-muted">
                             Based on {ROLE_LABELS[cr.baseRole] || cr.baseRole} (L{baseLevel})
                           </span>
                         </div>
-                        {isSelected && <ChevronRight size={14} className="text-blue-500 flex-shrink-0" />}
+                        {isSelected && <ChevronRight size={14} className="text-pp-accent flex-shrink-0 rtl:-scale-x-100" />}
                       </button>
                     )
                   })}
@@ -372,39 +379,40 @@ export default function RolePermissionsPage() {
             </div>
 
             {/* Right Panel - Permission Grid */}
-            <div className="flex-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden flex flex-col">
+            <div className="flex-1 min-w-0 bg-pp-surface border border-pp-border rounded-lg overflow-hidden flex flex-col">
               {/* Header */}
-              <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              <div className="p-4 border-b border-pp-border flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <h2 className="text-lg font-semibold text-pp-fg">
                     {isCustomRole
                       ? data?.customRoles.find(r => r.id === selectedRole)?.name || 'Custom Role'
                       : ROLE_LABELS[selectedRole] || selectedRole}
                   </h2>
                   {isOwnerSelected && (
-                    <span className="text-xs bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 px-2 py-0.5 rounded-full">
+                    <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded-full">
                       All permissions (immutable)
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   {/* Search */}
-                  <div className="relative">
-                    <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
+                  <div className="relative flex-1 sm:flex-initial">
+                    <Search size={14} className="absolute start-2.5 top-1/2 -translate-y-1/2 text-pp-fg-muted" />
+                    <Input
                       type="text"
                       placeholder="Search permissions..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-8 pr-3 py-1.5 text-sm border border-gray-200 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 w-48 focus:ring-1 focus:ring-blue-500"
+                      className="h-auto min-h-[44px] xl:min-h-0 ps-8 pe-3 py-1.5 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted w-full sm:w-48 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
                     />
                   </div>
                   {/* Reset to defaults */}
                   {!isCustomRole && !isOwnerSelected && (
                     <button
+                      type="button"
                       onClick={handleReset}
                       disabled={saving}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                     >
                       <RotateCcw size={14} />
                       Reset
@@ -413,22 +421,24 @@ export default function RolePermissionsPage() {
                   {/* Delete custom role */}
                   {isCustomRole && (
                     <button
+                      type="button"
                       onClick={() => handleDeleteCustomRole(selectedRole)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                     >
                       <Trash2 size={14} />
                       Delete
                     </button>
                   )}
                   {/* Save */}
-                  <button
+                  <Button
+                    type="button"
                     onClick={handleSave}
                     disabled={saving || !dirty || isOwnerSelected}
-                    className="flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors"
+                    className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors"
                   >
                     {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                     Save
-                  </button>
+                  </Button>
                 </div>
               </div>
 
@@ -436,7 +446,7 @@ export default function RolePermissionsPage() {
               <div className="flex-1 overflow-y-auto p-4 space-y-6">
                 {Object.entries(filteredCategories).map(([category, perms]) => (
                   <div key={category}>
-                    <h3 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+                    <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-2">
                       {category}
                     </h3>
                     <div className="space-y-0.5">
@@ -453,46 +463,49 @@ export default function RolePermissionsPage() {
                         return (
                           <div
                             key={perm}
-                            className={`flex items-center justify-between px-3 py-2 rounded transition-colors ${
+                            className={`flex items-center justify-between gap-3 px-3 py-2 rounded transition-colors ${
                               overridden
-                                ? 'bg-amber-50 dark:bg-amber-900/10'
-                                : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'
+                                ? 'bg-pp-warning-soft'
+                                : 'hover:bg-pp-surface-2'
                             }`}
                           >
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm text-gray-900 dark:text-white">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm text-pp-fg">
                                   {PERMISSION_LABELS[perm]}
                                 </span>
                                 {overridden && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-pp-surface border border-pp-warning/40 text-pp-warning">
                                     {granted !== systemDefault ? (granted ? 'granted' : 'revoked') : 'custom'}
                                   </span>
                                 )}
                                 {isProtected && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400">
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-pp-danger-soft text-pp-danger">
                                     owner only
                                   </span>
                                 )}
                               </div>
-                              <span className="text-[11px] text-gray-400 dark:text-gray-500 font-mono">
-                                {perm}
+                              <span className="text-[11px] text-pp-fg-muted font-mono">
+                                <bdi dir="ltr">{perm}</bdi>
                               </span>
                             </div>
                             <button
+                              type="button"
+                              aria-label={PERMISSION_LABELS[perm]}
+                              aria-pressed={granted}
                               onClick={() => togglePermission(perm)}
                               disabled={isOwnerSelected || isProtected}
                               className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${
                                 isOwnerSelected || isProtected ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
                               } ${
                                 granted
-                                  ? 'bg-green-500 dark:bg-green-600'
-                                  : 'bg-gray-300 dark:bg-gray-600'
+                                  ? 'bg-pp-success'
+                                  : 'bg-pp-surface-3'
                               }`}
                             >
                               <span
-                                className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                                  granted ? 'translate-x-5' : 'translate-x-0.5'
+                                className={`absolute top-0.5 w-4 h-4 rounded-full bg-pp-surface shadow-pp-xs transition-all ${
+                                  granted ? 'start-[22px]' : 'start-0.5'
                                 }`}
                               />
                             </button>
@@ -504,7 +517,7 @@ export default function RolePermissionsPage() {
                 ))}
 
                 {Object.keys(filteredCategories).length === 0 && (
-                  <div className="text-center py-8 text-gray-400">
+                  <div className="text-center py-8 text-pp-fg-muted">
                     <Search size={20} className="mx-auto mb-2 opacity-50" />
                     <p className="text-sm">No permissions match your search</p>
                   </div>
@@ -578,95 +591,98 @@ function CreateCustomRoleModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div
-        className="bg-white dark:bg-gray-900 rounded-lg shadow-xl w-full max-w-md mx-4"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="p-5 border-b border-gray-200 dark:border-gray-700">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Create Custom Role</h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Custom roles inherit permissions from a base role.
-          </p>
-        </div>
-
-        <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Role Name *
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Senior Cashier"
-              className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-              autoFocus
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Base Role *
-            </label>
-            <select
-              value={baseRole}
-              onChange={(e) => setBaseRole(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-            >
-              {baseRoleOptions.map(r => (
-                <option key={r} value={r}>{ROLE_LABELS[r]} (Level {ROLE_HIERARCHY[r]})</option>
-              ))}
-            </select>
-            <p className="text-xs text-gray-400 mt-1">Determines hierarchy level and default permissions</p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Description
-            </label>
-            <input
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this role is for..."
-              className="w-full px-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-              Color
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                className="w-8 h-8 rounded border border-gray-200 dark:border-gray-600 cursor-pointer"
-              />
-              <span className="text-sm text-gray-500">{color}</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-3">
-          <button
+    <Modal
+      isOpen
+      onClose={() => { if (!saving) onClose() }}
+      title="Create Custom Role"
+      size="sm"
+      closeOnBackdrop
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button
+            type="button"
+            variant="outline"
             onClick={onClose}
-            className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded transition-colors"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 rounded transition-colors"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={handleCreate}
             disabled={saving || !name.trim()}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded transition-colors flex items-center gap-1.5"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 rounded transition-colors flex items-center gap-1.5"
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
             Create Role
-          </button>
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-pp-fg-muted">
+          Custom roles inherit permissions from a base role.
+        </p>
+
+        <div>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            Role Name *
+          </label>
+          <Input
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g., Senior Cashier"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+            autoFocus
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            Base Role *
+          </label>
+          <select
+            value={baseRole}
+            onChange={(e) => setBaseRole(e.target.value)}
+            className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+          >
+            {baseRoleOptions.map(r => (
+              <option key={r} value={r}>{ROLE_LABELS[r]} (Level {ROLE_HIERARCHY[r]})</option>
+            ))}
+          </select>
+          <p className="text-xs text-pp-fg-muted mt-1">Determines hierarchy level and default permissions</p>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            Description
+          </label>
+          <Input
+            type="text"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="What this role is for..."
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            Color
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
+              className="w-8 h-8 rounded border border-pp-border-strong cursor-pointer"
+            />
+            <span className="text-sm text-pp-fg-muted"><bdi dir="ltr">{color}</bdi></span>
+          </div>
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }

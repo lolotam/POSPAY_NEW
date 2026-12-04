@@ -84,35 +84,35 @@ export default function NotificationsPage() {
   }
 
   const getUsageColor = (percentage: number) => {
-    if (percentage >= 90) return 'bg-red-500'
-    if (percentage >= 70) return 'bg-yellow-500'
-    return 'bg-blue-500'
+    if (percentage >= 90) return 'bg-pp-danger'
+    if (percentage >= 70) return 'bg-pp-warning'
+    return 'bg-pp-info'
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-4 sm:p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Notification Center</h1>
-        <p className="text-gray-500 mt-1">Configure SMS and email notifications for your business</p>
+        <h1 className="text-2xl font-semibold text-pp-fg">Notification Center</h1>
+        <p className="text-pp-fg-muted mt-1">Configure SMS and email notifications for your business</p>
       </div>
 
       {/* Quick Links */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link href={`${basePath}/settings/notifications/sms`}>
-          <Card className="p-4 hover:border-blue-500 transition-colors cursor-pointer">
+          <Card className="p-4 bg-pp-surface border-pp-border hover:border-pp-accent transition-colors cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-100 rounded">
-                <svg className="w-6 h-6 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="p-2 bg-pp-info-soft rounded">
+                <svg className="w-6 h-6 text-pp-info" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium">SMS Settings</h3>
-                <p className="text-sm text-gray-500">
+                <h3 className="font-medium text-pp-fg">SMS Settings</h3>
+                <p className="text-sm text-pp-fg-muted">
                   {smsEnabled ? (
-                    <span className="text-green-600">Enabled</span>
+                    <span className="text-pp-success">Enabled</span>
                   ) : (
-                    <span className="text-gray-400">Not configured</span>
+                    <span className="text-pp-fg-muted">Not configured</span>
                   )}
                 </p>
               </div>
@@ -121,20 +121,20 @@ export default function NotificationsPage() {
         </Link>
 
         <Link href={`${basePath}/settings/notifications/email`}>
-          <Card className="p-4 hover:border-blue-500 transition-colors cursor-pointer">
+          <Card className="p-4 bg-pp-surface border-pp-border hover:border-pp-accent transition-colors cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded">
-                <svg className="w-6 h-6 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="p-2 bg-pp-info-soft rounded">
+                <svg className="w-6 h-6 text-pp-info" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium">Email Settings</h3>
-                <p className="text-sm text-gray-500">
+                <h3 className="font-medium text-pp-fg">Email Settings</h3>
+                <p className="text-sm text-pp-fg-muted">
                   {emailEnabled ? (
-                    <span className="text-green-600">Enabled</span>
+                    <span className="text-pp-success">Enabled</span>
                   ) : (
-                    <span className="text-gray-400">Not configured</span>
+                    <span className="text-pp-fg-muted">Not configured</span>
                   )}
                 </p>
               </div>
@@ -143,32 +143,32 @@ export default function NotificationsPage() {
         </Link>
 
         <Link href={`${basePath}/settings/notifications/templates`}>
-          <Card className="p-4 hover:border-blue-500 transition-colors cursor-pointer">
+          <Card className="p-4 bg-pp-surface border-pp-border hover:border-pp-accent transition-colors cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-green-100 rounded">
-                <svg className="w-6 h-6 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="p-2 bg-pp-success-soft rounded">
+                <svg className="w-6 h-6 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium">Templates</h3>
-                <p className="text-sm text-gray-500">Manage message templates</p>
+                <h3 className="font-medium text-pp-fg">Templates</h3>
+                <p className="text-sm text-pp-fg-muted">Manage message templates</p>
               </div>
             </div>
           </Card>
         </Link>
 
         <Link href={`${basePath}/settings/notifications/logs`}>
-          <Card className="p-4 hover:border-blue-500 transition-colors cursor-pointer">
+          <Card className="p-4 bg-pp-surface border-pp-border hover:border-pp-accent transition-colors cursor-pointer">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-orange-100 rounded">
-                <svg className="w-6 h-6 text-orange-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div className="p-2 bg-pp-warning-soft rounded">
+                <svg className="w-6 h-6 text-pp-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                 </svg>
               </div>
               <div>
-                <h3 className="font-medium">Message Logs</h3>
-                <p className="text-sm text-gray-500">View sent messages</p>
+                <h3 className="font-medium text-pp-fg">Message Logs</h3>
+                <p className="text-sm text-pp-fg-muted">View sent messages</p>
               </div>
             </div>
           </Card>
@@ -179,15 +179,15 @@ export default function NotificationsPage() {
       {usage && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* SMS Usage */}
-          <Card className="p-4">
-            <h3 className="font-medium mb-4">SMS Usage This Month</h3>
+          <Card className="p-4 bg-pp-surface border-pp-border">
+            <h3 className="font-medium text-pp-fg mb-4">SMS Usage This Month</h3>
             <div className="space-y-4">
               <div>
-                <div className="flex justify-between text-sm mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>Monthly ({usage.sms.sentThisMonth.toLocaleString()} / {usage.sms.monthlyLimit.toLocaleString()})</span>
                   <span>{getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit).toFixed(0)}%</span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
                     className={`h-2 rounded-full ${getUsageColor(getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit))}`}
                     style={{ width: `${getUsagePercentage(usage.sms.sentThisMonth, usage.sms.monthlyLimit)}%` }}
@@ -195,11 +195,11 @@ export default function NotificationsPage() {
                 </div>
               </div>
               <div>
-                <div className="flex justify-between text-sm mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>Daily ({usage.sms.sentToday.toLocaleString()} / {usage.sms.dailyLimit.toLocaleString()})</span>
                   <span>{getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit).toFixed(0)}%</span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
                     className={`h-2 rounded-full ${getUsageColor(getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit))}`}
                     style={{ width: `${getUsagePercentage(usage.sms.sentToday, usage.sms.dailyLimit)}%` }}
@@ -210,15 +210,15 @@ export default function NotificationsPage() {
           </Card>
 
           {/* Email Usage */}
-          <Card className="p-4">
-            <h3 className="font-medium mb-4">Email Usage This Month</h3>
+          <Card className="p-4 bg-pp-surface border-pp-border">
+            <h3 className="font-medium text-pp-fg mb-4">Email Usage This Month</h3>
             <div className="space-y-4">
               <div>
-                <div className="flex justify-between text-sm mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>Monthly ({usage.email.sentThisMonth.toLocaleString()} / {usage.email.monthlyLimit.toLocaleString()})</span>
                   <span>{getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit).toFixed(0)}%</span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
                     className={`h-2 rounded-full ${getUsageColor(getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit))}`}
                     style={{ width: `${getUsagePercentage(usage.email.sentThisMonth, usage.email.monthlyLimit)}%` }}
@@ -226,11 +226,11 @@ export default function NotificationsPage() {
                 </div>
               </div>
               <div>
-                <div className="flex justify-between text-sm mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>Daily ({usage.email.sentToday.toLocaleString()} / {usage.email.dailyLimit.toLocaleString()})</span>
                   <span>{getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit).toFixed(0)}%</span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
                     className={`h-2 rounded-full ${getUsageColor(getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit))}`}
                     style={{ width: `${getUsagePercentage(usage.email.sentToday, usage.email.dailyLimit)}%` }}
@@ -243,33 +243,39 @@ export default function NotificationsPage() {
       )}
 
       {/* Quick Send Actions */}
-      <Card className="p-4">
-        <h3 className="font-medium mb-3">Quick Actions</h3>
-        <div className="flex gap-3">
+      <Card className="p-4 bg-pp-surface border-pp-border">
+        <h3 className="font-medium text-pp-fg mb-3">Quick Actions</h3>
+        <div className="flex flex-wrap gap-3">
           <Button
+            type="button"
             onClick={() => handleQuickSend('sms')}
             disabled={!smsEnabled}
-            className="flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
             </svg>
             Send SMS
           </Button>
           <Button
+            type="button"
             onClick={() => handleQuickSend('email')}
             disabled={!emailEnabled}
             variant="outline"
-            className="flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
           >
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
             </svg>
             Send Email
           </Button>
           <Link href={`${basePath}/settings/notifications/sms-center`}>
-            <Button variant="outline" className="flex items-center gap-2">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto min-h-[44px] xl:min-h-0 py-2 flex items-center gap-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
               SMS Center
@@ -279,9 +285,9 @@ export default function NotificationsPage() {
       </Card>
 
       {/* Quick Info */}
-      <Card className="p-4 bg-blue-50 border-blue-200">
-        <h3 className="font-medium text-blue-900">Getting Started</h3>
-        <ul className="mt-2 text-sm text-blue-800 space-y-1 list-disc list-inside">
+      <Card className="p-4 bg-pp-info-soft border-pp-info/30">
+        <h3 className="font-medium text-pp-info">Getting Started</h3>
+        <ul className="mt-2 text-sm text-pp-info space-y-1 list-disc list-inside">
           <li>Configure your SMS provider (WebSMS.lk, Twilio, or custom HTTP gateway)</li>
           <li>Email notifications are sent automatically from your company address</li>
           <li>Create message templates with variables like {`{{customer_name}}`}</li>

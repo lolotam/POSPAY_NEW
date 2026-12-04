@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import {
   ShieldCheck, Play, Loader2, AlertTriangle, AlertCircle, Info,
@@ -43,23 +44,23 @@ interface CategoryCount {
 }
 
 const CATEGORIES = [
-  { key: 'sales', label: 'Sales', icon: ShoppingCart, color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20' },
-  { key: 'purchases', label: 'Purchases', icon: Truck, color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-900/20' },
-  { key: 'stock', label: 'Stock', icon: Package, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-900/20' },
-  { key: 'accounting', label: 'Accounting', icon: BookOpen, color: 'text-purple-600', bg: 'bg-purple-50 dark:bg-purple-900/20' },
-  { key: 'customers', label: 'Customers', icon: Users, color: 'text-pink-600', bg: 'bg-pink-50 dark:bg-pink-900/20' },
-  { key: 'suppliers', label: 'Suppliers', icon: Building2, color: 'text-cyan-600', bg: 'bg-cyan-50 dark:bg-cyan-900/20' },
-  { key: 'work-orders', label: 'Work Orders', icon: Wrench, color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20' },
-  { key: 'layaways', label: 'Layaways', icon: CreditCard, color: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-900/20' },
-  { key: 'gift-cards', label: 'Gift Cards', icon: Gift, color: 'text-violet-600', bg: 'bg-violet-50 dark:bg-violet-900/20' },
-  { key: 'pos-shifts', label: 'POS Shifts', icon: Monitor, color: 'text-teal-600', bg: 'bg-teal-50 dark:bg-teal-900/20' },
+  { key: 'sales', label: 'Sales', icon: ShoppingCart, color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+  { key: 'purchases', label: 'Purchases', icon: Truck, color: 'text-pp-success', bg: 'bg-pp-success-soft' },
+  { key: 'stock', label: 'Stock', icon: Package, color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  { key: 'accounting', label: 'Accounting', icon: BookOpen, color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  { key: 'customers', label: 'Customers', icon: Users, color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  { key: 'suppliers', label: 'Suppliers', icon: Building2, color: 'text-pp-info', bg: 'bg-pp-info-soft' },
+  { key: 'work-orders', label: 'Work Orders', icon: Wrench, color: 'text-pp-warning', bg: 'bg-pp-warning-soft' },
+  { key: 'layaways', label: 'Layaways', icon: CreditCard, color: 'text-pp-danger', bg: 'bg-pp-danger-soft' },
+  { key: 'gift-cards', label: 'Gift Cards', icon: Gift, color: 'text-pp-accent', bg: 'bg-pp-accent-soft' },
+  { key: 'pos-shifts', label: 'POS Shifts', icon: Monitor, color: 'text-pp-success', bg: 'bg-pp-success-soft' },
 ]
 
 const severityConfig = {
-  critical: { icon: AlertCircle, color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20', border: 'border-l-red-500' },
-  high: { icon: AlertTriangle, color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20', border: 'border-l-orange-500' },
-  medium: { icon: Info, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-900/20', border: 'border-l-amber-400' },
-  low: { icon: Info, color: 'text-gray-500', bg: 'bg-gray-50 dark:bg-gray-800', border: 'border-l-gray-300' },
+  critical: { icon: AlertCircle, color: 'text-pp-danger font-bold', bg: 'bg-pp-danger-soft', border: 'border-s-pp-danger' },
+  high: { icon: AlertTriangle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', border: 'border-s-pp-danger/60' },
+  medium: { icon: Info, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', border: 'border-s-pp-warning' },
+  low: { icon: Info, color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2', border: 'border-s-pp-border-strong' },
 }
 
 export default function SystemAuditPage() {
@@ -241,33 +242,34 @@ export default function SystemAuditPage() {
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}`} className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+      <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}`} className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 hover:text-pp-fg-soft transition-colors" aria-label="Home">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/settings`} className="hover:text-pp-fg-soft transition-colors">
           Settings
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">System Audit</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium">System Audit</span>
       </nav>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <ShieldCheck size={24} className="text-blue-600" />
+          <h1 className="text-2xl font-bold text-pp-fg flex items-center gap-2">
+            <ShieldCheck size={24} className="text-pp-accent" />
             System Audit
           </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="text-sm text-pp-fg-muted mt-1">
             Comprehensive integrity checks across all workflows
           </p>
         </div>
-        <button
+        <Button
+          type="button"
           onClick={handleStartAudit}
           disabled={isRunning || starting}
-          className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-medium self-start sm:self-auto"
         >
           {isRunning || starting ? (
             <Loader2 size={16} className="animate-spin" />
@@ -275,24 +277,24 @@ export default function SystemAuditPage() {
             <Play size={16} />
           )}
           {isRunning ? 'Audit Running...' : 'Run Full Audit'}
-        </button>
+        </Button>
       </div>
 
       {/* Progress Bar */}
       {isRunning && progress && (
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
-              <Loader2 size={14} className="animate-spin text-blue-600" />
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span className="text-sm font-medium text-pp-fg-soft flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin text-pp-accent" />
               {progress.currentCategory ? `Checking ${progress.currentCategory}...` : 'Initializing...'}
             </span>
-            <span className="text-sm text-gray-500 dark:text-gray-400">
+            <span className="text-sm text-pp-fg-muted">
               {progress.completedCategories}/{progress.totalCategories} categories, {progress.totalFindings} issues found
             </span>
           </div>
-          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+          <div className="w-full bg-pp-surface-3 rounded-full h-2">
             <div
-              className="bg-blue-600 h-2 rounded-full transition-all duration-500 ease-out"
+              className="bg-pp-accent h-2 rounded-full transition-all duration-500 ease-out"
               style={{ width: `${(progress.completedCategories / progress.totalCategories) * 100}%` }}
             />
           </div>
@@ -301,14 +303,14 @@ export default function SystemAuditPage() {
 
       {/* Completed Banner */}
       {progress?.status === 'completed' && (
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded p-4 flex items-center justify-between">
+        <div className="bg-pp-success-soft border border-pp-success/30 rounded p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CheckCircle size={16} className="text-green-600 dark:text-green-400" />
-            <span className="text-sm font-medium text-green-800 dark:text-green-300">
+            <CheckCircle size={16} className="text-pp-success shrink-0" />
+            <span className="text-sm font-medium text-pp-success">
               Audit completed — {totalFindings} {totalFindings === 1 ? 'issue' : 'issues'} found
             </span>
           </div>
-          <span className="text-xs text-green-600 dark:text-green-400">
+          <span className="text-xs text-pp-success">
             {progress.completedAt ? new Date(progress.completedAt).toLocaleString() : ''}
           </span>
         </div>
@@ -316,9 +318,9 @@ export default function SystemAuditPage() {
 
       {/* Error Banner */}
       {progress?.status === 'error' && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded p-4 flex items-center gap-2">
-          <AlertCircle size={16} className="text-red-600 dark:text-red-400" />
-          <span className="text-sm font-medium text-red-800 dark:text-red-300">
+        <div className="bg-pp-danger-soft border border-pp-danger/30 rounded p-4 flex items-center gap-2">
+          <AlertCircle size={16} className="text-pp-danger shrink-0" />
+          <span className="text-sm font-medium text-pp-danger">
             Audit failed: {progress.error || 'Unknown error'}
           </span>
         </div>
@@ -332,21 +334,22 @@ export default function SystemAuditPage() {
           const isActive = categoryFilter === cat.key
           return (
             <button
+              type="button"
               key={cat.key}
               onClick={() => setCategoryFilter(isActive ? '' : cat.key)}
-              className={`p-3 rounded border text-left transition-all ${
+              className={`min-h-[44px] p-3 rounded border text-start transition-all ${
                 isActive
-                  ? 'border-blue-500 dark:border-blue-400 ring-1 ring-blue-500 dark:ring-blue-400'
-                  : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-              } bg-white dark:bg-gray-800`}
+                  ? 'border-pp-accent ring-1 ring-pp-ring'
+                  : 'border-pp-border hover:border-pp-border-strong'
+              } bg-pp-surface`}
             >
               <div className="flex items-center gap-2 mb-1">
                 <div className={`p-1 rounded ${cat.bg}`}>
                   <Icon size={14} className={cat.color} />
                 </div>
-                <span className="text-xs font-medium text-gray-600 dark:text-gray-400">{cat.label}</span>
+                <span className="text-xs font-medium text-pp-fg-muted">{cat.label}</span>
               </div>
-              <p className={`text-lg font-bold ${count > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400'}`}>
+              <p className={`text-lg font-bold ${count > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                 {count}
               </p>
             </button>
@@ -355,11 +358,11 @@ export default function SystemAuditPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <select
           value={categoryFilter}
           onChange={e => setCategoryFilter(e.target.value)}
-          className="px-3 py-1.5 border border-gray-200 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+          className="min-h-[44px] xl:min-h-0 px-3 py-1.5 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
         >
           <option value="">All Categories</option>
           {CATEGORIES.map(c => (
@@ -369,7 +372,7 @@ export default function SystemAuditPage() {
         <select
           value={severityFilter}
           onChange={e => setSeverityFilter(e.target.value)}
-          className="px-3 py-1.5 border border-gray-200 dark:border-gray-600 rounded text-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+          className="min-h-[44px] xl:min-h-0 px-3 py-1.5 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
         >
           <option value="">All Severities</option>
           <option value="critical">Critical</option>
@@ -379,23 +382,25 @@ export default function SystemAuditPage() {
         </select>
         {(categoryFilter || severityFilter) && (
           <button
+            type="button"
             onClick={() => { setCategoryFilter(''); setSeverityFilter('') }}
-            className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 flex items-center gap-1"
+            className="min-h-[44px] xl:min-h-0 text-xs text-pp-fg-muted hover:text-pp-fg flex items-center gap-1"
           >
             <X size={12} /> Clear filters
           </button>
         )}
         {progress?.completedAt && (
-          <span className="text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1">
+          <span className="text-xs text-pp-fg-muted flex items-center gap-1">
             <Clock size={12} />
             Last audit: {new Date(progress.completedAt).toLocaleString()}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           {findings.length > 0 && (
             <button
+              type="button"
               onClick={handleDismissAll}
-              className="flex items-center gap-1 px-2.5 py-1.5 text-xs text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-md transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1.5 text-xs text-pp-danger hover:bg-pp-danger-soft rounded-md transition-colors"
               title="Dismiss all visible findings"
             >
               <Trash2 size={13} />
@@ -403,9 +408,11 @@ export default function SystemAuditPage() {
             </button>
           )}
           <button
+            type="button"
             onClick={() => { refresh(); fetchCategoryCounts() }}
-            className="p-1.5 rounded-md text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 rounded-md text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 transition-colors"
             title="Refresh"
+            aria-label="Refresh"
           >
             <RefreshCw size={16} />
           </button>
@@ -413,33 +420,33 @@ export default function SystemAuditPage() {
       </div>
 
       {/* Results Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+      <div className="bg-pp-surface rounded border border-pp-border">
         {loading ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-pp-fg-muted">
             <Loader2 size={20} className="animate-spin mx-auto mb-2" />
             Loading audit results...
           </div>
         ) : findings.length === 0 ? (
           <div className="p-8 text-center">
-            <CheckCircle size={32} className="mx-auto mb-2 text-green-500" />
-            <p className="text-sm text-gray-500 dark:text-gray-400">
+            <CheckCircle size={32} className="mx-auto mb-2 text-pp-success" />
+            <p className="text-sm text-pp-fg-muted">
               {totalFindings === 0 ? 'No issues found. Run an audit to check system integrity.' : 'No issues matching current filters.'}
             </p>
           </div>
         ) : (
           <>
-            <div className="list-container-xl">
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                    <th className="px-4 py-3 text-left w-24">Severity</th>
-                    <th className="px-4 py-3 text-left w-28">Category</th>
-                    <th className="px-4 py-3 text-left">Issue</th>
-                    <th className="px-4 py-3 text-left w-32">Date</th>
-                    <th className="px-4 py-3 text-right w-20">Actions</th>
+            <div className="list-container-xl overflow-x-auto">
+              <table className="w-full text-xs sm:text-sm">
+                <thead className="table-sticky-header bg-pp-surface-2 border-b border-pp-border">
+                  <tr className="text-xs text-pp-fg-muted uppercase tracking-wider">
+                    <th className="px-4 py-3 text-start w-24">Severity</th>
+                    <th className="px-4 py-3 text-start w-28">Category</th>
+                    <th className="px-4 py-3 text-start">Issue</th>
+                    <th className="px-4 py-3 text-start w-32">Date</th>
+                    <th className="px-4 py-3 text-end w-20">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {findings.map(finding => {
                     const sev = severityConfig[finding.severity]
                     const SevIcon = sev.icon
@@ -448,7 +455,7 @@ export default function SystemAuditPage() {
                     const link = getEntityLink(finding.entityType, finding.entityId)
 
                     return (
-                      <tr key={finding.id} className={`border-l-2 ${sev.border} hover:bg-gray-50 dark:hover:bg-gray-700/50`}>
+                      <tr key={finding.id} className={`border-s-2 ${sev.border} hover:bg-pp-surface-2`}>
                         <td className="px-4 py-3">
                           <span className={`inline-flex items-center gap-1 text-xs font-medium ${sev.color}`}>
                             <SevIcon size={13} />
@@ -456,28 +463,30 @@ export default function SystemAuditPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400">
+                          <span className="inline-flex items-center gap-1 text-xs text-pp-fg-soft">
                             <CatIcon size={13} />
                             {cat?.label || finding.metadata?.auditCategory || '-'}
                           </span>
                         </td>
                         <td className="px-4 py-3">
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">{finding.title}</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{finding.message}</p>
+                          <p className="text-sm font-medium text-pp-fg">{finding.title}</p>
+                          <p className="text-xs text-pp-fg-muted mt-0.5">{finding.message}</p>
                           {link && (
-                            <Link href={link} className="text-xs text-blue-600 hover:underline mt-0.5 inline-block">
+                            <Link href={link} className="text-xs text-pp-accent hover:text-pp-accent-hover hover:underline mt-0.5 inline-block">
                               View entity
                             </Link>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
+                        <td className="px-4 py-3 text-xs text-pp-fg-muted">
                           {new Date(finding.createdAt).toLocaleDateString()}
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-end">
                           <button
+                            type="button"
                             onClick={() => handleDismiss(finding.id)}
-                            className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg rounded"
                             title="Dismiss"
+                            aria-label="Dismiss"
                           >
                             <X size={14} />
                           </button>
@@ -495,7 +504,7 @@ export default function SystemAuditPage() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t px-4"
+              className="border-t border-pp-border px-4"
             />
           </>
         )}

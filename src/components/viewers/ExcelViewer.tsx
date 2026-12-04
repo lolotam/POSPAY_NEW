@@ -435,23 +435,23 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
         <Loader2 size={32} className="animate-spin mb-3" />
-        <p className="text-sm text-gray-400">Loading spreadsheet...</p>
+        <p className="text-sm text-pp-fg-muted">Loading spreadsheet...</p>
       </div>
     )
   }
 
   if (error) {
     return (
-      <div className="flex flex-col items-center justify-center text-white p-8">
-        <AlertCircle size={48} className="text-amber-400 mb-4" />
+      <div className="flex flex-col items-center justify-center text-pp-fg p-8">
+        <AlertCircle size={48} className="text-pp-warning mb-4" />
         <p className="text-lg mb-2">Cannot preview spreadsheet</p>
-        <p className="text-sm text-gray-400 mb-4">{error}</p>
+        <p className="text-sm text-pp-fg-muted mb-4">{error}</p>
         <a
           href={filePath}
           download={fileName}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition flex items-center gap-2"
+          className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition flex items-center gap-2"
         >
           <Download size={16} />
           Download {fileName}
@@ -466,48 +466,51 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
     <div className="w-full h-full flex flex-col" onClick={(e) => e.stopPropagation()}>
       {/* Search bar */}
       {showSearch && (
-        <div className="flex items-center gap-2 px-3 py-2 bg-gray-800 border-b border-gray-700 flex-shrink-0">
-          <Search size={14} className="text-gray-400" />
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-pp-surface-2 border-b border-pp-border flex-shrink-0">
+          <Search size={14} className="text-pp-fg-muted" />
           <input
             ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Find in sheet..."
-            className="flex-1 bg-gray-700 text-white text-sm px-2 py-1 rounded border border-gray-600 focus:outline-none focus:ring-1 focus:ring-blue-500 max-w-xs"
+            className="flex-1 min-w-0 bg-pp-surface text-pp-fg text-sm px-2 py-1 rounded border border-pp-border-strong placeholder:text-pp-fg-muted focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-xs"
             autoFocus
           />
           {searchMatches.length > 0 && (
-            <span className="text-xs text-gray-400 whitespace-nowrap">
+            <span className="text-xs text-pp-fg-muted whitespace-nowrap">
               {currentMatchIndex + 1} of {searchMatches.length}
             </span>
           )}
           {searchQuery && searchMatches.length === 0 && (
-            <span className="text-xs text-gray-500">No matches</span>
+            <span className="text-xs text-pp-fg-muted">No matches</span>
           )}
           <button
+            type="button"
             onClick={() => setCurrentMatchIndex(prev => (prev - 1 + searchMatches.length) % searchMatches.length)}
             disabled={searchMatches.length === 0}
-            className="p-1 text-gray-400 hover:text-white disabled:opacity-30 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg disabled:opacity-30 rounded"
             title="Previous (Shift+Enter)"
           >
             <ChevronUp size={14} />
           </button>
           <button
+            type="button"
             onClick={() => setCurrentMatchIndex(prev => (prev + 1) % searchMatches.length)}
             disabled={searchMatches.length === 0}
-            className="p-1 text-gray-400 hover:text-white disabled:opacity-30 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg disabled:opacity-30 rounded"
             title="Next (Enter)"
           >
             <ChevronDown size={14} />
           </button>
           <button
+            type="button"
             onClick={() => {
               setShowSearch(false)
               setSearchQuery('')
               setSearchMatches([])
             }}
-            className="p-1 text-gray-400 hover:text-white rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg rounded"
             title="Close (Esc)"
           >
             <X size={14} />
@@ -517,18 +520,18 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
 
       {/* Truncation warning */}
       {truncated && (
-        <div className="px-3 py-1.5 bg-amber-900/50 text-amber-300 text-xs flex-shrink-0">
+        <div className="px-3 py-1.5 bg-pp-warning-soft text-pp-warning text-xs flex-shrink-0">
           Showing first {MAX_ROWS.toLocaleString()} of {totalRows.toLocaleString()} rows
         </div>
       )}
 
       {/* Selected cell info */}
       {selectedCell && (
-        <div className="px-3 py-1 bg-gray-800 border-b border-gray-700 text-xs text-gray-400 flex items-center gap-3 flex-shrink-0">
-          <span className="font-mono text-white">
-            {getColumnLabel(selectedCell.col)}{selectedCell.row + 1}
+        <div className="px-3 py-1 bg-pp-surface-2 border-b border-pp-border text-xs text-pp-fg-muted flex items-center gap-3 flex-shrink-0">
+          <span className="font-mono text-pp-fg">
+            <bdi dir="ltr">{getColumnLabel(selectedCell.col)}{selectedCell.row + 1}</bdi>
           </span>
-          <span className="text-gray-500">|</span>
+          <span className="text-pp-border-strong">|</span>
           <span className="truncate max-w-md">
             {sheetData[selectedCell.row]?.[selectedCell.col] || '(empty)'}
           </span>
@@ -538,24 +541,25 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
       {/* Spreadsheet grid */}
       <div
         ref={containerRef}
-        className="flex-1 overflow-auto bg-white"
+        dir="ltr"
+        className="flex-1 overflow-auto bg-pp-surface"
       >
-        <table className="border-collapse" style={{ minWidth: '100%' }}>
+        <table className="border-collapse text-xs sm:text-sm" style={{ minWidth: '100%' }}>
           <thead className="sticky top-0 z-10">
             <tr>
               {/* Corner cell */}
-              <th className="sticky left-0 z-20 bg-gray-200 border-b border-r border-gray-300 w-12 min-w-[48px]" />
+              <th className="sticky start-0 z-20 bg-pp-surface-3 border-b border-e border-pp-border-strong w-12 min-w-[48px]" />
               {/* Column headers */}
               {Array.from({ length: maxCols }, (_, colIdx) => (
                 <th
                   key={colIdx}
-                  className="relative bg-gray-100 border-b border-r border-gray-300 px-1 py-1.5 text-xs font-medium text-gray-600 text-center select-none"
+                  className="relative bg-pp-surface-2 border-b border-e border-pp-border-strong px-1 py-1.5 text-xs font-medium text-pp-fg-soft text-center select-none"
                   style={{ width: colWidths[colIdx] || DEFAULT_COL_WIDTH, minWidth: MIN_COL_WIDTH }}
                 >
                   {getColumnLabel(colIdx)}
                   {/* Resize handle */}
                   <div
-                    className="absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-blue-400"
+                    className="absolute top-0 end-0 w-1 h-full cursor-col-resize hover:bg-pp-accent"
                     onMouseDown={(e) => {
                       e.preventDefault()
                       handleColumnResize(colIdx, e.clientX)
@@ -569,7 +573,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
             {sheetData.map((row, rowIdx) => (
               <tr key={rowIdx}>
                 {/* Row number */}
-                <td className="sticky left-0 z-[5] bg-gray-50 border-b border-r border-gray-200 text-xs text-gray-400 text-center font-mono py-0.5 select-none">
+                <td className="sticky start-0 z-[5] bg-pp-surface-2 border-b border-e border-pp-border text-xs text-pp-fg-muted text-center font-mono py-0.5 select-none">
                   {rowIdx + 1}
                 </td>
                 {/* Data cells */}
@@ -586,15 +590,15 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
                       key={colIdx}
                       data-cell={`${rowIdx}-${colIdx}`}
                       onClick={(e) => handleCellClick(rowIdx, colIdx, e.shiftKey)}
-                      className={`border-b border-r border-gray-100 px-2 py-0.5 text-sm text-gray-800 whitespace-nowrap cursor-cell truncate ${
+                      className={`border-b border-e border-pp-border px-2 py-0.5 text-xs sm:text-sm text-pp-fg whitespace-nowrap cursor-cell truncate ${
                         isCurrentMatch
-                          ? 'bg-orange-200'
+                          ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
                           : isSearchMatch
-                            ? 'bg-yellow-100'
+                            ? 'bg-pp-warning-soft'
                             : isInRange
-                              ? 'bg-blue-100'
+                              ? 'bg-pp-info-soft'
                               : ''
-                      } ${isSelected ? 'ring-2 ring-blue-500 ring-inset z-[1] relative' : ''}`}
+                      } ${isSelected ? 'ring-2 ring-pp-ring ring-inset z-[1] relative' : ''}`}
                       style={{
                         maxWidth: colWidths[colIdx] || DEFAULT_COL_WIDTH,
                         minWidth: MIN_COL_WIDTH,
@@ -613,15 +617,16 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
 
       {/* Sheet tabs */}
       {workbook.worksheets.length > 1 && (
-        <div className="flex items-center gap-0 bg-gray-800 border-t border-gray-700 flex-shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-0 bg-pp-surface-2 border-t border-pp-border flex-shrink-0 overflow-x-auto">
           {workbook.worksheets.map(({ name }) => (
             <button
               key={name}
+              type="button"
               onClick={() => setActiveSheet(name)}
-              className={`px-4 py-2 text-xs font-medium whitespace-nowrap border-r border-gray-700 transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 px-4 py-2 text-xs font-medium whitespace-nowrap border-e border-pp-border transition-colors ${
                 activeSheet === name
-                  ? 'bg-white text-gray-900'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-700'
+                  ? 'bg-pp-surface text-pp-fg'
+                  : 'text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-3'
               }`}
             >
               {name}
@@ -631,7 +636,7 @@ export default function ExcelViewer({ filePath, fileName }: ExcelViewerProps) {
       )}
 
       {/* Keyboard hints */}
-      <div className="flex items-center gap-4 px-3 py-1 bg-gray-900 text-[10px] text-gray-500 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-4 px-3 py-1 bg-pp-surface-2 border-t border-pp-border text-[10px] text-pp-fg-muted flex-shrink-0">
         <span>Ctrl+F Find</span>
         <span>Ctrl+C Copy</span>
         <span>Arrow keys Navigate</span>

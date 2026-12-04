@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import {
   AlertCircle, AlertTriangle, Info, CheckCircle, Clock,
@@ -43,15 +44,15 @@ interface Stats {
 }
 
 const levelConfig = {
-  error: { icon: AlertCircle, color: 'text-red-500', bg: 'bg-red-50 dark:bg-red-900/20', label: 'Error' },
-  warning: { icon: AlertTriangle, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-900/20', label: 'Warning' },
-  info: { icon: Info, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-900/20', label: 'Info' },
+  error: { icon: AlertCircle, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'Error' },
+  warning: { icon: AlertTriangle, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Warning' },
+  info: { icon: Info, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'Info' },
 }
 
 const sourceConfig: Record<string, { icon: typeof Monitor; color: string; bg: string; label: string }> = {
-  system: { icon: Monitor, color: 'text-red-600 dark:text-red-400', bg: 'bg-red-100 dark:bg-red-900/30', label: 'System' },
-  user_report: { icon: Bug, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'User Report' },
-  frontend: { icon: Globe, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-100 dark:bg-orange-900/30', label: 'Frontend' },
+  system: { icon: Monitor, color: 'text-pp-danger', bg: 'bg-pp-danger-soft', label: 'System' },
+  user_report: { icon: Bug, color: 'text-pp-info', bg: 'bg-pp-info-soft', label: 'User Report' },
+  frontend: { icon: Globe, color: 'text-pp-warning', bg: 'bg-pp-warning-soft', label: 'Frontend' },
 }
 
 const tabs = [
@@ -62,10 +63,10 @@ const tabs = [
 ]
 
 const resolutionOptions = [
-  { value: 'open', label: 'Open', color: 'text-red-600 bg-red-50 dark:bg-red-900/20' },
-  { value: 'investigating', label: 'Investigating', color: 'text-amber-600 bg-amber-50 dark:bg-amber-900/20' },
-  { value: 'resolved', label: 'Resolved', color: 'text-green-600 bg-green-50 dark:bg-green-900/20' },
-  { value: 'wont_fix', label: "Won't Fix", color: 'text-gray-600 bg-gray-50 dark:bg-gray-900/20' },
+  { value: 'open', label: 'Open', color: 'text-pp-danger bg-pp-danger-soft' },
+  { value: 'investigating', label: 'Investigating', color: 'text-pp-warning bg-pp-warning-soft' },
+  { value: 'resolved', label: 'Resolved', color: 'text-pp-success bg-pp-success-soft' },
+  { value: 'wont_fix', label: "Won't Fix", color: 'text-pp-fg-soft bg-pp-surface-2' },
 ]
 
 export default function AILogsPage() {
@@ -170,45 +171,46 @@ export default function AILogsPage() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2">
-        <Bot size={22} className="text-purple-500" />
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Error Log & Bug Reports</h1>
+        <Bot size={22} className="text-pp-info" />
+        <h1 className="text-xl font-semibold text-pp-fg">Error Log & Bug Reports</h1>
       </div>
 
       {/* Stats Bar */}
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Errors (24h)</p>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">{stats.total24h}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <p className="text-xs text-pp-fg-muted">Errors (24h)</p>
+            <p className="text-2xl font-bold text-pp-fg tabular-nums">{stats.total24h}</p>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Unresolved</p>
-            <p className="text-2xl font-bold text-red-600">{stats.unresolvedCount}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <p className="text-xs text-pp-fg-muted">Unresolved</p>
+            <p className="text-2xl font-bold text-pp-danger tabular-nums">{stats.unresolvedCount}</p>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">User Reports</p>
-            <p className="text-2xl font-bold text-blue-600">{stats.userReportsCount}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <p className="text-xs text-pp-fg-muted">User Reports</p>
+            <p className="text-2xl font-bold text-pp-info tabular-nums">{stats.userReportsCount}</p>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-3">
-            <p className="text-xs text-gray-500 dark:text-gray-400">Frontend (24h)</p>
-            <p className="text-2xl font-bold text-orange-600">{stats.frontendCount}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-3">
+            <p className="text-xs text-pp-fg-muted">Frontend (24h)</p>
+            <p className="text-2xl font-bold text-pp-warning tabular-nums">{stats.frontendCount}</p>
           </div>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex items-center gap-1 border-b border-pp-border overflow-x-auto">
         {tabs.map(tab => {
           const TabIcon = tab.icon
           const isActive = sourceTab === tab.key
           return (
             <button
               key={tab.key}
+              type="button"
               onClick={() => { setSourceTab(tab.key); setPage(1); setExpandedId(null) }}
-              className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 isActive
-                  ? 'border-blue-500 text-blue-600 dark:text-blue-400'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               <TabIcon size={14} />
@@ -221,12 +223,12 @@ export default function AILogsPage() {
       {/* Filters */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-1.5">
-          <Filter size={14} className="text-gray-400" />
-          <span className="text-sm text-gray-500 dark:text-gray-400">Level:</span>
+          <Filter size={14} className="text-pp-fg-muted" />
+          <span className="text-sm text-pp-fg-muted">Level:</span>
           <select
             value={levelFilter}
             onChange={e => { setLevelFilter(e.target.value); setPage(1); setExpandedId(null) }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded-md px-2 py-1 bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">All</option>
             <option value="error">Errors</option>
@@ -236,11 +238,11 @@ export default function AILogsPage() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-sm text-gray-500 dark:text-gray-400">Status:</span>
+          <span className="text-sm text-pp-fg-muted">Status:</span>
           <select
             value={statusFilter}
             onChange={e => { setStatusFilter(e.target.value); setPage(1); setExpandedId(null) }}
-            className="text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1 bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 text-sm border border-pp-border-strong rounded-md px-2 py-1 bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">All</option>
             <option value="open">Open</option>
@@ -252,21 +254,21 @@ export default function AILogsPage() {
       </div>
 
       {/* Error List */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+      <div className="bg-pp-surface rounded border border-pp-border">
         {error ? (
           <div className="p-8 text-center">
-            <AlertCircle size={40} className="mx-auto text-red-400 mb-2" />
-            <p className="text-gray-500 dark:text-gray-400">{error}</p>
+            <AlertCircle size={40} className="mx-auto text-pp-danger mb-2" />
+            <p className="text-pp-fg-muted">{error}</p>
           </div>
         ) : loading ? (
-          <div className="p-8 text-center text-gray-400">Loading error logs...</div>
+          <div className="p-8 text-center text-pp-fg-muted">Loading error logs...</div>
         ) : logs.length === 0 ? (
           <div className="p-8 text-center">
-            <CheckCircle size={40} className="mx-auto text-green-400 mb-2" />
-            <p className="text-gray-500 dark:text-gray-400">No errors found</p>
+            <CheckCircle size={40} className="mx-auto text-pp-success mb-2" />
+            <p className="text-pp-fg-muted">No errors found</p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
+          <div className="divide-y divide-pp-border">
             {logs.map(log => {
               const config = levelConfig[log.level]
               const LevelIcon = config.icon
@@ -281,12 +283,12 @@ export default function AILogsPage() {
                   <button
                     type="button"
                     onClick={() => setExpandedId(isExpanded ? null : log.id)}
-                    className="w-full flex items-start gap-3 p-4 text-left hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    className="w-full min-h-[44px] flex items-start gap-3 p-4 text-start hover:bg-pp-surface-2 transition-colors"
                   >
                     <LevelIcon size={18} className={`mt-0.5 flex-shrink-0 ${config.color}`} />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                        <span className="text-sm font-medium text-pp-fg truncate max-w-full">
                           {log.message.slice(0, 120)}{log.message.length > 120 ? '...' : ''}
                         </span>
                         {/* Source badge */}
@@ -296,7 +298,7 @@ export default function AILogsPage() {
                         </span>
                         {/* Occurrence count */}
                         {count > 1 && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-pp-surface-2 text-pp-fg-soft">
                             <Hash size={9} />
                             x{count}
                           </span>
@@ -310,8 +312,8 @@ export default function AILogsPage() {
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-3 mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        <span className="font-mono">{log.source}</span>
+                      <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-pp-fg-muted">
+                        <span className="font-mono"><bdi dir="ltr">{log.source}</bdi></span>
                         <span className="flex items-center gap-1">
                           <Clock size={11} />
                           {formatRelative(log.createdAt)}
@@ -323,7 +325,7 @@ export default function AILogsPage() {
                           </span>
                         )}
                         {log.aiAnalysis && (
-                          <span className="flex items-center gap-1 text-purple-500">
+                          <span className="flex items-center gap-1 text-pp-info">
                             <Sparkles size={11} />
                             AI analyzed
                           </span>
@@ -331,40 +333,40 @@ export default function AILogsPage() {
                       </div>
                     </div>
                     {isExpanded ? (
-                      <ChevronUp size={16} className="text-gray-400 flex-shrink-0 mt-1" />
+                      <ChevronUp size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" />
                     ) : (
-                      <ChevronDown size={16} className="text-gray-400 flex-shrink-0 mt-1" />
+                      <ChevronDown size={16} className="text-pp-fg-muted flex-shrink-0 mt-1" />
                     )}
                   </button>
 
                   {isExpanded && (
-                    <div className="px-4 pb-4 space-y-3 border-t border-gray-100 dark:border-gray-700 pt-3 ml-8">
+                    <div className="px-4 pb-4 space-y-3 border-t border-pp-border pt-3 ms-4 sm:ms-8">
                       {/* User report description */}
                       {log.userDescription && (
-                        <div className="bg-blue-50 dark:bg-blue-900/20 rounded p-3 border border-blue-200 dark:border-blue-800">
-                          <div className="flex items-center gap-1.5 mb-1">
-                            <MessageSquare size={14} className="text-blue-500" />
-                            <h4 className="text-xs font-semibold text-blue-700 dark:text-blue-300 uppercase">User Description</h4>
+                        <div className="bg-pp-info-soft rounded p-3 border border-pp-info/30">
+                          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                            <MessageSquare size={14} className="text-pp-info" />
+                            <h4 className="text-xs font-semibold text-pp-info uppercase">User Description</h4>
                             {log.reportedByName && (
-                              <span className="text-xs text-blue-500 ml-2">by {log.reportedByName}</span>
+                              <span className="text-xs text-pp-info ms-2">by {log.reportedByName}</span>
                             )}
                           </div>
-                          <p className="text-sm text-blue-900 dark:text-blue-200 whitespace-pre-wrap">{log.userDescription}</p>
+                          <p className="text-sm text-pp-fg whitespace-pre-wrap">{log.userDescription}</p>
                         </div>
                       )}
 
                       {/* Reported URL */}
                       {log.reportedUrl && (
-                        <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                          <ExternalLink size={12} />
-                          <span>Page: {log.reportedUrl}</span>
+                        <div className="flex items-center gap-1.5 text-xs text-pp-fg-muted min-w-0">
+                          <ExternalLink size={12} className="shrink-0" />
+                          <span className="break-all">Page: <bdi dir="ltr">{log.reportedUrl}</bdi></span>
                         </div>
                       )}
 
                       {/* Full error message */}
                       <div>
-                        <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Error Message</h4>
-                        <p className="text-sm text-gray-700 dark:text-gray-300 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 break-all">
+                        <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Error Message</h4>
+                        <p className="text-sm text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 break-all">
                           {log.message}
                         </p>
                       </div>
@@ -372,8 +374,8 @@ export default function AILogsPage() {
                       {/* Context */}
                       {log.context && (
                         <div>
-                          <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Context</h4>
-                          <pre className="text-xs text-gray-600 dark:text-gray-400 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 overflow-x-auto">
+                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Context</h4>
+                          <pre className="text-xs text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 overflow-x-auto">
                             {JSON.stringify(log.context, null, 2)}
                           </pre>
                         </div>
@@ -382,8 +384,8 @@ export default function AILogsPage() {
                       {/* Stack trace */}
                       {log.stack && (
                         <div>
-                          <h4 className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">Stack Trace</h4>
-                          <pre className="text-xs text-gray-600 dark:text-gray-400 font-mono bg-gray-50 dark:bg-gray-900 rounded p-2 overflow-x-auto max-h-48 overflow-y-auto">
+                          <h4 className="text-xs font-semibold text-pp-fg-muted uppercase mb-1">Stack Trace</h4>
+                          <pre className="text-xs text-pp-fg-soft font-mono bg-pp-surface-2 rounded p-2 overflow-x-auto max-h-48 overflow-y-auto">
                             {log.stack}
                           </pre>
                         </div>
@@ -391,32 +393,32 @@ export default function AILogsPage() {
 
                       {/* AI Analysis */}
                       {log.aiAnalysis && (
-                        <div className="bg-purple-50 dark:bg-purple-900/20 rounded p-3 border border-purple-200 dark:border-purple-800">
+                        <div className="bg-pp-info-soft rounded p-3 border border-pp-info/30">
                           <div className="flex items-center gap-1.5 mb-1">
-                            <Sparkles size={14} className="text-purple-500" />
-                            <h4 className="text-xs font-semibold text-purple-700 dark:text-purple-300 uppercase">AI Analysis</h4>
+                            <Sparkles size={14} className="text-pp-info" />
+                            <h4 className="text-xs font-semibold text-pp-info uppercase">AI Analysis</h4>
                           </div>
-                          <p className="text-sm text-purple-900 dark:text-purple-200">{log.aiAnalysis}</p>
+                          <p className="text-sm text-pp-fg">{log.aiAnalysis}</p>
                           {log.aiSuggestion && (
-                            <div className="mt-2 pt-2 border-t border-purple-200 dark:border-purple-700">
-                              <h5 className="text-xs font-semibold text-purple-600 dark:text-purple-400 mb-1">Suggested Fix</h5>
-                              <p className="text-sm text-purple-800 dark:text-purple-300">{log.aiSuggestion}</p>
+                            <div className="mt-2 pt-2 border-t border-pp-info/20">
+                              <h5 className="text-xs font-semibold text-pp-info mb-1">Suggested Fix</h5>
+                              <p className="text-sm text-pp-fg-soft">{log.aiSuggestion}</p>
                             </div>
                           )}
                         </div>
                       )}
 
                       {/* Resolution workflow — disabled for user-reported logs (only sys-control can change) */}
-                      <div className="bg-gray-50 dark:bg-gray-900 rounded p-3 space-y-2">
+                      <div className="bg-pp-surface-2 rounded p-3 space-y-2">
                         {log.errorSource === 'user_report' ? (
-                          <p className="text-xs text-amber-600 dark:text-amber-400">
+                          <p className="text-xs text-pp-warning">
                             Status and notes for user-reported errors can only be changed from System Control.
                           </p>
                         ) : (
                           <>
-                            <div className="flex items-center gap-3">
-                              <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Status:</span>
-                              <div className="flex gap-1">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="text-xs font-semibold text-pp-fg-muted uppercase">Status:</span>
+                              <div className="flex flex-wrap gap-1">
                                 {resolutionOptions.map(opt => (
                                   <button
                                     key={opt.value}
@@ -425,10 +427,10 @@ export default function AILogsPage() {
                                       e.stopPropagation()
                                       handleStatusChange(log.id, opt.value)
                                     }}
-                                    className={`px-2 py-0.5 text-xs rounded font-medium transition-colors ${
+                                    className={`min-h-[44px] xl:min-h-0 px-2 py-0.5 text-xs rounded font-medium transition-colors ${
                                       status === opt.value
                                         ? opt.color + ' ring-1 ring-current'
-                                        : 'text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-800'
+                                        : 'text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-3'
                                     }`}
                                   >
                                     {opt.label}
@@ -439,7 +441,7 @@ export default function AILogsPage() {
 
                             <div>
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Notes:</span>
+                                <span className="text-xs font-semibold text-pp-fg-muted uppercase">Notes:</span>
                                 {editingNotes !== log.id && (
                                   <button
                                     type="button"
@@ -448,7 +450,7 @@ export default function AILogsPage() {
                                       setEditingNotes(log.id)
                                       setNotesText(log.resolutionNotes || '')
                                     }}
-                                    className="text-xs text-blue-500 hover:text-blue-700"
+                                    className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover"
                                   >
                                     {log.resolutionNotes ? 'Edit' : 'Add notes'}
                                   </button>
@@ -459,31 +461,32 @@ export default function AILogsPage() {
                                   <textarea
                                     value={notesText}
                                     onChange={e => setNotesText(e.target.value)}
-                                    className="w-full px-2 py-1 text-sm border rounded bg-white dark:bg-gray-800 dark:border-gray-600"
+                                    className="w-full px-2 py-1 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                                     rows={2}
                                     placeholder="Add resolution notes..."
                                   />
                                   <div className="flex gap-1">
-                                    <button
+                                    <Button
                                       type="button"
                                       onClick={() => handleSaveNotes(log.id)}
-                                      className="px-2 py-0.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700"
+                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                                     >
                                       Save
-                                    </button>
-                                    <button
+                                    </Button>
+                                    <Button
                                       type="button"
+                                      variant="outline"
                                       onClick={() => setEditingNotes(null)}
-                                      className="px-2 py-0.5 text-xs border rounded hover:bg-gray-100 dark:hover:bg-gray-700"
+                                      className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
                                     >
                                       Cancel
-                                    </button>
+                                    </Button>
                                   </div>
                                 </div>
                               ) : log.resolutionNotes ? (
-                                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{log.resolutionNotes}</p>
+                                <p className="text-sm text-pp-fg-soft mt-1">{log.resolutionNotes}</p>
                               ) : (
-                                <p className="text-xs text-gray-400 mt-1 italic">No notes</p>
+                                <p className="text-xs text-pp-fg-muted mt-1 italic">No notes</p>
                               )}
                             </div>
                           </>
@@ -491,7 +494,7 @@ export default function AILogsPage() {
                       </div>
 
                       {/* Timestamps */}
-                      <div className="flex items-center gap-4 text-xs text-gray-400">
+                      <div className="flex flex-wrap items-center gap-4 text-xs text-pp-fg-muted">
                         <span>Created: {formatDate(log.createdAt)}</span>
                         {log.lastOccurredAt && count > 1 && (
                           <span>Last seen: {formatDate(log.lastOccurredAt)}</span>
@@ -512,7 +515,7 @@ export default function AILogsPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </div>

@@ -2,6 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { Modal, ModalBody, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Upload, X, File, Loader2, CheckCircle2, AlertCircle, ImageIcon, FileText, FileSpreadsheet, Camera, Video, Square, Circle } from 'lucide-react'
 import { useIsTouchDevice } from '@/hooks/useResponsive'
@@ -61,12 +63,12 @@ function uploadFileWithProgress(
 
 function getFileTypeIcon(file: File) {
   const type = file.type
-  if (type.startsWith('image/')) return <ImageIcon size={16} className="text-blue-500" />
-  if (type.startsWith('video/')) return <Video size={16} className="text-purple-500" />
-  if (type === 'application/pdf') return <FileText size={16} className="text-red-500" />
+  if (type.startsWith('image/')) return <ImageIcon size={16} className="text-pp-info" />
+  if (type.startsWith('video/')) return <Video size={16} className="text-pp-accent" />
+  if (type === 'application/pdf') return <FileText size={16} className="text-pp-danger" />
   if (type.includes('spreadsheet') || type.includes('excel') || type.includes('csv'))
-    return <FileSpreadsheet size={16} className="text-green-500" />
-  return <File size={16} className="text-gray-400 dark:text-gray-500" />
+    return <FileSpreadsheet size={16} className="text-pp-success" />
+  return <File size={16} className="text-pp-fg-muted" />
 }
 
 function formatDuration(seconds: number): string {
@@ -368,21 +370,21 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         <div
           className={`border-2 border-dashed rounded-md p-8 text-center transition-colors cursor-pointer ${
             dragOver
-              ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-              : 'border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500'
+              ? 'border-pp-accent bg-pp-accent-soft'
+              : 'border-pp-border-strong hover:border-pp-fg-muted'
           }`}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
         >
-          <div className="w-14 h-14 bg-blue-50 dark:bg-blue-900/30 rounded-md flex items-center justify-center mx-auto mb-3">
-            <Upload size={24} className="text-blue-600 dark:text-blue-400" />
+          <div className="w-14 h-14 bg-pp-accent-soft rounded-md flex items-center justify-center mx-auto mb-3">
+            <Upload size={24} className="text-pp-accent" />
           </div>
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          <p className="text-sm font-medium text-pp-fg-soft">
             Drag & drop files here or click to browse
           </p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Max 100MB per file</p>
+          <p className="text-xs text-pp-fg-muted mt-1">Max 100MB per file</p>
           <input
             ref={fileInputRef}
             type="file"
@@ -397,7 +399,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
 
         {/* Camera capture buttons */}
         {!showWebcam && (
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             {isTouch ? (
               <>
                 {/* Mobile/Tablet: native camera via capture attribute */}
@@ -405,7 +407,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   type="button"
                   onClick={(e) => { e.stopPropagation(); cameraPhotoRef.current?.click() }}
                   disabled={uploading}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Camera size={16} />
                   Take Photo
@@ -414,11 +416,11 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   type="button"
                   onClick={(e) => { e.stopPropagation(); cameraVideoRef.current?.click() }}
                   disabled={uploading}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Video size={16} />
                   Record Video
-                  <span className="text-xs text-gray-400 dark:text-gray-500">(max 100MB)</span>
+                  <span className="text-xs text-pp-fg-muted">(max 100MB)</span>
                 </button>
                 {/* Hidden native camera inputs */}
                 <input
@@ -455,7 +457,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     startWebcam()
                   }}
                   disabled={uploading}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Camera size={16} />
                   Take Photo
@@ -468,11 +470,11 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     startWebcam()
                   }}
                   disabled={uploading}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-3 py-2.5 text-sm font-medium border border-pp-border-strong rounded text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 disabled:opacity-50 transition-colors"
                 >
                   <Video size={16} />
                   Record Video
-                  <span className="text-xs text-gray-400 dark:text-gray-500">(max 100MB)</span>
+                  <span className="text-xs text-pp-fg-muted">(max 100MB)</span>
                 </button>
               </>
             )}
@@ -481,27 +483,27 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
 
         {/* Desktop webcam preview */}
         {showWebcam && (
-          <div className="border border-gray-200 dark:border-gray-700 rounded overflow-hidden bg-black">
+          <div className="border border-pp-border rounded overflow-hidden bg-pp-bg">
             <div className="relative">
               <video
                 ref={videoPreviewRef}
                 autoPlay
                 playsInline
                 muted
-                className="w-full max-h-64 object-contain bg-black"
+                className="w-full max-h-64 object-contain bg-pp-bg"
               />
               {/* Recording indicator */}
               {isRecording && (
-                <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/70 text-white px-3 py-1.5 rounded-full text-xs">
-                  <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+                <div className="absolute top-3 start-3 flex items-center gap-2 bg-pp-surface/90 text-pp-fg border border-pp-border px-3 py-1.5 rounded-full text-xs">
+                  <span className="w-2 h-2 bg-pp-danger rounded-full animate-pulse" />
                   REC {formatDuration(recordingTime)}
-                  <span className="text-gray-300">({formatSize(recordingSize)} / 100MB)</span>
+                  <span className="text-pp-fg-muted">({formatSize(recordingSize)} / 100MB)</span>
                 </div>
               )}
             </div>
 
             {/* Webcam controls */}
-            <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-pp-surface-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -510,10 +512,10 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                       setWebcamMode('photo')
                     }
                   }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     webcamMode === 'photo'
-                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
-                      : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                      : 'text-pp-fg-muted hover:bg-pp-surface-3'
                   }`}
                 >
                   Photo
@@ -525,10 +527,10 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                       setWebcamMode('video')
                     }
                   }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  className={`min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                     webcamMode === 'video'
-                      ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300'
-                      : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
+                      ? 'bg-pp-accent-soft text-pp-accent-soft-fg'
+                      : 'text-pp-fg-muted hover:bg-pp-surface-3'
                   }`}
                 >
                   Video
@@ -540,7 +542,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   <button
                     type="button"
                     onClick={capturePhoto}
-                    className="flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover transition-colors"
                   >
                     <Circle size={14} />
                     Capture
@@ -549,7 +551,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   <button
                     type="button"
                     onClick={stopRecording}
-                    className="flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-danger text-pp-primary-fg rounded-md hover:opacity-90 transition-colors"
                   >
                     <Square size={14} />
                     Stop
@@ -558,7 +560,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   <button
                     type="button"
                     onClick={startRecording}
-                    className="flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium bg-pp-danger text-pp-primary-fg rounded-md hover:opacity-90 transition-colors"
                   >
                     <Circle size={14} className="fill-current" />
                     Record
@@ -567,7 +569,7 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                 <button
                   type="button"
                   onClick={stopWebcam}
-                  className="px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg transition-colors"
                 >
                   Close
                 </button>
@@ -580,24 +582,24 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         {uploadQueue.length > 0 && (
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              <span className="text-sm font-medium text-pp-fg-soft">
                 {uploadQueue.length} file{uploadQueue.length !== 1 ? 's' : ''} ({formatSize(totalSize)})
               </span>
               {uploading && (
-                <span className="text-xs text-gray-500 dark:text-gray-400">
+                <span className="text-xs text-pp-fg-muted">
                   {doneCount}/{uploadQueue.length} completed
                   {errorCount > 0 && ` (${errorCount} failed)`}
                 </span>
               )}
             </div>
 
-            <div className="space-y-1 max-h-80 overflow-y-auto border border-gray-200 dark:border-gray-700 rounded">
+            <div className="space-y-1 max-h-80 overflow-y-auto border border-pp-border rounded">
               {uploadQueue.map((entry, i) => (
                 <div
                   key={`${entry.file.name}-${i}`}
                   className={`flex items-center gap-3 px-3 py-2.5 ${
-                    i > 0 ? 'border-t border-gray-100 dark:border-gray-700' : ''
-                  } ${entry.status === 'error' ? 'bg-red-50/50 dark:bg-red-900/10' : ''}`}
+                    i > 0 ? 'border-t border-pp-border' : ''
+                  } ${entry.status === 'error' ? 'bg-pp-danger-soft/50' : ''}`}
                 >
                   {/* File type icon */}
                   <span className="flex-shrink-0">{getFileTypeIcon(entry.file)}</span>
@@ -605,8 +607,8 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                   {/* Name + progress */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm text-gray-900 dark:text-white truncate">{entry.file.name}</span>
-                      <span className="text-xs text-gray-400 dark:text-gray-500 flex-shrink-0">
+                      <span className="text-sm text-pp-fg truncate">{entry.file.name}</span>
+                      <span className="text-xs text-pp-fg-muted flex-shrink-0">
                         {formatSize(entry.file.size)}
                       </span>
                     </div>
@@ -614,19 +616,19 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
                     {/* Per-file progress bar */}
                     {(entry.status === 'uploading' || entry.status === 'done' || entry.status === 'error') && (
                       <div className="mt-1.5 flex items-center gap-2">
-                        <div className="flex-1 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div className="flex-1 h-1.5 bg-pp-surface-3 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
                               entry.status === 'error'
-                                ? 'bg-red-500'
+                                ? 'bg-pp-danger'
                                 : entry.status === 'done'
-                                  ? 'bg-green-500'
-                                  : 'bg-blue-500'
+                                  ? 'bg-pp-success'
+                                  : 'bg-pp-accent'
                             }`}
                             style={{ width: `${entry.progress}%` }}
                           />
                         </div>
-                        <span className="text-xs text-gray-400 dark:text-gray-500 w-8 text-right flex-shrink-0">
+                        <span className="text-xs text-pp-fg-muted w-8 text-end flex-shrink-0">
                           {entry.progress}%
                         </span>
                       </div>
@@ -634,22 +636,23 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
 
                     {/* Error message */}
                     {entry.status === 'error' && entry.errorMessage && (
-                      <p className="text-xs text-red-500 dark:text-red-400 mt-0.5">{entry.errorMessage}</p>
+                      <p className="text-xs text-pp-danger mt-0.5">{entry.errorMessage}</p>
                     )}
                   </div>
 
                   {/* Status / remove button */}
                   <div className="flex-shrink-0">
                     {entry.status === 'done' ? (
-                      <CheckCircle2 size={18} className="text-green-500" />
+                      <CheckCircle2 size={18} className="text-pp-success" />
                     ) : entry.status === 'error' ? (
-                      <AlertCircle size={18} className="text-red-500" />
+                      <AlertCircle size={18} className="text-pp-danger" />
                     ) : entry.status === 'uploading' ? (
-                      <Loader2 size={18} className="text-blue-500 animate-spin" />
+                      <Loader2 size={18} className="text-pp-accent animate-spin" />
                     ) : (
                       <button
+                        type="button"
                         onClick={(e) => { e.stopPropagation(); removeFile(i) }}
-                        className="p-0.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger transition-colors"
                         title="Remove"
                       >
                         <X size={16} />
@@ -663,25 +666,25 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         )}
 
         {/* Options */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
-            <input
+            <label className="block text-xs font-medium text-pp-fg-soft mb-1">Category</label>
+            <Input
               type="text"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               placeholder="e.g. damage, document"
-              className="w-full px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
               disabled={uploading}
             />
           </div>
           <div className="flex items-end">
-            <label className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
               <input
                 type="checkbox"
                 checked={isPrivate}
                 onChange={(e) => setIsPrivate(e.target.checked)}
-                className="rounded border-gray-300 dark:border-gray-600"
+                className="rounded border-pp-border-strong accent-pp-accent"
                 disabled={uploading}
               />
               Private file
@@ -690,13 +693,13 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Description</label>
-          <input
+          <label className="block text-xs font-medium text-pp-fg-soft mb-1">Description</label>
+          <Input
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Optional description"
-            className="w-full px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 text-sm border-pp-border-strong rounded-md bg-pp-surface dark:bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
             disabled={uploading}
           />
         </div>
@@ -705,12 +708,12 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
         {uploading && (
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-medium text-gray-600 dark:text-gray-400">Overall Progress</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">{overallProgress}%</span>
+              <span className="text-xs font-medium text-pp-fg-soft">Overall Progress</span>
+              <span className="text-xs text-pp-fg-muted">{overallProgress}%</span>
             </div>
-            <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+            <div className="w-full bg-pp-surface-3 rounded-full h-2">
               <div
-                className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+                className="bg-pp-accent h-2 rounded-full transition-all duration-300"
                 style={{ width: `${overallProgress}%` }}
               />
             </div>
@@ -719,24 +722,27 @@ export function FileUploadModal({ isOpen, onClose, folderId, onUploaded }: FileU
       </ModalBody>
 
       <ModalFooter>
-        <button
+        <Button
+          type="button"
+          variant="outline"
           onClick={handleClose}
           disabled={uploading}
-          className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg bg-pp-surface border-pp-border-strong rounded-md hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg dark:border-pp-border-strong dark:hover:bg-pp-surface-2 disabled:opacity-50"
         >
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
           onClick={handleUpload}
           disabled={uploading || uploadQueue.length === 0}
-          className="px-4 py-2 text-sm text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+          className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
         >
           {uploading && <Loader2 size={14} className="animate-spin" />}
           {uploading
             ? `Uploading... ${overallProgress}%`
             : `Upload ${uploadQueue.length > 0 ? `(${uploadQueue.length})` : ''}`
           }
-        </button>
+        </Button>
       </ModalFooter>
     </Modal>
   )

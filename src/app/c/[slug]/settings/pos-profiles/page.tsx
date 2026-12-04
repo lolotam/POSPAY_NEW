@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { useTerminology } from '@/hooks'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import {
   Store,
@@ -176,113 +177,121 @@ export default function POSProfilesPage() {
       moduleHref="/selling"
       title="POS Profile"
       actionContent={
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
             <input
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded dark:border-gray-600"
+              className="rounded border-pp-border-strong accent-pp-accent"
             />
             Show inactive
           </label>
-          <button
+          <Button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Profile
-          </button>
+          </Button>
         </div>
       }
       onRefresh={fetchProfiles}
     >
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : profiles.length === 0 ? (
-        <div className="bg-gray-50 dark:bg-gray-800 border dark:border-gray-700 border-dashed rounded-md p-8 text-center">
-          <Store size={32} className="mx-auto mb-3 text-gray-400" />
-          <p className="text-gray-500 dark:text-gray-400">No POS profiles yet</p>
-          <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
+        <div className="bg-pp-surface-2 border border-pp-border-strong border-dashed rounded-md p-8 text-center">
+          <Store size={32} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">No POS profiles yet</p>
+          <p className="text-sm text-pp-fg-muted mt-1">
             Create your first POS profile to configure point of sale settings
           </p>
-          <button
+          <Button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+            className="mt-4 h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             Create Profile
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="grid gap-3 p-4">
           {profiles.map((profile) => (
             <div
               key={profile.id}
-              className={`bg-white dark:bg-gray-800 border dark:border-gray-700 rounded-md p-4 ${
+              className={`bg-pp-surface border border-pp-border rounded-md p-4 ${
                 profile.status !== 'active' ? 'opacity-50' : ''
               }`}
             >
-              <div className="flex items-start gap-4">
-                <div className={`w-12 h-12 rounded flex items-center justify-center ${
-                  profile.isDefault ? 'bg-blue-100 dark:bg-blue-900' : 'bg-gray-100 dark:bg-gray-700'
-                }`}>
-                  <Store size={24} className={profile.isDefault ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-400'} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold dark:text-white">{profile.name}</span>
-                    {profile.code && (
-                      <span className="text-xs bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded font-mono dark:text-gray-300">
-                        {profile.code}
-                      </span>
-                    )}
-                    {profile.isDefault && (
-                      <span className="flex items-center gap-1 text-xs bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">
-                        <Star size={12} />
-                        Default
-                      </span>
-                    )}
-                    {profile.status !== 'active' && (
-                      <span className="text-xs bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 px-2 py-0.5 rounded">
-                        Inactive
-                      </span>
-                    )}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+                <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
+                  <div className={`w-12 h-12 shrink-0 rounded flex items-center justify-center ${
+                    profile.isDefault ? 'bg-pp-accent-soft' : 'bg-pp-surface-2'
+                  }`}>
+                    <Store size={24} className={profile.isDefault ? 'text-pp-accent' : 'text-pp-fg-muted'} />
                   </div>
-                  {profile.warehouse && (
-                    <div className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 mt-1">
-                      <Warehouse size={14} />
-                      <span className="truncate">{profile.warehouse.name}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-pp-fg">{profile.name}</span>
+                      {profile.code && (
+                        <span className="text-xs bg-pp-surface-2 px-2 py-0.5 rounded font-mono text-pp-fg-soft">
+                          <bdi dir="ltr">{profile.code}</bdi>
+                        </span>
+                      )}
+                      {profile.isDefault && (
+                        <span className="flex items-center gap-1 text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
+                          <Star size={12} />
+                          Default
+                        </span>
+                      )}
+                      {profile.status !== 'active' && (
+                        <span className="text-xs bg-pp-danger-soft text-pp-danger px-2 py-0.5 rounded">
+                          Inactive
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <div className="flex items-center gap-4 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                    <span className="flex items-center gap-1">
-                      <Users size={12} />
-                      {profile.users?.length || 0} users
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <CreditCard size={12} />
-                      {profile.paymentMethods?.length || 0} payment methods
-                    </span>
+                    {profile.warehouse && (
+                      <div className="flex items-center gap-1 text-sm text-pp-fg-muted mt-1">
+                        <Warehouse size={14} className="shrink-0" />
+                        <span className="truncate">{profile.warehouse.name}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-4 mt-2 text-xs text-pp-fg-muted">
+                      <span className="flex items-center gap-1">
+                        <Users size={12} />
+                        {profile.users?.length || 0} users
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <CreditCard size={12} />
+                        {profile.paymentMethods?.length || 0} payment methods
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 self-end sm:self-start shrink-0">
                   <button
+                    type="button"
                     onClick={() => handleEdit(profile)}
-                    className="p-2 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                     title="Edit"
+                    aria-label="Edit"
                   >
                     <Edit2 size={18} />
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleToggleActive(profile)}
-                    className={`p-2 rounded ${
+                    className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
                       profile.status === 'active'
-                        ? 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                        : 'text-green-600 hover:bg-green-50 dark:hover:bg-green-900/50'
+                        ? 'text-pp-fg-muted hover:bg-pp-surface-2'
+                        : 'text-pp-success hover:bg-pp-success-soft'
                     }`}
                     title={profile.status === 'active' ? 'Deactivate' : 'Activate'}
+                    aria-label={profile.status === 'active' ? 'Deactivate' : 'Activate'}
                   >
                     {profile.status === 'active' ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
