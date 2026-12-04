@@ -619,8 +619,10 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
     setCreateMismatchInfo(null)
   }
 
+  // Seed the assessor form from the estimate, but not while the user is editing it: a background
+  // refresh (realtime event or polling) replaces `estimate` and would wipe what they typed.
   useEffect(() => {
-    if (estimate) {
+    if (estimate && !editingAssessor) {
       setAssessorForm({
         assessorId: estimate.assessorId || '',
         assessorName: estimate.assessorName || '',
@@ -628,7 +630,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
         assessorEmail: estimate.assessorEmail || '',
       })
     }
-  }, [estimate])
+  }, [estimate, editingAssessor])
 
   // Get parts from estimate items
   const parts = useMemo(() => estimate?.items.filter(i => i.itemType === 'part') || [], [estimate])

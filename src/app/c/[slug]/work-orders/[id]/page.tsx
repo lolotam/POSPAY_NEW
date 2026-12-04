@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, use, useMemo, useCallback } from 'react'
+import React, { useState, useEffect, use, useMemo, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -396,6 +396,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   }, [isCreateMode, parts])
 
   const hasDirtyChanges = isHeaderDirty || isServicesDirty || isPartsDirty
+  const hasDirtyChangesRef = useRef(hasDirtyChanges)
+  hasDirtyChangesRef.current = hasDirtyChanges
+  const skippedBackgroundRefreshRef = useRef(false)
 
   // Totals calculation
   const totals = useMemo(() => {
@@ -603,12 +606,30 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
   // DATA FETCHING
   // ============================================
 
-  const fetchWorkOrder = useCallback(async () => {
+  const loadWorkOrder = useCallback(async (background: boolean) => {
     if (isCreateMode) return
+    if (background && hasDirtyChangesRef.current) {
+      skippedBackgroundRefreshRef.current = true
+      return
+    }
+    if (!background) {
+      skippedBackgroundRefreshRef.current = false
+    }
+    let skipped = false
     try {
       const res = await fetch(`/api/work-orders/${id}`)
+      if (background && hasDirtyChangesRef.current) {
+        skippedBackgroundRefreshRef.current = true
+        skipped = true
+        return
+      }
       if (res.ok) {
         const data = await res.json()
+        if (background && hasDirtyChangesRef.current) {
+          skippedBackgroundRefreshRef.current = true
+          skipped = true
+          return
+        }
         setWorkOrder(data)
 
         // Populate form data from work order
@@ -663,10 +684,15 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     } catch (error) {
       console.error('Error fetching work order:', error)
     } finally {
-      setLoading(false)
+      if (!skipped) {
+        setLoading(false)
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchPendingAppointments, fetchLinkedEstimate, fetchLinkedAppointment are stable
   }, [id, isCreateMode, router, slug])
+
+  const fetchWorkOrder = useCallback(() => loadWorkOrder(false), [loadWorkOrder])
+  const fetchWorkOrderBackground = useCallback(() => loadWorkOrder(true), [loadWorkOrder])
 
   const fetchCustomers = useCallback(async () => {
     try {
@@ -883,9 +909,17 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
     }
   }, [isCreateMode, fetchWorkOrder, fetchServiceTypes, fetchItems, fetchCategories, fetchTechnicians, fetchInspections, fetchCustomers, fetchVehicles, fetchMakes, fetchCostCenters])
 
+  // Catch up if a background refresh was skipped while the form was dirty
+  useEffect(() => {
+    if (!isCreateMode && !hasDirtyChanges && skippedBackgroundRefreshRef.current) {
+      skippedBackgroundRefreshRef.current = false
+      fetchWorkOrder()
+    }
+  }, [isCreateMode, hasDirtyChanges, fetchWorkOrder])
+
   // Real-time updates for edit mode
   useRealtimeDataMultiple(
-    isCreateMode ? [] : [fetchWorkOrder, fetchItems, fetchServiceTypes, fetchCategories, fetchTechnicians, fetchInspections],
+    isCreateMode ? [] : [fetchWorkOrderBackground, fetchItems, fetchServiceTypes, fetchCategories, fetchTechnicians, fetchInspections],
     { entityType: ['work-order', 'item', 'service', 'category', 'sale'], refreshOnMount: false }
   )
 
