@@ -95,33 +95,33 @@ export function DiscountModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+    <div className="fixed inset-0 bg-[var(--pp-overlay)] backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-sm overflow-hidden">
         <div className="px-6 py-4 border-b flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-900">Sale Discount</h2>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-md">
-            <X size={20} className="text-gray-500" />
+          <h2 className="text-lg font-bold text-pp-fg">Sale Discount</h2>
+          <button onClick={onClose} className="p-2 hover:bg-pp-surface-2 rounded-md">
+            <X size={20} className="text-pp-fg-muted" />
           </button>
         </div>
 
         <div className="p-6 space-y-4">
           {!allowDiscount && (
-            <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-sm text-amber-700">
+            <div className="bg-pp-warning-soft border border-pp-warning rounded-md p-3 text-sm text-pp-warning">
               Discounts are disabled for this POS profile.
             </div>
           )}
 
           {/* Discount Type Toggle */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Discount Type</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">Discount Type</label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => { setType('percentage'); setValue(''); setError('') }}
                 disabled={!allowDiscount}
                 className={`flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
                   type === 'percentage'
-                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                    : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                    ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                    : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
                 } disabled:opacity-50`}
               >
                 <Percent size={18} />
@@ -132,8 +132,8 @@ export function DiscountModal({
                 disabled={!allowDiscount}
                 className={`flex items-center justify-center gap-2 py-3 rounded-md border-2 font-medium transition-all ${
                   type === 'fixed'
-                    ? 'border-blue-500 bg-blue-50 text-blue-700'
-                    : 'border-gray-200 text-gray-600 hover:border-gray-300'
+                    ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                    : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
                 } disabled:opacity-50`}
               >
                 <DollarSign size={18} />
@@ -144,7 +144,7 @@ export function DiscountModal({
 
           {/* Discount Value */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">
               {type === 'percentage' ? `Discount % (max ${maxDiscountPercent}%)` : 'Discount Amount'}
             </label>
             <div className="relative">
@@ -157,9 +157,9 @@ export function DiscountModal({
                 onChange={(e) => { setValue(e.target.value); setError('') }}
                 disabled={!allowDiscount}
                 placeholder={type === 'percentage' ? '0' : moneyText(0, currencyCode)}
-                className="w-full px-4 py-3 text-lg font-bold border-2 border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50"
+                className="w-full px-4 py-3 text-lg font-bold border-2 border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent disabled:opacity-50"
               />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 font-medium">
+              <span className="absolute end-4 top-1/2 -translate-y-1/2 text-pp-fg-muted font-medium">
                 {type === 'percentage' ? '%' : currencyCode}
               </span>
             </div>
@@ -167,13 +167,13 @@ export function DiscountModal({
 
           {/* Calculated Amount Preview */}
           {numericValue > 0 && (
-            <div className="bg-blue-50 border border-blue-200 rounded-md p-3 text-center">
-              <p className="text-sm text-blue-600">Discount Amount</p>
-              <p className="text-xl font-bold text-blue-700">
+            <div className="bg-pp-info-soft border border-pp-primary rounded-md p-3 text-center">
+              <p className="text-sm text-pp-primary">Discount Amount</p>
+              <p className="text-xl font-bold text-pp-primary">
                 {currencyCode} {displayMoney(calculatedAmount, currencyCode)}
               </p>
               {type === 'percentage' && (
-                <p className="text-xs text-blue-500 mt-1">
+                <p className="text-xs text-pp-primary mt-1">
                   {numericValue}% of {currencyCode} {displayMoney(subtotal, currencyCode)}
                 </p>
               )}
@@ -182,28 +182,28 @@ export function DiscountModal({
 
           {/* Reason */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Reason (required)</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">Reason (required)</label>
             <input
               type="text"
               value={reason}
               onChange={(e) => { setReason(e.target.value); setError('') }}
               disabled={!allowDiscount}
               placeholder="e.g., Loyal customer, Bulk purchase, Promotion"
-              className="w-full px-4 py-2.5 border-2 border-gray-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:opacity-50"
+              className="w-full px-4 py-2.5 border-2 border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent disabled:opacity-50"
             />
           </div>
 
           {/* Error */}
           {error && (
-            <p className="text-sm text-red-600 font-medium">{error}</p>
+            <p className="text-sm text-pp-danger font-medium">{error}</p>
           )}
         </div>
 
-        <div className="px-6 py-4 bg-gray-50 border-t flex gap-3">
+        <div className="px-6 py-4 bg-pp-surface-2 border-t flex gap-3">
           {currentDiscount.value > 0 && (
             <button
               onClick={handleRemove}
-              className="flex items-center gap-2 px-4 py-2.5 border-2 border-red-200 text-red-600 rounded-md font-medium hover:bg-red-50"
+              className="flex items-center gap-2 px-4 py-2.5 border-2 border-pp-danger text-pp-danger rounded-md font-medium hover:bg-pp-danger-soft"
             >
               <Trash2 size={16} />
               Remove
@@ -211,14 +211,14 @@ export function DiscountModal({
           )}
           <button
             onClick={onClose}
-            className="flex-1 py-2.5 border-2 border-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-100"
+            className="flex-1 py-2.5 border-2 border-pp-border text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             onClick={handleApply}
             disabled={!allowDiscount || numericValue <= 0}
-            className="flex-1 py-2.5 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 disabled:opacity-50"
+            className="flex-1 py-2.5 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover disabled:opacity-50"
           >
             Apply
           </button>

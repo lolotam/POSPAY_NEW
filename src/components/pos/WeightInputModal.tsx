@@ -41,31 +41,31 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--pp-overlay)]">
+      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-sm mx-4">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b">
           <div className="flex items-center gap-2">
-            <Scale size={20} className="text-blue-600" />
+            <Scale size={20} className="text-pp-primary" />
             <h3 className="font-bold text-lg">Enter Weight</h3>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
             <X size={20} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {/* Item info */}
-          <div className="bg-gray-50 rounded-md p-3">
-            <p className="font-semibold text-gray-900">{item.name}</p>
-            <p className="text-sm text-gray-500 mt-1">
+          <div className="bg-pp-surface-2 rounded-md p-3">
+            <p className="font-semibold text-pp-fg">{item.name}</p>
+            <p className="text-sm text-pp-fg-muted mt-1">
               {currencyCode} {displayMoney(unitPrice, currencyCode)} / {unit}
             </p>
           </div>
 
           {/* Weight input */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Weight ({unit})
             </label>
             <FormInput
@@ -83,11 +83,11 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
 
           {/* Calculated total */}
           {weightNum > 0 && (
-            <div className="flex justify-between items-center bg-blue-50 rounded-md p-3">
-              <span className="text-sm text-gray-600">
+            <div className="flex justify-between items-center bg-pp-info-soft rounded-md p-3">
+              <span className="text-sm text-pp-fg-soft">
                 {weightNum.toFixed(3)} {unit} x {currencyCode} {displayMoney(unitPrice, currencyCode)}
               </span>
-              <span className="text-lg font-bold text-blue-600">
+              <span className="text-lg font-bold text-pp-primary">
                 {currencyCode} {displayMoney(total, currencyCode)}
               </span>
             </div>
@@ -98,14 +98,14 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-3 bg-gray-100 text-gray-700 rounded-md font-medium hover:bg-gray-200 transition-colors"
+              className="flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={weightNum <= 0}
-              className="flex-1 py-3 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className="flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
             >
               Add to Cart
             </button>

@@ -31,13 +31,13 @@ export function ReturnLookupModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden">
+    <div className="fixed inset-0 bg-[var(--pp-overlay)] backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-pp-surface rounded-3xl shadow-pp-lg w-full max-w-2xl overflow-hidden">
         <div className="px-6 py-5 border-b flex items-center justify-between">
-          <h2 className="text-lg font-bold text-gray-900">Process Return</h2>
+          <h2 className="text-lg font-bold text-pp-fg">Process Return</h2>
           <button
             onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-md"
+            className="p-2 hover:bg-pp-surface-2 rounded-md"
           >
             <X size={20} />
           </button>
@@ -46,16 +46,16 @@ export function ReturnLookupModal({
           <div className="grid grid-cols-2 gap-4 mb-6">
             <button
               onClick={onManualReturnMode}
-              className="p-6 border-2 border-dashed border-gray-300 rounded-2xl hover:border-red-400 hover:bg-red-50 transition-colors text-center"
+              className="p-6 border-2 border-dashed border-pp-border rounded-2xl hover:border-pp-danger hover:bg-pp-danger-soft transition-colors text-center"
             >
-              <Package size={40} className="mx-auto mb-3 text-gray-400" />
-              <div className="font-semibold text-gray-900">Manual Entry</div>
-              <div className="text-sm text-gray-500 mt-1">Add return items manually</div>
+              <Package size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+              <div className="font-semibold text-pp-fg">Manual Entry</div>
+              <div className="text-sm text-pp-fg-muted mt-1">Add return items manually</div>
             </button>
-            <div className="p-6 border-2 border-red-200 bg-red-50 rounded-2xl text-center">
-              <Search size={40} className="mx-auto mb-3 text-red-500" />
-              <div className="font-semibold text-red-700">Lookup Invoice</div>
-              <div className="text-sm text-gray-500 mt-1">Search existing invoice</div>
+            <div className="p-6 border-2 border-pp-danger bg-pp-danger-soft rounded-2xl text-center">
+              <Search size={40} className="mx-auto mb-3 text-pp-danger" />
+              <div className="font-semibold text-pp-danger">Lookup Invoice</div>
+              <div className="text-sm text-pp-fg-muted mt-1">Search existing invoice</div>
             </div>
           </div>
 
@@ -74,11 +74,11 @@ export function ReturnLookupModal({
           <div className="max-h-64 overflow-y-auto">
             {searchingReturns ? (
               <div className="text-center py-8">
-                <Loader2 className="animate-spin mx-auto text-red-500" size={32} />
-                <p className="text-gray-500 mt-2">Searching...</p>
+                <Loader2 className="animate-spin mx-auto text-pp-danger" size={32} />
+                <p className="text-pp-fg-muted mt-2">Searching...</p>
               </div>
             ) : returnSearchResults.length === 0 ? (
-              <div className="text-center py-8 text-gray-500">
+              <div className="text-center py-8 text-pp-fg-muted">
                 {returnSearchQuery ? 'No sales found' : 'Enter invoice number to search'}
               </div>
             ) : (
@@ -87,18 +87,18 @@ export function ReturnLookupModal({
                   <button
                     key={sale.id}
                     onClick={() => onLoadSaleForReturn(sale)}
-                    className="w-full p-4 border-2 border-gray-100 rounded-md hover:border-red-300 hover:bg-red-50 text-left transition-colors"
+                    className="w-full p-4 border-2 border-pp-border rounded-md hover:border-pp-danger hover:bg-pp-danger-soft text-start transition-colors"
                   >
                     <div className="flex justify-between items-start">
                       <div>
-                        <div className="font-bold text-gray-900">{sale.invoiceNo}</div>
-                        <div className="text-sm text-gray-500">
+                        <div className="font-bold text-pp-fg">{sale.invoiceNo}</div>
+                        <div className="text-sm text-pp-fg-muted">
                           {sale.customer?.name || 'Walk-in'} &bull; {new Date(sale.createdAt).toLocaleDateString()}
                         </div>
                       </div>
-                      <div className="text-right">
+                      <div className="text-end">
                         <div className="font-bold text-lg">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</div>
-                        <div className="text-xs text-gray-500">{sale.items?.length || 0} items</div>
+                        <div className="text-xs text-pp-fg-muted">{sale.items?.length || 0} items</div>
                       </div>
                     </div>
                   </button>

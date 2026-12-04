@@ -148,17 +148,17 @@ export function POSPaymentModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div className="fixed inset-0 bg-[var(--pp-overlay)] backdrop-blur-sm flex items-center justify-center z-50 p-4">
+      <div className="bg-pp-surface rounded-3xl shadow-pp-lg w-full max-w-md overflow-hidden">
         {/* Header */}
-        <div className={`px-6 py-5 ${isReturnMode ? 'bg-red-50' : 'bg-gradient-to-r from-blue-600 to-blue-500'}`}>
+        <div className={`px-6 py-5 ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-gradient-to-r from-pp-primary to-pp-primary'}`}>
           <div className="flex items-center justify-between">
             <div>
-              <h2 className={`text-xl font-bold ${isReturnMode ? 'text-red-700' : 'text-white'}`}>
+              <h2 className={`text-xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary-fg'}`}>
                 {isReturnMode ? 'Process Refund' : 'Payment'}
               </h2>
               {selectedCustomer && (
-                <p className={`text-sm ${isReturnMode ? 'text-red-600' : 'text-blue-100'}`}>
+                <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>
                   {selectedCustomer.name}
                 </p>
               )}
@@ -166,27 +166,27 @@ export function POSPaymentModal({
             <button
               onClick={onClose}
               disabled={processing}
-              className={`p-2 rounded-md ${isReturnMode ? 'hover:bg-red-100' : 'hover:bg-white/20'} transition-colors`}
+              className={`p-2 rounded-md ${isReturnMode ? 'hover:bg-pp-danger-soft' : 'hover:bg-pp-surface'} transition-colors`}
             >
-              <X size={20} className={isReturnMode ? 'text-red-600' : 'text-white'} />
+              <X size={20} className={isReturnMode ? 'text-pp-danger' : 'text-pp-primary-fg'} />
             </button>
           </div>
-          <div className={`mt-4 text-center py-4 rounded-2xl ${isReturnMode ? 'bg-red-100' : 'bg-white/20'}`}>
-            <p className={`text-sm ${isReturnMode ? 'text-red-600' : 'text-blue-100'}`}>
+          <div className={`mt-4 text-center py-4 rounded-2xl ${isReturnMode ? 'bg-pp-danger-soft' : 'bg-pp-surface'}`}>
+            <p className={`text-sm ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary'}`}>
               {isReturnMode ? 'Refund Amount' : 'Total Amount'}
               {!isReturnMode && (tipAmount || 0) > 0 && ' (incl. tip)'}
             </p>
-            <p className={`text-4xl font-bold ${isReturnMode ? 'text-red-700' : 'text-white'}`}>
+            <p className={`text-4xl font-bold ${isReturnMode ? 'text-pp-danger' : 'text-pp-primary-fg'}`}>
               {currencyCode} {displayMoney(Math.abs(isReturnMode ? total : payableTotal), currencyCode)}
             </p>
           </div>
         </div>
 
-        <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
+        <div className="p-6 space-y-5 max-h-[60dvh] overflow-y-auto">
           {/* Refund Method */}
           {isReturnMode && (
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-3">Refund Method</label>
+              <label className="block text-sm font-semibold text-pp-fg-soft mb-3">Refund Method</label>
               <div className={`grid gap-3 ${enabledRefundMethods.length <= 3 ? 'grid-cols-3' : 'grid-cols-4'}`}>
                 {enabledRefundMethods.map(methodId => {
                   const meta = PAYMENT_METHOD_META[methodId] || { icon: Banknote, label: methodId }
@@ -200,12 +200,12 @@ export function POSPaymentModal({
                       disabled={disabled}
                       className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                         refundMethod === methodId
-                          ? 'border-blue-500 bg-blue-50'
-                          : 'border-gray-200 hover:border-gray-300'
+                          ? 'border-pp-primary bg-pp-info-soft'
+                          : 'border-pp-border hover:border-pp-border'
                       } ${disabled ? 'opacity-50' : ''}`}
                     >
-                      <Icon size={24} className={refundMethod === methodId ? 'text-blue-600' : 'text-gray-400'} />
-                      <span className={`text-sm font-medium ${refundMethod === methodId ? 'text-blue-700' : 'text-gray-600'}`}>
+                      <Icon size={24} className={refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-muted'} />
+                      <span className={`text-sm font-medium ${refundMethod === methodId ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
                         {meta.label}
                       </span>
                     </button>
@@ -217,13 +217,13 @@ export function POSPaymentModal({
 
           {/* Loyalty Points Redemption */}
           {!isReturnMode && selectedCustomer && loyaltyProgram && (selectedCustomer.loyaltyPoints || 0) >= loyaltyProgram.minRedemptionPoints && (
-            <div className="bg-purple-50 border-2 border-purple-200 rounded-2xl p-4">
+            <div className="bg-pp-accent-soft border-2 border-pp-accent rounded-2xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Gift className="text-purple-600" size={20} />
-                  <span className="font-medium text-purple-800">Loyalty Points</span>
+                  <Gift className="text-pp-accent" size={20} />
+                  <span className="font-medium text-pp-accent">Loyalty Points</span>
                 </div>
-                <span className="text-lg font-bold text-purple-700">{selectedCustomer.loyaltyPoints} pts</span>
+                <span className="text-lg font-bold text-pp-accent">{selectedCustomer.loyaltyPoints} pts</span>
               </div>
               {showLoyaltyRedeem ? (
                 <div className="space-y-2">
@@ -255,19 +255,19 @@ export function POSPaymentModal({
                         const newTotal = Math.max(0, total - value)
                         setAmountPaid(moneyText(Math.max(0, newTotal - (parseFloat(creditAmount) || 0)), currencyCode))
                       }}
-                      className="px-4 py-2 bg-purple-600 text-white rounded-md font-medium hover:bg-purple-700 text-sm"
+                      className="px-4 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent text-sm"
                     >
                       Apply
                     </button>
                   </div>
                   {loyaltyRedeemPoints > 0 && (
-                    <p className="text-xs text-purple-600">
+                    <p className="text-xs text-pp-accent">
                       = {currencyCode} {displayMoney(loyaltyRedeemValueCalc, currencyCode)} discount
                     </p>
                   )}
                   <button
                     onClick={() => { setLoyaltyPointsToRedeem(''); setShowLoyaltyRedeem(false) }}
-                    className="text-xs text-gray-500 hover:text-gray-700"
+                    className="text-xs text-pp-fg-muted hover:text-pp-fg-soft"
                   >
                     Cancel
                   </button>
@@ -276,7 +276,7 @@ export function POSPaymentModal({
                 <div className="flex gap-2">
                   <button
                     onClick={() => setShowLoyaltyRedeem(true)}
-                    className="flex-1 py-2 bg-purple-600 text-white rounded-md font-medium hover:bg-purple-700"
+                    className="flex-1 py-2 bg-pp-accent text-pp-primary-fg rounded-md font-medium hover:bg-pp-accent"
                   >
                     Redeem Points
                   </button>
@@ -286,7 +286,7 @@ export function POSPaymentModal({
                         setLoyaltyPointsToRedeem('')
                         setAmountPaid(moneyText(total, currencyCode))
                       }}
-                      className="px-4 py-2 bg-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-300"
+                      className="px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3"
                     >
                       Clear
                     </button>
@@ -298,13 +298,13 @@ export function POSPaymentModal({
 
           {/* Customer Credit */}
           {!isReturnMode && selectedCustomer && customerCredit > 0 && (
-            <div className="bg-green-50 border-2 border-green-200 rounded-2xl p-4">
+            <div className="bg-pp-success-soft border-2 border-pp-success rounded-2xl p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Wallet className="text-green-600" size={20} />
-                  <span className="font-medium text-green-800">Customer Credit</span>
+                  <Wallet className="text-pp-success" size={20} />
+                  <span className="font-medium text-pp-success">Customer Credit</span>
                 </div>
-                <span className="text-lg font-bold text-green-700">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
+                <span className="text-lg font-bold text-pp-success">{currencyCode} {displayMoney(customerCredit, currencyCode)}</span>
               </div>
               <div className="flex gap-2">
                 <button
@@ -313,7 +313,7 @@ export function POSPaymentModal({
                     setCreditAmount(moneyText(useAmount, currencyCode))
                     setAmountPaid(moneyText(Math.max(0, payableTotal - useAmount), currencyCode))
                   }}
-                  className="flex-1 py-2 bg-green-600 text-white rounded-md font-medium hover:bg-green-700"
+                  className="flex-1 py-2 bg-pp-success text-pp-primary-fg rounded-md font-medium hover:bg-pp-success"
                 >
                   Use Credit
                 </button>
@@ -323,7 +323,7 @@ export function POSPaymentModal({
                       setCreditAmount('')
                       setAmountPaid(moneyText(payableTotal, currencyCode))
                     }}
-                    className="px-4 py-2 bg-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-300"
+                    className="px-4 py-2 bg-pp-surface-3 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3"
                   >
                     Clear
                   </button>
@@ -335,7 +335,7 @@ export function POSPaymentModal({
           {/* Payment Method */}
           {!isReturnMode && (
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-3">Payment Method</label>
+              <label className="block text-sm font-semibold text-pp-fg-soft mb-3">Payment Method</label>
               <div className={`grid gap-3 ${enabledPaymentMethods.length <= 3 ? 'grid-cols-3' : enabledPaymentMethods.length <= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
                 {enabledPaymentMethods.map(pm => {
                   const meta = PAYMENT_METHOD_META[pm.paymentMethod] || { icon: Banknote, label: pm.paymentMethod }
@@ -351,12 +351,12 @@ export function POSPaymentModal({
                       }}
                       className={`flex flex-col items-center gap-2 p-4 rounded-2xl border-2 transition-all ${
                         paymentMethod === pm.paymentMethod
-                          ? 'border-blue-500 bg-blue-50'
-                          : 'border-gray-200 hover:border-gray-300'
+                          ? 'border-pp-primary bg-pp-info-soft'
+                          : 'border-pp-border hover:border-pp-border'
                       }`}
                     >
-                      <Icon size={24} className={paymentMethod === pm.paymentMethod ? 'text-blue-600' : 'text-gray-400'} />
-                      <span className={`text-sm font-medium ${paymentMethod === pm.paymentMethod ? 'text-blue-700' : 'text-gray-600'}`}>
+                      <Icon size={24} className={paymentMethod === pm.paymentMethod ? 'text-pp-primary' : 'text-pp-fg-muted'} />
+                      <span className={`text-sm font-medium ${paymentMethod === pm.paymentMethod ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
                         {meta.label}
                       </span>
                     </button>
@@ -368,10 +368,10 @@ export function POSPaymentModal({
 
           {/* Gift Card Lookup */}
           {!isReturnMode && paymentMethod === 'gift_card' && (
-            <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4">
+            <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4">
               <div className="flex items-center gap-2 mb-3">
-                <Gift className="text-amber-600" size={20} />
-                <span className="font-medium text-amber-800">Gift Card</span>
+                <Gift className="text-pp-warning" size={20} />
+                <span className="font-medium text-pp-warning">Gift Card</span>
               </div>
               <div className="flex gap-2">
                 <FormInput
@@ -387,36 +387,36 @@ export function POSPaymentModal({
                 <button
                   onClick={onLookupGiftCard}
                   disabled={giftCardLookupLoading || !giftCardNumber.trim()}
-                  className="px-4 py-2 bg-amber-600 text-white rounded-md font-medium hover:bg-amber-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning disabled:opacity-50"
                 >
                   {giftCardLookupLoading ? <Loader2 className="animate-spin" size={18} /> : <Search size={18} />}
                 </button>
               </div>
               {giftCardInfo && (
-                <div className="mt-3 p-3 bg-white rounded-xl border border-amber-200">
+                <div className="mt-3 p-3 bg-pp-surface rounded-xl border border-pp-warning">
                   {giftCardInfo.status === 'active' ? (
                     <>
                       <div className="flex items-center gap-2 mb-2">
-                        <CheckCircle size={16} className="text-green-600" />
-                        <span className="text-sm font-medium text-green-700">Active Card</span>
-                        <span className="ml-auto text-xs text-gray-500">{giftCardInfo.cardNumber}</span>
+                        <CheckCircle size={16} className="text-pp-success" />
+                        <span className="text-sm font-medium text-pp-success">Active Card</span>
+                        <span className="ms-auto text-xs text-pp-fg-muted">{giftCardInfo.cardNumber}</span>
                       </div>
                       <div className="text-center">
-                        <p className="text-xs text-gray-500">Available Balance</p>
-                        <p className="text-2xl font-bold text-amber-700">
+                        <p className="text-xs text-pp-fg-muted">Available Balance</p>
+                        <p className="text-2xl font-bold text-pp-warning">
                           {currencyCode} {displayMoney(giftCardInfo.currentBalance, currencyCode)}
                         </p>
                       </div>
                       {giftCardInfo.currentBalance < remainingAfterCredit && (
-                        <p className="text-xs text-amber-600 mt-2 text-center">
+                        <p className="text-xs text-pp-warning mt-2 text-center">
                           Card balance is less than total. Remaining {currencyCode} {displayMoney((remainingAfterCredit - giftCardInfo.currentBalance), currencyCode)} will need another payment.
                         </p>
                       )}
                     </>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <AlertTriangle size={16} className="text-red-500" />
-                      <span className="text-sm font-medium text-red-600">
+                      <AlertTriangle size={16} className="text-pp-danger" />
+                      <span className="text-sm font-medium text-pp-danger">
                         Card is {giftCardInfo.status} — cannot be used
                       </span>
                     </div>
@@ -429,7 +429,7 @@ export function POSPaymentModal({
           {/* Amount Input — hidden for credit sales (no money received) */}
           {!isReturnMode && paymentMethod !== 'credit' && (
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
+              <label className="block text-sm font-semibold text-pp-fg-soft mb-2">
                 Amount Received
               </label>
               <FormInput
@@ -450,7 +450,7 @@ export function POSPaymentModal({
                   <button
                     key={i}
                     onClick={() => setAmountPaid(moneyText(qa.value, currencyCode))}
-                    className="px-4 py-2 bg-gray-100 rounded text-sm font-medium hover:bg-gray-200"
+                    className="px-4 py-2 bg-pp-surface-2 rounded text-sm font-medium hover:bg-pp-surface-3"
                   >
                     {qa.label}
                   </button>
@@ -461,10 +461,10 @@ export function POSPaymentModal({
 
           {/* Credit sale notice */}
           {!isReturnMode && paymentMethod === 'credit' && (
-            <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 text-center">
-              <Wallet className="mx-auto text-blue-600 mb-2" size={24} />
-              <p className="text-sm font-semibold text-blue-800">Full amount on credit</p>
-              <p className="text-xs text-blue-600 mt-1">
+            <div className="bg-pp-info-soft border-2 border-pp-primary rounded-2xl p-4 text-center">
+              <Wallet className="mx-auto text-pp-primary mb-2" size={24} />
+              <p className="text-sm font-semibold text-pp-info">Full amount on credit</p>
+              <p className="text-xs text-pp-primary mt-1">
                 {selectedCustomer
                   ? `${selectedCustomer.name} will owe ${currencyCode} ${displayMoney(payableTotal, currencyCode)}`
                   : 'Please select a customer for credit sales'}
@@ -474,39 +474,39 @@ export function POSPaymentModal({
 
           {/* Change Display */}
           {!isReturnMode && change > 0 && (
-            <div className="bg-green-100 border-2 border-green-300 rounded-2xl p-5 text-center">
-              <p className="text-sm text-green-700 font-medium uppercase tracking-wide">Change Due</p>
-              <p className="text-4xl font-black text-green-800 mt-1">{currencyCode} {displayMoney(change, currencyCode)}</p>
+            <div className="bg-pp-success-soft border-2 border-pp-success rounded-2xl p-5 text-center">
+              <p className="text-sm text-pp-success font-medium uppercase tracking-wide">Change Due</p>
+              <p className="text-4xl font-black text-pp-success mt-1">{currencyCode} {displayMoney(change, currencyCode)}</p>
             </div>
           )}
 
           {/* Balance Due */}
           {!isReturnMode && balanceDue > 0 && (
-            <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 text-center">
-              <p className="text-sm text-amber-700 font-medium">Balance Due</p>
-              <p className="text-2xl font-bold text-amber-800">{currencyCode} {displayMoney(balanceDue, currencyCode)}</p>
+            <div className="bg-pp-warning-soft border-2 border-pp-warning rounded-2xl p-4 text-center">
+              <p className="text-sm text-pp-warning font-medium">Balance Due</p>
+              <p className="text-2xl font-bold text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</p>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-5 bg-gray-50 border-t flex gap-3">
+        <div className="px-6 py-5 bg-pp-surface-2 border-t flex gap-3">
           <button
             onClick={onClose}
             disabled={processing}
-            className="flex-1 py-3.5 border-2 border-gray-200 text-gray-700 rounded-md font-medium hover:bg-gray-100 transition-colors"
+            className="flex-1 py-3.5 border-2 border-pp-border text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-2 transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={onCompleteSale}
             disabled={processing || (isReturnMode && refundMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'credit' && !selectedCustomer) || (!isReturnMode && paymentMethod === 'gift_card' && (!giftCardInfo || giftCardInfo.status !== 'active'))}
-            className={`flex-1 py-3.5 text-white rounded-md font-bold shadow-lg transition-all disabled:opacity-50 ${
+            className={`flex-1 py-3.5 text-pp-primary-fg rounded-md font-bold shadow-pp-lg transition-all disabled:opacity-50 ${
               isReturnMode
-                ? 'bg-gradient-to-r from-red-600 to-red-500'
+                ? 'bg-gradient-to-r from-pp-danger to-pp-danger'
                 : balanceDue > 0
-                ? 'bg-gradient-to-r from-amber-500 to-orange-500'
-                : 'bg-gradient-to-r from-green-600 to-green-500'
+                ? 'bg-gradient-to-r from-pp-warning to-pp-warning'
+                : 'bg-gradient-to-r from-pp-success to-pp-success'
             }`}
           >
             {processing ? (

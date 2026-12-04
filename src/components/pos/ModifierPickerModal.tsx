@@ -120,15 +120,15 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   const validationError = validate()
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[85vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--pp-overlay)]">
+      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-lg mx-4 max-h-[85dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
           <div>
             <h3 className="font-bold text-lg">Customize</h3>
-            <p className="text-sm text-gray-500">{itemName}</p>
+            <p className="text-sm text-pp-fg-muted">{itemName}</p>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
             <X size={20} />
           </button>
         </div>
@@ -137,13 +137,13 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {loading && (
             <div className="flex items-center justify-center py-8">
-              <Loader2 size={20} className="animate-spin text-blue-500 mr-2" />
-              <span className="text-gray-500">Loading modifiers...</span>
+              <Loader2 size={20} className="animate-spin text-pp-primary me-2" />
+              <span className="text-pp-fg-muted">Loading modifiers...</span>
             </div>
           )}
 
           {!loading && groups.length === 0 && (
-            <p className="text-center text-gray-400 py-8">No modifier groups for this item</p>
+            <p className="text-center text-pp-fg-muted py-8">No modifier groups for this item</p>
           )}
 
           {groups.map(group => {
@@ -154,15 +154,15 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
               <div key={group.id}>
                 <div className="flex items-center justify-between mb-2">
                   <div>
-                    <h4 className="font-semibold text-sm text-gray-800">{group.name}</h4>
-                    <p className="text-xs text-gray-400">
+                    <h4 className="font-semibold text-sm text-pp-fg">{group.name}</h4>
+                    <p className="text-xs text-pp-fg-muted">
                       {group.isRequired ? 'Required' : 'Optional'}
                       {group.minSelections > 0 && ` · Min ${group.minSelections}`}
                       {group.maxSelections && ` · Max ${group.maxSelections}`}
                     </p>
                   </div>
                   {!isValid && (
-                    <span className="text-xs text-red-500 font-medium">Select {group.minSelections - selected} more</span>
+                    <span className="text-xs text-pp-danger font-medium">Select {group.minSelections - selected} more</span>
                   )}
                 </div>
                 <div className="space-y-1.5">
@@ -176,22 +176,22 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
                         onClick={() => toggleModifier(group.id, mod.id, group.maxSelections)}
                         className={`w-full flex items-center justify-between p-3 rounded-md border-2 transition-all ${
                           isSelected
-                            ? 'border-blue-500 bg-blue-50'
-                            : 'border-gray-100 hover:border-gray-200 bg-gray-50'
+                            ? 'border-pp-primary bg-pp-info-soft'
+                            : 'border-pp-border hover:border-pp-border bg-pp-surface-2'
                         }`}
                       >
                         <div className="flex items-center gap-2">
                           <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                            isSelected ? 'border-blue-500 bg-blue-500' : 'border-gray-300'
+                            isSelected ? 'border-pp-primary bg-pp-primary' : 'border-pp-border'
                           }`}>
-                            {isSelected && <Check size={12} className="text-white" />}
+                            {isSelected && <Check size={12} className="text-pp-primary-fg" />}
                           </div>
-                          <span className={`text-sm font-medium ${isSelected ? 'text-blue-700' : 'text-gray-700'}`}>
+                          <span className={`text-sm font-medium ${isSelected ? 'text-pp-primary' : 'text-pp-fg-soft'}`}>
                             {mod.name}
                           </span>
                         </div>
                         {price > 0 && (
-                          <span className="text-sm text-gray-500">
+                          <span className="text-sm text-pp-fg-muted">
                             +{currencyCode} {displayMoney(price, currencyCode)}
                           </span>
                         )}
@@ -207,14 +207,14 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         {/* Footer */}
         <div className="px-5 py-4 border-t flex-shrink-0">
           {totalModPrice > 0 && (
-            <p className="text-sm text-gray-500 mb-2 text-center">
+            <p className="text-sm text-pp-fg-muted mb-2 text-center">
               Modifier total: +{currencyCode} {displayMoney(totalModPrice, currencyCode)}
             </p>
           )}
           <button
             onClick={handleConfirm}
             disabled={!!validationError}
-            className="w-full py-3 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Add to Cart
           </button>

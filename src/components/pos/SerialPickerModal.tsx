@@ -72,24 +72,24 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm mx-4 max-h-[80vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--pp-overlay)]">
+      <div className="bg-pp-surface rounded-2xl shadow-pp-lg w-full max-w-sm mx-4 max-h-[80dvh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b shrink-0">
           <div className="flex items-center gap-2">
-            <Hash size={20} className="text-blue-600" />
+            <Hash size={20} className="text-pp-primary" />
             <h3 className="font-bold text-lg">Select Serial Numbers</h3>
           </div>
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
+          <button onClick={onClose} className="p-1 hover:bg-pp-surface-2 rounded">
             <X size={20} />
           </button>
         </div>
 
         {/* Item info */}
         <div className="px-5 pt-4 shrink-0">
-          <div className="bg-gray-50 rounded-md p-3">
-            <p className="font-semibold text-gray-900">{item.name}</p>
-            <p className="text-sm text-gray-500 mt-1">
+          <div className="bg-pp-surface-2 rounded-md p-3">
+            <p className="font-semibold text-pp-fg">{item.name}</p>
+            <p className="text-sm text-pp-fg-muted mt-1">
               Selected {selected.size} of {quantity} required
             </p>
           </div>
@@ -99,12 +99,12 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
         <div className="px-5 py-3 flex-1 overflow-y-auto min-h-0">
           {loading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 size={24} className="animate-spin text-gray-400" />
+              <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
             </div>
           ) : error ? (
-            <p className="text-center text-red-500 py-4 text-sm">{error}</p>
+            <p className="text-center text-pp-danger py-4 text-sm">{error}</p>
           ) : serials.length === 0 ? (
-            <p className="text-center text-gray-500 py-4 text-sm">No available serial numbers found</p>
+            <p className="text-center text-pp-fg-muted py-4 text-sm">No available serial numbers found</p>
           ) : (
             <div className="space-y-1">
               {serials.map(serial => {
@@ -115,18 +115,18 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                     key={serial.id}
                     onClick={() => toggleSerial(serial.id)}
                     disabled={isDisabled}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-colors ${
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-start transition-colors ${
                       isSelected
-                        ? 'bg-blue-50 border border-blue-300'
+                        ? 'bg-pp-info-soft border border-pp-primary'
                         : isDisabled
                           ? 'opacity-40 cursor-not-allowed'
-                          : 'hover:bg-gray-50 border border-transparent'
+                          : 'hover:bg-pp-surface-2 border border-transparent'
                     }`}
                   >
                     <div className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 ${
-                      isSelected ? 'bg-blue-600 border-blue-600' : 'border-gray-300'
+                      isSelected ? 'bg-pp-primary border-pp-primary' : 'border-pp-border'
                     }`}>
-                      {isSelected && <Check size={14} className="text-white" />}
+                      {isSelected && <Check size={14} className="text-pp-primary-fg" />}
                     </div>
                     <span className="font-mono text-sm">{serial.serialNumber}</span>
                   </button>
@@ -141,7 +141,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-3 bg-gray-100 text-gray-700 rounded-md font-medium hover:bg-gray-200 transition-colors"
+            className="flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors"
           >
             Cancel
           </button>
@@ -149,7 +149,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             type="button"
             onClick={handleConfirm}
             disabled={selected.size !== quantity}
-            className="flex-1 py-3 bg-blue-600 text-white rounded-md font-bold hover:bg-blue-700 transition-colors disabled:opacity-50"
+            className="flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
           >
             Add to Cart
           </button>
