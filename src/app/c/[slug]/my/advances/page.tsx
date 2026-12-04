@@ -25,13 +25,13 @@ interface MyAdvance {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-800',
-  pending_approval: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-blue-100 text-blue-800',
-  disbursed: 'bg-indigo-100 text-indigo-800',
-  partially_recovered: 'bg-orange-100 text-orange-800',
-  fully_recovered: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  draft: 'bg-pp-surface-2 text-pp-fg',
+  pending_approval: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-info',
+  disbursed: 'bg-pp-info-soft text-pp-info',
+  partially_recovered: 'bg-pp-warning-soft text-pp-warning',
+  fully_recovered: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 function fmt(val: string | number | null, currency: string) {
@@ -110,21 +110,21 @@ export default function MyAdvancesPage() {
           <h2 className="text-lg font-semibold">My Advances</h2>
           <button
             onClick={() => setShowRequestModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus className="w-4 h-4" />
             Request Advance
           </button>
         </div>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : advances.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <Banknote className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <Banknote className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No advances found</p>
               <p className="text-sm mt-1">Request an advance to get started</p>
             </div>
@@ -132,21 +132,21 @@ export default function MyAdvancesPage() {
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Advance No</th>
                     <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3 text-right">Requested</th>
-                    <th className="px-4 py-3 text-right">Balance</th>
+                    <th className="px-4 py-3 text-end">Requested</th>
+                    <th className="px-4 py-3 text-end">Balance</th>
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {advances.map((adv) => (
-                    <tr key={adv.id} className="hover:bg-gray-50">
+                    <tr key={adv.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm font-mono">{adv.advanceNo}</td>
                       <td className="px-4 py-3 text-sm">{new Date(adv.createdAt).toLocaleDateString()}</td>
-                      <td className="px-4 py-3 text-sm text-right">{fmt(adv.requestedAmount, currency)}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">
+                      <td className="px-4 py-3 text-sm text-end">{fmt(adv.requestedAmount, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end font-medium">
                         {Number(adv.balanceAmount) > 0 ? fmt(adv.balanceAmount, currency) : '—'}
                       </td>
                       <td className="px-4 py-3">
@@ -165,7 +165,7 @@ export default function MyAdvancesPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}
@@ -200,26 +200,26 @@ export default function MyAdvancesPage() {
               <textarea
                 value={requestForm.reason}
                 onChange={(e) => setRequestForm((p) => ({ ...p, reason: e.target.value }))}
-                className="w-full px-3 py-2 border rounded text-sm"
+                className="w-full px-3 py-2 border border-pp-border rounded text-sm"
                 rows={3}
                 placeholder="Reason for requesting the advance..."
               />
             </FormField>
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-pp-fg-muted">
               Your request will be submitted for approval.
             </p>
           </div>
           <ModalFooter>
             <button
               onClick={() => setShowRequestModal(false)}
-              className="px-4 py-2 text-sm border rounded hover:bg-gray-50"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
             <button
               onClick={handleRequest}
               disabled={requesting}
-              className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {requesting && <Loader2 className="w-4 h-4 animate-spin" />}
               Submit Request

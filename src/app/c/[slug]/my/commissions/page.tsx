@@ -24,10 +24,10 @@ function fmt(val: string | number | null, currency: string) {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800',
-  approved: 'bg-blue-100 text-blue-800',
-  paid: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-info',
+  paid: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 export default function MyCommissionsPage() {
@@ -55,14 +55,14 @@ export default function MyCommissionsPage() {
 
         <h2 className="text-lg font-semibold">My Commissions</h2>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : commissions.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <DollarSign className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <DollarSign className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No commissions found</p>
               <p className="text-sm mt-1">Your commission earnings will appear here</p>
             </div>
@@ -70,21 +70,21 @@ export default function MyCommissionsPage() {
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Date</th>
                     <th className="px-4 py-3">Description</th>
-                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3 text-end">Amount</th>
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {commissions.map((c) => (
-                    <tr key={c.id} className="hover:bg-gray-50">
+                    <tr key={c.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm">{new Date(c.createdAt).toLocaleDateString()}</td>
                       <td className="px-4 py-3 text-sm">{c.description || (c.saleId ? 'Sale Commission' : c.workOrderId ? 'Service Commission' : 'Commission')}</td>
-                      <td className="px-4 py-3 text-sm text-right font-medium">{fmt(c.amount, currency)}</td>
+                      <td className="px-4 py-3 text-sm text-end font-medium">{fmt(c.amount, currency)}</td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[c.status] || 'bg-gray-100 text-gray-800'}`}>
+                        <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[c.status] || 'bg-pp-surface-2 text-pp-fg'}`}>
                           {c.status}
                         </span>
                       </td>
@@ -99,7 +99,7 @@ export default function MyCommissionsPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}

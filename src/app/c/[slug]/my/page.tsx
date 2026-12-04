@@ -49,7 +49,7 @@ export default function MyPortalPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
@@ -61,7 +61,7 @@ export default function MyPortalPage() {
       icon: FileText,
       href: `/c/${slug}/my/salary-slips`,
       stat: `${summary?.recentSlips || 0} total slips`,
-      color: 'bg-blue-50 text-blue-600',
+      color: 'bg-pp-info-soft text-pp-info',
     },
     {
       title: 'My Commissions',
@@ -69,7 +69,7 @@ export default function MyPortalPage() {
       icon: DollarSign,
       href: `/c/${slug}/my/commissions`,
       stat: `${summary?.totalCommissions || 0} records`,
-      color: 'bg-green-50 text-green-600',
+      color: 'bg-pp-success-soft text-pp-success',
     },
     {
       title: 'My Advances',
@@ -77,7 +77,7 @@ export default function MyPortalPage() {
       icon: Banknote,
       href: `/c/${slug}/my/advances`,
       stat: `${summary?.pendingAdvances || 0} pending`,
-      color: 'bg-orange-50 text-orange-600',
+      color: 'bg-pp-warning-soft text-pp-warning',
     },
   ]
 
@@ -86,24 +86,24 @@ export default function MyPortalPage() {
       <div className="p-6 space-y-6">
         <Breadcrumb items={[{ label: 'My Portal' }]} />
         <h2 className="text-lg font-semibold">My Portal</h2>
-        <p className="text-sm text-gray-500">Access your personal salary, commission, and advance information.</p>
+        <p className="text-sm text-pp-fg-muted">Access your personal salary, commission, and advance information.</p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {cards.map((card) => (
             <Link
               key={card.title}
               href={card.href}
-              className="bg-white rounded border p-6 hover:shadow-md transition-shadow group"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center bg-pp-surface rounded border border-pp-border p-6 hover:shadow-md transition-shadow group"
             >
               <div className="flex items-start justify-between">
                 <div className={`p-3 rounded ${card.color}`}>
                   <card.icon className="w-6 h-6" />
                 </div>
-                <ArrowRight className="w-5 h-5 text-gray-300 group-hover:text-gray-500 transition-colors" />
+                <ArrowRight className="w-5 h-5 text-pp-fg-muted group-hover:text-pp-fg-muted transition-colors" />
               </div>
               <h3 className="text-base font-semibold mt-4">{card.title}</h3>
-              <p className="text-sm text-gray-500 mt-1">{card.description}</p>
-              <p className="text-sm font-medium text-gray-700 mt-3">{card.stat}</p>
+              <p className="text-sm text-pp-fg-muted mt-1">{card.description}</p>
+              <p className="text-sm font-medium text-pp-fg-soft mt-3">{card.stat}</p>
             </Link>
           ))}
         </div>
