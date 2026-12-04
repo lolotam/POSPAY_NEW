@@ -86,7 +86,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
     return (
       <div
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        className="text-sm text-gray-400"
+        className="text-sm text-pp-fg-muted"
       >
         No data available
       </div>
@@ -202,7 +202,7 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
                 gap: '8px',
                 padding: '4px 8px',
                 borderRadius: '4px',
-                backgroundColor: hoveredIndex === seg.index ? '#f3f4f6' : 'transparent',
+                backgroundColor: hoveredIndex === seg.index ? 'var(--pp-surface-2)' : 'transparent',
                 cursor: 'pointer',
                 transition: 'background-color 0.15s ease',
               }}
@@ -218,10 +218,10 @@ export default function PieChart({ labels, datasets, height = 300, color = 'blue
                   flexShrink: 0,
                 }}
               />
-              <span style={{ fontSize: 12, color: '#374151', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 12, color: 'var(--pp-fg-soft)', whiteSpace: 'nowrap' }}>
                 {seg.label}
               </span>
-              <span style={{ fontSize: 11, color: '#9ca3af', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 11, color: 'var(--pp-fg-muted)', whiteSpace: 'nowrap' }}>
                 {seg.percentage.toFixed(1)}%
               </span>
             </div>

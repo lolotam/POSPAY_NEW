@@ -4,6 +4,8 @@ import Link from 'next/link'
 import type { NumberCardBlock as NumberCardBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
+// The card fill is a colour the user picks for the widget, so it is data, not chrome: it stays the
+// same in light and dark, and the text on it stays white.
 const COLOR_CLASSES: Record<string, { bg: string; light: string }> = {
   blue: { bg: 'bg-gradient-to-br from-blue-500 to-blue-600', light: 'bg-blue-400/20' },
   green: { bg: 'bg-gradient-to-br from-green-500 to-green-600', light: 'bg-green-400/20' },
@@ -32,21 +34,24 @@ export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProp
   return (
     <Link
       href={href}
-      className={`flex items-center gap-3 px-4 py-3 ${colors.bg} rounded-md hover:opacity-90 transition-all hover:shadow-md text-white min-w-0 w-full`}
+      // eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked
+      className={`min-h-[44px] xl:min-h-0 flex items-center gap-3 px-4 py-3 ${colors.bg} rounded-md hover:opacity-90 transition-all hover:shadow-md text-white min-w-0 w-full`}
     >
       <div className={`w-10 h-10 ${colors.light} rounded flex items-center justify-center flex-shrink-0`}>
-        {/* eslint-disable-next-line react-hooks/static-components */}
+        {/* eslint-disable-next-line react-hooks/static-components, custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked */}
         <Icon className="w-5 h-5 text-white" strokeWidth={1.5} />
       </div>
       <div className="min-w-0">
         {loading ? (
+          // eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked
           <div className="h-7 w-14 bg-white/20 rounded animate-pulse" />
         ) : (
           <p className="text-xl font-bold truncate">
-            {prefix && <span className="text-base font-semibold mr-1">{prefix}</span>}
+            {prefix && <span className="text-base font-semibold me-1">{prefix}</span>}
             {value !== undefined ? value.toLocaleString() : '-'}
           </p>
         )}
+        {/* eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked */}
         <p className="text-[11px] text-white/80 font-medium truncate">{label}</p>
       </div>
     </Link>

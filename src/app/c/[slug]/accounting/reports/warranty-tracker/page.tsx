@@ -42,10 +42,10 @@ function formatCurrency(amount: number, currency: string): string {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  active: 'text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20',
-  expired: 'text-gray-600 dark:text-gray-400 bg-gray-50 dark:bg-gray-900/20',
-  claimed: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20',
-  cancelled: 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20',
+  active: 'text-pp-success bg-pp-success-soft',
+  expired: 'text-pp-fg-soft bg-pp-surface-2',
+  claimed: 'text-pp-warning bg-pp-warning-soft',
+  cancelled: 'text-pp-danger bg-pp-danger-soft',
 }
 
 const exportColumns: ExportColumn[] = [
@@ -79,7 +79,7 @@ export default function WarrantyTrackerPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   const chartLabels = data ? Object.keys(data.byType) : []
   const chartValues = data ? Object.values(data.byType) : []
@@ -90,14 +90,14 @@ export default function WarrantyTrackerPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
             Generate
           </button>
@@ -122,35 +122,35 @@ export default function WarrantyTrackerPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto list-container-xl">
             <table className="w-full">
-              <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+              <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Customer</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Vehicle</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Type</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Provider</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Cost</th>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Status</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Vehicle</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Provider</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Cost</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row) => (
-                  <tr key={row.id} className="border-t border-gray-100 dark:border-gray-700">
-                    <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{new Date(row.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                  <tr key={row.id} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{new Date(row.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.customerName}
-                      <span className="ml-2 text-xs text-gray-500 font-mono">{row.invoiceNo}</span>
+                      <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.invoiceNo}</span>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.vehicleInfo}
-                      {row.vin && <span className="ml-2 text-xs text-gray-500 font-mono">{row.vin}</span>}
+                      {row.vin && <span className="ms-2 text-xs text-pp-fg-muted font-mono">{row.vin}</span>}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 capitalize">{row.warrantyType.replace(/_/g, ' ')}</td>
-                    <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.provider}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.price, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{row.warrantyType.replace(/_/g, ' ')}</td>
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.provider}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.price, currency)}</td>
                     <td className="px-4 py-2.5">
                       <span className={`px-2 py-0.5 text-xs rounded-full font-medium ${STATUS_COLORS[row.status] || ''}`}>
                         {row.status}

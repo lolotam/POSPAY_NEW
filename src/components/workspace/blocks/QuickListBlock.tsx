@@ -41,22 +41,22 @@ function formatValue(value: unknown, type: string | undefined, currency: string)
 }
 
 const statusColors: Record<string, string> = {
-  completed: 'bg-green-100 text-green-700',
-  paid: 'bg-green-100 text-green-700',
-  active: 'bg-green-100 text-green-700',
-  confirmed: 'bg-blue-100 text-blue-700',
-  scheduled: 'bg-blue-100 text-blue-700',
-  submitted: 'bg-blue-100 text-blue-700',
-  pending: 'bg-yellow-100 text-yellow-700',
-  draft: 'bg-gray-100 text-gray-600',
-  in_progress: 'bg-amber-100 text-amber-700',
-  under_review: 'bg-purple-100 text-purple-700',
-  approved: 'bg-green-100 text-green-700',
-  cancelled: 'bg-red-100 text-red-700',
-  void: 'bg-red-100 text-red-700',
-  rejected: 'bg-red-100 text-red-700',
-  arrived: 'bg-cyan-100 text-cyan-700',
-  invoiced: 'bg-violet-100 text-violet-700',
+  completed: 'bg-pp-success-soft text-pp-success',
+  paid: 'bg-pp-success-soft text-pp-success',
+  active: 'bg-pp-success-soft text-pp-success',
+  confirmed: 'bg-pp-info-soft text-pp-info',
+  scheduled: 'bg-pp-info-soft text-pp-info',
+  submitted: 'bg-pp-info-soft text-pp-info',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  draft: 'bg-pp-surface-2 text-pp-fg-soft',
+  in_progress: 'bg-pp-warning-soft text-pp-warning',
+  under_review: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  approved: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  void: 'bg-pp-danger-soft text-pp-danger',
+  rejected: 'bg-pp-danger-soft text-pp-danger',
+  arrived: 'bg-pp-info-soft text-pp-info',
+  invoiced: 'bg-pp-accent-soft text-pp-accent-soft-fg',
 }
 
 export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockProps) {
@@ -86,36 +86,36 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
   }, [fetchData, refreshKey])
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden w-full flex flex-col">
-      <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+    <div className="bg-pp-surface rounded-md border border-pp-border overflow-hidden w-full flex flex-col">
+      <div className="px-4 py-2 border-b border-pp-border flex items-center justify-between">
+        <h3 className="text-[11px] font-semibold text-pp-fg-muted uppercase tracking-wider">
           {title}
         </h3>
         <Link
           href={href}
-          className="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center gap-0.5"
+          className="min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline font-medium flex items-center gap-0.5"
         >
-          View All <ChevronRight className="w-3 h-3" />
+          View All <ChevronRight className="w-3 h-3 rtl:-scale-x-100" />
         </Link>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
+          <Loader2 className="w-5 h-5 animate-spin text-pp-fg-muted" />
         </div>
       ) : !data || data.rows.length === 0 ? (
-        <div className="text-center py-8 text-sm text-gray-400">
+        <div className="text-center py-8 text-sm text-pp-fg-muted">
           No records found
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-gray-100 dark:border-gray-700">
+              <tr className="border-b border-pp-border">
                 {data.columns.map((col) => (
                   <th
                     key={col.key}
-                    className="px-4 py-2 text-left text-xs font-medium text-gray-400 dark:text-gray-500"
+                    className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted"
                   >
                     {col.label}
                   </th>
@@ -131,7 +131,7 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                 return (
                   <tr
                     key={id || i}
-                    className="border-b border-gray-50 dark:border-gray-700/50 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors cursor-pointer"
+                    className="border-b border-pp-border hover:bg-pp-surface-2 transition-colors cursor-pointer"
                     onClick={() => {
                       if (detailHref) window.location.href = detailHref
                     }}
@@ -140,7 +140,7 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                       const val = row[col.key]
                       if (col.type === 'status') {
                         const statusStr = String(val || '')
-                        const colorClass = statusColors[statusStr] || 'bg-gray-100 text-gray-600'
+                        const colorClass = statusColors[statusStr] || 'bg-pp-surface-2 text-pp-fg-soft'
                         return (
                           <td key={col.key} className="px-4 py-2.5">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${colorClass}`}>
@@ -150,7 +150,7 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                         )
                       }
                       return (
-                        <td key={col.key} className="px-4 py-2.5 text-gray-700 dark:text-gray-300 truncate max-w-[200px]">
+                        <td key={col.key} className="px-4 py-2.5 text-pp-fg-soft truncate max-w-[200px]">
                           {formatValue(val, col.type, currency)}
                         </td>
                       )

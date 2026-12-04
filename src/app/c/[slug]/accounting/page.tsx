@@ -61,70 +61,70 @@ export default function AccountingPage() {
       description: 'Manage your account structure and hierarchy',
       href: `/c/${tenantSlug}/accounting/chart-of-accounts`,
       icon: <BookOpen size={24} />,
-      color: 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400',
+      color: 'bg-pp-info-soft text-pp-info',
     },
     {
       title: 'Fiscal Years',
       description: 'Manage accounting periods and fiscal years',
       href: `/c/${tenantSlug}/accounting/fiscal-years`,
       icon: <Calendar size={24} />,
-      color: 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
+      color: 'bg-pp-accent-soft text-pp-accent-soft-fg',
     },
     {
       title: 'Journal Entries',
       description: 'Create and manage manual journal entries',
       href: `/c/${tenantSlug}/accounting/journal-entries`,
       icon: <FileText size={24} />,
-      color: 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400',
+      color: 'bg-pp-success-soft text-pp-success',
     },
     {
       title: 'General Ledger',
       description: 'View all ledger entries and transactions',
       href: `/c/${tenantSlug}/accounting/general-ledger`,
       icon: <Layers size={24} />,
-      color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400',
+      color: 'bg-pp-warning-soft text-pp-warning',
     },
     {
       title: 'Trial Balance',
       description: 'View debit and credit balances for all accounts',
       href: `/c/${tenantSlug}/accounting/reports/trial-balance`,
       icon: <Scale size={24} />,
-      color: 'bg-cyan-50 dark:bg-cyan-900/20 text-cyan-600 dark:text-cyan-400',
+      color: 'bg-pp-info-soft text-pp-info',
     },
     {
       title: 'Profit & Loss',
       description: 'Income and expense summary report',
       href: `/c/${tenantSlug}/accounting/reports/profit-and-loss`,
       icon: <TrendingUp size={24} />,
-      color: 'bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400',
+      color: 'bg-pp-success-soft text-pp-success',
     },
     {
       title: 'Balance Sheet',
       description: 'Assets, liabilities, and equity overview',
       href: `/c/${tenantSlug}/accounting/reports/balance-sheet`,
       icon: <BarChart3 size={24} />,
-      color: 'bg-indigo-50 dark:bg-indigo-900/20 text-indigo-600 dark:text-indigo-400',
+      color: 'bg-pp-info-soft text-pp-info',
     },
     {
       title: 'Accounts Receivable',
       description: 'Outstanding customer balances and aging',
       href: `/c/${tenantSlug}/accounting/reports/accounts-receivable`,
       icon: <Users size={24} />,
-      color: 'bg-orange-50 dark:bg-orange-900/20 text-orange-600 dark:text-orange-400',
+      color: 'bg-pp-warning-soft text-pp-warning',
     },
     {
       title: 'Accounts Payable',
       description: 'Outstanding supplier balances and aging',
       href: `/c/${tenantSlug}/accounting/reports/accounts-payable`,
       icon: <Truck size={24} />,
-      color: 'bg-rose-50 dark:bg-rose-900/20 text-rose-600 dark:text-rose-400',
+      color: 'bg-pp-danger-soft text-pp-danger',
     },
     {
       title: 'Settings',
       description: 'Configure default accounts and preferences',
       href: `/c/${tenantSlug}/accounting/settings`,
       icon: <Settings size={24} />,
-      color: 'bg-gray-50 dark:bg-gray-700/50 text-gray-600 dark:text-gray-400',
+      color: 'bg-pp-surface-2 text-pp-fg-soft',
     },
   ]
 
@@ -155,25 +155,25 @@ export default function AccountingPage() {
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Accounting</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+        <h1 className="text-2xl font-bold text-pp-fg">Accounting</h1>
+        <p className="text-sm text-pp-fg-muted mt-1">
           Manage your chart of accounts, journal entries, and financial reports
         </p>
       </div>
 
       {!isSetUp && (
-        <div className="mb-8 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded p-6 text-center">
-          <Sparkles size={40} className="mx-auto mb-3 text-blue-500 dark:text-blue-400" />
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
+        <div className="mb-8 bg-pp-info-soft border border-pp-info rounded p-6 text-center">
+          <Sparkles size={40} className="mx-auto mb-3 text-pp-primary" />
+          <h2 className="text-lg font-semibold text-pp-fg mb-2">
             Set Up Accounting
           </h2>
-          <p className="text-sm text-gray-600 dark:text-gray-300 mb-4 max-w-md mx-auto">
+          <p className="text-sm text-pp-fg-soft mb-4 max-w-md mx-auto">
             Get started by creating a default Chart of Accounts with standard account categories for your business.
           </p>
           <button
             onClick={handleSetup}
             disabled={settingUp}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 justify-center inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {settingUp ? (
               <>
@@ -195,17 +195,17 @@ export default function AccountingPage() {
           <Link
             key={card.title}
             href={card.href}
-            className="block bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-5 hover:shadow-md hover:border-gray-300 dark:hover:border-gray-600 transition-all group"
+            className="min-h-[44px] xl:min-h-0 block bg-pp-surface rounded border border-pp-border p-5 hover:shadow-md hover:border-pp-border-strong transition-all group"
           >
             <div className="flex items-start gap-4">
               <div className={`p-3 rounded ${card.color}`}>
                 {card.icon}
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                <h3 className="text-sm font-semibold text-pp-fg group-hover:text-pp-primary transition-colors">
                   {card.title}
                 </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   {card.description}
                 </p>
               </div>

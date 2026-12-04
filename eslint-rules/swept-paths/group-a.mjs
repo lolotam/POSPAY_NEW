@@ -7,6 +7,11 @@ const sweptPaths = [
   // P2.10 HR (employees, payroll, salary slips, advances)
   'src/app/c/\\[slug\\]/hr/**',
   'src/components/modals/StaffFormModal.tsx',
+  // P2.9 accounting (pages, reports, workspace blocks, accounting modals)
+  'src/app/c/\\[slug\\]/accounting/**',
+  'src/components/workspace/**',
+  'src/components/modals/MatchBankTransactionModal.tsx',
+  'src/components/modals/PaymentModal.tsx',
 ]
 
 export default sweptPaths

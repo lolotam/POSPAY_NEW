@@ -48,7 +48,7 @@ interface Allocation {
 }
 
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 export default function PaymentReconciliationPage() {
   const { currency } = useCurrency()
@@ -250,7 +250,7 @@ export default function PaymentReconciliationPage() {
       onRefresh={partyId ? fetchData : undefined}
     >
       {/* Party Selector */}
-      <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 py-3">
+      <div className="bg-pp-surface border-b border-pp-border px-4 py-3">
         <div className="flex items-center gap-4">
           <div className="w-40">
             <select
@@ -278,7 +278,7 @@ export default function PaymentReconciliationPage() {
           <button
             onClick={fetchData}
             disabled={!partyId || loading}
-            className="flex items-center gap-1.5 px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
             Get Entries
@@ -289,29 +289,29 @@ export default function PaymentReconciliationPage() {
       <div className="flex-1 overflow-y-auto p-4">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Payments Panel */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Unallocated Payments ({payments.length})</h3>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
+              <h3 className="text-sm font-medium text-pp-fg-soft">Unallocated Payments ({payments.length})</h3>
               {payments.length > 0 && (
-                <span className="text-[10px] text-gray-400">Click to select</span>
+                <span className="text-[10px] text-pp-fg-muted">Click to select</span>
               )}
             </div>
             <div className="max-h-80 overflow-y-auto">
               {payments.length === 0 ? (
-                <div className="px-4 py-8 text-center text-sm text-gray-400">
+                <div className="px-4 py-8 text-center text-sm text-pp-fg-muted">
                   {partyId ? 'No unallocated payments found' : 'Select a party to load data'}
                 </div>
               ) : (
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-900 sticky top-0">
+                  <thead className="bg-pp-surface-2 sticky top-0">
                     <tr>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Entry #</th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Date</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Paid</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Remaining</th>
+                      <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Entry #</th>
+                      <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Date</th>
+                      <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Paid</th>
+                      <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Remaining</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {payments.map((p) => {
                       const remaining = getPaymentRemaining(p)
                       const isFullyAllocated = remaining <= 0.005
@@ -327,25 +327,25 @@ export default function PaymentReconciliationPage() {
                             isFullyAllocated
                               ? 'opacity-40 cursor-not-allowed'
                               : isSelected
-                                ? 'bg-blue-50 dark:bg-blue-900/30 border-l-2 border-l-blue-500 cursor-pointer'
-                                : 'hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer'
+                                ? 'bg-pp-info-soft border-s-2 border-s-pp-info cursor-pointer'
+                                : 'hover:bg-pp-surface-2 cursor-pointer'
                           }`}
                         >
-                          <td className="px-3 py-2 text-sm font-medium text-blue-600 dark:text-blue-400">
+                          <td className="px-3 py-2 text-sm font-medium text-pp-primary">
                             {p.entryNumber}
                             {p.sourceType === 'journal_entry_item' && (
-                              <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">JE</span>
+                              <span className="ms-1.5 text-[10px] px-1 py-0.5 rounded bg-pp-accent-soft text-pp-accent-soft-fg">JE</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400">{format(new Date(p.postingDate), 'MMM dd')}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(Number(p.paidAmount), currency, { symbol: true })}</td>
-                          <td className="px-3 py-2 text-sm text-right font-medium">
+                          <td className="px-3 py-2 text-sm text-pp-fg-soft">{format(new Date(p.postingDate), 'MMM dd')}</td>
+                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(Number(p.paidAmount), currency, { symbol: true })}</td>
+                          <td className="px-3 py-2 text-sm text-end font-medium">
                             {isFullyAllocated ? (
-                              <span className="text-green-600 dark:text-green-400">Allocated</span>
+                              <span className="text-pp-success">Allocated</span>
                             ) : remaining < Number(p.unallocatedAmount) ? (
-                              <span className="text-amber-600 dark:text-amber-400">{displayMoney(remaining, currency, { symbol: true })}</span>
+                              <span className="text-pp-warning">{displayMoney(remaining, currency, { symbol: true })}</span>
                             ) : (
-                              <span className="text-amber-600 dark:text-amber-400">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true })}</span>
+                              <span className="text-pp-warning">{displayMoney(Number(p.unallocatedAmount), currency, { symbol: true })}</span>
                             )}
                           </td>
                         </tr>
@@ -358,29 +358,29 @@ export default function PaymentReconciliationPage() {
           </div>
 
           {/* Invoices Panel */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">Outstanding Invoices & Returns ({invoices.length})</h3>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
+              <h3 className="text-sm font-medium text-pp-fg-soft">Outstanding Invoices & Returns ({invoices.length})</h3>
               {invoices.length > 0 && (
-                <span className="text-[10px] text-gray-400">Click to select</span>
+                <span className="text-[10px] text-pp-fg-muted">Click to select</span>
               )}
             </div>
             <div className="max-h-80 overflow-y-auto">
               {invoices.length === 0 ? (
-                <div className="px-4 py-8 text-center text-sm text-gray-400">
+                <div className="px-4 py-8 text-center text-sm text-pp-fg-muted">
                   {partyId ? 'No outstanding invoices found' : 'Select a party to load data'}
                 </div>
               ) : (
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-900 sticky top-0">
+                  <thead className="bg-pp-surface-2 sticky top-0">
                     <tr>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Invoice #</th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-500">Date</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Total</th>
-                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-500">Remaining</th>
+                      <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice #</th>
+                      <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted">Date</th>
+                      <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Total</th>
+                      <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted">Remaining</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {invoices.map((inv) => {
                       const isReturn = inv.outstandingAmount < 0
                       const remaining = getInvoiceRemaining(inv)
@@ -397,25 +397,25 @@ export default function PaymentReconciliationPage() {
                             isFullyAllocated
                               ? 'opacity-40 cursor-not-allowed'
                               : isSelected
-                                ? 'bg-blue-50 dark:bg-blue-900/30 border-l-2 border-l-blue-500 cursor-pointer'
-                                : 'hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer'
+                                ? 'bg-pp-info-soft border-s-2 border-s-pp-info cursor-pointer'
+                                : 'hover:bg-pp-surface-2 cursor-pointer'
                           }`}
                         >
-                          <td className="px-3 py-2 text-sm font-medium text-gray-900 dark:text-white">
+                          <td className="px-3 py-2 text-sm font-medium text-pp-fg">
                             {inv.referenceNumber}
                             {inv.referenceType === 'journal_entry' && (
-                              <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">JE</span>
+                              <span className="ms-1.5 text-[10px] px-1 py-0.5 rounded bg-pp-accent-soft text-pp-accent-soft-fg">JE</span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-sm text-gray-600 dark:text-gray-400">{format(new Date(inv.postingDate), 'MMM dd')}</td>
-                          <td className="px-3 py-2 text-sm text-right text-gray-600 dark:text-gray-400">{displayMoney(inv.totalAmount, currency, { symbol: true })}</td>
-                          <td className="px-3 py-2 text-sm text-right font-medium">
+                          <td className="px-3 py-2 text-sm text-pp-fg-soft">{format(new Date(inv.postingDate), 'MMM dd')}</td>
+                          <td className="px-3 py-2 text-sm text-end text-pp-fg-soft">{displayMoney(inv.totalAmount, currency, { symbol: true })}</td>
+                          <td className="px-3 py-2 text-sm text-end font-medium">
                             {isFullyAllocated ? (
-                              <span className="text-green-600 dark:text-green-400">Allocated</span>
+                              <span className="text-pp-success">Allocated</span>
                             ) : remaining < Math.abs(inv.outstandingAmount) ? (
-                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{displayMoney(remaining, currency, { symbol: true })}</span>
+                              <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(remaining, currency, { symbol: true })}</span>
                             ) : (
-                              <span className={isReturn ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true })}</span>
+                              <span className={isReturn ? 'text-pp-success' : 'text-pp-danger'}>{displayMoney(Math.abs(inv.outstandingAmount), currency, { symbol: true })}</span>
                             )}
                           </td>
                         </tr>
@@ -430,19 +430,19 @@ export default function PaymentReconciliationPage() {
 
         {/* Manual Allocation Bar */}
         {selectedPayment && selectedInvoice && (
-          <div className="mt-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg px-4 py-3">
+          <div className="mt-4 bg-pp-info-soft border border-pp-info rounded-lg px-4 py-3">
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2 text-sm">
-                <span className="font-medium text-blue-700 dark:text-blue-300">{selectedPayment.entryNumber}</span>
-                <span className="text-blue-500 dark:text-blue-400">({displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true })} remaining)</span>
+                <span className="font-medium text-pp-primary">{selectedPayment.entryNumber}</span>
+                <span className="text-pp-primary">({displayMoney(getPaymentRemaining(selectedPayment), currency, { symbol: true })} remaining)</span>
               </div>
-              <ArrowRight size={14} className="text-blue-400 shrink-0" />
+              <ArrowRight size={14} className="text-pp-primary shrink-0 rtl:-scale-x-100" />
               <div className="flex items-center gap-2 text-sm">
-                <span className="font-medium text-blue-700 dark:text-blue-300">{selectedInvoice.referenceNumber}</span>
-                <span className="text-blue-500 dark:text-blue-400">({displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true })} remaining)</span>
+                <span className="font-medium text-pp-primary">{selectedInvoice.referenceNumber}</span>
+                <span className="text-pp-primary">({displayMoney(getInvoiceRemaining(selectedInvoice), currency, { symbol: true })} remaining)</span>
               </div>
-              <div className="flex items-center gap-2 ml-auto">
-                <span className="text-xs text-gray-500 dark:text-gray-400">Amount:</span>
+              <div className="flex items-center gap-2 ms-auto">
+                <span className="text-xs text-pp-fg-muted">Amount:</span>
                 <input
                   type="number"
                   step={moneyInputStep(currency)}
@@ -450,18 +450,18 @@ export default function PaymentReconciliationPage() {
                   value={manualAmount}
                   onChange={(e) => setManualAmount(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleAddManualAllocation() }}
-                  className="w-32 border border-blue-300 dark:border-blue-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white text-right"
+                  className="w-32 border border-pp-primary rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg text-end"
                 />
                 <button
                   onClick={handleAddManualAllocation}
-                  className="flex items-center gap-1 px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                 >
                   <Plus size={14} />
                   Add
                 </button>
                 <button
                   onClick={() => { setSelectedPaymentId(null); setSelectedInvoiceId(null); setManualAmount('') }}
-                  className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
                   title="Cancel selection"
                 >
                   <X size={14} />
@@ -473,16 +473,16 @@ export default function PaymentReconciliationPage() {
 
         {/* Allocations */}
         {(payments.length > 0 || invoices.length > 0) && (
-          <div className="mt-4 bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-              <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300">
+          <div className="mt-4 bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
+              <h3 className="text-sm font-medium text-pp-fg-soft">
                 Allocations {allocations.length > 0 && `(${allocations.length})`}
               </h3>
               <div className="flex items-center gap-2">
                 {allocations.length > 0 && (
                   <button
                     onClick={() => setAllocations([])}
-                    className="flex items-center gap-1 px-2 py-1 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                   >
                     <Undo2 size={12} />
                     Clear All
@@ -491,7 +491,7 @@ export default function PaymentReconciliationPage() {
                 <button
                   onClick={handleAutoAllocate}
                   disabled={autoAllocating || payments.length === 0 || invoices.length === 0}
-                  className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
                   {autoAllocating ? <Loader2 size={12} className="animate-spin" /> : <ArrowRightLeft size={12} />}
                   Auto Allocate (FIFO)
@@ -499,7 +499,7 @@ export default function PaymentReconciliationPage() {
                 <button
                   onClick={handleReconcile}
                   disabled={reconciling || allocations.length === 0}
-                  className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 transition-colors"
                 >
                   {reconciling ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />}
                   Reconcile
@@ -510,34 +510,34 @@ export default function PaymentReconciliationPage() {
             {allocations.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Payment Entry</th>
-                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Invoice</th>
-                      <th className="px-4 py-2 text-left text-xs font-medium text-gray-500">Type</th>
-                      <th className="px-4 py-2 text-right text-xs font-medium text-gray-500">Amount</th>
+                      <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Payment Entry</th>
+                      <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Invoice</th>
+                      <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-muted">Type</th>
+                      <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">Amount</th>
                       <th className="px-4 py-2 w-8"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {allocations.map((alloc, i) => {
                       const paymentSourceId = alloc.paymentEntryId || alloc.sourceJeItemId
                       const payment = payments.find((p) => p.id === paymentSourceId)
                       return (
                         <tr key={i} className="group">
-                          <td className="px-4 py-2 text-sm font-medium text-blue-600 dark:text-blue-400">
+                          <td className="px-4 py-2 text-sm font-medium text-pp-primary">
                             {payment?.entryNumber || paymentSourceId?.slice(0, 8) || '—'}
                             {alloc.sourceJeItemId && (
-                              <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300">JE</span>
+                              <span className="ms-1.5 text-[10px] px-1 py-0.5 rounded bg-pp-accent-soft text-pp-accent-soft-fg">JE</span>
                             )}
                           </td>
-                          <td className="px-4 py-2 text-sm text-gray-900 dark:text-white">{alloc.referenceNumber}</td>
-                          <td className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 capitalize">{alloc.referenceType === 'journal_entry' ? 'Journal Entry' : alloc.referenceType}</td>
-                          <td className="px-4 py-2 text-sm text-right font-medium text-gray-900 dark:text-white">{displayMoney(alloc.allocatedAmount, currency, { symbol: true })}</td>
+                          <td className="px-4 py-2 text-sm text-pp-fg">{alloc.referenceNumber}</td>
+                          <td className="px-4 py-2 text-sm text-pp-fg-soft capitalize">{alloc.referenceType === 'journal_entry' ? 'Journal Entry' : alloc.referenceType}</td>
+                          <td className="px-4 py-2 text-sm text-end font-medium text-pp-fg">{displayMoney(alloc.allocatedAmount, currency, { symbol: true })}</td>
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={() => handleRemoveAllocation(i)}
-                              className="p-0.5 text-gray-300 hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-0.5 text-pp-fg-muted hover:text-pp-danger opacity-0 group-hover:opacity-100 transition-all"
                               title="Remove allocation"
                             >
                               <X size={14} />
@@ -546,16 +546,16 @@ export default function PaymentReconciliationPage() {
                         </tr>
                       )
                     })}
-                    <tr className="bg-gray-50 dark:bg-gray-900">
-                      <td colSpan={3} className="px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-400 text-right">Total Allocated:</td>
-                      <td className="px-4 py-2 text-sm text-right font-semibold text-gray-900 dark:text-white">{displayMoney(totalAllocated, currency, { symbol: true })}</td>
+                    <tr className="bg-pp-surface-2">
+                      <td colSpan={3} className="px-4 py-2 text-sm font-medium text-pp-fg-soft text-end">Total Allocated:</td>
+                      <td className="px-4 py-2 text-sm text-end font-semibold text-pp-fg">{displayMoney(totalAllocated, currency, { symbol: true })}</td>
                       <td></td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             ) : (
-              <div className="px-4 py-8 text-center text-sm text-gray-400">
+              <div className="px-4 py-8 text-center text-sm text-pp-fg-muted">
                 Select a payment and invoice above, or click &quot;Auto Allocate&quot; to propose matches
               </div>
             )}

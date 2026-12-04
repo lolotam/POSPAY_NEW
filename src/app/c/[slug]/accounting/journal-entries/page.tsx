@@ -67,7 +67,7 @@ export default function JournalEntriesPage() {
       actionContent={
         <Link
           href={`/c/${tenantSlug}/accounting/journal-entries/new`}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Journal Entry
@@ -75,67 +75,67 @@ export default function JournalEntriesPage() {
       }
     >
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 px-4 py-2 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-2 bg-pp-surface border-b border-pp-border">
         <select
           value={statusFilter}
           onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-          className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+          className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           <option value="draft">Draft</option>
           <option value="submitted">Submitted</option>
           <option value="cancelled">Cancelled</option>
         </select>
-        <div className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
           <span>From</span>
           <input
             type="date"
             value={fromDate}
             onChange={(e) => { setFromDate(e.target.value); setPage(1) }}
-            className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
           <span>To</span>
           <input
             type="date"
             value={toDate}
             onChange={(e) => { setToDate(e.target.value); setPage(1) }}
-            className="border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+            className="border border-pp-border-strong rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg"
           />
         </div>
         {(statusFilter || fromDate || toDate) && (
           <button
             onClick={() => { setStatusFilter(''); setFromDate(''); setToDate(''); setPage(1) }}
-            className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-primary hover:underline"
           >
             Clear filters
           </button>
         )}
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Journal entries</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Entry #
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Date
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Type
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Total Debit
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Total Credit
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Status
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Actions
               </th>
             </tr>
@@ -143,9 +143,9 @@ export default function JournalEntriesPage() {
           <tbody>
             {entries.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <FileText size={32} className="text-gray-300 dark:text-gray-600" />
+                    <FileText size={32} className="text-pp-fg-muted" />
                     <p>{search || statusFilter || fromDate || toDate
                       ? 'No journal entries match your filters'
                       : 'No journal entries yet. Create your first journal entry to get started.'}</p>
@@ -159,37 +159,37 @@ export default function JournalEntriesPage() {
                 return (
                   <tr
                     key={entry.id}
-                    className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                    className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                     onClick={() => router.push(`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`)}
                   >
                     <td className="px-4 py-2.5">
                       <Link
                         href={`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`}
-                        className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center text-sm font-medium text-pp-primary hover:underline"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {entry.entryNumber}
                       </Link>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft whitespace-nowrap">
                       {new Date(entry.postingDate).toLocaleDateString()}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 capitalize">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">
                       {entry.entryType}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {displayMoney(totalDebit, currency, { symbol: true })}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {displayMoney(totalCredit, currency, { symbol: true })}
                     </td>
                     <td className="px-4 py-2.5">
                       <StatusBadge status={entry.status} size="sm" />
                     </td>
-                    <td className="px-4 py-2.5 text-right">
+                    <td className="px-4 py-2.5 text-end">
                       <Link
                         href={`/c/${tenantSlug}/accounting/journal-entries/${entry.id}`}
-                        className="inline-flex items-center gap-1 p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                        className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 justify-center inline-flex items-center gap-1 p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Eye size={16} />
@@ -209,7 +209,7 @@ export default function JournalEntriesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </ListPageLayout>

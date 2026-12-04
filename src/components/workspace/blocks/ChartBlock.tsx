@@ -53,21 +53,21 @@ export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
   }[chartType]
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-md border border-gray-200 dark:border-gray-700 overflow-hidden w-full flex flex-col">
-      <div className="px-4 py-2 border-b border-gray-100 dark:border-gray-700">
-        <h3 className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+    <div className="bg-pp-surface rounded-md border border-pp-border overflow-hidden w-full flex flex-col">
+      <div className="px-4 py-2 border-b border-pp-border">
+        <h3 className="text-[11px] font-semibold text-pp-fg-muted uppercase tracking-wider">
           {title}
         </h3>
       </div>
       <div className="p-4">
         {loading ? (
           <div className="flex items-center justify-center" style={{ height: height || 300 }}>
-            <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+            <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
           </div>
         ) : chartProps ? (
           <ChartComponent {...chartProps} />
         ) : (
-          <div className="flex items-center justify-center text-sm text-gray-400" style={{ height: height || 300 }}>
+          <div className="flex items-center justify-center text-sm text-pp-fg-muted" style={{ height: height || 300 }}>
             No data available
           </div>
         )}

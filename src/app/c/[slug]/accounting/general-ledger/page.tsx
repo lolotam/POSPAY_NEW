@@ -144,7 +144,7 @@ export default function GeneralLedgerPage() {
           <select
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white max-w-[200px]"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring max-w-[200px]"
           >
             <option value="">All Accounts</option>
             {accounts.map((a) => (
@@ -158,19 +158,19 @@ export default function GeneralLedgerPage() {
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
             placeholder="From"
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           <input
             type="date"
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
             placeholder="To"
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           <select
             value={voucherType}
             onChange={(e) => setVoucherType(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             {voucherTypes.map((v) => (
               <option key={v.value} value={v.value}>
@@ -181,7 +181,7 @@ export default function GeneralLedgerPage() {
           <select
             value={costCenterId}
             onChange={(e) => setCostCenterId(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Cost Centers</option>
             {costCentersList.map((cc) => (
@@ -191,37 +191,37 @@ export default function GeneralLedgerPage() {
             ))}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={clearFilters} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">General ledger entries</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Date
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Account
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Debit
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Credit
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Voucher Type
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Voucher #
               </th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Remarks
               </th>
             </tr>
@@ -229,7 +229,7 @@ export default function GeneralLedgerPage() {
           <tbody>
             {entries.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-12 text-center text-pp-fg-muted">
                   {search || hasFilters
                     ? 'No entries match your search or filters'
                     : 'No general ledger entries yet.'}
@@ -242,40 +242,40 @@ export default function GeneralLedgerPage() {
                 return (
                   <tr
                     key={entry.id}
-                    className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                    className="border-t border-pp-border hover:bg-pp-surface-2"
                   >
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft whitespace-nowrap">
                       {new Date(entry.postingDate).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">
+                      <div className="text-sm font-medium text-pp-fg">
                         {entry.accountName}
                       </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+                      <div className="text-xs text-pp-fg-muted font-mono">
                         {entry.accountNumber}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                       {debit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{displayMoney(debit, currency)}</span>
+                        <span className="text-pp-fg">{displayMoney(debit, currency)}</span>
                       ) : (
-                        <span className="text-gray-300 dark:text-gray-600">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums">
                       {credit > 0 ? (
-                        <span className="text-gray-900 dark:text-white">{displayMoney(credit, currency)}</span>
+                        <span className="text-pp-fg">{displayMoney(credit, currency)}</span>
                       ) : (
-                        <span className="text-gray-300 dark:text-gray-600">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                       {entry.voucherType || '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 font-mono">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
                       {entry.voucherNumber || '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-500 dark:text-gray-400 max-w-[200px] truncate">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-muted max-w-[200px] truncate">
                       {entry.remarks || '-'}
                     </td>
                   </tr>
@@ -292,7 +292,7 @@ export default function GeneralLedgerPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
     </ListPageLayout>

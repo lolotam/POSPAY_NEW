@@ -187,7 +187,7 @@ export default function OpeningBalancesPage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
@@ -195,37 +195,37 @@ export default function OpeningBalancesPage() {
       moduleHref="/accounting"
       title="Opening Balances"
     >
-      <div className="p-4 space-y-6 max-w-5xl mx-auto overflow-y-auto" style={{ maxHeight: 'calc(100vh - 10rem)' }}>
+      <div className="p-4 space-y-6 max-w-5xl mx-auto overflow-y-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
         {/* Section 1: Import from Existing Data */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20 rounded-t-lg">
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border bg-pp-info-soft rounded-t-lg">
             <div className="flex items-center gap-2">
-              <Upload size={16} className="text-blue-600 dark:text-blue-400" />
-              <h2 className="text-sm font-semibold text-blue-800 dark:text-blue-300">Import from Existing Data</h2>
+              <Upload size={16} className="text-pp-primary" />
+              <h2 className="text-sm font-semibold text-pp-info">Import from Existing Data</h2>
             </div>
           </div>
           <div className="p-4 space-y-4">
-            <p className="text-sm text-gray-600 dark:text-gray-400">
+            <p className="text-sm text-pp-fg-soft">
               Automatically calculate opening balances from your existing customer receivables, supplier payables, and inventory data.
             </p>
 
             {summary && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Customer Receivables</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
+                <div className="bg-pp-surface-2 rounded p-3">
+                  <p className="text-xs text-pp-fg-muted mb-1">Customer Receivables</p>
+                  <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
                     {displayMoney(summary.totalReceivables, currency, { symbol: true })}
                   </p>
                 </div>
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Supplier Payables</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
+                <div className="bg-pp-surface-2 rounded p-3">
+                  <p className="text-xs text-pp-fg-muted mb-1">Supplier Payables</p>
+                  <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
                     {displayMoney(summary.totalPayables, currency, { symbol: true })}
                   </p>
                 </div>
-                <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-3">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Inventory Value</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white font-mono tabular-nums">
+                <div className="bg-pp-surface-2 rounded p-3">
+                  <p className="text-xs text-pp-fg-muted mb-1">Inventory Value</p>
+                  <p className="text-lg font-semibold text-pp-fg font-mono tabular-nums">
                     {displayMoney(summary.totalInventoryValue, currency, { symbol: true })}
                   </p>
                 </div>
@@ -234,7 +234,7 @@ export default function OpeningBalancesPage() {
 
             <div className="flex items-end gap-4 flex-wrap">
               <div className="flex-1 min-w-[200px]">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Posting Date *
                 </label>
                 <input
@@ -247,7 +247,7 @@ export default function OpeningBalancesPage() {
               <button
                 onClick={handleImport}
                 disabled={importing || !importDate}
-                className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
                 Import Opening Balances
@@ -257,20 +257,20 @@ export default function OpeningBalancesPage() {
         </div>
 
         {/* Section 2: Manual Opening Balances */}
-        <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-green-50 dark:bg-green-900/20 rounded-t-lg">
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border bg-pp-success-soft rounded-t-lg">
             <div className="flex items-center gap-2">
-              <FileText size={16} className="text-green-600 dark:text-green-400" />
-              <h2 className="text-sm font-semibold text-green-800 dark:text-green-300">Manual Opening Balances</h2>
+              <FileText size={16} className="text-pp-success" />
+              <h2 className="text-sm font-semibold text-pp-success">Manual Opening Balances</h2>
             </div>
           </div>
           <div className="p-4 space-y-4">
-            <p className="text-sm text-gray-600 dark:text-gray-400">
+            <p className="text-sm text-pp-fg-soft">
               Manually enter opening balances for each account. Total debits must equal total credits.
             </p>
 
             <div className="flex-1 min-w-[200px] max-w-xs">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Posting Date *
               </label>
               <input
@@ -285,25 +285,25 @@ export default function OpeningBalancesPage() {
             <div className="overflow-x-auto">
               <table className="w-full">
                 <caption className="sr-only">Manual opening balance entries</caption>
-                <thead className="bg-gray-50 dark:bg-gray-900">
+                <thead className="bg-pp-surface-2">
                   <tr>
-                    <th scope="col" className="px-3 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                    <th scope="col" className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">
                       Account
                     </th>
-                    <th scope="col" className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400 w-40">
+                    <th scope="col" className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft w-40">
                       Debit
                     </th>
-                    <th scope="col" className="px-3 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400 w-40">
+                    <th scope="col" className="px-3 py-2 text-end text-sm font-medium text-pp-fg-soft w-40">
                       Credit
                     </th>
-                    <th scope="col" className="px-3 py-2 text-center text-sm font-medium text-gray-600 dark:text-gray-400 w-16">
+                    <th scope="col" className="px-3 py-2 text-center text-sm font-medium text-pp-fg-soft w-16">
                       &nbsp;
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row, index) => (
-                    <tr key={index} className="border-t border-gray-100 dark:border-gray-700">
+                    <tr key={index} className="border-t border-pp-border">
                       <td className="px-3 py-2">
                         <select
                           value={row.accountId}
@@ -325,7 +325,7 @@ export default function OpeningBalancesPage() {
                           min="0"
                           value={row.debit}
                           onChange={(e) => updateRow(index, 'debit', e.target.value)}
-                          className={`${inputClass} text-right font-mono`}
+                          className={`${inputClass} text-end font-mono`}
                           placeholder={moneyText(0, currency)}
                         />
                       </td>
@@ -336,7 +336,7 @@ export default function OpeningBalancesPage() {
                           min="0"
                           value={row.credit}
                           onChange={(e) => updateRow(index, 'credit', e.target.value)}
-                          className={`${inputClass} text-right font-mono`}
+                          className={`${inputClass} text-end font-mono`}
                           placeholder={moneyText(0, currency)}
                         />
                       </td>
@@ -344,7 +344,7 @@ export default function OpeningBalancesPage() {
                         <button
                           onClick={() => removeRow(index)}
                           disabled={rows.length <= 1}
-                          className="p-1 text-gray-400 hover:text-red-500 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                           title="Remove row"
                         >
                           <Trash2 size={14} />
@@ -354,14 +354,14 @@ export default function OpeningBalancesPage() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                    <td className="px-3 py-2.5 text-sm font-semibold text-gray-900 dark:text-white text-right">
+                  <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                    <td className="px-3 py-2.5 text-sm font-semibold text-pp-fg text-end">
                       Totals
                     </td>
-                    <td className="px-3 py-2.5 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-3 py-2.5 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                       {displayMoney(totalDebit, currency, { symbol: true })}
                     </td>
-                    <td className="px-3 py-2.5 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-3 py-2.5 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                       {displayMoney(totalCredit, currency, { symbol: true })}
                     </td>
                     <td className="px-3 py-2.5">&nbsp;</td>
@@ -372,7 +372,7 @@ export default function OpeningBalancesPage() {
 
             {/* Balance warning */}
             {(totalDebit > 0 || totalCredit > 0) && !isBalanced && (
-              <div className="flex items-center gap-2 px-3 py-2 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded text-sm text-yellow-800 dark:text-yellow-300">
+              <div className="flex items-center gap-2 px-3 py-2 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning">
                 <AlertTriangle size={14} className="shrink-0" />
                 <span>
                   Difference of {displayMoney(Math.abs(totalDebit - totalCredit), currency, { symbol: true })} &mdash; debits and credits must be equal to post.
@@ -381,7 +381,7 @@ export default function OpeningBalancesPage() {
             )}
 
             {(totalDebit > 0 || totalCredit > 0) && isBalanced && (
-              <div className="flex items-center gap-2 px-3 py-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded text-sm text-green-800 dark:text-green-300">
+              <div className="flex items-center gap-2 px-3 py-2 bg-pp-success-soft border border-pp-success rounded text-sm text-pp-success">
                 <span>Balanced &mdash; debits equal credits.</span>
               </div>
             )}
@@ -389,7 +389,7 @@ export default function OpeningBalancesPage() {
             <div className="flex items-center justify-between pt-2">
               <button
                 onClick={addRow}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
               >
                 <Plus size={14} />
                 Add Row
@@ -397,7 +397,7 @@ export default function OpeningBalancesPage() {
               <button
                 onClick={handlePost}
                 disabled={posting || !isBalanced || totalDebit === 0 || !postingDate}
-                className="flex items-center gap-1.5 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm font-medium rounded hover:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {posting ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />}
                 Post Opening Balances

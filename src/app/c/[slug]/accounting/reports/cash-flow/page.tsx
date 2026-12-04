@@ -73,7 +73,7 @@ export default function CashFlowPage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <ListPageLayout
@@ -81,7 +81,7 @@ export default function CashFlowPage() {
       moduleHref="/accounting"
       title="Cash Flow Statement"
     >
-      <div className="p-4 space-y-4 max-w-5xl mx-auto overflow-y-auto" style={{ maxHeight: 'calc(100vh - 10rem)' }}>
+      <div className="p-4 space-y-4 max-w-5xl mx-auto overflow-y-auto" style={{ maxHeight: 'calc(100dvh - 10rem)' }}>
         {/* Export Button */}
         {data && (
           <div className="flex justify-end">
@@ -107,10 +107,10 @@ export default function CashFlowPage() {
           </div>
         )}
         {/* Filter Bar */}
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+        <div className="bg-pp-surface rounded border border-pp-border p-4">
           <div className="flex items-end gap-4 flex-wrap">
             <div className="flex-1 min-w-[180px]">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 From Date
               </label>
               <input
@@ -121,7 +121,7 @@ export default function CashFlowPage() {
               />
             </div>
             <div className="flex-1 min-w-[180px]">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 To Date
               </label>
               <input
@@ -134,7 +134,7 @@ export default function CashFlowPage() {
             <button
               onClick={handleGenerate}
               disabled={loading}
-              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {loading ? <Loader2 size={14} className="animate-spin" /> : <DollarSign size={14} />}
               Generate
@@ -146,21 +146,21 @@ export default function CashFlowPage() {
         {data && (
           <div className="space-y-4">
             {/* Operating Activities */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700 bg-blue-50 dark:bg-blue-900/20 rounded-t-lg">
-                <h2 className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-info-soft rounded-t-lg">
+                <h2 className="text-sm font-semibold text-pp-info">
                   A. Cash Flow from Operating Activities
                 </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <caption className="sr-only">Operating activities cash flow</caption>
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                         Description
                       </th>
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400 w-48">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft w-48">
                         Amount
                       </th>
                     </tr>
@@ -168,20 +168,20 @@ export default function CashFlowPage() {
                   <tbody>
                     {data.operating.items.length === 0 ? (
                       <tr>
-                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                           No operating activity items for this period.
                         </td>
                       </tr>
                     ) : (
                       data.operating.items.map((item, idx) => (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
-                          <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                        <tr key={idx} className="border-t border-pp-border">
+                          <td className="px-4 py-2.5 text-sm text-pp-fg">
                             {item.label}
                           </td>
-                          <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${
+                          <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${
                             item.amount >= 0
-                              ? 'text-gray-900 dark:text-white'
-                              : 'text-red-600 dark:text-red-400'
+                              ? 'text-pp-fg'
+                              : 'text-pp-danger'
                           }`}>
                             {formatAmount(item.amount, currency)}
                           </td>
@@ -190,14 +190,14 @@ export default function CashFlowPage() {
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/10">
-                      <td className="px-4 py-3 text-sm font-semibold text-blue-800 dark:text-blue-300">
+                    <tr className="border-t-2 border-pp-info bg-pp-info-soft">
+                      <td className="px-4 py-3 text-sm font-semibold text-pp-info">
                         Net Cash from Operating Activities
                       </td>
-                      <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${
+                      <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${
                         data.operating.total >= 0
-                          ? 'text-blue-800 dark:text-blue-300'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-info'
+                          : 'text-pp-danger'
                       }`}>
                         {formatAmount(data.operating.total, currency)}
                       </td>
@@ -208,21 +208,21 @@ export default function CashFlowPage() {
             </div>
 
             {/* Investing Activities */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700 bg-purple-50 dark:bg-purple-900/20 rounded-t-lg">
-                <h2 className="text-sm font-semibold text-purple-800 dark:text-purple-300">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft rounded-t-lg">
+                <h2 className="text-sm font-semibold text-pp-accent-soft-fg">
                   B. Cash Flow from Investing Activities
                 </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <caption className="sr-only">Investing activities cash flow</caption>
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                         Description
                       </th>
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400 w-48">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft w-48">
                         Amount
                       </th>
                     </tr>
@@ -230,20 +230,20 @@ export default function CashFlowPage() {
                   <tbody>
                     {data.investing.items.length === 0 ? (
                       <tr>
-                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                           No investing activity items for this period.
                         </td>
                       </tr>
                     ) : (
                       data.investing.items.map((item, idx) => (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
-                          <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                        <tr key={idx} className="border-t border-pp-border">
+                          <td className="px-4 py-2.5 text-sm text-pp-fg">
                             {item.label}
                           </td>
-                          <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${
+                          <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${
                             item.amount >= 0
-                              ? 'text-gray-900 dark:text-white'
-                              : 'text-red-600 dark:text-red-400'
+                              ? 'text-pp-fg'
+                              : 'text-pp-danger'
                           }`}>
                             {formatAmount(item.amount, currency)}
                           </td>
@@ -252,14 +252,14 @@ export default function CashFlowPage() {
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/10">
-                      <td className="px-4 py-3 text-sm font-semibold text-purple-800 dark:text-purple-300">
+                    <tr className="border-t-2 border-pp-accent bg-pp-accent-soft">
+                      <td className="px-4 py-3 text-sm font-semibold text-pp-accent-soft-fg">
                         Net Cash from Investing Activities
                       </td>
-                      <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${
+                      <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${
                         data.investing.total >= 0
-                          ? 'text-purple-800 dark:text-purple-300'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-accent-soft-fg'
+                          : 'text-pp-danger'
                       }`}>
                         {formatAmount(data.investing.total, currency)}
                       </td>
@@ -270,21 +270,21 @@ export default function CashFlowPage() {
             </div>
 
             {/* Financing Activities */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700 bg-amber-50 dark:bg-amber-900/20 rounded-t-lg">
-                <h2 className="text-sm font-semibold text-amber-800 dark:text-amber-300">
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border bg-pp-warning-soft rounded-t-lg">
+                <h2 className="text-sm font-semibold text-pp-warning">
                   C. Cash Flow from Financing Activities
                 </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <caption className="sr-only">Financing activities cash flow</caption>
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th scope="col" className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+                      <th scope="col" className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">
                         Description
                       </th>
-                      <th scope="col" className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400 w-48">
+                      <th scope="col" className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft w-48">
                         Amount
                       </th>
                     </tr>
@@ -292,20 +292,20 @@ export default function CashFlowPage() {
                   <tbody>
                     {data.financing.items.length === 0 ? (
                       <tr>
-                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                        <td colSpan={2} className="px-4 py-4 text-center text-sm text-pp-fg-muted">
                           No financing activity items for this period.
                         </td>
                       </tr>
                     ) : (
                       data.financing.items.map((item, idx) => (
-                        <tr key={idx} className="border-t border-gray-100 dark:border-gray-700">
-                          <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                        <tr key={idx} className="border-t border-pp-border">
+                          <td className="px-4 py-2.5 text-sm text-pp-fg">
                             {item.label}
                           </td>
-                          <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums ${
+                          <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums ${
                             item.amount >= 0
-                              ? 'text-gray-900 dark:text-white'
-                              : 'text-red-600 dark:text-red-400'
+                              ? 'text-pp-fg'
+                              : 'text-pp-danger'
                           }`}>
                             {formatAmount(item.amount, currency)}
                           </td>
@@ -314,14 +314,14 @@ export default function CashFlowPage() {
                     )}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t-2 border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10">
-                      <td className="px-4 py-3 text-sm font-semibold text-amber-800 dark:text-amber-300">
+                    <tr className="border-t-2 border-pp-warning bg-pp-warning-soft">
+                      <td className="px-4 py-3 text-sm font-semibold text-pp-warning">
                         Net Cash from Financing Activities
                       </td>
-                      <td className={`px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums ${
+                      <td className={`px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums ${
                         data.financing.total >= 0
-                          ? 'text-amber-800 dark:text-amber-300'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-warning'
+                          : 'text-pp-danger'
                       }`}>
                         {formatAmount(data.financing.total, currency)}
                       </td>
@@ -334,21 +334,21 @@ export default function CashFlowPage() {
             {/* Net Cash Flow Summary */}
             <div className={`rounded border p-4 ${
               data.netCashFlow >= 0
-                ? 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-                : 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
+                ? 'bg-pp-success-soft border-pp-success'
+                : 'bg-pp-danger-soft border-pp-danger'
             }`}>
               <div className="flex items-center justify-between">
                 <span className={`text-base font-semibold ${
                   data.netCashFlow >= 0
-                    ? 'text-green-800 dark:text-green-300'
-                    : 'text-red-800 dark:text-red-300'
+                    ? 'text-pp-success'
+                    : 'text-pp-danger'
                 }`}>
                   Net Cash Flow (A + B + C)
                 </span>
                 <span className={`text-lg font-bold font-mono tabular-nums ${
                   data.netCashFlow >= 0
-                    ? 'text-green-800 dark:text-green-300'
-                    : 'text-red-800 dark:text-red-300'
+                    ? 'text-pp-success'
+                    : 'text-pp-danger'
                 }`}>
                   {formatAmount(data.netCashFlow, currency)}
                 </span>
@@ -356,36 +356,36 @@ export default function CashFlowPage() {
             </div>
 
             {/* Cash Balance Summary */}
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <caption className="sr-only">Cash balance summary</caption>
                   <tbody>
-                    <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    <tr className="border-b border-pp-border">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         Opening Cash Balance
                       </td>
-                      <td className="px-4 py-3 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white w-48">
+                      <td className="px-4 py-3 text-sm text-end font-mono tabular-nums text-pp-fg w-48">
                         {formatCurrency(data.openingBalance, currency)}
                       </td>
                     </tr>
-                    <tr className="border-b border-gray-100 dark:border-gray-700">
-                      <td className="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    <tr className="border-b border-pp-border">
+                      <td className="px-4 py-3 text-sm text-pp-fg-soft">
                         Net Cash Flow
                       </td>
-                      <td className={`px-4 py-3 text-sm text-right font-mono tabular-nums w-48 ${
+                      <td className={`px-4 py-3 text-sm text-end font-mono tabular-nums w-48 ${
                         data.netCashFlow >= 0
-                          ? 'text-green-600 dark:text-green-400'
-                          : 'text-red-600 dark:text-red-400'
+                          ? 'text-pp-success'
+                          : 'text-pp-danger'
                       }`}>
                         {formatAmount(data.netCashFlow, currency)}
                       </td>
                     </tr>
-                    <tr className="bg-gray-50 dark:bg-gray-900">
-                      <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">
+                    <tr className="bg-pp-surface-2">
+                      <td className="px-4 py-3 text-sm font-semibold text-pp-fg">
                         Closing Cash Balance
                       </td>
-                      <td className="px-4 py-3 text-sm font-bold text-right font-mono tabular-nums text-gray-900 dark:text-white w-48">
+                      <td className="px-4 py-3 text-sm font-bold text-end font-mono tabular-nums text-pp-fg w-48">
                         {formatCurrency(data.closingBalance, currency)}
                       </td>
                     </tr>
@@ -397,9 +397,9 @@ export default function CashFlowPage() {
         )}
 
         {!data && !loading && (
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-            <DollarSign size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-            <p className="text-gray-500 dark:text-gray-400">
+          <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
+            <DollarSign size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+            <p className="text-pp-fg-muted">
               Select a date range and click Generate to view the cash flow statement.
             </p>
           </div>

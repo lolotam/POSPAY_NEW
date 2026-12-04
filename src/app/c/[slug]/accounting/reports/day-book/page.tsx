@@ -71,7 +71,7 @@ export default function DayBookPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   return (
     <ReportPageLayout
@@ -79,14 +79,14 @@ export default function DayBookPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BookText size={14} />}
             Generate
           </button>
@@ -122,27 +122,27 @@ export default function DayBookPage() {
         <>
           {/* Voucher Type Summary */}
           {data.voucherSummary.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700">
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">Summary by Voucher Type</p>
+            <div className="bg-pp-surface rounded border border-pp-border">
+              <div className="px-4 py-3 border-b border-pp-border">
+                <p className="text-sm font-semibold text-pp-fg">Summary by Voucher Type</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Voucher Type</th>
-                      <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Count</th>
-                      <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total Debit</th>
-                      <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Total Credit</th>
+                      <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher Type</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Count</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Debit</th>
+                      <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total Credit</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.voucherSummary.map((row, i) => (
-                      <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                        <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
-                        <td className="px-4 py-2.5 text-sm text-right text-gray-700 dark:text-gray-300">{row.count}</td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalDebit, currency)}</td>
-                        <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{formatCurrency(row.totalCredit, currency)}</td>
+                      <tr key={i} className="border-t border-pp-border">
+                        <td className="px-4 py-2.5 text-sm text-pp-fg capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
+                        <td className="px-4 py-2.5 text-sm text-end text-pp-fg-soft">{row.count}</td>
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalDebit, currency)}</td>
+                        <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{formatCurrency(row.totalCredit, currency)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -152,42 +152,42 @@ export default function DayBookPage() {
           )}
 
           {/* Detailed Entries */}
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-            <div className="px-4 py-3 border-b dark:border-gray-700">
-              <p className="text-sm font-semibold text-gray-900 dark:text-white">All Entries</p>
+          <div className="bg-pp-surface rounded border border-pp-border">
+            <div className="px-4 py-3 border-b border-pp-border">
+              <p className="text-sm font-semibold text-pp-fg">All Entries</p>
             </div>
             <div className="overflow-x-auto list-container-xl">
               <table className="w-full">
-                <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900">
+                <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Date</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Voucher Type</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Voucher #</th>
-                    <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Account</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Debit</th>
-                    <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Credit</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Date</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher Type</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Voucher #</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Account</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Debit</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Credit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.data.map((row, i) => (
-                    <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                      <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.postingDate}</td>
-                      <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
-                      <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300">{row.voucherNumber}</td>
-                      <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
-                        <span className="text-gray-500 dark:text-gray-400 text-xs mr-1">{row.accountNumber}</span>
+                    <tr key={i} className="border-t border-pp-border">
+                      <td className="px-4 py-2.5 text-sm text-pp-fg">{row.postingDate}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft capitalize">{row.voucherType.replace(/_/g, ' ')}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg-soft">{row.voucherNumber}</td>
+                      <td className="px-4 py-2.5 text-sm text-pp-fg">
+                        <span className="text-pp-fg-muted text-xs me-1">{row.accountNumber}</span>
                         {row.accountName}
                       </td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
-                      <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">{row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.debit > 0 ? formatCurrency(row.debit, currency) : '-'}</td>
+                      <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">{row.credit > 0 ? formatCurrency(row.credit, currency) : '-'}</td>
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-gray-50 dark:bg-gray-900">
-                  <tr className="border-t-2 border-gray-300 dark:border-gray-600">
-                    <td colSpan={4} className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white">Total</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalDebits, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums font-bold text-gray-900 dark:text-white">{formatCurrency(data.summary.totalCredits, currency)}</td>
+                <tfoot className="bg-pp-surface-2">
+                  <tr className="border-t-2 border-pp-border">
+                    <td colSpan={4} className="px-4 py-2.5 text-sm font-bold text-pp-fg">Total</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalDebits, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums font-bold text-pp-fg">{formatCurrency(data.summary.totalCredits, currency)}</td>
                   </tr>
                 </tfoot>
               </table>

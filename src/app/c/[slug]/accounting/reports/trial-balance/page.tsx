@@ -84,28 +84,28 @@ export default function TrialBalancePage() {
   }
 
   const inputClass =
-    'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500'
+    'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-pp-primary'
 
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center hover:text-pp-primary">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/accounting`} className="hover:text-blue-600 dark:hover:text-blue-400">
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <Link href={`/c/${tenantSlug}/accounting`} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center hover:text-pp-primary">
           Accounting
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-500 dark:text-gray-400">Reports</span>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Trial Balance</span>
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <span className="text-pp-fg-muted">Reports</span>
+        <ChevronRight className="rtl:-scale-x-100" size={14} />
+        <span className="text-pp-fg font-medium">Trial Balance</span>
       </div>
 
       {/* Title + Export */}
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Trial Balance</h1>
+        <h1 className="text-xl font-semibold text-pp-fg">Trial Balance</h1>
         {data && data.rows.length > 0 && <ReportExportButton
           data={data.rows.map(r => ({
             accountNumber: r.accountNumber,
@@ -132,10 +132,10 @@ export default function TrialBalancePage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               From Date
             </label>
             <input
@@ -146,7 +146,7 @@ export default function TrialBalancePage() {
             />
           </div>
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               To Date
             </label>
             <input
@@ -157,7 +157,7 @@ export default function TrialBalancePage() {
             />
           </div>
           <div className="flex-1 min-w-[180px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Cost Center
             </label>
             <select
@@ -174,7 +174,7 @@ export default function TrialBalancePage() {
           <button
             onClick={handleGenerate}
             disabled={loading}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {loading ? <Loader2 size={14} className="animate-spin" /> : <BarChart3 size={14} />}
             Generate
@@ -184,44 +184,44 @@ export default function TrialBalancePage() {
 
       {/* Report Content */}
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full">
             <caption className="sr-only">Trial Balance Report</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" rowSpan={2} className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 border-b dark:border-gray-700">
+                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Account Number
                 </th>
-                <th scope="col" rowSpan={2} className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400 border-b dark:border-gray-700">
+                <th scope="col" rowSpan={2} className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Account Name
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-gray-600 dark:text-gray-400 border-b dark:border-gray-700">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Opening
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-gray-600 dark:text-gray-400 border-b dark:border-gray-700">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Period
                 </th>
-                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-gray-600 dark:text-gray-400 border-b dark:border-gray-700">
+                <th scope="col" colSpan={2} className="px-4 py-2 text-center text-sm font-medium text-pp-fg-soft border-b border-pp-border">
                   Closing
                 </th>
               </tr>
               <tr>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Debit
                 </th>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Credit
                 </th>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Debit
                 </th>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Credit
                 </th>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Debit
                 </th>
-                <th scope="col" className="px-4 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">
+                <th scope="col" className="px-4 py-2 text-end text-xs font-medium text-pp-fg-muted">
                   Credit
                 </th>
               </tr>
@@ -229,7 +229,7 @@ export default function TrialBalancePage() {
             <tbody>
               {data.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={8} className="px-4 py-12 text-center text-pp-fg-muted">
                     No data available for the selected period.
                   </td>
                 </tr>
@@ -237,30 +237,30 @@ export default function TrialBalancePage() {
                 data.rows.map((row, idx) => (
                   <tr
                     key={idx}
-                    className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                    className="border-t border-pp-border hover:bg-pp-surface-2"
                   >
-                    <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 font-mono">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg-soft font-mono">
                       {row.accountNumber}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">
                       {row.accountName}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.openingDebit > 0 ? formatCurrency(row.openingDebit, currency) : '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.openingCredit > 0 ? formatCurrency(row.openingCredit, currency) : '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.periodDebit > 0 ? formatCurrency(row.periodDebit, currency) : '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.periodCredit > 0 ? formatCurrency(row.periodCredit, currency) : '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.closingDebit > 0 ? formatCurrency(row.closingDebit, currency) : '-'}
                     </td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg">
                       {row.closingCredit > 0 ? formatCurrency(row.closingCredit, currency) : '-'}
                     </td>
                   </tr>
@@ -269,26 +269,26 @@ export default function TrialBalancePage() {
             </tbody>
             {data.rows.length > 0 && (
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900">
-                  <td colSpan={2} className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white text-right">
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td colSpan={2} className="px-4 py-3 text-sm font-semibold text-pp-fg text-end">
                     Totals
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.openingDebit, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.openingCredit, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.periodDebit, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.periodCredit, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.closingDebit, currency)}
                   </td>
-                  <td className="px-4 py-3 text-sm font-semibold text-right font-mono tabular-nums text-gray-900 dark:text-white">
+                  <td className="px-4 py-3 text-sm font-semibold text-end font-mono tabular-nums text-pp-fg">
                     {formatCurrency(data.totals.closingCredit, currency)}
                   </td>
                 </tr>
@@ -299,9 +299,9 @@ export default function TrialBalancePage() {
       )}
 
       {!data && !loading && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-12 text-center">
-          <BarChart3 size={40} className="mx-auto mb-3 text-gray-300 dark:text-gray-600" />
-          <p className="text-gray-500 dark:text-gray-400">
+        <div className="bg-pp-surface rounded border border-pp-border p-12 text-center">
+          <BarChart3 size={40} className="mx-auto mb-3 text-pp-fg-muted" />
+          <p className="text-pp-fg-muted">
             Select a date range and click Generate to view the trial balance.
           </p>
         </div>

@@ -57,7 +57,7 @@ export default function TaxReportPage() {
     finally { setLoading(false) }
   }
 
-  const inputClass = 'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500'
+  const inputClass = 'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring'
 
   return (
     <ReportPageLayout
@@ -65,14 +65,14 @@ export default function TaxReportPage() {
       filterBar={
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">From Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">From Date</label>
             <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={inputClass} />
           </div>
           <div className="flex-1 min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">To Date</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">To Date</label>
             <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={inputClass} />
           </div>
-          <button onClick={handleGenerate} disabled={loading} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors">
+          <button onClick={handleGenerate} disabled={loading} className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors">
             {loading ? <Loader2 size={14} className="animate-spin" /> : <Receipt size={14} />}
             Generate
           </button>
@@ -103,39 +103,39 @@ export default function TaxReportPage() {
       ) : undefined}
     >
       {data && (
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+        <div className="bg-pp-surface rounded border border-pp-border">
           <div className="overflow-x-auto">
             <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-gray-900">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-2 text-left text-sm font-medium text-gray-600 dark:text-gray-400">Month</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Sales</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Tax Collected</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Purchases</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Tax Paid</th>
-                  <th className="px-4 py-2 text-right text-sm font-medium text-gray-600 dark:text-gray-400">Net Tax</th>
+                  <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Month</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Sales</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Tax Collected</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Purchases</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Tax Paid</th>
+                  <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Net Tax</th>
                 </tr>
               </thead>
               <tbody>
                 {data.data.map((row, i) => (
-                  <tr key={i} className="border-t border-gray-100 dark:border-gray-700">
-                    <td className="px-4 py-2.5 text-sm text-gray-900 dark:text-white">{row.month}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.salesTotal, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-green-600 dark:text-green-400">{formatCurrency(row.taxCollected, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-gray-700 dark:text-gray-300">{formatCurrency(row.purchaseTotal, currency)}</td>
-                    <td className="px-4 py-2.5 text-sm text-right font-mono tabular-nums text-red-600 dark:text-red-400">{formatCurrency(row.taxPaid, currency)}</td>
-                    <td className={`px-4 py-2.5 text-sm text-right font-mono tabular-nums font-semibold ${row.netTax >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(row.netTax, currency)}</td>
+                  <tr key={i} className="border-t border-pp-border">
+                    <td className="px-4 py-2.5 text-sm text-pp-fg">{row.month}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.salesTotal, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-success">{formatCurrency(row.taxCollected, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-fg-soft">{formatCurrency(row.purchaseTotal, currency)}</td>
+                    <td className="px-4 py-2.5 text-sm text-end font-mono tabular-nums text-pp-danger">{formatCurrency(row.taxPaid, currency)}</td>
+                    <td className={`px-4 py-2.5 text-sm text-end font-mono tabular-nums font-semibold ${row.netTax >= 0 ? 'text-pp-warning' : 'text-pp-success'}`}>{formatCurrency(row.netTax, currency)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/50">
-                  <td className="px-4 py-3 text-sm font-semibold text-gray-900 dark:text-white">Total</td>
+                <tr className="border-t-2 border-pp-border bg-pp-surface-2">
+                  <td className="px-4 py-3 text-sm font-semibold text-pp-fg">Total</td>
                   <td className="px-4 py-3" />
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-green-600 dark:text-green-400">{formatCurrency(data.totals.totalTaxCollected, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end font-mono tabular-nums font-bold text-pp-success">{formatCurrency(data.totals.totalTaxCollected, currency)}</td>
                   <td className="px-4 py-3" />
-                  <td className="px-4 py-3 text-sm text-right font-mono tabular-nums font-bold text-red-600 dark:text-red-400">{formatCurrency(data.totals.totalTaxPaid, currency)}</td>
-                  <td className={`px-4 py-3 text-sm text-right font-mono tabular-nums font-bold ${data.totals.netTaxLiability >= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-green-600 dark:text-green-400'}`}>{formatCurrency(data.totals.netTaxLiability, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end font-mono tabular-nums font-bold text-pp-danger">{formatCurrency(data.totals.totalTaxPaid, currency)}</td>
+                  <td className={`px-4 py-3 text-sm text-end font-mono tabular-nums font-bold ${data.totals.netTaxLiability >= 0 ? 'text-pp-warning' : 'text-pp-success'}`}>{formatCurrency(data.totals.netTaxLiability, currency)}</td>
                 </tr>
               </tfoot>
             </table>

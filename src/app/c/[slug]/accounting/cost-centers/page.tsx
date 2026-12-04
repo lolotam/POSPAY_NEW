@@ -38,9 +38,9 @@ const emptyForm = {
 }
 
 const inputClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary'
 const selectClass =
-  'w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white'
+  'w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg'
 
 function CostCenterTreeNode({
   costCenter,
@@ -80,26 +80,26 @@ function CostCenterTreeNode({
 
   return (
     <>
-      <tr className="border-t border-gray-100 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
+      <tr className="border-t border-pp-border hover:bg-pp-surface-2 transition-colors">
         <td className="px-4 py-2.5">
-          <div className="flex items-center" style={{ paddingLeft: `${depth * 24}px` }}>
+          <div className="flex items-center" style={{ paddingInlineStart: `${depth * 24}px` }}>
             {hasChildren ? (
               <button
                 onClick={() => toggleExpand(costCenter.id)}
-                className="p-0.5 mr-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-0.5 me-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded"
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
               >
-                {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                {isExpanded ? <ChevronDown size={16} /> : <ChevronRight className="rtl:-scale-x-100" size={16} />}
               </button>
             ) : (
-              <span className="w-[22px] mr-1.5 inline-block" />
+              <span className="w-[44px] xl:w-[22px] shrink-0 me-1.5 inline-block" />
             )}
             {costCenter.isGroup ? (
-              <Folder size={16} className="mr-2 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+              <Folder size={16} className="me-2 text-pp-warning flex-shrink-0" />
             ) : (
-              <FileText size={16} className="mr-2 text-gray-400 dark:text-gray-500 flex-shrink-0" />
+              <FileText size={16} className="me-2 text-pp-fg-muted flex-shrink-0" />
             )}
-            <span className="font-medium text-gray-900 dark:text-white text-sm">
+            <span className="font-medium text-pp-fg text-sm">
               {costCenter.name}
             </span>
           </div>
@@ -107,19 +107,19 @@ function CostCenterTreeNode({
         <td className="px-4 py-2.5 text-center">
           <StatusBadge status={costCenter.isActive ? 'active' : 'inactive'} size="sm" />
         </td>
-        <td className="px-4 py-2.5 text-right">
+        <td className="px-4 py-2.5 text-end">
           <div className="flex items-center justify-end gap-1">
             <button
               onClick={() => onEdit(costCenter)}
               aria-label={`Edit ${costCenter.name}`}
-              className="p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-info hover:bg-pp-info-soft rounded transition-colors"
             >
               <Pencil size={16} />
             </button>
             <button
               onClick={() => onDelete(costCenter)}
               aria-label={`Delete ${costCenter.name}`}
-              className="p-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
             >
               <Trash2 size={16} />
             </button>
@@ -308,25 +308,25 @@ export default function CostCentersPage() {
       actionContent={
         <button
           onClick={handleAdd}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           Add Cost Center
         </button>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl overflow-x-auto">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
         <table className="w-full">
           <caption className="sr-only">Cost Centers</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+          <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">
                 Name
               </th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft">
                 Status
               </th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-400">
+              <th scope="col" className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">
                 Actions
               </th>
             </tr>
@@ -334,9 +334,9 @@ export default function CostCentersPage() {
           <tbody>
             {costCenters.length === 0 ? (
               <tr>
-                <td colSpan={3} className="px-4 py-12 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={3} className="px-4 py-12 text-center text-pp-fg-muted">
                   <div className="flex flex-col items-center gap-2">
-                    <Network size={32} className="text-gray-300 dark:text-gray-600" />
+                    <Network size={32} className="text-pp-fg-muted" />
                     <p>No cost centers found. Add your first cost center to get started.</p>
                   </div>
                 </td>
@@ -361,14 +361,14 @@ export default function CostCentersPage() {
 
       {/* Add/Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+        <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-50">
+          <div className="bg-pp-surface rounded shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">
               {editingCostCenter ? 'Edit Cost Center' : 'Add Cost Center'}
             </h2>
             <form onSubmit={handleSave} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Name *
                 </label>
                 <input
@@ -382,7 +382,7 @@ export default function CostCentersPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Parent Cost Center
                 </label>
                 <select
@@ -405,9 +405,9 @@ export default function CostCentersPage() {
                   id="isGroup"
                   checked={form.isGroup}
                   onChange={(e) => setForm({ ...form, isGroup: e.target.checked })}
-                  className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                  className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                 />
-                <label htmlFor="isGroup" className="text-sm text-gray-700 dark:text-gray-300">
+                <label htmlFor="isGroup" className="text-sm text-pp-fg-soft">
                   Is Group (container for child cost centers)
                 </label>
               </div>
@@ -419,9 +419,9 @@ export default function CostCentersPage() {
                     id="isActive"
                     checked={form.isActive}
                     onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                    className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
-                  <label htmlFor="isActive" className="text-sm text-gray-700 dark:text-gray-300">
+                  <label htmlFor="isActive" className="text-sm text-pp-fg-soft">
                     Active
                   </label>
                 </div>
@@ -431,14 +431,14 @@ export default function CostCentersPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 size={14} className="animate-spin" />}
                   {editingCostCenter ? 'Update' : 'Create'}
