@@ -5,6 +5,34 @@ import { CompanyContextProvider, type CompanyContext } from '@/components/provid
 import { POSPaymentModal } from '@/components/pos/POSPaymentModal'
 import type { PaymentMethodConfig } from '@/components/pos/types'
 
+// jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
 const KWD_COMPANY: CompanyContext = {
   tenantId: 'tenant-1',
   tenantSlug: 'test-shop',
