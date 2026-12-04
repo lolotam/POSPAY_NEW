@@ -22,10 +22,10 @@ interface FloorTable {
 }
 
 const STATUS_COLORS: Record<string, { fill: string; stroke: string; text: string }> = {
-  available: { fill: '#dcfce7', stroke: '#22c55e', text: '#166534' },
-  occupied: { fill: '#fecaca', stroke: '#ef4444', text: '#991b1b' },
-  reserved: { fill: '#fef3c7', stroke: '#eab308', text: '#854d0e' },
-  unavailable: { fill: '#f3f4f6', stroke: '#9ca3af', text: '#6b7280' },
+  available: { fill: 'var(--pp-success-soft)', stroke: 'var(--pp-success)', text: 'var(--pp-success)' },
+  occupied: { fill: 'var(--pp-danger-soft)', stroke: 'var(--pp-danger)', text: 'var(--pp-danger)' },
+  reserved: { fill: 'var(--pp-warning-soft)', stroke: 'var(--pp-warning)', text: 'var(--pp-warning)' },
+  unavailable: { fill: 'var(--pp-surface-2)', stroke: 'var(--pp-border-strong)', text: 'var(--pp-fg-muted)' },
 }
 
 const GRID_SIZE = 10
@@ -213,12 +213,12 @@ export default function FloorPlanPage() {
       onRefresh={fetchTables}
     >
       {/* Toolbar */}
-      <div className="flex items-center justify-between mb-4 bg-white dark:bg-gray-800 border rounded p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 bg-pp-surface border border-pp-border rounded p-3">
         <div className="flex items-center gap-2">
           {!editMode ? (
             <button
               onClick={enterEditMode}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
             >
               <Edit3 size={14} /> Edit Layout
             </button>
@@ -227,14 +227,14 @@ export default function FloorPlanPage() {
               <button
                 onClick={saveLayout}
                 disabled={saving}
-                className="flex items-center gap-2 px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 Save
               </button>
               <button
                 onClick={cancelEdit}
-                className="flex items-center gap-2 px-3 py-1.5 text-sm bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-300"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-3 text-pp-fg-soft rounded hover:bg-pp-surface-2"
               >
                 Cancel
               </button>
@@ -242,13 +242,13 @@ export default function FloorPlanPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {editMode && selectedTable && (
-            <div className="flex items-center gap-1 mr-4">
-              <span className="text-xs text-gray-500 mr-2">{selectedTable.name}</span>
+            <div className="flex items-center gap-1 me-4">
+              <span className="text-xs text-pp-fg-muted me-2">{selectedTable.name}</span>
               <button
                 onClick={() => rotateTable(selectedId!)}
-                className="p-1.5 text-gray-600 hover:bg-gray-100 rounded"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
                 title="Rotate 45°"
               >
                 <RotateCcw size={16} />
@@ -257,35 +257,35 @@ export default function FloorPlanPage() {
                 <button
                   key={shape}
                   onClick={() => changeShape(selectedId!, shape)}
-                  className={`px-2 py-1 text-xs rounded ${selectedTable.shape === shape ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
+                  className={`min-h-[44px] xl:min-h-0 px-2 py-1 text-xs rounded ${selectedTable.shape === shape ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-muted hover:bg-pp-surface-2'}`}
                 >
                   {shape === 'round' ? 'Round' : 'Rect'}
                 </button>
               ))}
             </div>
           )}
-          <button onClick={() => setZoom(z => Math.min(z + 0.1, 2))} className="p-1.5 text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
+          <button onClick={() => setZoom(z => Math.min(z + 0.1, 2))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
             <ZoomIn size={16} />
           </button>
-          <span className="text-xs text-gray-500 w-10 text-center">{Math.round(zoom * 100)}%</span>
-          <button onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} className="p-1.5 text-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
+          <span className="text-xs text-pp-fg-muted w-10 text-center tabular-nums">{Math.round(zoom * 100)}%</span>
+          <button onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-soft hover:bg-pp-surface-2 rounded">
             <ZoomOut size={16} />
           </button>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
           {Object.entries(STATUS_COLORS).map(([status, colors]) => (
             <div key={status} className="flex items-center gap-1">
               <div className="w-3 h-3 rounded-sm border" style={{ backgroundColor: colors.fill, borderColor: colors.stroke }} />
-              <span className="text-gray-500 capitalize">{status}</span>
+              <span className="text-pp-fg-muted capitalize">{status}</span>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="flex gap-4">
+      <div className="flex flex-col lg:flex-row gap-4">
         {/* SVG Canvas */}
-        <div className="flex-1 bg-white dark:bg-gray-800 border rounded overflow-hidden" style={{ minHeight: '500px' }}>
+        <div className="flex-1 min-w-0 bg-pp-surface border border-pp-border rounded overflow-hidden" style={{ minHeight: '500px' }}>
           <svg
             ref={svgRef}
             width="100%"
@@ -299,7 +299,7 @@ export default function FloorPlanPage() {
             {/* Grid */}
             <defs>
               <pattern id="grid" width={GRID_SIZE} height={GRID_SIZE} patternUnits="userSpaceOnUse">
-                <path d={`M ${GRID_SIZE} 0 L 0 0 0 ${GRID_SIZE}`} fill="none" stroke="#f0f0f0" strokeWidth="0.5" />
+                <path d={`M ${GRID_SIZE} 0 L 0 0 0 ${GRID_SIZE}`} fill="none" stroke="var(--pp-border)" strokeWidth="0.5" />
               </pattern>
             </defs>
             <rect width="100%" height="100%" fill="url(#grid)" />
@@ -330,7 +330,7 @@ export default function FloorPlanPage() {
                       rx={w / 2 - 2}
                       ry={h / 2 - 2}
                       fill={colors.fill}
-                      stroke={isSelected ? '#3b82f6' : colors.stroke}
+                      stroke={isSelected ? 'var(--pp-accent)' : colors.stroke}
                       strokeWidth={isSelected ? 3 : 2}
                     />
                   ) : (
@@ -341,7 +341,7 @@ export default function FloorPlanPage() {
                       height={h - 4}
                       rx={6}
                       fill={colors.fill}
-                      stroke={isSelected ? '#3b82f6' : colors.stroke}
+                      stroke={isSelected ? 'var(--pp-accent)' : colors.stroke}
                       strokeWidth={isSelected ? 3 : 2}
                     />
                   )}
@@ -375,19 +375,19 @@ export default function FloorPlanPage() {
 
         {/* Edit mode sidebar: unpositioned tables */}
         {editMode && unpositionedTables.length > 0 && (
-          <div className="w-48 bg-white dark:bg-gray-800 border rounded p-3">
-            <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Unplaced Tables</h4>
+          <div className="w-full lg:w-48 bg-pp-surface border border-pp-border rounded p-3">
+            <h4 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wider mb-3">Unplaced Tables</h4>
             <div className="space-y-2">
               {unpositionedTables.map(table => (
                 <button
                   key={table.id}
                   onClick={() => placeUnpositionedTable(table.id)}
-                  className="w-full flex items-center gap-2 p-2 text-sm text-left bg-gray-50 dark:bg-gray-700 rounded hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+                  className="min-h-[44px] w-full flex items-center gap-2 p-2 text-sm text-start bg-pp-surface-2 rounded hover:bg-pp-accent-soft transition-colors"
                 >
-                  <Plus size={14} className="text-blue-500" />
+                  <Plus size={14} className="text-pp-accent" />
                   <div>
-                    <div className="font-medium text-gray-900 dark:text-white">{table.name}</div>
-                    <div className="text-xs text-gray-400">{table.capacity} seats</div>
+                    <div className="font-medium text-pp-fg">{table.name}</div>
+                    <div className="text-xs text-pp-fg-muted">{table.capacity} seats</div>
                   </div>
                 </button>
               ))}
@@ -397,28 +397,28 @@ export default function FloorPlanPage() {
 
         {/* Live mode: table info */}
         {!editMode && selectedTable && (
-          <div className="w-56 bg-white dark:bg-gray-800 border rounded p-4">
-            <h3 className="font-semibold text-gray-900 dark:text-white mb-2">{selectedTable.name}</h3>
+          <div className="w-full lg:w-56 bg-pp-surface border border-pp-border rounded p-4">
+            <h3 className="font-semibold text-pp-fg mb-2">{selectedTable.name}</h3>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-gray-500">Status</span>
+                <span className="text-pp-fg-muted">Status</span>
                 <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                  selectedTable.status === 'available' ? 'bg-green-100 text-green-800' :
-                  selectedTable.status === 'occupied' ? 'bg-red-100 text-red-800' :
-                  selectedTable.status === 'reserved' ? 'bg-yellow-100 text-yellow-800' :
-                  'bg-gray-100 text-gray-800'
+                  selectedTable.status === 'available' ? 'bg-pp-success-soft text-pp-success' :
+                  selectedTable.status === 'occupied' ? 'bg-pp-danger-soft text-pp-danger' :
+                  selectedTable.status === 'reserved' ? 'bg-pp-warning-soft text-pp-warning' :
+                  'bg-pp-surface-2 text-pp-fg-soft'
                 }`}>
                   {selectedTable.status}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-500">Capacity</span>
-                <span className="text-gray-900 dark:text-white">{selectedTable.capacity} seats</span>
+                <span className="text-pp-fg-muted">Capacity</span>
+                <span className="text-pp-fg">{selectedTable.capacity} seats</span>
               </div>
               {selectedTable.shape && (
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Shape</span>
-                  <span className="text-gray-900 dark:text-white capitalize">{selectedTable.shape}</span>
+                  <span className="text-pp-fg-muted">Shape</span>
+                  <span className="text-pp-fg capitalize">{selectedTable.shape}</span>
                 </div>
               )}
             </div>

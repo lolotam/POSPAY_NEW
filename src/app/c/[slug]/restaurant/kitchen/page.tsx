@@ -43,19 +43,19 @@ const statusLabels: Record<string, string> = {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-gray-100 border-gray-300 dark:bg-gray-700 dark:border-gray-600',
-  preparing: 'bg-yellow-50 border-yellow-400 dark:bg-yellow-900/20 dark:border-yellow-600',
-  ready: 'bg-green-50 border-green-400 dark:bg-green-900/20 dark:border-green-600',
-  served: 'bg-blue-50 border-blue-400 dark:bg-blue-900/20 dark:border-blue-600',
-  cancelled: 'bg-red-50 border-red-400 dark:bg-red-900/20 dark:border-red-600',
+  pending: 'bg-pp-surface-2 border-pp-border-strong',
+  preparing: 'bg-pp-warning-soft border-pp-warning',
+  ready: 'bg-pp-success-soft border-pp-success',
+  served: 'bg-pp-info-soft border-pp-info',
+  cancelled: 'bg-pp-danger-soft border-pp-danger',
 }
 
 const itemStatusColors: Record<string, string> = {
-  pending: 'bg-gray-200 dark:bg-gray-600',
-  preparing: 'bg-yellow-200 dark:bg-yellow-700',
-  ready: 'bg-green-200 dark:bg-green-700',
-  served: 'bg-blue-200 dark:bg-blue-700',
-  cancelled: 'bg-red-200 dark:bg-red-700 line-through',
+  pending: 'bg-pp-surface-3',
+  preparing: 'bg-pp-warning-soft border border-pp-warning/30',
+  ready: 'bg-pp-success-soft border border-pp-success/30',
+  served: 'bg-pp-info-soft border border-pp-info/30',
+  cancelled: 'bg-pp-danger-soft border border-pp-danger/30 line-through',
 }
 
 const orderTypeLabels: Record<string, string> = {
@@ -65,9 +65,9 @@ const orderTypeLabels: Record<string, string> = {
 }
 
 const orderTypeBadgeColors: Record<string, string> = {
-  dine_in: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  takeaway: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  delivery: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200',
+  dine_in: 'bg-pp-surface-2 text-pp-fg-soft border border-pp-border',
+  takeaway: 'bg-pp-warning-soft text-pp-warning',
+  delivery: 'bg-pp-info-soft text-pp-info',
 }
 
 // Get the next status in the workflow
@@ -219,20 +219,20 @@ export default function KitchenDisplayPage() {
   return (
     <div className="h-full flex flex-col -m-5">
       {/* Header */}
-      <div className="px-4 py-3 bg-gray-900 text-white flex items-center justify-between">
+      <div className="px-4 py-3 bg-pp-surface text-pp-fg border-b border-pp-border flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <ChefHat size={24} />
           <h1 className="text-xl font-bold">Kitchen Display</h1>
           {isRealtime && (
-            <span className="flex items-center gap-1 text-xs bg-green-600 px-2 py-0.5 rounded-full">
-              <span className="w-2 h-2 bg-white rounded-full animate-pulse" />
+            <span className="flex items-center gap-1 text-xs bg-pp-success-soft text-pp-success px-2 py-0.5 rounded-full">
+              <span className="w-2 h-2 bg-pp-success rounded-full animate-pulse" />
               Live
             </span>
           )}
         </div>
         <button
           onClick={fetchOrders}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm bg-gray-700 hover:bg-gray-600 rounded transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-1.5 text-sm bg-pp-surface-2 hover:bg-pp-surface-3 text-pp-fg border border-pp-border rounded transition-colors"
         >
           <RefreshCw size={16} />
           Refresh
@@ -240,9 +240,9 @@ export default function KitchenDisplayPage() {
       </div>
 
       {/* Orders Grid */}
-      <div className="flex-1 overflow-auto p-4 bg-gray-100 dark:bg-gray-900">
+      <div className="flex-1 overflow-auto p-4 bg-pp-bg">
         {orders.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-gray-500 dark:text-gray-400">
+          <div className="flex flex-col items-center justify-center h-full text-pp-fg-muted">
             <ChefHat size={64} className="mb-4 opacity-50" />
             <p className="text-xl font-medium">No active orders</p>
             <p className="text-sm">New orders will appear here automatically</p>
@@ -252,13 +252,13 @@ export default function KitchenDisplayPage() {
             {orders.map((order) => (
               <div
                 key={order.id}
-                className={`rounded border-2 overflow-hidden shadow-sm ${statusColors[order.status]}`}
+                className={`rounded border-2 overflow-hidden shadow-pp-xs ${statusColors[order.status]}`}
               >
                 {/* Card Header */}
-                <div className="p-3 bg-white/50 dark:bg-gray-800/50 border-b dark:border-gray-700">
+                <div className="p-3 bg-pp-surface/70 border-b border-pp-border">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-lg text-gray-900 dark:text-white">
-                      {order.orderNo}
+                    <span className="font-bold text-lg text-pp-fg">
+                      <bdi dir="ltr">{order.orderNo}</bdi>
                     </span>
                     <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${orderTypeBadgeColors[order.orderType]}`}>
                       {orderTypeLabels[order.orderType]}
@@ -268,15 +268,15 @@ export default function KitchenDisplayPage() {
                   <div className="flex items-center justify-between text-sm">
                     <div className="flex items-center gap-2">
                       {order.tableName && (
-                        <span className="font-medium text-gray-700 dark:text-gray-300">
+                        <span className="font-medium text-pp-fg-soft">
                           {order.tableName}
                           {order.tableArea && (
-                            <span className="text-gray-400 text-xs ml-1">({order.tableArea})</span>
+                            <span className="text-pp-fg-muted text-xs ms-1">({order.tableArea})</span>
                           )}
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1 text-gray-500 dark:text-gray-400">
+                    <div className="flex items-center gap-1 text-pp-fg-muted">
                       <Clock size={14} />
                       <span>{getTimeSinceCreated(order.createdAt)}</span>
                     </div>
@@ -290,7 +290,7 @@ export default function KitchenDisplayPage() {
                       key={item.id}
                       onClick={() => handleUpdateItemStatus(order.id, item.id, item.status)}
                       disabled={updatingItem === item.id || item.status === 'served' || item.status === 'cancelled'}
-                      className={`w-full text-left p-2 rounded transition-all ${itemStatusColors[item.status]} ${
+                      className={`min-h-[44px] w-full text-start p-2 rounded transition-all ${itemStatusColors[item.status]} ${
                         item.status !== 'served' && item.status !== 'cancelled'
                           ? 'hover:opacity-80 cursor-pointer'
                           : 'cursor-default'
@@ -299,20 +299,20 @@ export default function KitchenDisplayPage() {
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-medium text-gray-900 dark:text-white">
+                            <span className="font-medium text-pp-fg">
                               {item.quantity}x {item.itemName}
                             </span>
                             {updatingItem === item.id && (
-                              <Loader2 size={14} className="animate-spin text-gray-600" />
+                              <Loader2 size={14} className="animate-spin text-pp-fg-soft" />
                             )}
                           </div>
                           {item.notes && (
-                            <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 italic">
+                            <p className="text-xs text-pp-fg-soft mt-1 italic">
                               {item.notes}
                             </p>
                           )}
                         </div>
-                        <span className="text-xs font-medium text-gray-600 dark:text-gray-400 ml-2">
+                        <span className="text-xs font-medium text-pp-fg-soft ms-2">
                           {statusLabels[item.status]}
                         </span>
                       </div>
@@ -321,12 +321,12 @@ export default function KitchenDisplayPage() {
                 </div>
 
                 {/* Card Footer - Actions */}
-                <div className="p-3 bg-white/50 dark:bg-gray-800/50 border-t dark:border-gray-700 flex gap-2">
+                <div className="p-3 bg-pp-surface/70 border-t border-pp-border flex gap-2">
                   {(order.pendingItems > 0 || order.preparingItems > 0) && (
                     <button
                       onClick={() => handleMarkAllReady(order)}
                       disabled={updatingOrder === order.id}
-                      className="flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-green-700 bg-green-100 hover:bg-green-200 dark:bg-green-800 dark:text-green-100 dark:hover:bg-green-700 rounded transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-pp-success bg-pp-success-soft hover:opacity-90 rounded transition-colors disabled:opacity-50"
                     >
                       {updatingOrder === order.id ? (
                         <Loader2 size={16} className="animate-spin" />
@@ -340,7 +340,7 @@ export default function KitchenDisplayPage() {
                     <button
                       onClick={() => handleMarkAllServed(order)}
                       disabled={updatingOrder === order.id}
-                      className="flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-blue-700 bg-blue-100 hover:bg-blue-200 dark:bg-blue-800 dark:text-blue-100 dark:hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:opacity-90 rounded transition-colors disabled:opacity-50"
                     >
                       {updatingOrder === order.id ? (
                         <Loader2 size={16} className="animate-spin" />
@@ -353,19 +353,19 @@ export default function KitchenDisplayPage() {
                 </div>
 
                 {/* Progress Bar */}
-                <div className="h-1 flex bg-gray-200 dark:bg-gray-700">
+                <div className="h-1 flex bg-pp-surface-3">
                   {order.totalItems > 0 && (
                     <>
                       <div
-                        className="bg-green-500 transition-all"
+                        className="bg-pp-success transition-all"
                         style={{ width: `${(order.servedItems / order.totalItems) * 100}%` }}
                       />
                       <div
-                        className="bg-blue-500 transition-all"
+                        className="bg-pp-info transition-all"
                         style={{ width: `${(order.readyItems / order.totalItems) * 100}%` }}
                       />
                       <div
-                        className="bg-yellow-500 transition-all"
+                        className="bg-pp-warning transition-all"
                         style={{ width: `${(order.preparingItems / order.totalItems) * 100}%` }}
                       />
                     </>

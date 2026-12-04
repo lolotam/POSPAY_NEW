@@ -12,6 +12,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
@@ -61,10 +62,10 @@ interface RestaurantOrder {
 }
 
 const statusColors: Record<string, string> = {
-  open: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  closed: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
+  open: 'bg-pp-info-soft text-pp-info',
+  closed: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const statusLabels: Record<string, string> = {
@@ -81,9 +82,9 @@ const orderTypeLabels: Record<string, string> = {
 }
 
 const orderTypeColors: Record<string, string> = {
-  dine_in: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  takeaway: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
-  delivery: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-200',
+  dine_in: 'bg-pp-surface-2 text-pp-fg-soft border border-pp-border',
+  takeaway: 'bg-pp-warning-soft text-pp-warning',
+  delivery: 'bg-pp-info-soft text-pp-info',
 }
 
 export default function RestaurantOrdersPage() {
@@ -233,14 +234,14 @@ export default function RestaurantOrdersPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={openExport}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
             >
               <Download size={16} />
               Export
             </button>
             <button
               onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={16} />
               New Order
@@ -253,19 +254,19 @@ export default function RestaurantOrdersPage() {
         searchPlaceholder="Search orders..."
         filterContent={
           <>
-            <div className="flex gap-1 bg-gray-100 dark:bg-gray-700 rounded p-0.5">
+            <div className="flex gap-1 bg-pp-surface-2 rounded p-0.5">
               <button
                 onClick={() => setMyOrdersOnly(true)}
-                className={`text-xs font-medium px-3 py-1 rounded transition-colors ${
-                  myOrdersOnly ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'
+                className={`min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
+                  myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
                 My Orders
               </button>
               <button
                 onClick={() => setMyOrdersOnly(false)}
-                className={`text-xs font-medium px-3 py-1 rounded transition-colors ${
-                  !myOrdersOnly ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm' : 'text-gray-500 dark:text-gray-400'
+                className={`min-h-[44px] xl:min-h-0 text-xs font-medium px-3 py-1 rounded transition-colors ${
+                  !myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
                 All Orders
@@ -274,7 +275,7 @@ export default function RestaurantOrdersPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">All Statuses</option>
               {Object.entries(statusLabels).map(([value, label]) => (
@@ -284,7 +285,7 @@ export default function RestaurantOrdersPage() {
             <select
               value={orderTypeFilter}
               onChange={(e) => setOrderTypeFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">All Types</option>
               {Object.entries(orderTypeLabels).map(([value, label]) => (
@@ -306,7 +307,7 @@ export default function RestaurantOrdersPage() {
             {(statusFilter || orderTypeFilter || tableFilter) && (
               <button
                 onClick={() => { setStatusFilter(''); setOrderTypeFilter(''); setTableFilter('') }}
-                className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
               >
                 <X size={14} />
               </button>
@@ -314,25 +315,25 @@ export default function RestaurantOrdersPage() {
           </>
         }
       >
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
-          <table className="w-full">
+        <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
             <caption className="sr-only">List of restaurant orders</caption>
-            <thead className="bg-gray-50 dark:bg-gray-700">
+            <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Order No</th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Table</th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Type</th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-300">Guests</th>
-                <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Total</th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-                <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Created</th>
-                <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-300"></th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Order No</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Table</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Type</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Guests</th>
+                <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Total</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Created</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft"></th>
               </tr>
             </thead>
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                  <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                     {search || statusFilter || orderTypeFilter || tableFilter
                       ? 'No orders match your filters'
                       : 'No orders yet. Create your first order!'}
@@ -343,23 +344,23 @@ export default function RestaurantOrdersPage() {
                   <tr
                     key={order.id}
                     onClick={() => handleRowClick(order.id)}
-                    className="border-t dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                    className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                   >
                     <td className="px-4 py-3">
-                      <span className="font-medium text-blue-600 dark:text-blue-400">
-                        {order.orderNo}
+                      <span className="font-medium text-pp-accent">
+                        <bdi dir="ltr">{order.orderNo}</bdi>
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
+                    <td className="px-4 py-3 text-pp-fg-soft">
                       {order.table ? (
                         <span>
                           {order.table.name}
                           {order.table.area && (
-                            <span className="text-gray-400 text-xs ml-1">({order.table.area})</span>
+                            <span className="text-pp-fg-muted text-xs ms-1">({order.table.area})</span>
                           )}
                         </span>
                       ) : (
-                        <span className="text-gray-400">-</span>
+                        <span className="text-pp-fg-muted">-</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -368,30 +369,30 @@ export default function RestaurantOrdersPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <div className="flex items-center justify-center gap-1 text-gray-600 dark:text-gray-300">
+                      <div className="flex items-center justify-center gap-1 text-pp-fg-soft">
                         <Users size={14} />
                         <span>{order.customerCount}</span>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-medium dark:text-white">
-                      {displayMoney(parseFloat(order.total), currency)}
+                    <td className="px-4 py-3 text-end font-medium text-pp-fg tabular-nums">
+                      <bdi dir="ltr">{displayMoney(parseFloat(order.total), currency)}</bdi>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                         {statusLabels[order.status] || order.status}
                       </span>
                       {order.status === 'cancelled' && order.cancellationReason && (
-                        <p className="text-xs text-red-600 dark:text-red-400 mt-1" title={order.cancellationReason}>
+                        <p className="text-xs text-pp-danger mt-1" title={order.cancellationReason}>
                           {order.cancellationReason.length > 20 ? `${order.cancellationReason.slice(0, 20)}...` : order.cancellationReason}
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-gray-500 dark:text-gray-400 text-sm">
+                    <td className="px-4 py-3 text-pp-fg-muted text-xs sm:text-sm">
                       {new Date(order.createdAt).toLocaleDateString()}{' '}
                       {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <ChevronRight size={16} className="text-gray-400" />
+                      <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" />
                     </td>
                   </tr>
                 ))
@@ -406,7 +407,7 @@ export default function RestaurantOrdersPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4"
+            className="border-t border-pp-border px-4"
           />
         </div>
       </ListPageLayout>
@@ -419,19 +420,23 @@ export default function RestaurantOrdersPage() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="secondary"
               onClick={() => setShowCreateModal(false)}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleCreateOrder}
               disabled={creating}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {creating ? 'Creating...' : 'Create Order'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -465,7 +470,7 @@ export default function RestaurantOrdersPage() {
                 ))}
               </FormSelect>
               {availableTables.length === 0 && (
-                <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                <p className="mt-1 text-xs text-pp-warning">
                   No tables available. All tables are currently occupied.
                 </p>
               )}

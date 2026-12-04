@@ -7,11 +7,14 @@ import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import {
   Users, Clock, Plus, ChevronRight, ChevronDown, ChevronUp,
-  UtensilsCrossed, AlertCircle, CheckCircle, Minus, X, Search,
+  UtensilsCrossed, AlertCircle, CheckCircle, Minus, Search,
   Coffee, ShoppingBag, Truck, MessageSquare
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { PageLoading } from '@/components/ui/loading-spinner'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 
 interface TableInfo {
@@ -57,16 +60,16 @@ interface MenuItem {
 }
 
 const statusColors: Record<string, string> = {
-  available: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-800',
-  occupied: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300 border-red-200 dark:border-red-800',
-  reserved: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300 border-blue-200 dark:border-blue-800',
-  unavailable: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300 border-gray-200 dark:border-gray-700',
+  available: 'bg-pp-success-soft text-pp-success border-pp-success/30',
+  occupied: 'bg-pp-danger-soft text-pp-danger border-pp-danger/30',
+  reserved: 'bg-pp-info-soft text-pp-info border-pp-info/30',
+  unavailable: 'bg-pp-surface-2 text-pp-fg-soft border-pp-border',
 }
 
 const orderStatusColors: Record<string, string> = {
-  open: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300',
-  closed: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300',
-  completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300',
+  open: 'bg-pp-info-soft text-pp-info',
+  closed: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
 }
 
 export default function WaitstaffPage() {
@@ -287,16 +290,16 @@ export default function WaitstaffPage() {
   const myOrders = activeOrders.filter(o => o.status === 'open')
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 pb-20">
+    <div className="min-h-dvh bg-pp-bg pb-20">
       {/* Header */}
-      <div className="bg-white dark:bg-gray-900 border-b dark:border-gray-800 sticky top-0 z-10">
+      <div className="bg-pp-surface border-b border-pp-border sticky top-0 z-10">
         <div className="px-4 py-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h1 className="text-lg font-bold text-gray-900 dark:text-white">Waitstaff</h1>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
+              <h1 className="text-lg font-bold text-pp-fg">Waitstaff</h1>
+              <p className="text-xs text-pp-fg-muted">
                 {myAssignedTables.length} assigned tables &middot; {myOrders.length} active orders
-                {isRealtime && <span className="ml-1 text-green-500">&#9679;</span>}
+                {isRealtime && <span className="ms-1 text-pp-success">&#9679;</span>}
               </p>
             </div>
             <button
@@ -304,7 +307,7 @@ export default function WaitstaffPage() {
                 setSelectedTable(null)
                 setShowNewOrder(true)
               }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700 active:bg-blue-800 transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
             >
               <Plus className="h-4 w-4" />
               New Order
@@ -312,13 +315,13 @@ export default function WaitstaffPage() {
           </div>
 
           {/* View toggle */}
-          <div className="flex gap-1 mt-3 bg-gray-100 dark:bg-gray-800 rounded p-0.5">
+          <div className="flex gap-1 mt-3 bg-pp-surface-2 rounded p-0.5">
             <button
               onClick={() => setViewMode('tables')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 viewMode === 'tables'
-                  ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400'
+                  ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
+                  : 'text-pp-fg-muted'
               }`}
             >
               <UtensilsCrossed className="h-3.5 w-3.5" />
@@ -326,10 +329,10 @@ export default function WaitstaffPage() {
             </button>
             <button
               onClick={() => setViewMode('orders')}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 viewMode === 'orders'
-                  ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400'
+                  ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
+                  : 'text-pp-fg-muted'
               }`}
             >
               <Coffee className="h-3.5 w-3.5" />
@@ -341,17 +344,17 @@ export default function WaitstaffPage() {
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-2 px-4 py-3">
-        <div className="bg-white dark:bg-gray-900 rounded border dark:border-gray-800 p-3 text-center">
-          <div className="text-2xl font-bold text-green-600">{availableTables.length}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wide">Available</div>
+        <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
+          <div className="text-2xl font-bold text-pp-success tabular-nums">{availableTables.length}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Available</div>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded border dark:border-gray-800 p-3 text-center">
-          <div className="text-2xl font-bold text-red-600">{occupiedTables.length}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wide">Occupied</div>
+        <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
+          <div className="text-2xl font-bold text-pp-danger tabular-nums">{occupiedTables.length}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Occupied</div>
         </div>
-        <div className="bg-white dark:bg-gray-900 rounded border dark:border-gray-800 p-3 text-center">
-          <div className="text-2xl font-bold text-blue-600">{myOrders.length}</div>
-          <div className="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wide">Active</div>
+        <div className="bg-pp-surface rounded border border-pp-border p-3 text-center">
+          <div className="text-2xl font-bold text-pp-info tabular-nums">{myOrders.length}</div>
+          <div className="text-[10px] text-pp-fg-muted uppercase tracking-wide">Active</div>
         </div>
       </div>
 
@@ -359,7 +362,7 @@ export default function WaitstaffPage() {
       {viewMode === 'tables' && (
         <div className="px-4 space-y-2">
           {tables.length === 0 ? (
-            <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+            <div className="text-center py-12 text-pp-fg-muted">
               <UtensilsCrossed className="h-12 w-12 mx-auto mb-3 opacity-30" />
               <p className="font-medium">No tables assigned</p>
               <p className="text-sm mt-1">Ask your manager to assign tables to you</p>
@@ -370,12 +373,12 @@ export default function WaitstaffPage() {
               return (
                 <div
                   key={table.id}
-                  className={`bg-white dark:bg-gray-900 rounded border dark:border-gray-800 overflow-hidden ${
-                    table.status === 'occupied' ? 'border-l-4 border-l-red-500' : ''
+                  className={`bg-pp-surface rounded border border-pp-border overflow-hidden ${
+                    table.status === 'occupied' ? 'border-s-4 border-s-pp-danger' : ''
                   }`}
                 >
                   <div
-                    className="flex items-center justify-between p-3 cursor-pointer active:bg-gray-50 dark:active:bg-gray-800"
+                    className="flex items-center justify-between p-3 cursor-pointer active:bg-pp-surface-2"
                     onClick={() => {
                       if (order) {
                         setActiveOrderForTable(order)
@@ -386,13 +389,13 @@ export default function WaitstaffPage() {
                       }
                     }}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className={`h-10 w-10 rounded flex items-center justify-center text-sm font-bold border ${statusColors[table.status] || statusColors.unavailable}`}>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className={`h-10 w-10 rounded flex items-center justify-center text-sm font-bold border flex-shrink-0 ${statusColors[table.status] || statusColors.unavailable}`}>
                         {table.name.replace(/[^0-9]/g, '') || table.name.slice(0, 2)}
                       </div>
-                      <div>
-                        <div className="font-medium text-gray-900 dark:text-white text-sm">{table.name}</div>
-                        <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+                      <div className="min-w-0">
+                        <div className="font-medium text-pp-fg text-sm truncate">{table.name}</div>
+                        <div className="flex items-center flex-wrap gap-2 text-xs text-pp-fg-muted">
                           <span className="flex items-center gap-0.5">
                             <Users className="h-3 w-3" /> {table.capacity}
                           </span>
@@ -405,26 +408,26 @@ export default function WaitstaffPage() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-shrink-0">
                       {order && (
-                        <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                          {order.orderNo}
+                        <span className="text-xs font-medium text-pp-accent">
+                          <bdi dir="ltr">{order.orderNo}</bdi>
                         </span>
                       )}
                       {table.status === 'available' ? (
-                        <Plus className="h-5 w-5 text-green-500" />
+                        <Plus className="h-5 w-5 text-pp-success" />
                       ) : (
-                        <ChevronRight className="h-5 w-5 text-gray-400" />
+                        <ChevronRight className="h-5 w-5 text-pp-fg-muted rtl:-scale-x-100" />
                       )}
                     </div>
                   </div>
 
                   {/* Expanded order items */}
                   {order && expandedOrders.has(order.id) && (
-                    <div className="border-t dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3">
-                      <div className="flex items-center justify-between mb-2">
-                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                          {order.items?.length || 0} items &middot; Total: {displayMoney(Number(order.total), currency)}
+                    <div className="border-t border-pp-border bg-pp-surface-2 p-3">
+                      <div className="flex items-center justify-between mb-2 gap-2">
+                        <span className="text-xs font-medium text-pp-fg-muted tabular-nums">
+                          {order.items?.length || 0} items &middot; Total: <bdi>{displayMoney(Number(order.total), currency)}</bdi>
                         </span>
                         <button
                           onClick={(e) => {
@@ -432,44 +435,44 @@ export default function WaitstaffPage() {
                             setActiveOrderForTable(order)
                             setShowAddItem(true)
                           }}
-                          className="text-xs px-2 py-1 bg-blue-600 text-white rounded font-medium"
+                          className="min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                         >
                           + Add Item
                         </button>
                       </div>
                       {order.items?.map(item => (
-                        <div key={item.id} className="flex items-center justify-between py-1.5 border-b dark:border-gray-800 last:border-0">
+                        <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
                           <div className="flex-1 min-w-0">
-                            <div className="text-sm text-gray-900 dark:text-white truncate">{item.itemName}</div>
+                            <div className="text-sm text-pp-fg truncate">{item.itemName}</div>
                             {item.notes && (
-                              <div className="text-xs text-orange-500 flex items-center gap-0.5">
+                              <div className="text-xs text-pp-warning flex items-center gap-0.5">
                                 <MessageSquare className="h-3 w-3" /> {item.notes}
                               </div>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 ml-2">
+                          <div className="flex items-center gap-2 ms-2">
                             <button
                               onClick={(e) => {
                                 e.stopPropagation()
                                 if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
                                 else handleRemoveItem(order.id, item.id)
                               }}
-                              className="h-6 w-6 flex items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
                             >
                               <Minus className="h-3 w-3" />
                             </button>
-                            <span className="text-sm font-medium w-5 text-center text-gray-900 dark:text-white">{item.quantity}</span>
+                            <span className="text-sm font-medium w-5 text-center text-pp-fg tabular-nums">{item.quantity}</span>
                             <button
                               onClick={(e) => {
                                 e.stopPropagation()
                                 handleUpdateItemQty(order.id, item.id, item.quantity + 1)
                               }}
-                              className="h-6 w-6 flex items-center justify-center rounded-full bg-blue-600 text-white"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
                             >
                               <Plus className="h-3 w-3" />
                             </button>
-                            <span className="text-xs text-gray-500 w-14 text-right">
-                              {displayMoney((Number(item.unitPrice) * item.quantity), currency)}
+                            <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
+                              <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                             </span>
                           </div>
                         </div>
@@ -487,52 +490,52 @@ export default function WaitstaffPage() {
       {viewMode === 'orders' && (
         <div className="px-4 space-y-2">
           {myOrders.length === 0 ? (
-            <div className="text-center py-12 text-gray-500 dark:text-gray-400">
+            <div className="text-center py-12 text-pp-fg-muted">
               <Coffee className="h-12 w-12 mx-auto mb-3 opacity-30" />
               <p className="font-medium">No active orders</p>
               <p className="text-sm mt-1">Create an order from a table to get started</p>
             </div>
           ) : (
             myOrders.map(order => (
-              <div key={order.id} className="bg-white dark:bg-gray-900 rounded border dark:border-gray-800 overflow-hidden">
+              <div key={order.id} className="bg-pp-surface rounded border border-pp-border overflow-hidden">
                 <button
                   onClick={() => toggleOrder(order.id)}
-                  className="w-full flex items-center justify-between p-3 text-left active:bg-gray-50 dark:active:bg-gray-800"
+                  className="min-h-[44px] w-full flex items-center justify-between p-3 text-start active:bg-pp-surface-2"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5">
-                      {order.orderType === 'dine_in' && <UtensilsCrossed className="h-4 w-4 text-purple-500" />}
-                      {order.orderType === 'takeaway' && <ShoppingBag className="h-4 w-4 text-orange-500" />}
-                      {order.orderType === 'delivery' && <Truck className="h-4 w-4 text-cyan-500" />}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      {order.orderType === 'dine_in' && <UtensilsCrossed className="h-4 w-4 text-pp-info" />}
+                      {order.orderType === 'takeaway' && <ShoppingBag className="h-4 w-4 text-pp-warning" />}
+                      {order.orderType === 'delivery' && <Truck className="h-4 w-4 text-pp-accent" />}
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-gray-900 dark:text-white">{order.orderNo}</span>
+                        <span className="font-medium text-sm text-pp-fg"><bdi dir="ltr">{order.orderNo}</bdi></span>
                         {order.table && (
-                          <span className="text-xs px-1.5 py-0.5 bg-gray-100 dark:bg-gray-800 rounded text-gray-600 dark:text-gray-300">
+                          <span className="text-xs px-1.5 py-0.5 bg-pp-surface-2 rounded text-pp-fg-soft">
                             {order.table.name}
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
+                      <div className="text-xs text-pp-fg-muted">
                         {order.items?.length || 0} items &middot; {timeAgo(order.createdAt)}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-gray-900 dark:text-white">
-                      {displayMoney(Number(order.total), currency)}
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="text-sm font-semibold text-pp-fg tabular-nums">
+                      <bdi>{displayMoney(Number(order.total), currency)}</bdi>
                     </span>
                     {expandedOrders.has(order.id) ? (
-                      <ChevronUp className="h-4 w-4 text-gray-400" />
+                      <ChevronUp className="h-4 w-4 text-pp-fg-muted" />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-gray-400" />
+                      <ChevronDown className="h-4 w-4 text-pp-fg-muted" />
                     )}
                   </div>
                 </button>
 
                 {expandedOrders.has(order.id) && (
-                  <div className="border-t dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3">
+                  <div className="border-t border-pp-border bg-pp-surface-2 p-3">
                     <div className="flex items-center justify-between mb-2">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${orderStatusColors[order.status] || ''}`}>
                         {order.status}
@@ -542,43 +545,43 @@ export default function WaitstaffPage() {
                           setActiveOrderForTable(order)
                           setShowAddItem(true)
                         }}
-                        className="text-xs px-2 py-1 bg-blue-600 text-white rounded font-medium"
+                        className="min-h-[44px] xl:min-h-0 text-xs px-2.5 py-1 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded font-medium"
                       >
                         + Add Item
                       </button>
                     </div>
                     {order.items?.map(item => (
-                      <div key={item.id} className="flex items-center justify-between py-1.5 border-b dark:border-gray-800 last:border-0">
+                      <div key={item.id} className="flex items-center justify-between py-1.5 border-b border-pp-border last:border-0">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-sm text-gray-900 dark:text-white">{item.itemName}</span>
-                            {item.status === 'ready' && <CheckCircle className="h-3 w-3 text-green-500" />}
-                            {item.status === 'preparing' && <Clock className="h-3 w-3 text-yellow-500" />}
-                            {item.status === 'pending' && <AlertCircle className="h-3 w-3 text-gray-400" />}
+                            <span className="text-sm text-pp-fg">{item.itemName}</span>
+                            {item.status === 'ready' && <CheckCircle className="h-3 w-3 text-pp-success" />}
+                            {item.status === 'preparing' && <Clock className="h-3 w-3 text-pp-warning" />}
+                            {item.status === 'pending' && <AlertCircle className="h-3 w-3 text-pp-fg-muted" />}
                           </div>
                           {item.notes && (
-                            <div className="text-xs text-orange-500">{item.notes}</div>
+                            <div className="text-xs text-pp-warning">{item.notes}</div>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 ml-2">
+                        <div className="flex items-center gap-2 ms-2">
                           <button
                             onClick={() => {
                               if (item.quantity > 1) handleUpdateItemQty(order.id, item.id, item.quantity - 1)
                               else handleRemoveItem(order.id, item.id)
                             }}
-                            className="h-6 w-6 flex items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-surface-3 text-pp-fg-soft"
                           >
                             <Minus className="h-3 w-3" />
                           </button>
-                          <span className="text-sm font-medium w-5 text-center">{item.quantity}</span>
+                          <span className="text-sm font-medium w-5 text-center text-pp-fg tabular-nums">{item.quantity}</span>
                           <button
                             onClick={() => handleUpdateItemQty(order.id, item.id, item.quantity + 1)}
-                            className="h-6 w-6 flex items-center justify-center rounded-full bg-blue-600 text-white"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-6 xl:min-w-6 h-6 w-6 flex items-center justify-center rounded-full bg-pp-primary text-pp-primary-fg"
                           >
                             <Plus className="h-3 w-3" />
                           </button>
-                          <span className="text-xs text-gray-500 w-14 text-right">
-                            {displayMoney((Number(item.unitPrice) * item.quantity), currency)}
+                          <span className="text-xs text-pp-fg-muted w-14 text-end tabular-nums">
+                            <bdi>{displayMoney((Number(item.unitPrice) * item.quantity), currency)}</bdi>
                           </span>
                         </div>
                       </div>
@@ -592,196 +595,196 @@ export default function WaitstaffPage() {
       )}
 
       {/* New Order Modal */}
-      {showNewOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center">
-          <div className="bg-white dark:bg-gray-900 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-5 animate-in slide-in-from-bottom">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">New Order</h3>
-              <button onClick={() => setShowNewOrder(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Table selection (if not pre-selected) */}
-            {!selectedTable && (
-              <div className="mb-4">
-                <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Select Table</label>
-                <div className="grid grid-cols-4 gap-2 max-h-40 overflow-y-auto">
-                  {tables.filter(t => t.status === 'available').map(t => (
-                    <button
-                      key={t.id}
-                      onClick={() => setSelectedTable(t)}
-                      className="p-2 rounded border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:border-blue-300 text-center text-sm font-medium transition-colors"
-                    >
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-                {tables.filter(t => t.status === 'available').length === 0 && (
-                  <p className="text-sm text-gray-500 text-center py-4">No available tables</p>
-                )}
-              </div>
-            )}
-
-            {selectedTable && (
-              <div className="mb-4 p-2 bg-blue-50 dark:bg-blue-900/20 rounded text-sm text-blue-700 dark:text-blue-300">
-                Table: <strong>{selectedTable.name}</strong> (Capacity: {selectedTable.capacity})
-              </div>
-            )}
-
-            {/* Order type */}
+      <Modal
+        isOpen={showNewOrder}
+        onClose={() => {
+          if (!creatingOrder) setShowNewOrder(false)
+        }}
+        title={<span className="text-lg font-bold text-pp-fg">New Order</span>}
+        size="sm"
+        footer={
+          <Button
+            type="button"
+            variant="default"
+            onClick={handleCreateOrder}
+            disabled={creatingOrder || (!selectedTable && newOrderType === 'dine_in')}
+            className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium text-sm hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+          >
+            {creatingOrder ? 'Creating...' : 'Create Order'}
+          </Button>
+        }
+      >
+        <div>
+          {/* Table selection (if not pre-selected) */}
+          {!selectedTable && (
             <div className="mb-4">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Order Type</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { value: 'dine_in', label: 'Dine In', icon: UtensilsCrossed },
-                  { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
-                  { value: 'delivery', label: 'Delivery', icon: Truck },
-                ].map(type => (
+              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Select Table</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto">
+                {tables.filter(t => t.status === 'available').map(t => (
                   <button
-                    key={type.value}
-                    onClick={() => setNewOrderType(type.value)}
-                    className={`flex flex-col items-center gap-1 p-3 rounded border text-sm font-medium transition-colors ${
-                      newOrderType === type.value
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                        : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400'
-                    }`}
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedTable(t)}
+                    className="min-h-[44px] xl:min-h-0 p-2 rounded border border-pp-border text-pp-fg-soft hover:border-pp-accent text-center text-sm font-medium transition-colors"
                   >
-                    <type.icon className="h-5 w-5" />
-                    {type.label}
+                    {t.name}
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Guest count */}
-            <div className="mb-6">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 block">Guests</label>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setNewOrderCustomerCount(Math.max(1, newOrderCustomerCount - 1))}
-                  className="h-10 w-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="text-2xl font-bold text-gray-900 dark:text-white w-10 text-center">
-                  {newOrderCustomerCount}
-                </span>
-                <button
-                  onClick={() => setNewOrderCustomerCount(newOrderCustomerCount + 1)}
-                  className="h-10 w-10 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            <button
-              onClick={handleCreateOrder}
-              disabled={creatingOrder || (!selectedTable && newOrderType === 'dine_in')}
-              className="w-full py-3 bg-blue-600 text-white rounded-md font-medium text-sm hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-            >
-              {creatingOrder ? 'Creating...' : 'Create Order'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Add Item Sheet */}
-      {showAddItem && activeOrderForTable && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center">
-          <div className="bg-white dark:bg-gray-900 w-full rounded-t-2xl max-h-[85vh] flex flex-col animate-in slide-in-from-bottom">
-            {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b dark:border-gray-800">
-              <div>
-                <h3 className="font-bold text-gray-900 dark:text-white">Add Items</h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Order {activeOrderForTable.orderNo}
-                  {activeOrderForTable.table && ` - ${activeOrderForTable.table.name}`}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowAddItem(false)
-                  setMenuSearch('')
-                }}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Search */}
-            <div className="p-3 border-b dark:border-gray-800">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                <input
-                  type="text"
-                  value={menuSearch}
-                  onChange={e => setMenuSearch(e.target.value)}
-                  placeholder="Search menu items..."
-                  className="w-full pl-9 pr-3 py-2.5 bg-gray-100 dark:bg-gray-800 border-0 rounded text-sm focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white placeholder-gray-400"
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            {/* Notes input */}
-            <div className="px-3 py-2 border-b dark:border-gray-800">
-              <input
-                type="text"
-                value={itemNotes}
-                onChange={e => setItemNotes(e.target.value)}
-                placeholder="Special instructions (optional)..."
-                className="w-full px-3 py-1.5 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded text-sm text-gray-900 dark:text-white placeholder-gray-400"
-              />
-            </div>
-
-            {/* Menu items */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-1">
-              {menuItems.length === 0 ? (
-                <div className="text-center py-8 text-gray-500">
-                  <Search className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-sm">Search for menu items</p>
-                </div>
-              ) : (
-                menuItems.map(item => (
-                  <button
-                    key={item.id}
-                    onClick={() => handleAddItem(item)}
-                    disabled={addingItem}
-                    className="w-full flex items-center justify-between p-3 rounded hover:bg-gray-50 dark:hover:bg-gray-800 active:bg-gray-100 dark:active:bg-gray-700 transition-colors text-left"
-                  >
-                    <div>
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">{item.name}</div>
-                      {item.category && (
-                        <div className="text-xs text-gray-500 dark:text-gray-400">{item.category}</div>
-                      )}
-                    </div>
-                    <div className="text-sm font-semibold text-gray-900 dark:text-white">
-                      {displayMoney(Number(item.sellingPrice), currency)}
-                    </div>
-                  </button>
-                ))
+              {tables.filter(t => t.status === 'available').length === 0 && (
+                <p className="text-sm text-pp-fg-muted text-center py-4">No available tables</p>
               )}
             </div>
+          )}
 
-            {/* Current order summary */}
-            {activeOrderForTable.items && activeOrderForTable.items.length > 0 && (
-              <div className="border-t dark:border-gray-800 p-3 bg-gray-50 dark:bg-gray-950">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-gray-500 dark:text-gray-400">
-                    {activeOrderForTable.items.length} items in order
-                  </span>
-                  <span className="font-bold text-gray-900 dark:text-white">
-                    Total: {displayMoney(Number(activeOrderForTable.total), currency)}
-                  </span>
-                </div>
+          {selectedTable && (
+            <div className="mb-4 p-2 bg-pp-accent-soft rounded text-sm text-pp-accent-soft-fg">
+              Table: <strong>{selectedTable.name}</strong> (Capacity: {selectedTable.capacity})
+            </div>
+          )}
+
+          {/* Order type */}
+          <div className="mb-4">
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Order Type</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { value: 'dine_in', label: 'Dine In', icon: UtensilsCrossed },
+                { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
+                { value: 'delivery', label: 'Delivery', icon: Truck },
+              ].map(type => (
+                <button
+                  key={type.value}
+                  type="button"
+                  onClick={() => setNewOrderType(type.value)}
+                  className={`min-h-[44px] flex flex-col items-center gap-1 p-3 rounded border text-sm font-medium transition-colors ${
+                    newOrderType === type.value
+                      ? 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg'
+                      : 'border-pp-border text-pp-fg-muted'
+                  }`}
+                >
+                  <type.icon className="h-5 w-5" />
+                  {type.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Guest count */}
+          <div className="mb-2">
+            <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Guests</label>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setNewOrderCustomerCount(Math.max(1, newOrderCustomerCount - 1))}
+                className="min-h-[44px] min-w-[44px] h-10 w-10 rounded-full bg-pp-surface-2 text-pp-fg flex items-center justify-center"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="text-2xl font-bold text-pp-fg w-10 text-center tabular-nums">
+                {newOrderCustomerCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNewOrderCustomerCount(newOrderCustomerCount + 1)}
+                className="min-h-[44px] min-w-[44px] h-10 w-10 rounded-full bg-pp-surface-2 text-pp-fg flex items-center justify-center"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Add Item Sheet */}
+      <Modal
+        isOpen={Boolean(showAddItem && activeOrderForTable)}
+        onClose={() => {
+          if (!addingItem) {
+            setShowAddItem(false)
+            setMenuSearch('')
+          }
+        }}
+        title={
+          <div>
+            <div className="font-bold text-pp-fg">Add Items</div>
+            {activeOrderForTable && (
+              <p className="text-xs font-normal text-pp-fg-muted">
+                Order <bdi dir="ltr">{activeOrderForTable.orderNo}</bdi>
+                {activeOrderForTable.table && ` - ${activeOrderForTable.table.name}`}
+              </p>
+            )}
+          </div>
+        }
+        size="md"
+        footer={
+          activeOrderForTable && activeOrderForTable.items && activeOrderForTable.items.length > 0 ? (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-pp-fg-muted">
+                {activeOrderForTable.items.length} items in order
+              </span>
+              <span className="font-bold text-pp-fg tabular-nums">
+                Total: <bdi>{displayMoney(Number(activeOrderForTable.total), currency)}</bdi>
+              </span>
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="space-y-3">
+          {/* Search */}
+          <div className="relative">
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-pp-fg-muted pointer-events-none" />
+            <Input
+              type="text"
+              value={menuSearch}
+              onChange={e => setMenuSearch(e.target.value)}
+              placeholder="Search menu items..."
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2.5 bg-pp-surface-2 dark:bg-pp-surface-2 border border-pp-border rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
+              autoFocus
+            />
+          </div>
+
+          {/* Notes input */}
+          <div>
+            <Input
+              type="text"
+              value={itemNotes}
+              onChange={e => setItemNotes(e.target.value)}
+              placeholder="Special instructions (optional)..."
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-1.5 bg-pp-warning-soft dark:bg-pp-warning-soft border border-pp-warning/40 rounded text-sm text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring"
+            />
+          </div>
+
+          {/* Menu items */}
+          <div className="max-h-[45dvh] overflow-y-auto space-y-1">
+            {menuItems.length === 0 ? (
+              <div className="text-center py-8 text-pp-fg-muted">
+                <Search className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                <p className="text-sm">Search for menu items</p>
               </div>
+            ) : (
+              menuItems.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleAddItem(item)}
+                  disabled={addingItem}
+                  className="min-h-[44px] w-full flex items-center justify-between p-3 rounded hover:bg-pp-surface-2 active:bg-pp-surface-3 transition-colors text-start"
+                >
+                  <div>
+                    <div className="text-sm font-medium text-pp-fg">{item.name}</div>
+                    {item.category && (
+                      <div className="text-xs text-pp-fg-muted">{item.category}</div>
+                    )}
+                  </div>
+                  <div className="text-sm font-semibold text-pp-fg tabular-nums">
+                    <bdi>{displayMoney(Number(item.sellingPrice), currency)}</bdi>
+                  </div>
+                </button>
+              ))
             )}
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   )
 }

@@ -307,17 +307,17 @@ export default function WasteLogPage() {
   function getReasonBadgeColor(reason: string): string {
     switch (reason) {
       case 'Expired':
-        return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+        return 'bg-pp-danger-soft text-pp-danger'
       case 'Damaged':
-        return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400'
+        return 'bg-pp-warning text-pp-primary-fg'
       case 'Overproduction':
-        return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+        return 'bg-pp-warning-soft text-pp-warning'
       case 'Preparation Waste':
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
+        return 'bg-pp-info-soft text-pp-info'
       case 'Quality Issue':
-        return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
+        return 'bg-pp-info text-pp-primary-fg'
       default:
-        return 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
+        return 'bg-pp-surface-2 text-pp-fg-soft'
     }
   }
 
@@ -335,17 +335,17 @@ export default function WasteLogPage() {
       moduleHref="/restaurant"
       title="Waste Log"
       actionContent={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={handleOpenLog}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Log Waste
@@ -360,74 +360,74 @@ export default function WasteLogPage() {
       <div className="flex-1 overflow-auto p-4 space-y-4">
         {/* Summary Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <Trash2 size={14} />
               Waste Today
             </div>
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">
-              {summary.todayCount} <span className="text-sm font-normal text-gray-500">entries</span>
+            <div className="text-2xl font-bold text-pp-fg tabular-nums">
+              {summary.todayCount} <span className="text-sm font-normal text-pp-fg-muted">entries</span>
             </div>
-            <div className="text-sm font-medium text-red-600 dark:text-red-400 mt-1">
+            <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
               {displayMoney(summary.todayCost, currency, { symbol: true })} lost
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <TrendingDown size={14} />
               Waste This Week
             </div>
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">
-              {summary.weekCount} <span className="text-sm font-normal text-gray-500">entries</span>
+            <div className="text-2xl font-bold text-pp-fg tabular-nums">
+              {summary.weekCount} <span className="text-sm font-normal text-pp-fg-muted">entries</span>
             </div>
-            <div className="text-sm font-medium text-red-600 dark:text-red-400 mt-1">
+            <div className="text-sm font-medium text-pp-danger mt-1 tabular-nums">
               {displayMoney(summary.weekCost, currency, { symbol: true })} lost
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <DollarSign size={14} />
               Total Cost (All Time)
             </div>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-400">
+            <div className="text-2xl font-bold text-pp-danger tabular-nums">
               {displayMoney(summary.totalCost, currency, { symbol: true })}
             </div>
           </div>
         </div>
 
         {/* Date Range Filter */}
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-3 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+        <div className="bg-pp-surface rounded border border-pp-border p-3 flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-sm text-pp-fg-soft">
             <Calendar size={14} />
             Date Range:
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
             />
-            <span className="text-gray-400">to</span>
+            <span className="text-pp-fg-muted">to</span>
             <input
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="px-2 py-1 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="min-h-[44px] xl:min-h-0 px-2 py-1 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
             />
           </div>
           <button
             onClick={handleDateFilterApply}
-            className="px-3 py-1 text-sm font-medium text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
           >
             Apply
           </button>
           {(dateFrom || dateTo) && (
             <button
               onClick={handleClearDateFilter}
-              className="px-3 py-1 text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1 text-sm font-medium text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3 transition-colors"
             >
               Clear
             </button>
@@ -435,32 +435,32 @@ export default function WasteLogPage() {
         </div>
 
         {/* Waste Entries Table */}
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
-          <table className="w-full">
+        <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
             <caption className="sr-only">Waste log entries</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+            <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Date
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Item
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Quantity
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Reason
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Cost
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Recorded By
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {wasteEntries.length === 0 ? (
                 <tr>
                   <td colSpan={6}>
@@ -470,8 +470,12 @@ export default function WasteLogPage() {
                       description={search ? 'Try adjusting your search or date filter' : 'Log waste to track food costs and reduce losses'}
                       action={
                         !search && (
-                          <Button onClick={handleOpenLog} size="sm">
-                            <Plus size={16} className="mr-1" />
+                          <Button
+                            onClick={handleOpenLog}
+                            size="sm"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                          >
+                            <Plus size={16} className="me-1" />
                             Log Waste
                           </Button>
                         )
@@ -481,19 +485,19 @@ export default function WasteLogPage() {
                 </tr>
               ) : (
                 wasteEntries.map((entry) => (
-                  <tr key={entry.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                  <tr key={entry.id} className="hover:bg-pp-surface-2">
+                    <td className="px-4 py-3 text-sm text-pp-fg-soft whitespace-nowrap">
                       {formatDateTime(entry.createdAt)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="text-sm font-medium text-gray-900 dark:text-white">{entry.itemName}</div>
+                      <div className="text-sm font-medium text-pp-fg">{entry.itemName}</div>
                       {entry.notes && (
-                        <div className="text-xs text-gray-500 dark:text-gray-400 truncate max-w-xs">
+                        <div className="text-xs text-pp-fg-muted truncate max-w-xs">
                           {entry.notes}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 text-sm text-pp-fg-soft text-end whitespace-nowrap tabular-nums">
                       {parseFloat(entry.quantity).toFixed(2)} {entry.unit}
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -501,10 +505,10 @@ export default function WasteLogPage() {
                         {entry.reason}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-sm font-medium text-red-600 dark:text-red-400 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 text-sm font-medium text-pp-danger text-end whitespace-nowrap tabular-nums">
                       {displayMoney(entry.cost, currency, { symbol: true })}
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
                       {entry.recordedByName}
                     </td>
                   </tr>
@@ -520,7 +524,7 @@ export default function WasteLogPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4"
+            className="border-t border-pp-border px-4"
           />
         </div>
       </div>
@@ -533,25 +537,27 @@ export default function WasteLogPage() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={handleCloseLog}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleLogWaste}
+              variant="default"
               disabled={saving || !formData.itemId || !formData.quantity}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? 'Logging...' : 'Log Waste'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
-        <form onSubmit={handleLogWaste} className="space-y-4">
+        <form id="log-waste-form" onSubmit={handleLogWaste} className="space-y-4">
           {/* Item Search */}
           <div className="relative">
             <FormLabel required>Item</FormLabel>
@@ -570,22 +576,22 @@ export default function WasteLogPage() {
               autoComplete="off"
             />
             {formData.itemId && (
-              <div className="mt-1 text-xs text-green-600 dark:text-green-400">
+              <div className="mt-1 text-xs text-pp-success">
                 Selected: {formData.itemName}
               </div>
             )}
             {showItemDropdown && itemSearchResults.length > 0 && (
-              <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-lg max-h-48 overflow-y-auto">
+              <div className="absolute z-50 w-full mt-1 bg-pp-surface border border-pp-border-strong rounded-md shadow-pp-md max-h-48 overflow-y-auto">
                 {itemSearchResults.map((item) => (
                   <button
                     key={item.value}
                     type="button"
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm hover:bg-pp-surface-2 transition-colors"
                     onClick={() => handleSelectItem(item)}
                   >
-                    <span className="text-gray-900 dark:text-white">{item.label}</span>
+                    <span className="text-pp-fg">{item.label}</span>
                     {item.data?.costPrice && (
-                      <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
+                      <span className="ms-2 text-xs text-pp-fg-muted">
                         Cost: {displayMoney(item.data.costPrice, currency, { symbol: true })}
                       </span>
                     )}
@@ -594,13 +600,13 @@ export default function WasteLogPage() {
               </div>
             )}
             {searchingItems && (
-              <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-lg p-3 text-center text-sm text-gray-500">
+              <div className="absolute z-50 w-full mt-1 bg-pp-surface border border-pp-border-strong rounded-md shadow-pp-md p-3 text-center text-sm text-pp-fg-muted">
                 Searching...
               </div>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel required>Quantity</FormLabel>
               <FormInput

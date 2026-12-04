@@ -488,14 +488,14 @@ export default function ModifierGroupsPage() {
           <select
             value={activeFilter}
             onChange={(e) => setActiveFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All</option>
             <option value="true">Active Only</option>
             <option value="false">Inactive Only</option>
           </select>
           {activeFilter && (
-            <button onClick={() => setActiveFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={() => setActiveFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -514,8 +514,8 @@ export default function ModifierGroupsPage() {
             }
             action={
               !search && (
-                <Button onClick={handleOpenCreateGroup} size="sm">
-                  <Plus size={16} className="mr-1" />
+                <Button onClick={handleOpenCreateGroup} size="sm" className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover">
+                  <Plus size={16} className="me-1" />
                   New Modifier Group
                 </Button>
               )
@@ -526,34 +526,34 @@ export default function ModifierGroupsPage() {
             {groups.map((group) => (
               <div
                 key={group.id}
-                className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 overflow-hidden"
+                className="bg-pp-surface rounded border border-pp-border overflow-hidden"
               >
                 {/* Group Header */}
                 <div
-                  className="px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                  className="px-4 py-3 flex items-center justify-between gap-2 cursor-pointer hover:bg-pp-surface-2 transition-colors"
                   onClick={() => toggleExpand(group.id)}
                 >
                   <div className="flex items-center gap-3 flex-1 min-w-0">
-                    <div className="w-9 h-9 bg-purple-100 dark:bg-purple-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                      <Settings className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                    <div className="w-9 h-9 bg-pp-info-soft rounded-full flex items-center justify-center flex-shrink-0">
+                      <Settings className="w-4 h-4 text-pp-info" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-gray-900 dark:text-white truncate">
+                        <span className="font-medium text-pp-fg truncate">
                           {group.name}
                         </span>
                         {group.isRequired && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-danger-soft text-pp-danger">
                             Required
                           </span>
                         )}
                         {!group.isActive && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                             Inactive
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      <div className="flex items-center flex-wrap gap-3 text-xs text-pp-fg-muted mt-0.5">
                         {group.description && (
                           <span className="truncate max-w-xs">{group.description}</span>
                         )}
@@ -576,17 +576,17 @@ export default function ModifierGroupsPage() {
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <button
                       onClick={(e) => { e.stopPropagation(); handleEditGroup(group) }}
-                      className="p-1.5 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                       title="Edit group"
                     >
                       <Edit size={15} />
                     </button>
                     <button
                       onClick={(e) => { e.stopPropagation(); handleToggleGroupActive(group) }}
-                      className={`p-1.5 rounded transition-colors ${
+                      className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 rounded transition-colors ${
                         group.isActive
-                          ? 'text-green-600 hover:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'
-                          : 'text-gray-400 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20'
+                          ? 'text-pp-success hover:text-pp-fg-muted hover:bg-pp-surface-2'
+                          : 'text-pp-fg-muted hover:text-pp-success hover:bg-pp-success-soft'
                       }`}
                       title={group.isActive ? 'Deactivate' : 'Activate'}
                     >
@@ -597,36 +597,36 @@ export default function ModifierGroupsPage() {
                         e.stopPropagation()
                         setDeleteGroupConfirm({ open: true, id: group.id, name: group.name })
                       }}
-                      className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                       title="Delete group"
                     >
                       <Trash2 size={15} />
                     </button>
                     {expandedGroups.has(group.id) ? (
-                      <ChevronUp size={18} className="text-gray-400 ml-1" />
+                      <ChevronUp size={18} className="text-pp-fg-muted ms-1" />
                     ) : (
-                      <ChevronDown size={18} className="text-gray-400 ml-1" />
+                      <ChevronDown size={18} className="text-pp-fg-muted ms-1" />
                     )}
                   </div>
                 </div>
 
                 {/* Expanded Modifiers */}
                 {expandedGroups.has(group.id) && (
-                  <div className="border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50">
-                    <div className="px-4 py-2 flex items-center justify-between">
-                      <span className="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  <div className="border-t border-pp-border bg-pp-surface-2">
+                    <div className="px-4 py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Modifiers
                       </span>
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => router.push(`/c/${tenantSlug}/restaurant/modifiers/${group.id}`)}
-                          className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                          className="min-h-[44px] xl:min-h-0 text-xs text-pp-accent hover:underline"
                         >
                           Full Details
                         </button>
                         <button
                           onClick={() => handleOpenCreateModifier(group.id)}
-                          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2 py-1 text-xs font-medium text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                         >
                           <Plus size={14} />
                           Add Modifier
@@ -635,63 +635,63 @@ export default function ModifierGroupsPage() {
                     </div>
 
                     {loadingModifiers.has(group.id) ? (
-                      <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <div className="px-4 py-6 text-center text-sm text-pp-fg-muted">
                         Loading modifiers...
                       </div>
                     ) : !groupModifiers[group.id] || groupModifiers[group.id].length === 0 ? (
-                      <div className="px-4 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+                      <div className="px-4 py-6 text-center text-sm text-pp-fg-muted">
                         No modifiers yet. Click &quot;Add Modifier&quot; to create one.
                       </div>
                     ) : (
-                      <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                      <div className="divide-y divide-pp-border">
                         {groupModifiers[group.id].map((modifier, idx) => (
                           <div
                             key={modifier.id}
-                            className="px-4 py-2.5 flex items-center justify-between hover:bg-white dark:hover:bg-gray-800 transition-colors"
+                            className="px-4 py-2.5 flex items-center justify-between gap-2 hover:bg-pp-surface transition-colors"
                           >
                             <div className="flex items-center gap-3 flex-1 min-w-0">
                               {/* Sort arrows */}
-                              <div className="flex flex-col gap-0.5 flex-shrink-0">
+                              <div className="flex gap-1 xl:flex-col xl:gap-0.5 flex-shrink-0">
                                 <button
                                   onClick={() => handleMoveModifier(group.id, modifier.id, 'up')}
                                   disabled={idx === 0}
-                                  className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
                                   <ChevronUp size={12} />
                                 </button>
                                 <button
                                   onClick={() => handleMoveModifier(group.id, modifier.id, 'down')}
                                   disabled={idx === groupModifiers[group.id].length - 1}
-                                  className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-0.5 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
                                   <ChevronDown size={12} />
                                 </button>
                               </div>
 
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm font-medium text-gray-900 dark:text-white">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-medium text-pp-fg">
                                     {modifier.name}
                                   </span>
                                   {modifier.isDefault && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-info">
                                       Default
                                     </span>
                                   )}
                                   {!modifier.isActive && (
-                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400">
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                                       Inactive
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                                <div className="flex items-center flex-wrap gap-3 text-xs text-pp-fg-muted mt-0.5">
                                   {parseFloat(modifier.price) > 0 && (
-                                    <span className="font-medium text-green-600 dark:text-green-400">
-                                      +{displayMoney(modifier.price, currency, { symbol: true })}
+                                    <span className="font-medium text-pp-success tabular-nums">
+                                      <bdi>+{displayMoney(modifier.price, currency, { symbol: true })}</bdi>
                                     </span>
                                   )}
                                   {modifier.allergens && modifier.allergens.length > 0 && (
-                                    <span className="text-orange-600 dark:text-orange-400">
+                                    <span className="text-pp-warning">
                                       {modifier.allergens.join(', ')}
                                     </span>
                                   )}
@@ -699,7 +699,7 @@ export default function ModifierGroupsPage() {
                                     <span>{modifier.calories} cal</span>
                                   )}
                                   {modifier.sku && (
-                                    <span>SKU: {modifier.sku}</span>
+                                    <span>SKU: <bdi dir="ltr">{modifier.sku}</bdi></span>
                                   )}
                                 </div>
                               </div>
@@ -708,7 +708,7 @@ export default function ModifierGroupsPage() {
                             <div className="flex items-center gap-1 flex-shrink-0">
                               <button
                                 onClick={() => handleEditModifier(modifier)}
-                                className="p-1.5 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded transition-colors"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                                 title="Edit modifier"
                               >
                                 <Edit size={14} />
@@ -722,7 +722,7 @@ export default function ModifierGroupsPage() {
                                     name: modifier.name,
                                   })
                                 }
-                                className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                                 title="Delete modifier"
                               >
                                 <Trash2 size={14} />
@@ -738,7 +738,7 @@ export default function ModifierGroupsPage() {
             ))}
 
             {/* Pagination */}
-            <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+            <div className="bg-pp-surface rounded border border-pp-border">
               <Pagination
                 page={pagination.page}
                 pageSize={pagination.pageSize}
@@ -761,21 +761,23 @@ export default function ModifierGroupsPage() {
         size="lg"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={handleCloseGroupModal}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="default"
               onClick={handleSaveGroup}
               disabled={savingGroup || !groupFormData.name.trim()}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {savingGroup ? 'Saving...' : editingGroup ? 'Update Group' : 'Create Group'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -800,7 +802,7 @@ export default function ModifierGroupsPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel optional>Min Selections</FormLabel>
               <FormInput
@@ -811,7 +813,7 @@ export default function ModifierGroupsPage() {
                 onChange={(e) => setGroupFormData((prev) => ({ ...prev, minSelections: e.target.value }))}
                 placeholder="0"
               />
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <p className="text-xs text-pp-fg-muted mt-1">
                 Minimum options the customer must select
               </p>
             </div>
@@ -825,7 +827,7 @@ export default function ModifierGroupsPage() {
                 onChange={(e) => setGroupFormData((prev) => ({ ...prev, maxSelections: e.target.value }))}
                 placeholder="No limit"
               />
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <p className="text-xs text-pp-fg-muted mt-1">
                 Maximum options allowed (blank = no limit)
               </p>
             </div>
@@ -837,9 +839,9 @@ export default function ModifierGroupsPage() {
               id="isRequired"
               checked={groupFormData.isRequired}
               onChange={(e) => setGroupFormData((prev) => ({ ...prev, isRequired: e.target.checked }))}
-              className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+              className="w-4 h-4 text-pp-accent border-pp-border-strong rounded focus:ring-pp-ring"
             />
-            <label htmlFor="isRequired" className="text-sm text-gray-700 dark:text-gray-300">
+            <label htmlFor="isRequired" className="text-sm text-pp-fg-soft">
               Required - customer must make a selection from this group
             </label>
           </div>
@@ -854,21 +856,23 @@ export default function ModifierGroupsPage() {
         size="lg"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={handleCloseModifierModal}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="default"
               onClick={handleSaveModifier}
               disabled={savingModifier || !modifierFormData.name.trim()}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {savingModifier ? 'Saving...' : editingModifier ? 'Update Modifier' : 'Add Modifier'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -883,7 +887,7 @@ export default function ModifierGroupsPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel optional>Price</FormLabel>
               <FormInput
@@ -894,7 +898,7 @@ export default function ModifierGroupsPage() {
                 onChange={(e) => setModifierFormData((prev) => ({ ...prev, price: e.target.value }))}
                 placeholder={moneyText(0, currency)}
               />
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              <p className="text-xs text-pp-fg-muted mt-1">
                 Additional cost for this modifier
               </p>
             </div>
@@ -918,7 +922,7 @@ export default function ModifierGroupsPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel optional>Calories</FormLabel>
               <FormInput
@@ -937,9 +941,9 @@ export default function ModifierGroupsPage() {
                   id="isDefault"
                   checked={modifierFormData.isDefault}
                   onChange={(e) => setModifierFormData((prev) => ({ ...prev, isDefault: e.target.checked }))}
-                  className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                  className="w-4 h-4 text-pp-accent border-pp-border-strong rounded focus:ring-pp-ring"
                 />
-                <label htmlFor="isDefault" className="text-sm text-gray-700 dark:text-gray-300">
+                <label htmlFor="isDefault" className="text-sm text-pp-fg-soft">
                   Pre-selected by default
                 </label>
               </div>
@@ -954,14 +958,14 @@ export default function ModifierGroupsPage() {
                   key={allergen}
                   type="button"
                   onClick={() => toggleAllergen(allergen)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
+                  className={`min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium rounded-full border transition-colors ${
                     modifierFormData.allergens.includes(allergen)
-                      ? 'bg-orange-100 text-orange-700 border-orange-300 dark:bg-orange-900/30 dark:text-orange-400 dark:border-orange-700'
-                      : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50 dark:bg-gray-700 dark:text-gray-400 dark:border-gray-600 dark:hover:bg-gray-600'
+                      ? 'bg-pp-warning-soft text-pp-warning border-pp-warning'
+                      : 'bg-pp-surface text-pp-fg-soft border-pp-border-strong hover:bg-pp-surface-2'
                   }`}
                 >
                   {modifierFormData.allergens.includes(allergen) && (
-                    <Check size={12} className="inline mr-1" />
+                    <Check size={12} className="inline me-1" />
                   )}
                   {allergen}
                 </button>

@@ -8,6 +8,9 @@ const sweptPaths = [
   'src/components/files/**',
   'src/components/documents/**',
   'src/components/viewers/**',
+  // P2.13 restaurant
+  'src/app/c/\\[slug\\]/restaurant/**',
+  'src/components/restaurant/**',
 ]
 
 export default sweptPaths

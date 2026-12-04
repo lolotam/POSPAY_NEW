@@ -5,6 +5,7 @@ import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Drawer } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { useRealtimeData, useDebouncedValue } from '@/hooks'
@@ -74,18 +75,18 @@ interface OrderDetailDrawerProps {
 }
 
 const statusColors: Record<string, string> = {
-  open: 'bg-blue-100 text-blue-800',
-  closed: 'bg-yellow-100 text-yellow-800',
-  completed: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
+  open: 'bg-pp-info-soft text-pp-info',
+  closed: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const itemStatusIcons: Record<string, React.ReactNode> = {
-  pending: <Clock size={14} className="text-gray-400" />,
-  preparing: <Loader2 size={14} className="text-yellow-500 animate-spin" />,
-  ready: <CheckCircle size={14} className="text-green-500" />,
-  served: <CheckCircle size={14} className="text-blue-500" />,
-  cancelled: <XCircle size={14} className="text-red-500" />,
+  pending: <Clock size={14} className="text-pp-fg-muted" />,
+  preparing: <Loader2 size={14} className="text-pp-warning animate-spin" />,
+  ready: <CheckCircle size={14} className="text-pp-success" />,
+  served: <CheckCircle size={14} className="text-pp-info" />,
+  cancelled: <XCircle size={14} className="text-pp-danger" />,
 }
 
 const orderTypeLabels: Record<string, string> = {
@@ -384,7 +385,7 @@ export function OrderDetailDrawer({
         onClose={onClose}
         title={
           <div className="flex items-center gap-3">
-            <span>{order?.orderNo || 'Order Details'}</span>
+            <span>{order?.orderNo ? <bdi dir="ltr">{order.orderNo}</bdi> : 'Order Details'}</span>
             {order && (
               <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[order.status]}`}>
                 {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
@@ -395,32 +396,38 @@ export function OrderDetailDrawer({
         size="lg"
         footer={
           order && !isTerminal && (
-            <div className="flex items-center justify-between gap-2">
-              <button
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={() => setShowCancellationModal(true)}
                 disabled={processingAction}
-                className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-danger bg-transparent hover:bg-pp-danger-soft active:bg-pp-danger-soft dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger shadow-none rounded transition-colors"
               >
                 Cancel Order
-              </button>
+              </Button>
               <div className="flex gap-2">
                 {isOpen_ && (
-                  <button
+                  <Button
+                    type="button"
+                    variant="default"
                     onClick={handleCloseOrder}
                     disabled={processingAction || order.items.length === 0}
-                    className="px-4 py-2 text-sm font-medium text-white bg-yellow-600 hover:bg-yellow-700 rounded transition-colors disabled:opacity-50"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-warning text-pp-primary-fg hover:bg-pp-warning/90 active:bg-pp-warning/90 rounded transition-colors disabled:opacity-50"
                   >
                     {processingAction ? 'Processing...' : 'Close Order'}
-                  </button>
+                  </Button>
                 )}
                 {isClosed && (
-                  <button
+                  <Button
+                    type="button"
+                    variant="default"
                     onClick={handleCompleteOrder}
                     disabled={processingAction}
-                    className="px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded transition-colors disabled:opacity-50"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-success text-pp-primary-fg hover:bg-pp-success/90 active:bg-pp-success/90 rounded transition-colors disabled:opacity-50"
                   >
                     {processingAction ? 'Processing...' : 'Complete Order'}
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -429,42 +436,42 @@ export function OrderDetailDrawer({
       >
         {loading && !order ? (
           <div className="flex items-center justify-center h-64">
-            <Loader2 className="animate-spin text-blue-600" size={32} />
+            <Loader2 className="animate-spin text-pp-accent" size={32} />
           </div>
         ) : order ? (
           <div className="space-y-6">
             {/* Order Info */}
-            <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 dark:bg-gray-700 rounded">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-pp-surface-2 rounded">
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Type</p>
-                <p className="font-medium dark:text-white">{orderTypeLabels[order.orderType]}</p>
+                <p className="text-xs text-pp-fg-muted">Type</p>
+                <p className="font-medium text-pp-fg">{orderTypeLabels[order.orderType]}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Table</p>
-                <p className="font-medium dark:text-white">
+                <p className="text-xs text-pp-fg-muted">Table</p>
+                <p className="font-medium text-pp-fg">
                   {order.table ? `${order.table.name}${order.table.area ? ` (${order.table.area})` : ''}` : '-'}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Customer</p>
-                <p className="font-medium dark:text-white">{order.customer?.name || '-'}</p>
+                <p className="text-xs text-pp-fg-muted">Customer</p>
+                <p className="font-medium text-pp-fg">{order.customer?.name || '-'}</p>
               </div>
               <div className="flex items-center gap-1">
-                <Users size={14} className="text-gray-400" />
-                <p className="text-xs text-gray-500 dark:text-gray-400">Guests:</p>
-                <p className="font-medium dark:text-white">{order.customerCount}</p>
+                <Users size={14} className="text-pp-fg-muted" />
+                <p className="text-xs text-pp-fg-muted">Guests:</p>
+                <p className="font-medium text-pp-fg tabular-nums">{order.customerCount}</p>
               </div>
             </div>
 
             {/* Order Items */}
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3 flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-pp-fg mb-3 flex items-center gap-2">
                 <ChefHat size={16} />
                 Order Items
               </h3>
 
               {order.items.length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">
+                <p className="text-sm text-pp-fg-muted py-4 text-center">
                   No items yet. Add items from the menu below.
                 </p>
               ) : (
@@ -472,44 +479,44 @@ export function OrderDetailDrawer({
                   {order.items.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between p-3 bg-white dark:bg-gray-800 border dark:border-gray-600 rounded"
+                      className="flex flex-wrap items-center justify-between gap-2 p-3 bg-pp-surface border border-pp-border rounded"
                     >
-                      <div className="flex items-center gap-3 flex-1">
+                      <div className="flex items-center gap-3 flex-1 min-w-[10rem] sm:min-w-0">
                         {itemStatusIcons[item.status || 'pending']}
-                        <div className="flex-1">
-                          <p className="font-medium text-gray-900 dark:text-white">{item.itemName}</p>
-                          <p className="text-xs text-gray-500">
-                            {displayMoney(parseFloat(item.unitPrice), currency)} x {item.quantity}
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-pp-fg truncate">{item.itemName}</p>
+                          <p className="text-xs text-pp-fg-muted tabular-nums">
+                            <bdi>{displayMoney(parseFloat(item.unitPrice), currency)}</bdi> x {item.quantity}
                           </p>
                           {item.notes && (
-                            <p className="text-xs text-gray-400 italic mt-1">{item.notes}</p>
+                            <p className="text-xs text-pp-fg-muted italic mt-1">{item.notes}</p>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-shrink-0 ms-auto">
                         {isOpen_ && item.status === 'pending' && (
                           <>
                             <button
                               onClick={() => handleUpdateQuantity(item.id, item.quantity - 1)}
                               disabled={item.quantity <= 1}
-                              className="p-1 text-gray-400 hover:text-gray-600 disabled:opacity-50"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft disabled:opacity-50"
                             >
                               <Minus size={16} />
                             </button>
-                            <span className="w-8 text-center font-medium dark:text-white">
+                            <span className="w-8 text-center font-medium text-pp-fg tabular-nums">
                               {item.quantity}
                             </span>
                             <button
                               onClick={() => handleUpdateQuantity(item.id, item.quantity + 1)}
-                              className="p-1 text-gray-400 hover:text-gray-600"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft"
                             >
                               <Plus size={16} />
                             </button>
                             <button
                               onClick={() => handleRemoveItem(item.id)}
                               disabled={removingItem === item.id}
-                              className="p-1 text-red-400 hover:text-red-600 ml-2"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1 text-pp-danger/80 hover:text-pp-danger ms-2"
                             >
                               {removingItem === item.id ? (
                                 <Loader2 size={16} className="animate-spin" />
@@ -520,12 +527,12 @@ export function OrderDetailDrawer({
                           </>
                         )}
                         {(!isOpen_ || item.status !== 'pending') && (
-                          <span className="w-8 text-center font-medium dark:text-white">
+                          <span className="w-8 text-center font-medium text-pp-fg tabular-nums">
                             x{item.quantity}
                           </span>
                         )}
-                        <span className="font-medium dark:text-white ml-4 w-20 text-right">
-                          {displayMoney((parseFloat(item.unitPrice) * item.quantity), currency)}
+                        <span className="font-medium text-pp-fg ms-4 w-20 text-end tabular-nums">
+                          <bdi>{displayMoney((parseFloat(item.unitPrice) * item.quantity), currency)}</bdi>
                         </span>
                       </div>
                     </div>
@@ -537,25 +544,25 @@ export function OrderDetailDrawer({
             {/* Add Items (only for open orders) */}
             {isOpen_ && (
               <div>
-                <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Add Items</h3>
+                <h3 className="text-sm font-semibold text-pp-fg mb-3">Add Items</h3>
                 <div className="relative mb-3">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={16} />
+                  <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={16} />
                   <FormInput
                     type="text"
                     placeholder="Search menu items..."
                     value={menuSearch}
                     onChange={(e) => setMenuSearch(e.target.value)}
-                    className="pl-9"
+                    className="ps-9"
                     inputSize="sm"
                   />
                 </div>
-                <div className="max-h-48 overflow-y-auto border dark:border-gray-600 rounded">
+                <div className="max-h-48 overflow-y-auto border border-pp-border rounded">
                   {loadingMenu ? (
                     <div className="flex items-center justify-center py-4">
-                      <Loader2 className="animate-spin text-gray-400" size={20} />
+                      <Loader2 className="animate-spin text-pp-fg-muted" size={20} />
                     </div>
                   ) : menuItems.length === 0 ? (
-                    <p className="text-sm text-gray-500 text-center py-4">No items found</p>
+                    <p className="text-sm text-pp-fg-muted text-center py-4">No items found</p>
                   ) : (
                     menuItems.map((item) => {
                       const available = isItemAvailable(item)
@@ -565,38 +572,38 @@ export function OrderDetailDrawer({
                           key={item.id}
                           onClick={() => available && handleAddItem(item)}
                           disabled={!available || addingItem === item.id}
-                          className={`w-full flex items-center justify-between p-3 border-b dark:border-gray-600 last:border-b-0 text-left ${
+                          className={`min-h-[44px] w-full flex items-center justify-between p-3 border-b border-pp-border last:border-b-0 text-start ${
                             available
-                              ? 'hover:bg-gray-50 dark:hover:bg-gray-700'
-                              : 'opacity-60 cursor-not-allowed bg-gray-50 dark:bg-gray-800'
+                              ? 'hover:bg-pp-surface-2'
+                              : 'opacity-60 cursor-not-allowed bg-pp-surface-2'
                           }`}
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2">
-                              <span className={`font-medium ${available ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`}>
+                              <span className={`font-medium ${available ? 'text-pp-fg' : 'text-pp-fg-muted'}`}>
                                 {item.name}
                               </span>
                               {!available && (
-                                <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 shrink-0">
+                                <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-pp-danger-soft text-pp-danger shrink-0">
                                   Unavailable
                                 </span>
                               )}
                             </div>
                             {availabilityWindow && (
                               <div className="flex items-center gap-1 mt-0.5">
-                                <Clock size={11} className="text-gray-400 shrink-0" />
-                                <span className="text-[11px] text-gray-400 dark:text-gray-500">{availabilityWindow}</span>
+                                <Clock size={11} className="text-pp-fg-muted shrink-0" />
+                                <span className="text-[11px] text-pp-fg-muted">{availabilityWindow}</span>
                               </div>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 ml-2 shrink-0">
-                            <span className={`${available ? 'text-gray-600 dark:text-gray-300' : 'text-gray-400 dark:text-gray-500'}`}>
-                              {displayMoney(parseFloat(item.sellingPrice), currency)}
+                          <div className="flex items-center gap-2 ms-2 shrink-0">
+                            <span className={`tabular-nums ${available ? 'text-pp-fg-soft' : 'text-pp-fg-muted'}`}>
+                              <bdi>{displayMoney(parseFloat(item.sellingPrice), currency)}</bdi>
                             </span>
                             {addingItem === item.id ? (
-                              <Loader2 size={16} className="animate-spin text-blue-600" />
+                              <Loader2 size={16} className="animate-spin text-pp-accent" />
                             ) : (
-                              <Plus size={16} className={available ? 'text-blue-600' : 'text-gray-300 dark:text-gray-600'} />
+                              <Plus size={16} className={available ? 'text-pp-accent' : 'text-pp-fg-muted'} />
                             )}
                           </div>
                         </button>
@@ -608,26 +615,26 @@ export function OrderDetailDrawer({
             )}
 
             {/* Totals */}
-            <div className="border-t dark:border-gray-600 pt-4 space-y-2">
+            <div className="border-t border-pp-border pt-4 space-y-2">
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500 dark:text-gray-400">Subtotal</span>
-                <span className="dark:text-white">{displayMoney(parseFloat(order.subtotal), currency)}</span>
+                <span className="text-pp-fg-muted">Subtotal</span>
+                <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.subtotal), currency)}</bdi></span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-gray-500 dark:text-gray-400">Tax</span>
-                <span className="dark:text-white">{displayMoney(parseFloat(order.taxAmount), currency)}</span>
+                <span className="text-pp-fg-muted">Tax</span>
+                <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.taxAmount), currency)}</bdi></span>
               </div>
 
               {/* Tip Input */}
               {!isTerminal && (
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-gray-500 dark:text-gray-400">Tip</span>
+                  <span className="text-pp-fg-muted">Tip</span>
                   <div className="flex items-center gap-2">
                     <FormInput
                       type="number"
                       value={tipAmount}
                       onChange={(e) => setTipAmount(e.target.value)}
-                      className="w-24 text-right"
+                      className="w-24 text-end"
                       inputSize="sm"
                       min={0}
                       step={moneyInputStep(currency)}
@@ -635,7 +642,7 @@ export function OrderDetailDrawer({
                     <button
                       onClick={handleSaveTip}
                       disabled={savingTip || tipAmount === order.tipAmount}
-                      className="text-xs text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 px-2 text-xs text-pp-accent hover:text-pp-accent-hover disabled:opacity-50"
                     >
                       {savingTip ? 'Saving...' : 'Save'}
                     </button>
@@ -644,25 +651,25 @@ export function OrderDetailDrawer({
               )}
               {isTerminal && (
                 <div className="flex justify-between text-sm">
-                  <span className="text-gray-500 dark:text-gray-400">Tip</span>
-                  <span className="dark:text-white">{displayMoney(parseFloat(order.tipAmount), currency)}</span>
+                  <span className="text-pp-fg-muted">Tip</span>
+                  <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.tipAmount), currency)}</bdi></span>
                 </div>
               )}
 
-              <div className="flex justify-between text-lg font-bold border-t dark:border-gray-600 pt-2 mt-2">
-                <span className="dark:text-white">Total</span>
-                <span className="dark:text-white">{displayMoney(parseFloat(order.total), currency)}</span>
+              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-2 mt-2">
+                <span className="text-pp-fg">Total</span>
+                <span className="text-pp-fg tabular-nums"><bdi>{displayMoney(parseFloat(order.total), currency)}</bdi></span>
               </div>
             </div>
 
             {/* Cancellation Reason (for cancelled orders) */}
             {order.status === 'cancelled' && order.cancellationReason && (
-              <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded">
+              <div className="p-3 bg-pp-danger-soft border border-pp-danger/30 rounded">
                 <div className="flex items-start gap-2">
-                  <AlertCircle size={16} className="text-red-600 mt-0.5" />
+                  <AlertCircle size={16} className="text-pp-danger mt-0.5" />
                   <div>
-                    <p className="text-sm font-medium text-red-800 dark:text-red-200">Cancellation Reason</p>
-                    <p className="text-sm text-red-600 dark:text-red-300">{order.cancellationReason}</p>
+                    <p className="text-sm font-medium text-pp-danger">Cancellation Reason</p>
+                    <p className="text-sm text-pp-danger">{order.cancellationReason}</p>
                   </div>
                 </div>
               </div>

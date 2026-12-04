@@ -16,7 +16,7 @@ interface DeliveryFormFieldsProps {
   showDriverFields?: boolean
 }
 
-const inputClass = "w-full px-3 py-2 text-sm border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+const inputClass = "min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring"
 
 export function DeliveryFormFields({
   address, phone, notes, driverName, driverPhone, estimatedTime, deliveryFee,
@@ -24,11 +24,11 @@ export function DeliveryFormFields({
 }: DeliveryFormFieldsProps) {
   const { currency } = useCurrency()
   return (
-    <div className="space-y-4 border-t pt-4 mt-4">
-      <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Delivery Details</h4>
+    <div className="space-y-4 border-t border-pp-border pt-4 mt-4">
+      <h4 className="text-sm font-semibold text-pp-fg-soft">Delivery Details</h4>
 
       <div>
-        <label className="block text-sm font-medium mb-1 dark:text-gray-300">Delivery Address *</label>
+        <label className="block text-sm font-medium text-pp-fg-soft mb-1">Delivery Address *</label>
         <textarea
           value={address}
           onChange={e => onChange('deliveryAddress', e.target.value)}
@@ -39,9 +39,9 @@ export function DeliveryFormFields({
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-sm font-medium mb-1 dark:text-gray-300">Phone</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Phone</label>
           <input
             value={phone}
             onChange={e => onChange('deliveryPhone', e.target.value)}
@@ -50,7 +50,7 @@ export function DeliveryFormFields({
           />
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1 dark:text-gray-300">Delivery Fee</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Delivery Fee</label>
           <input
             type="number"
             min="0"
@@ -64,7 +64,7 @@ export function DeliveryFormFields({
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1 dark:text-gray-300">Delivery Notes</label>
+        <label className="block text-sm font-medium text-pp-fg-soft mb-1">Delivery Notes</label>
         <input
           value={notes}
           onChange={e => onChange('deliveryNotes', e.target.value)}
@@ -75,10 +75,10 @@ export function DeliveryFormFields({
 
       {showDriverFields && (
         <>
-          <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mt-4">Driver Info</h4>
-          <div className="grid grid-cols-2 gap-3">
+          <h4 className="text-sm font-semibold text-pp-fg-soft mt-4">Driver Info</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-medium mb-1 dark:text-gray-300">Driver Name</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Name</label>
               <input
                 value={driverName}
                 onChange={e => onChange('driverName', e.target.value)}
@@ -87,7 +87,7 @@ export function DeliveryFormFields({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1 dark:text-gray-300">Driver Phone</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Phone</label>
               <input
                 value={driverPhone}
                 onChange={e => onChange('driverPhone', e.target.value)}
@@ -97,7 +97,7 @@ export function DeliveryFormFields({
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Estimated Delivery Time</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Estimated Delivery Time</label>
             <input
               type="datetime-local"
               value={estimatedTime}

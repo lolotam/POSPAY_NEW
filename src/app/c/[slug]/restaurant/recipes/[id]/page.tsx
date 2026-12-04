@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useRealtimeData } from '@/hooks'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormLabel, FormSelect, FormTextarea } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
@@ -389,7 +390,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   if (!recipe) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500 dark:text-gray-400">Recipe not found</p>
+        <p className="text-pp-fg-muted">Recipe not found</p>
       </div>
     )
   }
@@ -397,50 +398,50 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
   return (
     <div className="h-full flex flex-col -m-5">
       {/* Breadcrumb */}
-      <div className="px-4 py-2 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 text-sm">
-        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400">
+      <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
+        <div className="flex items-center flex-wrap gap-2 text-pp-fg-muted">
+          <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-accent">
             <Home size={14} />
           </Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/restaurant`} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <Link href={`/c/${tenantSlug}/restaurant`} className="hover:text-pp-accent">
             Restaurant
           </Link>
-          <ChevronRight size={14} />
-          <Link href={`/c/${tenantSlug}/restaurant/recipes`} className="hover:text-blue-600 dark:hover:text-blue-400">
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <Link href={`/c/${tenantSlug}/restaurant/recipes`} className="hover:text-pp-accent">
             Recipes
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-gray-900 dark:text-white font-medium">{recipe.name}</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" />
+          <span className="text-pp-fg font-medium">{recipe.name}</span>
         </div>
       </div>
 
       {/* Title Bar */}
-      <div className="px-4 py-3 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-        <div className="flex items-center justify-between">
+      <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               onClick={() => router.push(`/c/${tenantSlug}/restaurant/recipes`)}
-              className="p-1.5 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded transition-colors"
               aria-label="Back to recipes"
             >
-              <ArrowLeft size={18} />
+              <ArrowLeft size={18} className="rtl:-scale-x-100" />
             </button>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-orange-100 dark:bg-orange-900/30 rounded-full flex items-center justify-center">
-                <ChefHat className="w-5 h-5 text-orange-600 dark:text-orange-400" />
+              <div className="w-10 h-10 bg-pp-warning-soft rounded-full flex items-center justify-center shrink-0">
+                <ChefHat className="w-5 h-5 text-pp-warning" />
               </div>
               <div>
-                <h1 className="text-xl font-semibold text-gray-900 dark:text-white">{recipe.name}</h1>
+                <h1 className="text-xl font-semibold text-pp-fg">{recipe.name}</h1>
                 {recipe.description && (
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{recipe.description}</p>
+                  <p className="text-sm text-pp-fg-muted">{recipe.description}</p>
                 )}
               </div>
             </div>
           </div>
           <button
             onClick={handleOpenEdit}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Pencil size={14} />
             Edit Details
@@ -449,62 +450,62 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-auto p-4 bg-gray-50 dark:bg-gray-900 space-y-4">
+      <div className="flex-1 overflow-auto p-4 bg-pp-bg space-y-4">
         {/* Recipe Info Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <Package size={14} />
               Yield
             </div>
-            <div className="text-lg font-semibold text-gray-900 dark:text-white">
+            <div className="text-lg font-semibold text-pp-fg">
               {recipe.yieldQuantity} {recipe.yieldUnit}
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <Clock size={14} />
               Prep Time
             </div>
-            <div className="text-lg font-semibold text-gray-900 dark:text-white">
+            <div className="text-lg font-semibold text-pp-fg">
               {recipe.preparationTime ? `${recipe.preparationTime} min` : '--'}
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <DollarSign size={14} />
               Total Recipe Cost
             </div>
-            <div className="text-lg font-semibold text-gray-900 dark:text-white">
-              {displayMoney(totalRecipeCost, currency, { symbol: true })}
+            <div className="text-lg font-semibold text-pp-fg tabular-nums">
+              <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true })}</bdi>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 mb-1">
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
               <DollarSign size={14} />
               Food Cost %
             </div>
-            <div className="text-lg font-semibold">
+            <div className="text-lg font-semibold tabular-nums">
               {foodCostPercent !== null ? (
                 <span className={
                   foodCostPercent <= 30
-                    ? 'text-green-600 dark:text-green-400'
+                    ? 'text-pp-success'
                     : foodCostPercent <= 35
-                    ? 'text-yellow-600 dark:text-yellow-400'
-                    : 'text-red-600 dark:text-red-400'
+                    ? 'text-pp-warning'
+                    : 'text-pp-danger'
                 }>
                   {foodCostPercent.toFixed(1)}%
                 </span>
               ) : (
-                <span className="text-gray-400 dark:text-gray-500">--</span>
+                <span className="text-pp-fg-muted">--</span>
               )}
             </div>
             {menuItemPrice !== null && (
-              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Menu price: {displayMoney(menuItemPrice, currency, { symbol: true })}
+              <div className="text-xs text-pp-fg-muted mt-1">
+                Menu price: <bdi>{displayMoney(menuItemPrice, currency, { symbol: true })}</bdi>
               </div>
             )}
           </div>
@@ -512,21 +513,21 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
         {/* Instructions */}
         {recipe.instructions && (
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4">
-            <h3 className="text-sm font-medium text-gray-900 dark:text-white mb-2">Instructions</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{recipe.instructions}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <h3 className="text-sm font-medium text-pp-fg mb-2">Instructions</h3>
+            <p className="text-sm text-pp-fg-soft whitespace-pre-wrap">{recipe.instructions}</p>
           </div>
         )}
 
         {/* Ingredients Table */}
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
-            <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-pp-fg">
               Ingredients ({recipe.ingredients.length})
             </h3>
             <button
               onClick={handleOpenAddIngredient}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={14} />
               Add Ingredient
@@ -535,11 +536,11 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
           {recipe.ingredients.length === 0 ? (
             <div className="p-8 text-center">
-              <Package size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-              <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">No ingredients added yet</p>
+              <Package size={32} className="mx-auto text-pp-fg-muted mb-3" />
+              <p className="text-sm text-pp-fg-muted mb-3">No ingredients added yet</p>
               <button
                 onClick={handleOpenAddIngredient}
-                className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                className="min-h-[44px] xl:min-h-0 text-sm text-pp-accent hover:underline"
               >
                 Add your first ingredient
               </button>
@@ -547,62 +548,62 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full text-xs sm:text-sm">
                   <caption className="sr-only">Recipe ingredients</caption>
-                  <thead className="bg-gray-50 dark:bg-gray-900">
+                  <thead className="bg-pp-surface-2">
                     <tr>
-                      <th scope="col" className="px-4 py-2.5 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Ingredient
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Quantity
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Unit
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Waste %
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Cost/Unit
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                      <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                         Total Cost
                       </th>
-                      <th scope="col" className="px-4 py-2.5 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider w-16">
+                      <th scope="col" className="px-4 py-2.5 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider w-16">
                         Actions
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {recipe.ingredients.map((ingredient) => (
-                      <tr key={ingredient.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                        <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white">
+                      <tr key={ingredient.id} className="hover:bg-pp-surface-2">
+                        <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg">
                           {ingredient.itemName}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 text-right">
+                        <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
                           {parseFloat(ingredient.quantity).toFixed(2)}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 text-center">
+                        <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-center">
                           {ingredient.unit}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 text-right">
+                        <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
                           {parseFloat(ingredient.wastePercent).toFixed(1)}%
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400 text-right">
-                          {displayMoney(ingredient.costPerUnit, currency, { symbol: true })}
+                        <td className="px-4 py-2.5 text-xs sm:text-sm text-pp-fg-soft text-end tabular-nums">
+                          <bdi>{displayMoney(ingredient.costPerUnit, currency, { symbol: true })}</bdi>
                         </td>
-                        <td className="px-4 py-2.5 text-sm font-medium text-gray-900 dark:text-white text-right">
-                          {displayMoney(ingredient.totalCost, currency, { symbol: true })}
+                        <td className="px-4 py-2.5 text-xs sm:text-sm font-medium text-pp-fg text-end tabular-nums">
+                          <bdi>{displayMoney(ingredient.totalCost, currency, { symbol: true })}</bdi>
                         </td>
-                        <td className="px-4 py-2.5 text-right">
+                        <td className="px-4 py-2.5 text-end">
                           <button
                             onClick={() => setDeleteConfirm({
                               open: true,
                               id: ingredient.id,
                               name: ingredient.itemName,
                             })}
-                            className="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded transition-colors"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                             aria-label={`Remove ${ingredient.itemName}`}
                           >
                             <Trash2 size={14} />
@@ -612,12 +613,12 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr className="bg-gray-50 dark:bg-gray-900 border-t-2 border-gray-300 dark:border-gray-600">
-                      <td colSpan={5} className="px-4 py-2.5 text-sm font-semibold text-gray-900 dark:text-white text-right">
+                    <tr className="bg-pp-surface-2 border-t-2 border-pp-border-strong">
+                      <td colSpan={5} className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-pp-fg text-end">
                         Total Recipe Cost
                       </td>
-                      <td className="px-4 py-2.5 text-sm font-bold text-gray-900 dark:text-white text-right">
-                        {displayMoney(totalRecipeCost, currency, { symbol: true })}
+                      <td className="px-4 py-2.5 text-xs sm:text-sm font-bold text-pp-fg text-end tabular-nums">
+                        <bdi>{displayMoney(totalRecipeCost, currency, { symbol: true })}</bdi>
                       </td>
                       <td></td>
                     </tr>
@@ -643,22 +644,24 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         size="lg"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => setShowEditModal(false)}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="default"
               onClick={handleSaveRecipe}
               disabled={saving || !editFormData.name.trim()}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Save size={14} />
               {saving ? 'Saving...' : 'Save Changes'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -682,7 +685,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel required>Yield Quantity</FormLabel>
               <FormInput
@@ -739,21 +742,23 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => setShowIngredientModal(false)}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="default"
               onClick={handleAddIngredient}
               disabled={savingIngredient || !ingredientForm.itemId || !ingredientForm.quantity}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {savingIngredient ? 'Adding...' : 'Add Ingredient'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -776,23 +781,23 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               autoComplete="off"
             />
             {ingredientForm.itemId && (
-              <div className="mt-1 text-xs text-green-600 dark:text-green-400">
+              <div className="mt-1 text-xs text-pp-success">
                 Selected: {ingredientForm.itemName}
               </div>
             )}
             {showItemDropdown && itemSearchResults.length > 0 && (
-              <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-lg max-h-48 overflow-y-auto">
+              <div className="absolute z-50 w-full mt-1 bg-pp-surface border border-pp-border-strong rounded-md shadow-pp-md max-h-48 overflow-y-auto">
                 {itemSearchResults.map((item) => (
                   <button
                     key={item.value}
                     type="button"
-                    className="w-full px-3 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                    className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm hover:bg-pp-surface-2 transition-colors"
                     onClick={() => handleSelectItem(item)}
                   >
-                    <span className="text-gray-900 dark:text-white">{item.label}</span>
+                    <span className="text-pp-fg">{item.label}</span>
                     {item.data?.costPrice && (
-                      <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
-                        Cost: {displayMoney(item.data.costPrice, currency, { symbol: true })}
+                      <span className="ms-2 text-xs text-pp-fg-muted tabular-nums">
+                        Cost: <bdi>{displayMoney(item.data.costPrice, currency, { symbol: true })}</bdi>
                       </span>
                     )}
                   </button>
@@ -800,13 +805,13 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
               </div>
             )}
             {searchingItems && (
-              <div className="absolute z-50 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-lg p-3 text-center text-sm text-gray-500">
+              <div className="absolute z-50 w-full mt-1 bg-pp-surface border border-pp-border-strong rounded-md shadow-pp-md p-3 text-center text-sm text-pp-fg-muted">
                 Searching...
               </div>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel required>Quantity</FormLabel>
               <FormInput
@@ -831,7 +836,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel optional>Waste %</FormLabel>
               <FormInput
@@ -843,7 +848,7 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
                 onChange={(e) => setIngredientForm(prev => ({ ...prev, wastePercent: e.target.value }))}
                 placeholder="0"
               />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              <p className="mt-1 text-xs text-pp-fg-muted">
                 Percentage lost during preparation
               </p>
             </div>
@@ -863,18 +868,18 @@ export default function RecipeDetailPage({ params }: { params: Promise<{ slug: s
 
           {/* Preview total */}
           {ingredientForm.quantity && ingredientForm.costPerUnit && (
-            <div className="bg-gray-50 dark:bg-gray-900 rounded-md p-3 text-sm">
-              <div className="flex justify-between text-gray-600 dark:text-gray-400">
+            <div className="bg-pp-surface-2 rounded-md p-3 text-sm">
+              <div className="flex justify-between text-pp-fg-soft">
                 <span>Base cost:</span>
-                <span>{displayMoney(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency, { symbol: true })}</span>
+                <span className="tabular-nums"><bdi>{displayMoney(parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit), currency, { symbol: true })}</bdi></span>
               </div>
               {parseFloat(ingredientForm.wastePercent) > 0 && (
-                <div className="flex justify-between text-gray-600 dark:text-gray-400 mt-1">
+                <div className="flex justify-between text-pp-fg-soft mt-1">
                   <span>With waste ({ingredientForm.wastePercent}%):</span>
-                  <span className="font-medium text-gray-900 dark:text-white">
-                    {displayMoney((parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
+                  <span className="font-medium text-pp-fg tabular-nums">
+                    <bdi>{displayMoney((parseFloat(ingredientForm.quantity) * parseFloat(ingredientForm.costPerUnit)) /
                       (1 - parseFloat(ingredientForm.wastePercent) / 100),
-                      currency, { symbol: true })}
+                      currency, { symbol: true })}</bdi>
                   </span>
                 </div>
               )}
