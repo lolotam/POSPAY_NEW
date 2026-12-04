@@ -12,13 +12,16 @@ export type LandingLocale = 'ar' | 'en'
 /** The language a path without an `/en` prefix is served in. */
 export const DEFAULT_LOCALE: LandingLocale = 'ar'
 
-/** The five kinds of business the product covers. */
+/** The five kinds of business the product covers, each with a page of its own. */
 export type BusinessTypeId =
   | 'retail'
   | 'restaurant'
   | 'supermarket'
   | 'auto-service'
   | 'dealership'
+
+/** The kinds of business the home page names without a page of their own. */
+export type MoreBusinessTypeId = 'salon' | 'laundry'
 
 /** The pages of the landing site, each with its own metadata. */
 export type PageKey =
@@ -148,6 +151,16 @@ export interface LandingDictionary {
       /** The link to the page of this type. */
       linkLabel: string
     }[]
+    /** The kinds of business shown under the five, as cards without a page. */
+    more: {
+      title: string
+      items: {
+        id: MoreBusinessTypeId
+        label: string
+        tagline: string
+        claims: string[]
+      }[]
+    }
   }
 
   money: {

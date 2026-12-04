@@ -1,14 +1,20 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ArrowRight, Scissors, WashingMachine } from 'lucide-react'
 import { getDictionary } from '@/components/landing/i18n'
 import { localizedHref } from '@/components/landing/i18n/locale'
-import type { LandingLocale } from '@/components/landing/i18n/types'
+import type { LandingLocale, MoreBusinessTypeId } from '@/components/landing/i18n/types'
 import { PinnedScenes, type PinnedScene } from '@/components/landing/motion/PinnedScenes'
 import { Reveal } from '@/components/landing/motion/Reveal'
 import { BusinessTypeMock } from '@/components/landing/page/BusinessTypeMock'
 import { LandingImage } from '@/components/landing/page/LandingImage'
+
+const MORE_TYPE_ICONS: Record<MoreBusinessTypeId, ReactNode> = {
+  salon: <Scissors size={20} aria-hidden="true" />,
+  laundry: <WashingMachine size={20} aria-hidden="true" />,
+}
 
 /**
  * The band that shows the five kinds of business.
@@ -16,6 +22,7 @@ import { LandingImage } from '@/components/landing/page/LandingImage'
  * On a desktop the scene is pinned and the steps scroll it along; on a phone
  * the five scenes stack. The picture and the mock of every kind come from the
  * dictionary, so the home page and the page of the type show the same ones.
+ * Under them, salons and laundries show as cards: they have no page of their own.
  */
 export function BusinessTypes({ locale }: { locale: LandingLocale }) {
   const dictionary = getDictionary(locale)
@@ -81,6 +88,31 @@ export function BusinessTypes({ locale }: { locale: LandingLocale }) {
         </Reveal>
 
         <PinnedScenes scenes={scenes} stepsLabel={dictionary.types.stepsLabel} />
+
+        <div className="lp-more-types">
+          <Reveal>
+            <h3 className="lp-more-types__title">{dictionary.types.more.title}</h3>
+          </Reveal>
+
+          <ul className="lp-more-types__grid">
+            {dictionary.types.more.items.map((item) => (
+              <li key={item.id} className="lp-card lp-feature">
+                <span className="lp-feature__icon">{MORE_TYPE_ICONS[item.id]}</span>
+                <h4 className="lp-feature__title">{item.label}</h4>
+                <p className="lp-more-types__tagline">{item.tagline}</p>
+
+                <ul className="lp-scene__claims">
+                  {item.claims.map((claim) => (
+                    <li key={claim} className="lp-claim">
+                      <span className="lp-claim__mark" aria-hidden="true" />
+                      <span>{claim}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
     </section>
   )

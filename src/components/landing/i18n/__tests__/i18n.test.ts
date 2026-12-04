@@ -45,6 +45,8 @@ const IDENTICAL_STRING_ALLOWLIST: ReadonlySet<string> = new Set([
   'types.items[2].id',
   'types.items[3].id',
   'types.items[4].id',
+  'types.more.items[0].id',
+  'types.more.items[1].id',
   'modules.tabs[0].id',
   'modules.tabs[1].id',
   'modules.tabs[2].id',

@@ -181,6 +181,31 @@ export const en: LandingDictionary = {
         linkLabel: 'See PosPay for dealerships',
       },
     ],
+    more: {
+      title: 'Also for salons and laundries',
+      items: [
+        {
+          id: 'salon',
+          label: 'Salons',
+          tagline: 'The chair, the counter and the staff in one place',
+          claims: [
+            'Point of sale and receipts',
+            'Staff commissions',
+            'Customer loyalty and gift cards',
+          ],
+        },
+        {
+          id: 'laundry',
+          label: 'Laundries',
+          tagline: 'Every order from drop-off to pick-up',
+          claims: [
+            'Point of sale and receipts',
+            'Customer accounts',
+            'Sales and cash reports',
+          ],
+        },
+      ],
+    },
   },
 
   money: {
