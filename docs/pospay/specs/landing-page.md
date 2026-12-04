@@ -160,7 +160,7 @@ existing one covers.
 
 | Primitive | File | How |
 |---|---|---|
-| `Reveal`, `RevealGroup` | `landing/motion/Reveal.tsx` | IntersectionObserver (`rootMargin: 0 0 -18% 0`, once) sets `data-shown`; CSS transitions opacity and `translateY(40px)` over 0.9s with `--pp-ease-out`; children take `--lp-i` for an 80ms stagger |
+| `Reveal`, `RevealGroup` | `landing/motion/Reveal.tsx` | IntersectionObserver (`rootMargin: 0px 0px -18% 0px`, once) sets `data-shown`; CSS transitions opacity and `translateY(40px)` over 0.9s with `--pp-ease-out`; children take `--lp-i` for an 80ms stagger |
 | `ParallaxHeading` | `landing/motion/ParallaxHeading.tsx` | `useScroll` on the band, `translateX` from -60px to 60px (20px under 768px), mirrored in RTL, spring-smoothed |
 | `PinnedScenes` | `landing/motion/PinnedScenes.tsx` | sticky stage + `useScroll` progress to active index; falls back to the stacked layout |
 | `ScrollProgress` | `landing/motion/ScrollProgress.tsx` | `scaleX` from page progress, origin at the inline start |

@@ -12,6 +12,14 @@ import {
 } from 'react'
 import { cn } from '@/lib/utils'
 
+/**
+ * How far inside the viewport a block has to be before it is revealed.
+ *
+ * Every side needs a unit: the browser rejects a bare `0` here and throws,
+ * which would take the whole page down with it.
+ */
+export const REVEAL_ROOT_MARGIN = '0px 0px -18% 0px'
+
 interface RevealProps {
   children: ReactNode
   className?: string
@@ -68,7 +76,7 @@ export function Reveal({ children, className, style, as = 'div' }: RevealProps) 
           break
         }
       },
-      { rootMargin: '0 0 -18% 0' },
+      { rootMargin: REVEAL_ROOT_MARGIN },
     )
 
     // A control the visitor reaches with the keyboard before the observer
