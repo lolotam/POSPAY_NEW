@@ -1106,45 +1106,32 @@ html {
 
 /* ===== AUTH PAGE STYLES ===== */
 
-/* Glassmorphism card */
+/* Auth card (PosPay tokens; the tokens switch for dark mode) */
 .glass-card {
-  background: rgba(24, 24, 27, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    0 2px 8px rgba(0, 0, 0, 0.2);
-  border-radius: 1.25rem;
+  background: var(--pp-surface);
+  border: 1px solid var(--pp-border);
+  box-shadow: var(--pp-shadow-lg);
+  border-radius: var(--pp-radius-lg, 16px);
+  color: var(--pp-fg);
 }
 
-.dark .glass-card {
-  background: rgba(15, 23, 42, 0.85);
-  border-color: rgba(51, 65, 85, 0.5);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-/* Glow CTA button */
+/* Primary auth button: ink, like every primary action in the app */
 .btn-glow {
-  background: linear-gradient(135deg, #875A7B, #6e4a65);
-  color: white;
+  background: var(--pp-primary);
+  color: var(--pp-primary-fg);
   font-weight: 600;
-  border-radius: 0.25rem;
-  transition: all 0.25s ease;
-  box-shadow: 0 4px 14px rgba(135, 90, 123, 0.25);
-  position: relative;
-  overflow: hidden;
+  min-height: 44px;
+  border-radius: var(--pp-radius-md, 10px);
+  transition: background-color var(--pp-duration, 200ms) var(--pp-ease, ease);
 }
 
 .btn-glow:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 20px rgba(135, 90, 123, 0.4);
+  background: var(--pp-primary-hover);
 }
 
-.btn-glow:active:not(:disabled) {
-  transform: translateY(0);
+.btn-glow:focus-visible {
+  outline: 2px solid var(--pp-ring);
+  outline-offset: 2px;
 }
 
 .btn-glow:disabled {
@@ -1152,59 +1139,33 @@ html {
   cursor: not-allowed;
 }
 
-.dark .btn-glow {
-  background: linear-gradient(135deg, #9a6d8e, #875A7B);
-  box-shadow: 0 4px 14px rgba(135, 90, 123, 0.3);
-}
-
-.dark .btn-glow:hover:not(:disabled) {
-  box-shadow: 0 6px 20px rgba(135, 90, 123, 0.5);
-}
-
-/* Enhanced auth inputs */
+/* Auth inputs: 16px text so iPhone does not zoom, 44px tall */
 .auth-input {
   width: 100%;
-  padding: 0.75rem 0.75rem 0.75rem 2.75rem;
-  border: 1.5px solid #e2e8f0;
-  border-radius: 0.75rem;
-  background: white;
-  font-size: 0.875rem;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  min-height: 44px;
+  padding-block: 0.625rem;
+  padding-inline: 2.75rem 0.75rem;
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-md, 10px);
+  background: var(--pp-surface);
+  color: var(--pp-fg);
+  font-size: 16px;
+  transition: border-color var(--pp-duration, 200ms) ease, box-shadow var(--pp-duration, 200ms) ease;
 }
 
 .auth-input:focus {
   outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.15);
+  border-color: var(--pp-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pp-ring) 22%, transparent);
 }
 
 .auth-input::placeholder {
-  color: #94a3b8;
+  color: var(--pp-fg-muted);
 }
 
-.dark .auth-input {
-  background: rgba(30, 41, 59, 0.8);
-  border-color: #334155;
-  color: #f1f5f9;
-}
-
-.dark .auth-input:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
-}
-
-.dark .auth-input::placeholder {
-  color: #64748b;
-}
-
-/* Auth hero overlay gradient */
+/* Auth hero overlay: ink band */
 .auth-hero-overlay {
-  background: linear-gradient(
-    135deg,
-    rgba(15, 23, 42, 0.88) 0%,
-    rgba(30, 58, 95, 0.82) 50%,
-    rgba(37, 99, 235, 0.7) 100%
-  );
+  background: linear-gradient(160deg, rgb(24 32 51 / 0.94) 0%, rgb(24 32 51 / 0.86) 100%);
 }
 
 /* Auth animation keyframes */

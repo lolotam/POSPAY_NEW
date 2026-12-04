@@ -7,30 +7,12 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Mail, Lock, Loader2, CheckCircle, Eye, EyeOff, LogIn } from 'lucide-react'
 import { Logo } from '@/components/ui/logo'
+import { Button } from '@/components/ui/button'
 import { InstallPromptPopup } from '@/components/ui/install-prompt-popup'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 
-// Business-type-aware gradient and accent colors
-const GRADIENTS: Record<string, string> = {
-  retail: 'from-blue-900 to-indigo-900',
-  restaurant: 'from-orange-900 to-red-900',
-  supermarket: 'from-emerald-900 to-teal-900',
-  auto_service: 'from-slate-800 to-zinc-900',
-}
-
-const ACCENTS: Record<string, string> = {
-  retail: 'text-blue-300',
-  restaurant: 'text-orange-300',
-  supermarket: 'text-emerald-300',
-  auto_service: 'text-slate-300',
-}
-
-const THEME_COLORS: Record<string, string> = {
-  retail: '#1e3a8a',
-  restaurant: '#7c2d12',
-  supermarket: '#064e3b',
-  auto_service: '#1e293b',
-}
+// Browser theme colour for the login page: PosPay ink
+const THEME_COLOR = '#182033'
 
 // Company logo display — shows uploaded logo or initials fallback
 function CompanyLogo({
@@ -64,8 +46,8 @@ function CompanyLogo({
     .slice(0, 2)
 
   const bgClass = variant === 'dark'
-    ? 'bg-white/15 border-white/20 text-white'
-    : 'bg-gray-100 dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+    ? 'bg-white/10 border-white/20 text-white'
+    : 'bg-pp-surface-2 border-pp-border text-pp-fg'
 
   return (
     <div
@@ -202,7 +184,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
       themeMeta.name = 'theme-color'
       document.head.appendChild(themeMeta)
     }
-    themeMeta.content = THEME_COLORS[businessType] || '#1e3a8a'
+    themeMeta.content = THEME_COLOR
 
     // Service worker
     if ('serviceWorker' in navigator) {
@@ -249,104 +231,94 @@ function CompanyLoginForm({ slug }: { slug: string }) {
     return <LoginFallback />
   }
 
-  const gradient = GRADIENTS[businessType] || GRADIENTS.retail
-  const accent = ACCENTS[businessType] || ACCENTS.retail
   const displayName = companyName || slug
+  const businessLabel = businessType.replace('_', ' ')
 
   return (
-    <div className="min-h-screen flex">
-      {/* Left side - Company Branding Panel */}
-      <div className={`hidden lg:flex lg:w-[55%] relative overflow-hidden bg-gradient-to-br ${gradient}`}>
-        {/* Subtle pattern */}
-        <div className="absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '32px 32px' }} />
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-pp-bg text-pp-fg">
+      {/* Brand panel (desktop): ink band with the PosPay mark and the company */}
+      <aside className="hidden lg:flex lg:w-[46%] xl:w-1/2 relative overflow-hidden bg-[#182033] text-white">
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 opacity-[0.06]"
+          style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '28px 28px' }}
+        />
+        <div aria-hidden="true" className="absolute -bottom-40 -end-40 w-[28rem] h-[28rem] rounded-full bg-pp-accent opacity-20 blur-3xl" />
 
-        {/* Content */}
-        <div className="relative z-10 flex flex-col justify-between p-12 text-white w-full">
-          {/* Top: Powered by */}
+        <div className="relative z-10 flex flex-col justify-between p-10 xl:p-14 w-full">
           <div className="animate-auth-slide-left">
-            <Logo variant="full" size={32} onDark subtitle="Business Portal" />
+            <Logo variant="full" size={36} onDark subtitle="Business Portal" />
           </div>
 
-          {/* Center: Company branding */}
-          <div className="flex flex-col items-center text-center animate-auth-fade-in">
-            <CompanyLogo logoUrl={companyLogo} name={displayName} size={96} variant="dark" />
-            <h1 className="text-3xl xl:text-4xl font-bold mt-6 leading-tight">
-              {displayName}
-            </h1>
-            <p className={`text-lg mt-2 ${accent} opacity-80`}>Business Portal</p>
-            <div className="mt-6 px-4 py-2 rounded-full bg-white/10 border border-white/10 text-sm">
-              <span className="capitalize">{businessType.replace('_', ' ')}</span>
-            </div>
+          <div className="flex flex-col items-start animate-auth-fade-in max-w-md">
+            <CompanyLogo logoUrl={companyLogo} name={displayName} size={88} variant="dark" />
+            <h1 className="text-pp-2xl xl:text-pp-3xl font-bold mt-6 leading-tight">{displayName}</h1>
+            <p className="text-pp-md mt-2 text-white/75">Business Portal</p>
+            <span className="mt-5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-pp-sm">
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-pp-accent" />
+              <span className="capitalize">{businessLabel}</span>
+            </span>
           </div>
 
-          {/* Bottom */}
-          <div className="text-white/50 text-sm text-center animate-auth-fade-in">
-            <p>Need access? Ask your company administrator to invite you.</p>
-          </div>
+          <p className="text-white/60 text-pp-sm animate-auth-fade-in">
+            Need access? Ask your company administrator to invite you.
+          </p>
         </div>
-      </div>
+      </aside>
 
-      {/* Right side - Form Panel */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-slate-950 dark:to-slate-900">
-        {/* Decorative blurred circles */}
-        <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 -left-32 w-80 h-80 bg-indigo-400/10 rounded-full blur-3xl" />
-
-        <div className="w-full max-w-md relative z-10 animate-auth-fade-in">
-          {/* Mobile branding (replaces Retail Smart ERP logo) */}
-          <div className="lg:hidden flex flex-col items-center mb-8 gap-3">
-            <CompanyLogo logoUrl={companyLogo} name={displayName} size={64} variant="light" />
-            <div className="text-center">
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">{displayName}</h1>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Business Portal</p>
+      {/* Form panel */}
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:px-8 sm:py-12">
+        <div className="w-full max-w-[420px] animate-auth-fade-in">
+          {/* Phone and tablet header: PosPay mark, then the company */}
+          <div className="lg:hidden flex flex-col items-center gap-5 mb-6">
+            <Logo variant="full" size={32} subtitle="Business Portal" />
+            <div className="flex items-center gap-3">
+              <CompanyLogo logoUrl={companyLogo} name={displayName} size={48} variant="light" />
+              <div className="text-start">
+                <p className="text-pp-lg font-bold text-pp-fg leading-tight">{displayName}</p>
+                <p className="text-pp-sm text-pp-fg-muted capitalize">{businessLabel}</p>
+              </div>
             </div>
           </div>
 
-          {/* Glass card */}
-          <div className="glass-card p-8">
-            {/* Header with company logo */}
-            <div className="text-center mb-8">
-              <div className="hidden lg:flex items-center justify-center gap-3 mb-4">
-                <CompanyLogo logoUrl={companyLogo} name={displayName} size={48} variant="light" />
-                <div className="text-left">
-                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">{displayName}</h2>
-                  <p className="text-gray-500 dark:text-gray-400 text-sm">Staff Sign In</p>
-                </div>
-              </div>
-              <p className="lg:hidden text-gray-600 dark:text-gray-400">Staff Sign In</p>
+          <div className="glass-card p-6 sm:p-8">
+            <div className="mb-6">
+              <h2 className="text-pp-xl font-bold text-pp-fg">Staff Sign In</h2>
+              <p className="hidden lg:block text-pp-sm text-pp-fg-muted mt-1">{displayName}</p>
             </div>
 
             {invited && (
-              <div className="mb-6 p-4 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/50 rounded-md flex items-center gap-3 animate-message-in">
-                <CheckCircle className="text-blue-600 dark:text-blue-400 flex-shrink-0" size={20} />
+              <div role="status" className="mb-5 p-4 bg-pp-info-soft border border-pp-info/30 rounded-pp-md flex items-start gap-3 animate-message-in">
+                <CheckCircle className="text-pp-info flex-shrink-0 mt-0.5" size={20} />
                 <div>
-                  <p className="text-blue-800 dark:text-blue-300 font-medium">Invitation accepted!</p>
-                  <p className="text-blue-600 dark:text-blue-400 text-sm">You can now log in to this company.</p>
+                  <p className="text-pp-fg font-medium">Invitation accepted!</p>
+                  <p className="text-pp-fg-soft text-pp-sm">You can now log in to this company.</p>
                 </div>
               </div>
             )}
 
             {registered && (
-              <div className="mb-6 p-4 bg-green-50 dark:bg-green-950/50 border border-green-200 dark:border-green-800/50 rounded-md flex items-center gap-3 animate-message-in">
-                <CheckCircle className="text-green-600 dark:text-green-400 flex-shrink-0" size={20} />
+              <div role="status" className="mb-5 p-4 bg-pp-success-soft border border-pp-success/30 rounded-pp-md flex items-start gap-3 animate-message-in">
+                <CheckCircle className="text-pp-success flex-shrink-0 mt-0.5" size={20} />
                 <div>
-                  <p className="text-green-800 dark:text-green-300 font-medium">Account created!</p>
-                  <p className="text-green-600 dark:text-green-400 text-sm">Sign in to access your company.</p>
+                  <p className="text-pp-fg font-medium">Account created!</p>
+                  <p className="text-pp-fg-soft text-pp-sm">Sign in to access your company.</p>
                 </div>
               </div>
             )}
 
             {error && (
-              <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 rounded-md animate-message-in">
-                <p className="text-red-600 dark:text-red-400 text-sm">{error}</p>
+              <div role="alert" className="mb-5 p-4 bg-pp-danger-soft border border-pp-danger/30 rounded-pp-md animate-message-in">
+                <p className="text-pp-danger text-pp-sm">{error}</p>
               </div>
             )}
 
             {/* Quick login via account session */}
             {accountUser && (
               <div className="mb-6">
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   disabled={transferring}
                   onClick={async () => {
                     setTransferring(true)
@@ -378,7 +350,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                       setTransferring(false)
                     }
                   }}
-                  className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-md border-2 border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-950/50 transition-colors text-blue-700 dark:text-blue-300 font-medium"
+                  className="w-full h-auto min-h-[48px] gap-3 text-pp-md font-medium bg-pp-accent-soft text-pp-accent-soft-fg border-pp-accent/40 hover:bg-pp-accent-soft hover:border-pp-accent active:bg-pp-accent-soft dark:bg-pp-accent-soft dark:text-pp-accent-soft-fg dark:border-pp-accent/40 dark:hover:bg-pp-accent-soft dark:active:bg-pp-accent-soft"
                 >
                   {transferring ? (
                     <>
@@ -387,17 +359,17 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                     </>
                   ) : (
                     <>
-                      <LogIn size={18} />
+                      <LogIn size={18} className="rtl:-scale-x-100" />
                       Continue as {accountUser.name}
                     </>
                   )}
-                </button>
+                </Button>
                 <div className="relative my-5">
                   <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-gray-200 dark:border-gray-700" />
+                    <div className="w-full border-t border-pp-border" />
                   </div>
-                  <div className="relative flex justify-center text-sm">
-                    <span className="px-3 bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400">or sign in with email</span>
+                  <div className="relative flex justify-center text-pp-sm">
+                    <span className="px-3 bg-pp-surface text-pp-fg-muted">or sign in with email</span>
                   </div>
                 </div>
               </div>
@@ -405,11 +377,11 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor="email" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
                   Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" size={18} />
+                  <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
                   <input
                     id="email"
                     name="email"
@@ -425,11 +397,11 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               </div>
 
               <div>
-                <label htmlFor="password" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor="password" className="block text-pp-sm font-medium text-pp-fg-soft mb-2">
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" size={18} />
+                  <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
                   <input
                     id="password"
                     name="password"
@@ -440,13 +412,13 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                     required
                     autoComplete="current-password"
                     className="auth-input"
-                    style={{ paddingRight: '2.75rem' }}
+                    style={{ paddingInlineEnd: '3rem' }}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                    className="absolute end-0.5 top-1/2 -translate-y-1/2 w-[44px] h-[44px] flex items-center justify-center rounded-pp-md text-pp-fg-muted hover:text-pp-fg focus-visible:outline-2 focus-visible:outline-pp-ring transition-colors"
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
@@ -456,16 +428,16 @@ function CompanyLoginForm({ slug }: { slug: string }) {
               <div className="flex justify-end">
                 <Link
                   href={`/c/${slug}/forgot-password`}
-                  className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                  className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-sm font-medium text-pp-accent hover:text-pp-accent-hover hover:underline"
                 >
                   Forgot password?
                 </Link>
               </div>
 
-              <button
+              <Button
                 type="submit"
                 disabled={loading}
-                className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
+                className="w-full h-auto min-h-[48px] gap-2 text-pp-md font-semibold bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 {loading ? (
                   <>
@@ -475,52 +447,51 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                 ) : (
                   'Sign In'
                 )}
-              </button>
+              </Button>
             </form>
 
             {/* PWA Install Prompt */}
             <InstallPromptPopup />
 
-            <div className="mt-6 pt-6 border-t border-gray-200 dark:border-gray-700 space-y-3">
-              <div className="text-center">
-                <p className="text-gray-600 dark:text-gray-400 text-sm">
-                  Don&apos;t have access?{' '}
-                  <Link
-                    href={`/c/${slug}/setup`}
-                    className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
-                  >
-                    Company Setup
-                  </Link>
-                </p>
-              </div>
-              <div className="text-center">
-                <p className="text-gray-400 dark:text-gray-500 text-xs">
-                  Manage multiple companies?{' '}
-                  <Link href="/login" className="text-gray-500 dark:text-gray-400 hover:underline">
-                    Account portal
-                  </Link>
-                </p>
-              </div>
+            <div className="mt-6 pt-5 border-t border-pp-border space-y-2 text-center">
+              <p className="text-pp-fg-soft text-pp-sm">
+                Don&apos;t have access?{' '}
+                <Link
+                  href={`/c/${slug}/setup`}
+                  className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-accent hover:text-pp-accent-hover hover:underline font-medium"
+                >
+                  Company Setup
+                </Link>
+              </p>
+              <p className="text-pp-fg-muted text-pp-xs">
+                Manage multiple companies?{' '}
+                <Link href="/login" className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-fg-soft hover:text-pp-fg underline">
+                  Account portal
+                </Link>
+              </p>
             </div>
           </div>
 
           {/* Security badge */}
-          <div className="mt-6 flex items-center justify-center gap-2 text-gray-400 dark:text-gray-500 animate-auth-fade-in-delay">
+          <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted animate-auth-fade-in-delay">
             <Lock size={14} />
-            <span className="text-xs">Company-secured workspace</span>
+            <span className="text-pp-xs">Company-secured workspace</span>
           </div>
+          <p className="lg:hidden mt-4 text-center text-pp-xs text-pp-fg-muted">
+            Need access? Ask your company administrator to invite you.
+          </p>
         </div>
-      </div>
+      </main>
     </div>
   )
 }
 
 function LoginFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-slate-950 dark:to-slate-900">
-      <div className="flex items-center gap-3">
-        <Loader2 size={24} className="animate-spin text-blue-600" />
-        <span className="text-gray-600 dark:text-gray-400">Loading company portal...</span>
+    <div className="min-h-dvh flex items-center justify-center bg-pp-bg">
+      <div role="status" className="flex items-center gap-3">
+        <Loader2 size={24} className="animate-spin text-pp-accent" />
+        <span className="text-pp-fg-soft">Loading company portal...</span>
       </div>
     </div>
   )

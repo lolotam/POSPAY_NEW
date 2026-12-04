@@ -578,7 +578,7 @@ export function TenantShell({
         <MenuContent side="end" align="end" sideOffset={8} className="w-[220px]">
           <MenuGroup>
             <MenuGroupLabel className="text-pp-xs font-medium text-pp-fg-muted">
-              <span className="block">Retail Smart ERP</span>
+              <span className="block">PosPay System</span>
               {appVersion ? <span className="block">Version {appVersion}</span> : null}
             </MenuGroupLabel>
           </MenuGroup>
@@ -904,7 +904,7 @@ export function TenantShell({
           Help
         </p>
         <div className="px-[8px] pb-[4px] text-pp-xs text-pp-fg-muted">
-          <p>Retail Smart ERP</p>
+          <p>PosPay System</p>
           {appVersion ? <p>Version {appVersion}</p> : null}
         </div>
         <button
