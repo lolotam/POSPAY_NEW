@@ -189,7 +189,7 @@ export default function NewStockTransferPage() {
   return (
     <div className="max-w-4xl mx-auto">
       <div className="flex items-center gap-4 mb-6">
-        <Link href={`/c/${tenantSlug}/stock-transfers`} className="p-2 hover:bg-gray-100 rounded">
+        <Link href={`/c/${tenantSlug}/stock-transfers`} className="p-2 hover:bg-pp-surface-2 rounded">
           <ChevronLeft size={20} />
         </Link>
         <div>
@@ -197,18 +197,18 @@ export default function NewStockTransferPage() {
             <ArrowRightLeft size={24} />
             New Stock Transfer
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-pp-fg-muted mt-1">
             Transfer inventory between warehouses
           </p>
         </div>
       </div>
 
-      <div className="bg-white rounded-md border p-6 space-y-6">
+      <div className="bg-pp-surface rounded-md border p-6 space-y-6">
         {/* Warehouse Selection */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              <Warehouse size={16} className="inline mr-1" />
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">
+              <Warehouse size={16} className="inline me-1" />
               From Warehouse *
             </label>
             <WarehouseSelector
@@ -225,8 +225,8 @@ export default function NewStockTransferPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
-              <Warehouse size={16} className="inline mr-1" />
+            <label className="block text-sm font-medium text-pp-fg-soft mb-2">
+              <Warehouse size={16} className="inline me-1" />
               To Warehouse *
             </label>
             <WarehouseSelector
@@ -240,25 +240,25 @@ export default function NewStockTransferPage() {
 
         {/* Notes */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             Notes
           </label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring"
             placeholder="Optional notes for this transfer..."
           />
         </div>
 
         {/* Item Search */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             Add Items *
           </label>
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
+            <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={20} />
             <input
               type="text"
               placeholder={fromWarehouseId ? "Search items by name or SKU..." : "Select source warehouse first"}
@@ -269,27 +269,27 @@ export default function NewStockTransferPage() {
               }}
               onFocus={() => setShowResults(true)}
               disabled={!fromWarehouseId}
-              className="w-full pl-10 pr-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+              className="w-full ps-10 pe-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2"
             />
             {searching && (
-              <Loader2 size={20} className="absolute right-3 top-1/2 transform -translate-y-1/2 animate-spin text-gray-400" />
+              <Loader2 size={20} className="absolute end-3 top-1/2 transform -translate-y-1/2 animate-spin text-pp-fg-muted" />
             )}
           </div>
 
           {/* Search Results Dropdown */}
           {showResults && searchResults.length > 0 && (
-            <div className="absolute z-10 w-full mt-1 bg-white border rounded shadow-lg max-h-60 overflow-y-auto">
+            <div className="absolute z-10 w-full mt-1 bg-pp-surface border rounded shadow-pp-lg max-h-60 overflow-y-auto">
               {searchResults.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => addItem(item)}
-                  className="w-full px-4 py-3 text-left hover:bg-blue-50 flex justify-between items-center border-b last:border-b-0"
+                  className="w-full px-4 py-3 text-start hover:bg-pp-info-soft flex justify-between items-center border-b last:border-b-0"
                 >
                   <div>
                     <div className="font-medium">{item.name}</div>
-                    <div className="text-sm text-gray-500">{item.sku || 'No SKU'}</div>
+                    <div className="text-sm text-pp-fg-muted">{item.sku || 'No SKU'}</div>
                   </div>
-                  <div className="text-sm text-gray-500">
+                  <div className="text-sm text-pp-fg-muted">
                     Available: {parseFloat(item.availableStock).toFixed(0)}
                   </div>
                 </button>
@@ -302,12 +302,12 @@ export default function NewStockTransferPage() {
         {items.length > 0 && (
           <div className="border rounded overflow-hidden">
             <table className="w-full">
-              <thead className="bg-gray-50">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Item</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-600">Available</th>
-                  <th className="px-4 py-3 text-center text-sm font-medium text-gray-600 w-48">Quantity</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 w-20"></th>
+                  <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Item</th>
+                  <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Available</th>
+                  <th className="px-4 py-3 text-center text-sm font-medium text-pp-fg-soft w-48">Quantity</th>
+                  <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft w-20"></th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -315,9 +315,9 @@ export default function NewStockTransferPage() {
                   <tr key={item.itemId}>
                     <td className="px-4 py-3">
                       <div className="font-medium">{item.name}</div>
-                      <div className="text-sm text-gray-500">{item.sku || 'No SKU'}</div>
+                      <div className="text-sm text-pp-fg-muted">{item.sku || 'No SKU'}</div>
                     </td>
-                    <td className="px-4 py-3 text-right text-gray-600">
+                    <td className="px-4 py-3 text-end text-pp-fg-soft">
                       {item.availableStock.toFixed(0)}
                     </td>
                     <td className="px-4 py-3">
@@ -325,7 +325,7 @@ export default function NewStockTransferPage() {
                         <button
                           onClick={() => updateQuantity(index, -1)}
                           disabled={item.quantity <= 1}
-                          className="p-1 rounded border hover:bg-gray-100 disabled:opacity-50"
+                          className="p-1 rounded border hover:bg-pp-surface-2 disabled:opacity-50"
                         >
                           <Minus size={16} />
                         </button>
@@ -340,16 +340,16 @@ export default function NewStockTransferPage() {
                         <button
                           onClick={() => updateQuantity(index, 1)}
                           disabled={item.quantity >= item.availableStock}
-                          className="p-1 rounded border hover:bg-gray-100 disabled:opacity-50"
+                          className="p-1 rounded border hover:bg-pp-surface-2 disabled:opacity-50"
                         >
                           <Plus size={16} />
                         </button>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-end">
                       <button
                         onClick={() => removeItem(index)}
-                        className="p-1.5 text-red-500 hover:bg-red-50 rounded"
+                        className="p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
                       >
                         <Trash2 size={18} />
                       </button>
@@ -362,7 +362,7 @@ export default function NewStockTransferPage() {
         )}
 
         {items.length === 0 && fromWarehouseId && (
-          <div className="text-center py-8 text-gray-500 border-2 border-dashed rounded">
+          <div className="text-center py-8 text-pp-fg-muted border-2 border-dashed rounded">
             Search and add items to transfer
           </div>
         )}
@@ -371,14 +371,14 @@ export default function NewStockTransferPage() {
         <div className="flex justify-end gap-3 pt-4 border-t">
           <Link
             href={`/c/${tenantSlug}/stock-transfers`}
-            className="px-4 py-2 border rounded hover:bg-gray-50"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </Link>
           <button
             onClick={() => handleSubmit(false)}
             disabled={submitting || items.length === 0}
-            className="px-4 py-2 border rounded hover:bg-gray-50 disabled:opacity-50 flex items-center gap-2"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 flex items-center gap-2"
           >
             {submitting && !submitAndRequest && <Loader2 size={16} className="animate-spin" />}
             Save as Draft
@@ -386,7 +386,7 @@ export default function NewStockTransferPage() {
           <button
             onClick={() => handleSubmit(true)}
             disabled={submitting || items.length === 0}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {submitting && submitAndRequest && <Loader2 size={16} className="animate-spin" />}
             Create & Request Approval

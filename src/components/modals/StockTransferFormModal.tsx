@@ -165,31 +165,31 @@ export function StockTransferFormModal({
     >
       <div className="space-y-6">
         {error && (
-          <div className="p-3 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded text-sm flex items-center gap-2">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm flex items-center gap-2">
             <AlertTriangle size={16} />
             {error}
           </div>
         )}
 
         {/* Transfer Direction Visual */}
-        <div className="flex items-center justify-center gap-4 py-4 bg-gray-50 dark:bg-gray-800 rounded">
+        <div className="flex items-center justify-center gap-4 py-4 bg-pp-surface-2 rounded">
           <div className="text-center">
-            <Warehouse size={32} className="mx-auto text-blue-500 mb-2" />
-            <span className="text-sm text-gray-600 dark:text-gray-400">Source</span>
+            <Warehouse size={32} className="mx-auto text-pp-primary mb-2" />
+            <span className="text-sm text-pp-fg-soft">Source</span>
           </div>
-          <ArrowRight size={24} className="text-gray-400" />
+          <ArrowRight size={24} className="text-pp-fg-muted" />
           <div className="text-center">
-            <Warehouse size={32} className="mx-auto text-green-500 mb-2" />
-            <span className="text-sm text-gray-600 dark:text-gray-400">Destination</span>
+            <Warehouse size={32} className="mx-auto text-pp-success mb-2" />
+            <span className="text-sm text-pp-fg-soft">Destination</span>
           </div>
         </div>
 
         {/* Warehouse Selection */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium mb-2 dark:text-gray-200">
-              <Warehouse size={14} className="inline mr-1 text-blue-500" />
-              From Warehouse {!isViewOnly && <span className="text-red-500">*</span>}
+            <label className="block text-sm font-medium mb-2">
+              <Warehouse size={14} className="inline me-1 text-pp-primary" />
+              From Warehouse {!isViewOnly && <span className="text-pp-danger">*</span>}
             </label>
             <WarehouseSelector
               value={formData.fromWarehouseId}
@@ -200,9 +200,9 @@ export function StockTransferFormModal({
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-2 dark:text-gray-200">
-              <Warehouse size={14} className="inline mr-1 text-green-500" />
-              To Warehouse {!isViewOnly && <span className="text-red-500">*</span>}
+            <label className="block text-sm font-medium mb-2">
+              <Warehouse size={14} className="inline me-1 text-pp-success" />
+              To Warehouse {!isViewOnly && <span className="text-pp-danger">*</span>}
             </label>
             <WarehouseSelector
               value={formData.toWarehouseId}
@@ -216,7 +216,7 @@ export function StockTransferFormModal({
 
         {/* Same warehouse warning */}
         {sameWarehouse && (
-          <div className="p-3 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded text-sm text-orange-700 dark:text-orange-300 flex items-start gap-2">
+          <div className="p-3 bg-pp-warning-soft border border-pp-warning rounded text-sm text-pp-warning flex items-start gap-2">
             <AlertTriangle size={16} className="mt-0.5 flex-shrink-0" />
             <span>Source and destination warehouses must be different.</span>
           </div>
@@ -224,14 +224,14 @@ export function StockTransferFormModal({
 
         {/* Notes */}
         <div>
-          <label className="block text-sm font-medium mb-2 dark:text-gray-200">
+          <label className="block text-sm font-medium mb-2">
             Notes
           </label>
           <textarea
             value={formData.notes}
             onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
             rows={3}
-            className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white disabled:bg-gray-100 dark:disabled:bg-gray-800 disabled:cursor-not-allowed"
+            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-pp-ring disabled:bg-pp-surface-2 disabled:cursor-not-allowed"
             placeholder="Reason for transfer, special instructions, etc..."
             disabled={isViewOnly}
           />
@@ -239,20 +239,20 @@ export function StockTransferFormModal({
 
         {/* Info box - only show for create mode */}
         {!isEditMode && (
-          <div className="p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded">
-            <p className="text-sm text-blue-700 dark:text-blue-300">
+          <div className="p-3 bg-pp-info-soft border border-pp-primary rounded">
+            <p className="text-sm text-pp-primary">
               After creating the transfer, you will be redirected to add items and their quantities.
             </p>
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 border-t">
           {isViewOnly ? (
             <button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700"
+              className="px-4 py-2 bg-pp-fg text-pp-primary-fg rounded hover:bg-pp-fg"
             >
               Close
             </button>
@@ -262,7 +262,7 @@ export function StockTransferFormModal({
                 type="button"
                 onClick={handleClose}
                 disabled={saving}
-                className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200 disabled:opacity-50"
+                className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -270,7 +270,7 @@ export function StockTransferFormModal({
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={saving || sameWarehouse || !formData.fromWarehouseId || !formData.toWarehouseId}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
               >
                 {saving ? (
                   isEditMode ? 'Updating...' : 'Creating...'

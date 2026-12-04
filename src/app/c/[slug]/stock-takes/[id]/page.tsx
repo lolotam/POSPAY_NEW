@@ -55,11 +55,11 @@ interface StockTakeDetail {
 }
 
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
-  draft: { label: 'Draft', color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800' },
-  in_progress: { label: 'In Progress', color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800' },
-  pending_review: { label: 'Pending Review', color: 'text-orange-600', bg: 'bg-orange-50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800' },
-  completed: { label: 'Completed', color: 'text-green-600', bg: 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800' },
-  cancelled: { label: 'Cancelled', color: 'text-gray-500', bg: 'bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600' },
+  draft: { label: 'Draft', color: 'text-pp-danger', bg: 'bg-pp-danger-soft border-pp-danger' },
+  in_progress: { label: 'In Progress', color: 'text-pp-primary', bg: 'bg-pp-info-soft border-pp-primary' },
+  pending_review: { label: 'Pending Review', color: 'text-pp-warning', bg: 'bg-pp-warning-soft border-pp-warning' },
+  completed: { label: 'Completed', color: 'text-pp-success', bg: 'bg-pp-success-soft border-pp-success' },
+  cancelled: { label: 'Cancelled', color: 'text-pp-fg-muted', bg: 'bg-pp-surface-2 border-pp-border' },
 }
 
 export default function StockTakeDetailPage() {
@@ -212,10 +212,10 @@ export default function StockTakeDetailPage() {
   return (
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
-      <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-blue-600 dark:hover:text-blue-400"><Home size={14} /></Link>
+      <div className="text-sm text-pp-fg-muted flex items-center gap-2">
+        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
         <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-blue-600 dark:hover:text-blue-400">Stock Takes</Link>
+        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-pp-primary">Stock Takes</Link>
         <ChevronRight size={14} />
         <span>{stockTake.countNo}</span>
       </div>
@@ -223,18 +223,18 @@ export default function StockTakeDetailPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)} className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
-            <ArrowLeft size={18} className="text-gray-500" />
+          <button onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)} className="p-1 hover:bg-pp-surface-2 rounded">
+            <ArrowLeft size={18} className="text-pp-fg-muted" />
           </button>
-          <div className="p-2 bg-teal-100 dark:bg-teal-900/30 rounded">
-            <ClipboardCheck size={20} className="text-teal-600 dark:text-teal-400" />
+          <div className="p-2 bg-pp-info-soft rounded">
+            <ClipboardCheck size={20} className="text-pp-info" />
           </div>
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">{stockTake.countNo}</h1>
+              <h1 className="text-xl font-bold text-pp-fg">{stockTake.countNo}</h1>
               <span className={`text-xs px-2 py-0.5 rounded-full border ${status.bg} ${status.color}`}>{status.label}</span>
             </div>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{stockTake.warehouseName} &bull; {stockTake.countType} count</p>
+            <p className="text-sm text-pp-fg-muted">{stockTake.warehouseName} &bull; {stockTake.countType} count</p>
           </div>
         </div>
         <div className="flex items-center gap-2" />
@@ -242,17 +242,17 @@ export default function StockTakeDetailPage() {
       </div>
 
       {/* Progress Bar */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Counting Progress</span>
-          <span className="text-sm text-gray-500">{stockTake.itemsCounted} / {stockTake.totalItems} items ({progress}%)</span>
+          <span className="text-sm font-medium text-pp-fg-soft">Counting Progress</span>
+          <span className="text-sm text-pp-fg-muted">{stockTake.itemsCounted} / {stockTake.totalItems} items ({progress}%)</span>
         </div>
-        <div className="w-full bg-gray-200 dark:bg-gray-600 rounded-full h-2">
-          <div className="bg-teal-500 h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
+        <div className="w-full bg-pp-surface-3 rounded-full h-2">
+          <div className="bg-pp-info h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
         </div>
-        <div className="flex items-center gap-6 mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-6 mt-3 text-xs text-pp-fg-muted">
           {stockTake.varianceCount > 0 && (
-            <span className="text-orange-600 dark:text-orange-400">
+            <span className="text-pp-warning">
               {stockTake.varianceCount} variance(s) &bull; {displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })} value
             </span>
           )}
@@ -262,22 +262,22 @@ export default function StockTakeDetailPage() {
       </div>
 
       {/* Items Table */}
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700">
+      <div className="bg-pp-surface rounded border border-pp-border">
         <div className="overflow-x-auto list-container-xl">
           <table className="w-full text-sm">
-            <thead className="table-sticky-header bg-gray-50 dark:bg-gray-900/50">
-              <tr className="border-b border-gray-200 dark:border-gray-700">
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Item</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">SKU</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Bin</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Expected</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-32">Counted</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Variance</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Cost Price</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Value</th>
+            <thead className="table-sticky-header bg-pp-surface-2">
+              <tr className="border-b border-pp-border">
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">SKU</th>
+                <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Bin</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Expected</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase w-32">Counted</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Variance</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Cost Price</th>
+                <th className="text-end px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {stockTake.items.map((item) => {
                 const countVal = counts[item.id] ?? (item.countedQuantity || '')
                 const expectedQty = parseFloat(item.expectedQuantity)
@@ -287,12 +287,12 @@ export default function StockTakeDetailPage() {
                 const varianceValue = variance !== null ? variance * costPrice : null
 
                 return (
-                  <tr key={item.id} className={`${variance !== null && variance !== 0 ? 'bg-orange-50/50 dark:bg-orange-900/10' : ''}`}>
-                    <td className="px-4 py-2 font-medium text-gray-900 dark:text-white">{item.itemName}</td>
-                    <td className="px-4 py-2 text-gray-500">{item.itemSku || '-'}</td>
-                    <td className="px-4 py-2 text-gray-500">{item.binLocation || '-'}</td>
-                    <td className="px-4 py-2 text-right text-gray-700 dark:text-gray-300">{expectedQty}</td>
-                    <td className="px-4 py-2 text-right">
+                  <tr key={item.id} className={`${variance !== null && variance !== 0 ? 'bg-pp-warning-soft/50' : ''}`}>
+                    <td className="px-4 py-2 font-medium text-pp-fg">{item.itemName}</td>
+                    <td className="px-4 py-2 text-pp-fg-muted">{item.itemSku || '-'}</td>
+                    <td className="px-4 py-2 text-pp-fg-muted">{item.binLocation || '-'}</td>
+                    <td className="px-4 py-2 text-end text-pp-fg-soft">{expectedQty}</td>
+                    <td className="px-4 py-2 text-end">
                       {isEditable ? (
                         <input
                           type="number"
@@ -300,32 +300,32 @@ export default function StockTakeDetailPage() {
                           step="1"
                           value={countVal}
                           onChange={(e) => handleCountChange(item.id, e.target.value)}
-                          className="w-24 text-right border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-teal-500"
+                          className="w-24 text-end border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring"
                           placeholder="--"
                         />
                       ) : (
-                        <span className="text-gray-900 dark:text-white">{item.countedQuantity !== null ? parseFloat(item.countedQuantity) : '--'}</span>
+                        <span className="text-pp-fg">{item.countedQuantity !== null ? parseFloat(item.countedQuantity) : '--'}</span>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-4 py-2 text-end">
                       {variance !== null ? (
-                        <span className={variance > 0 ? 'text-green-600' : variance < 0 ? 'text-red-600' : 'text-gray-500'}>
+                        <span className={variance > 0 ? 'text-pp-success' : variance < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
                           {variance > 0 ? '+' : ''}{variance}
                         </span>
                       ) : (
-                        <span className="text-gray-400">--</span>
+                        <span className="text-pp-fg-muted">--</span>
                       )}
                     </td>
-                    <td className="px-4 py-2 text-right text-gray-600 dark:text-gray-400">
-                      {costPrice > 0 ? displayMoney(costPrice, currency, { symbol: true }) : <span className="text-gray-400">--</span>}
+                    <td className="px-4 py-2 text-end text-pp-fg-soft">
+                      {costPrice > 0 ? displayMoney(costPrice, currency, { symbol: true }) : <span className="text-pp-fg-muted">--</span>}
                     </td>
-                    <td className="px-4 py-2 text-right">
+                    <td className="px-4 py-2 text-end">
                       {varianceValue !== null ? (
-                        <span className={varianceValue > 0 ? 'text-green-600' : varianceValue < 0 ? 'text-red-600' : 'text-gray-500'}>
+                        <span className={varianceValue > 0 ? 'text-pp-success' : varianceValue < 0 ? 'text-pp-danger' : 'text-pp-fg-muted'}>
                           {displayMoney(varianceValue, currency, { symbol: true })}
                         </span>
                       ) : (
-                        <span className="text-gray-400">--</span>
+                        <span className="text-pp-fg-muted">--</span>
                       )}
                     </td>
                   </tr>
@@ -338,9 +338,9 @@ export default function StockTakeDetailPage() {
 
       {/* Cancellation Reason */}
       {stockTake.status === 'cancelled' && stockTake.cancellationReason && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded p-4">
-          <h3 className="text-sm font-semibold text-red-700 dark:text-red-400 mb-1">Cancellation Reason</h3>
-          <p className="text-sm text-red-600 dark:text-red-300">{stockTake.cancellationReason}</p>
+        <div className="bg-pp-danger-soft border border-pp-danger rounded p-4">
+          <h3 className="text-sm font-semibold text-pp-danger mb-1">Cancellation Reason</h3>
+          <p className="text-sm text-pp-danger">{stockTake.cancellationReason}</p>
         </div>
       )}
 

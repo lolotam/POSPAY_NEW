@@ -30,33 +30,33 @@ const ZONES = [
     key: 'ambient',
     label: 'Ambient',
     icon: Sun,
-    color: 'bg-amber-50 dark:bg-amber-900/20',
-    borderColor: 'border-amber-200 dark:border-amber-800',
-    selectedBorder: 'ring-2 ring-amber-400 dark:ring-amber-500',
-    iconColor: 'text-amber-600',
-    badgeColor: 'bg-amber-100 text-amber-800',
+    color: 'bg-pp-warning-soft',
+    borderColor: 'border-pp-warning',
+    selectedBorder: 'ring-2 ring-pp-ring',
+    iconColor: 'text-pp-warning',
+    badgeColor: 'bg-pp-warning-soft text-pp-warning',
     description: 'Room temperature storage',
   },
   {
     key: 'chilled',
     label: 'Chilled',
     icon: Wind,
-    color: 'bg-cyan-50 dark:bg-cyan-900/20',
-    borderColor: 'border-cyan-200 dark:border-cyan-800',
-    selectedBorder: 'ring-2 ring-cyan-400 dark:ring-cyan-500',
-    iconColor: 'text-cyan-600',
-    badgeColor: 'bg-cyan-100 text-cyan-800',
+    color: 'bg-pp-info-soft',
+    borderColor: 'border-pp-info',
+    selectedBorder: 'ring-2 ring-pp-ring',
+    iconColor: 'text-pp-info',
+    badgeColor: 'bg-pp-info-soft text-pp-info',
     description: '0-5\u00b0C refrigerated items',
   },
   {
     key: 'frozen',
     label: 'Frozen',
     icon: Snowflake,
-    color: 'bg-blue-50 dark:bg-blue-900/20',
-    borderColor: 'border-blue-200 dark:border-blue-800',
-    selectedBorder: 'ring-2 ring-blue-400 dark:ring-blue-500',
-    iconColor: 'text-blue-600',
-    badgeColor: 'bg-blue-100 text-blue-800',
+    color: 'bg-pp-info-soft',
+    borderColor: 'border-pp-primary',
+    selectedBorder: 'ring-2 ring-pp-ring',
+    iconColor: 'text-pp-primary',
+    badgeColor: 'bg-pp-info-soft text-pp-info',
     description: 'Below -18\u00b0C frozen storage',
   },
 ]
@@ -175,44 +175,44 @@ export default function TemperatureZonesPage() {
             <button
               key={zone.key}
               onClick={() => handleZoneClick(zone.key)}
-              className={`${zone.color} border ${zone.borderColor} rounded p-5 text-left transition-all hover:shadow-md ${isSelected ? zone.selectedBorder : ''}`}
+              className={`${zone.color} border ${zone.borderColor} rounded p-5 text-start transition-all hover:shadow-pp-md ${isSelected ? zone.selectedBorder : ''}`}
             >
               <div className="flex items-center gap-3 mb-3">
                 <ZoneIcon size={28} className={zone.iconColor} />
                 <div>
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{zone.label}</h3>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{zone.description}</p>
+                  <h3 className="text-lg font-semibold text-pp-fg">{zone.label}</h3>
+                  <p className="text-sm text-pp-fg-muted">{zone.description}</p>
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3 mt-4">
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-gray-900 dark:text-white">{summary.itemCount}</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">Items</div>
+                  <div className="text-2xl font-bold text-pp-fg">{summary.itemCount}</div>
+                  <div className="text-xs text-pp-fg-muted">Items</div>
                 </div>
                 <div className="text-center">
-                  <div className={`text-2xl font-bold ${summary.lowStockCount > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                  <div className={`text-2xl font-bold ${summary.lowStockCount > 0 ? 'text-pp-danger' : 'text-pp-success'}`}>
                     {summary.lowStockCount}
                   </div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">Low Stock</div>
+                  <div className="text-xs text-pp-fg-muted">Low Stock</div>
                 </div>
                 <div className="text-center">
-                  <div className={`text-2xl font-bold ${summary.expiringCount > 0 ? 'text-amber-600' : 'text-green-600'}`}>
+                  <div className={`text-2xl font-bold ${summary.expiringCount > 0 ? 'text-pp-warning' : 'text-pp-success'}`}>
                     {summary.expiringCount}
                   </div>
-                  <div className="text-xs text-gray-500 dark:text-gray-400">Expiring</div>
+                  <div className="text-xs text-pp-fg-muted">Expiring</div>
                 </div>
               </div>
 
               {(summary.lowStockCount > 0 || summary.expiringCount > 0) && (
                 <div className="mt-3 flex gap-2">
                   {summary.lowStockCount > 0 && (
-                    <span className="inline-flex items-center gap-1 text-xs text-red-600 bg-red-50 dark:bg-red-900/30 px-2 py-1 rounded-full">
+                    <span className="inline-flex items-center gap-1 text-xs text-pp-danger bg-pp-danger-soft px-2 py-1 rounded-full">
                       <AlertTriangle size={12} /> {summary.lowStockCount} low stock
                     </span>
                   )}
                   {summary.expiringCount > 0 && (
-                    <span className="inline-flex items-center gap-1 text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-1 rounded-full">
+                    <span className="inline-flex items-center gap-1 text-xs text-pp-warning bg-pp-warning-soft px-2 py-1 rounded-full">
                       <AlertTriangle size={12} /> {summary.expiringCount} expiring
                     </span>
                   )}
@@ -226,32 +226,32 @@ export default function TemperatureZonesPage() {
       {/* Selected Zone Item List */}
       {selectedZone && (
         <div className="px-4 pb-4">
-          <div className="bg-white dark:bg-gray-800 border rounded list-container-xl overflow-hidden">
-            <div className="px-4 py-3 border-b bg-gray-50 dark:bg-gray-700 list-header flex items-center justify-between">
-              <h3 className="font-semibold text-gray-900 dark:text-white">
+          <div className="bg-pp-surface border rounded list-container-xl overflow-hidden">
+            <div className="px-4 py-3 border-b bg-pp-surface-2 list-header flex items-center justify-between">
+              <h3 className="font-semibold text-pp-fg">
                 {ZONES.find(z => z.key === selectedZone)?.label} Zone Items
               </h3>
-              <span className="text-sm text-gray-500 dark:text-gray-400">
+              <span className="text-sm text-pp-fg-muted">
                 {zoneItems.length} items
               </span>
             </div>
 
             {zoneLoading ? (
-              <div className="p-8 text-center text-sm text-gray-400">Loading items...</div>
+              <div className="p-8 text-center text-sm text-pp-fg-muted">Loading items...</div>
             ) : zoneItems.length === 0 ? (
               <div className="p-8 text-center">
-                <Package size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-                <p className="text-sm text-gray-500 dark:text-gray-400">No items in this zone</p>
+                <Package size={32} className="mx-auto text-pp-fg-muted mb-2" />
+                <p className="text-sm text-pp-fg-muted">No items in this zone</p>
               </div>
             ) : (
               <table className="w-full">
-                <thead className="table-sticky-header bg-gray-50 dark:bg-gray-700">
+                <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-300">Item</th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-300">Category</th>
-                    <th className="px-4 py-2 text-right text-xs font-medium text-gray-600 dark:text-gray-300">Stock</th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-300">Expiry</th>
-                    <th className="px-4 py-2 text-left text-xs font-medium text-gray-600 dark:text-gray-300">Status</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Item</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Category</th>
+                    <th className="px-4 py-2 text-end text-xs font-medium text-pp-fg-soft">Stock</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Expiry</th>
+                    <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -272,26 +272,26 @@ export default function TemperatureZonesPage() {
                     return (
                       <tr
                         key={item.id}
-                        className="border-t dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                        className="border-t hover:bg-pp-surface-2 cursor-pointer"
                         onClick={() => router.push(`/c/${slug}/items`)}
                       >
                         <td className="px-4 py-2.5">
-                          <div className="font-medium text-sm text-gray-900 dark:text-white">{item.name}</div>
-                          {item.sku && <div className="text-xs text-gray-400">{item.sku}</div>}
+                          <div className="font-medium text-sm text-pp-fg">{item.name}</div>
+                          {item.sku && <div className="text-xs text-pp-fg-muted">{item.sku}</div>}
                         </td>
-                        <td className="px-4 py-2.5 text-sm text-gray-600 dark:text-gray-400">
+                        <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                           {item.category?.name || '-'}
                         </td>
-                        <td className={`px-4 py-2.5 text-right text-sm font-medium ${isLow ? 'text-red-600' : 'text-gray-700 dark:text-gray-300'}`}>
+                        <td className={`px-4 py-2.5 text-end text-sm font-medium ${isLow ? 'text-pp-danger' : 'text-pp-fg-soft'}`}>
                           {stock.toFixed(0)}
                         </td>
                         <td className="px-4 py-2.5 text-sm">
                           {item.expiryDate ? (
                             <span className={
-                              daysUntil !== null && daysUntil < 0 ? 'text-red-700 font-semibold' :
-                              daysUntil !== null && daysUntil <= 3 ? 'text-red-600 font-medium' :
-                              daysUntil !== null && daysUntil <= 7 ? 'text-amber-600' :
-                              'text-gray-600 dark:text-gray-400'
+                              daysUntil !== null && daysUntil < 0 ? 'text-pp-danger font-semibold' :
+                              daysUntil !== null && daysUntil <= 3 ? 'text-pp-danger font-medium' :
+                              daysUntil !== null && daysUntil <= 7 ? 'text-pp-warning' :
+                              'text-pp-fg-soft'
                             }>
                               {new Date(item.expiryDate).toLocaleDateString()}
                             </span>
@@ -300,27 +300,27 @@ export default function TemperatureZonesPage() {
                         <td className="px-4 py-2.5">
                           <div className="flex gap-1.5">
                             {alerts.includes('low-stock') && (
-                              <span className="inline-flex items-center text-xs text-red-600 bg-red-50 dark:bg-red-900/30 px-1.5 py-0.5 rounded-full">
+                              <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full">
                                 Low Stock
                               </span>
                             )}
                             {alerts.includes('expired') && (
-                              <span className="inline-flex items-center text-xs text-red-700 bg-red-100 dark:bg-red-900/40 px-1.5 py-0.5 rounded-full font-medium">
+                              <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full font-medium">
                                 Expired
                               </span>
                             )}
                             {alerts.includes('expiring-urgent') && (
-                              <span className="inline-flex items-center text-xs text-red-600 bg-red-50 dark:bg-red-900/30 px-1.5 py-0.5 rounded-full">
+                              <span className="inline-flex items-center text-xs text-pp-danger bg-pp-danger-soft px-1.5 py-0.5 rounded-full">
                                 Expiring
                               </span>
                             )}
                             {alerts.includes('expiring-soon') && (
-                              <span className="inline-flex items-center text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 rounded-full">
+                              <span className="inline-flex items-center text-xs text-pp-warning bg-pp-warning-soft px-1.5 py-0.5 rounded-full">
                                 Expiring
                               </span>
                             )}
                             {alerts.length === 0 && (
-                              <span className="text-xs text-green-600">OK</span>
+                              <span className="text-xs text-pp-success">OK</span>
                             )}
                           </div>
                         </td>
