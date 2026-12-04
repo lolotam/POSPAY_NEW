@@ -1,7 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useId } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Building2, Phone, Mail, AlertTriangle, Shield, DollarSign } from 'lucide-react'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -38,6 +40,7 @@ export function InsuranceCompanyFormModal({
 }: InsuranceCompanyFormModalProps) {
   const company = useCompanyOptional()
   const currency = company?.currency ?? DEFAULT_CURRENCY_CODE
+  const formId = useId()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -151,26 +154,48 @@ export function InsuranceCompanyFormModal({
       onClose={handleClose}
       title={editCompany ? 'Edit Insurance Company' : 'New Insurance Company'}
       size="lg"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleClose}
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3 disabled:opacity-50"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="default"
+            disabled={saving}
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : editCompany ? 'Update Company' : 'Create Company'}
+          </Button>
+        </div>
+      }
     >
-      <form onSubmit={handleSubmit} className="flex flex-col h-full">
+      <form id={formId} onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
-          <div className="p-3 mb-4 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded text-sm flex items-center gap-2">
+          <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm flex items-center gap-2">
             <AlertTriangle size={16} />
             {error}
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-4 border-b dark:border-gray-700">
+        <div className="flex gap-1 mb-4 border-b border-pp-border overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                 activeTab === tab.key
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                  ? 'border-pp-accent text-pp-accent'
+                  : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               {tab.icon}
@@ -186,31 +211,31 @@ export function InsuranceCompanyFormModal({
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                    Company Name <span className="text-red-500">*</span>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
+                    Company Name <span className="text-pp-danger">*</span>
                   </label>
-                  <input
+                  <Input
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="e.g., Sri Lanka Insurance Corporation General"
                     autoFocus
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-200">
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
                     Short Name / Abbreviation
                   </label>
-                  <input
+                  <Input
                     type="text"
                     value={formData.shortName}
                     onChange={(e) => setFormData(prev => ({ ...prev, shortName: e.target.value }))}
-                    className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="e.g., SLIC"
                   />
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  <p className="text-xs text-pp-fg-muted mt-1">
                     Used in dropdowns and tables for quick identification
                   </p>
                 </div>
@@ -218,10 +243,10 @@ export function InsuranceCompanyFormModal({
 
               {/* Status (only in edit mode) */}
               {editCompany && (
-                <div className="flex items-center justify-between p-4 border dark:border-gray-700 rounded">
+                <div className="flex items-center justify-between p-4 border border-pp-border rounded">
                   <div>
-                    <label className="block text-sm font-medium dark:text-gray-200">Company Status</label>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <label className="block text-sm font-medium text-pp-fg-soft">Company Status</label>
+                    <p className="text-xs text-pp-fg-muted">
                       Inactive companies will not appear in insurance dropdowns
                     </p>
                   </div>
@@ -232,8 +257,8 @@ export function InsuranceCompanyFormModal({
                       onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
                       className="sr-only peer"
                     />
-                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
-                    <span className="ml-3 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring/30 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border-strong after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-accent"></div>
+                    <span className="ms-3 text-sm font-medium text-pp-fg-soft">
                       {formData.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </label>
@@ -246,43 +271,43 @@ export function InsuranceCompanyFormModal({
           {activeTab === 'contact' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  <Phone size={14} className="inline mr-1" />
+                <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
+                  <Phone size={14} className="inline me-1" />
                   Main Phone
                 </label>
-                <input
+                <Input
                   type="tel"
                   value={formData.phone}
                   onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   placeholder="011-XXXXXXX"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  <Mail size={14} className="inline mr-1" />
+                <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
+                  <Mail size={14} className="inline me-1" />
                   Email
                 </label>
-                <input
+                <Input
                   type="email"
                   value={formData.email}
                   onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   placeholder="claims@insurance.com"
                 />
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  <Phone size={14} className="inline mr-1" />
+                <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
+                  <Phone size={14} className="inline me-1" />
                   Claim Hotline
                 </label>
-                <input
+                <Input
                   type="tel"
                   value={formData.claimHotline}
                   onChange={(e) => setFormData(prev => ({ ...prev, claimHotline: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   placeholder="1-800-CLAIMS or 011-XXXXXXX"
                 />
               </div>
@@ -293,35 +318,35 @@ export function InsuranceCompanyFormModal({
           {activeTab === 'settings' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-1 dark:text-gray-200">
-                  <DollarSign size={14} className="inline mr-1" />
+                <label className="block text-sm font-medium mb-1 text-pp-fg-soft">
+                  <DollarSign size={14} className="inline me-1" />
                   Estimate Threshold ({currency})
                 </label>
-                <input
+                <Input
                   type="number"
                   min="0"
                   step="1000"
                   value={formData.estimateThreshold}
                   onChange={(e) => setFormData(prev => ({ ...prev, estimateThreshold: e.target.value }))}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   placeholder="e.g., 50000"
                 />
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   Estimates below this amount may be auto-approved
                 </p>
               </div>
 
               <div className="flex items-start">
-                <label className="flex items-center gap-3 cursor-pointer p-4 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 w-full">
+                <label className="min-h-[44px] flex items-center gap-3 cursor-pointer p-4 border border-pp-border-strong rounded hover:bg-pp-surface-2 w-full">
                   <input
                     type="checkbox"
                     checked={formData.isPartnerGarage}
                     onChange={(e) => setFormData(prev => ({ ...prev, isPartnerGarage: e.target.checked }))}
-                    className="w-5 h-5 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                    className="w-5 h-5 rounded border-pp-border-strong text-pp-accent focus:ring-pp-ring"
                   />
                   <div>
-                    <span className="text-sm font-medium dark:text-gray-200">Partner Garage</span>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <span className="text-sm font-medium text-pp-fg-soft">Partner Garage</span>
+                    <p className="text-xs text-pp-fg-muted">
                       Your garage is a partner of this insurance company
                     </p>
                   </div>
@@ -329,33 +354,14 @@ export function InsuranceCompanyFormModal({
               </div>
 
               {formData.isPartnerGarage && (
-                <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded">
-                  <p className="text-sm text-green-700 dark:text-green-300">
+                <div className="p-3 bg-pp-success-soft rounded">
+                  <p className="text-sm text-pp-success">
                     As a partner garage, claims from this company may have expedited processing and direct billing.
                   </p>
                 </div>
               )}
             </div>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={saving}
-            className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-gray-200 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : editCompany ? 'Update Company' : 'Create Company'}
-          </button>
         </div>
       </form>
     </Modal>

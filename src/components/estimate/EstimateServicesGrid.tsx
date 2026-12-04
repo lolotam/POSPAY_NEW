@@ -57,11 +57,11 @@ function generateTempId(): string {
 }
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-  approved: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  price_adjusted: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-  rejected: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  requires_reinspection: 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-success-soft text-pp-success',
+  price_adjusted: 'bg-pp-info-soft text-pp-info',
+  rejected: 'bg-pp-danger-soft text-pp-danger',
+  requires_reinspection: 'bg-pp-warning-soft text-pp-warning border border-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {
@@ -171,7 +171,7 @@ export function EstimateServicesGrid({
         calculate: (row) => row.hours * row.rate,
         render: (value) => {
           const num = typeof value === 'number' ? value : 0
-          return displayMoney(num, currency)
+          return <bdi dir="ltr">{displayMoney(num, currency)}</bdi>
         },
       },
     ]
@@ -190,10 +190,10 @@ export function EstimateServicesGrid({
         precision: currencyDecimals(currency),
         render: (value, row) => {
           if (row.status === 'rejected') {
-            return <span className="text-red-500 line-through">{displayMoney(row.originalAmount, currency)}</span>
+            return <span className="text-pp-danger line-through"><bdi dir="ltr">{displayMoney(row.originalAmount, currency)}</bdi></span>
           }
           const num = value !== null && value !== undefined ? (value as number) : row.originalAmount
-          return displayMoney(num, currency)
+          return <bdi dir="ltr">{displayMoney(num, currency)}</bdi>
         },
       })
 
@@ -206,7 +206,7 @@ export function EstimateServicesGrid({
         render: (value) => {
           const status = value as string
           return (
-            <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[status] || 'bg-gray-100 text-gray-800'}`}>
+            <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[status] || 'bg-pp-surface-2 text-pp-fg'}`}>
               {statusLabels[status] || status}
             </span>
           )

@@ -194,15 +194,15 @@ export function ImageDiagramViewer({
   }, [])
 
   return (
-    <div className="relative bg-gray-50 rounded border overflow-hidden">
+    <div className="relative bg-pp-surface-2 rounded border border-pp-border overflow-hidden">
       {/* Controls */}
-      <div className="absolute top-2 right-2 z-10 flex gap-1 bg-white rounded shadow p-1">
+      <div className="absolute top-2 end-2 z-10 flex gap-1 bg-pp-surface rounded shadow-pp-sm p-1">
         <button
           onClick={(e) => {
             e.stopPropagation()
             togglePanMode()
           }}
-          className={`p-2 rounded ${isPanMode ? 'bg-blue-100 text-blue-600' : 'hover:bg-gray-100'}`}
+          className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${isPanMode ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-soft hover:bg-pp-surface-2'}`}
           title={isPanMode ? 'Exit pan mode to add marks' : 'Pan mode (or hold Ctrl to pan)'}
         >
           <Move size={18} />
@@ -212,7 +212,7 @@ export function ImageDiagramViewer({
             e.stopPropagation()
             handleZoom(0.2)
           }}
-          className="p-2 hover:bg-gray-100 rounded"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
           title="Zoom in"
         >
           <ZoomIn size={18} />
@@ -222,7 +222,7 @@ export function ImageDiagramViewer({
             e.stopPropagation()
             handleZoom(-0.2)
           }}
-          className="p-2 hover:bg-gray-100 rounded"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
           title="Zoom out"
         >
           <ZoomOut size={18} />
@@ -232,7 +232,7 @@ export function ImageDiagramViewer({
             e.stopPropagation()
             handleReset()
           }}
-          className="p-2 hover:bg-gray-100 rounded"
+          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
           title="Reset view"
         >
           <RotateCcw size={18} />
@@ -297,13 +297,14 @@ export function ImageDiagramViewer({
                     }}
                   >
                     <div
-                      className={`flex items-center justify-center rounded-full font-bold text-white text-xs transition-all ${
-                        isSelected ? 'ring-2 ring-white' : ''
+                      className={`flex items-center justify-center rounded-full font-bold text-xs transition-all ${
+                        isSelected ? 'ring-2 ring-pp-ring' : ''
                       }`}
                       style={{
                         width: '24px',
                         height: '24px',
                         backgroundColor: typeInfo.color,
+                        color: '#ffffff',
                         border: mark.isPreExisting ? '2px dashed white' : 'none',
                         boxShadow: `0 0 0 ${ringWidth}px ${typeInfo.color}40`,
                       }}
@@ -320,24 +321,24 @@ export function ImageDiagramViewer({
       </div>
 
       {/* Legend */}
-      <div className="p-2 border-t bg-white">
+      <div className="p-2 border-t border-pp-border bg-pp-surface">
         <div className="flex flex-wrap gap-3 text-xs">
           {Object.entries(damageTypeIcons).map(([type, { icon, color }]) => (
             <div key={type} className="flex items-center gap-1">
               <span
-                className="w-4 h-4 rounded-full flex items-center justify-center text-white text-[10px] font-bold"
-                style={{ backgroundColor: color }}
+                className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold"
+                style={{ backgroundColor: color, color: '#ffffff' }}
               >
                 {icon}
               </span>
-              <span className="capitalize">{type}</span>
+              <span className="capitalize text-pp-fg-soft">{type}</span>
             </div>
           ))}
         </div>
-        <div className="flex gap-4 mt-2 text-xs text-gray-500">
+        <div className="flex flex-wrap gap-4 mt-2 text-xs text-pp-fg-muted">
           <span>{readonly ? 'View only' : 'Click on image to add damage mark'}</span>
           <span className="flex items-center gap-1">
-            <span className="w-4 h-4 rounded-full border-2 border-dashed border-gray-400"></span>
+            <span className="w-4 h-4 rounded-full border-2 border-dashed border-pp-border-strong"></span>
             Pre-existing damage
           </span>
         </div>

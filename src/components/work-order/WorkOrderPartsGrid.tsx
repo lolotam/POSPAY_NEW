@@ -194,7 +194,7 @@ export function WorkOrderPartsGrid({
       calculate: (row) => (row.quantity * row.unitPrice) + row.coreCharge,
       render: (value) => {
         const num = typeof value === 'number' ? value : 0
-        return displayMoney(num, currency)
+        return <bdi>{displayMoney(num, currency)}</bdi>
       },
     },
     {
@@ -207,7 +207,7 @@ export function WorkOrderPartsGrid({
         const stock = typeof value === 'number' ? value : 0
         const lowStock = stock < row.quantity
         return (
-          <span className={lowStock ? 'text-red-600 font-medium' : 'text-gray-500'}>
+          <span className={lowStock ? 'text-pp-danger font-medium' : 'text-pp-fg-muted'}>
             {stock.toFixed(0)}
           </span>
         )

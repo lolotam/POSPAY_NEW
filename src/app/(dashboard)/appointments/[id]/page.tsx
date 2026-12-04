@@ -6,6 +6,8 @@ import Link from 'next/link'
 import { ArrowLeft, Calendar, Clock, Car, User, Wrench, FileText, Save, CheckCircle, XCircle, Loader2, AlertTriangle } from 'lucide-react'
 import { CancellationReasonModal, CustomerFormModal, VehicleModal, ServiceTypeModal } from '@/components/modals'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
@@ -75,12 +77,12 @@ interface Conflict {
 }
 
 const statusColors: Record<string, string> = {
-  scheduled: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  confirmed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  arrived: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  completed: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  no_show: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200',
+  scheduled: 'bg-pp-info-soft text-pp-info',
+  confirmed: 'bg-pp-success-soft text-pp-success',
+  arrived: 'bg-pp-warning-soft text-pp-warning',
+  completed: 'bg-pp-primary text-pp-primary-fg',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -488,22 +490,22 @@ export default function AppointmentDetailPage() {
         <div className="flex items-center gap-4 mb-6">
           <Link
             href={appointmentsPath}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg hover:bg-pp-surface-2 rounded"
           >
-            <ArrowLeft size={20} className="dark:text-white" />
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold dark:text-white">New Appointment</h1>
-            <p className="text-gray-500 dark:text-gray-400">Schedule a new appointment</p>
+            <h1 className="text-2xl font-bold text-pp-fg">New Appointment</h1>
+            <p className="text-pp-fg-muted">Schedule a new appointment</p>
           </div>
         </div>
 
         {/* Create Form */}
-        <form onSubmit={handleCreateAppointment} className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-6">
+        <form onSubmit={handleCreateAppointment} className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6">
           {createError && (
-            <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded flex items-center gap-2">
-              <AlertTriangle className="text-red-600 dark:text-red-400" size={18} />
-              <span className="text-red-600 dark:text-red-400">{createError}</span>
+            <div className="mb-4 p-3 bg-pp-danger-soft border border-pp-danger rounded flex items-center gap-2">
+              <AlertTriangle className="text-pp-danger" size={18} />
+              <span className="text-pp-danger">{createError}</span>
             </div>
           )}
 
@@ -632,14 +634,14 @@ export default function AppointmentDetailPage() {
 
             {/* Conflict Warning */}
             {conflicts.length > 0 && (
-              <div className="md:col-span-3 p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded">
-                <p className="text-sm font-medium text-yellow-800 dark:text-yellow-300 mb-2">
+              <div className="md:col-span-3 p-3 bg-pp-warning-soft border border-pp-warning rounded">
+                <p className="text-sm font-medium text-pp-warning mb-2">
                   Time Slot Conflict Detected
                 </p>
-                <p className="text-sm text-yellow-700 dark:text-yellow-400 mb-2">
+                <p className="text-sm text-pp-warning mb-2">
                   The selected time overlaps with {conflicts.length} existing appointment{conflicts.length > 1 ? 's' : ''}:
                 </p>
-                <ul className="text-sm text-yellow-700 dark:text-yellow-400 space-y-1">
+                <ul className="text-sm text-pp-warning space-y-1">
                   {conflicts.map((c) => (
                     <li key={c.id} className="flex items-center gap-2">
                       <span className="font-medium">{c.scheduledTime.slice(0, 5)} - {c.endTime.slice(0, 5)}</span>
@@ -648,29 +650,29 @@ export default function AppointmentDetailPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="text-xs text-yellow-600 dark:text-yellow-500 mt-2">
+                <p className="text-xs text-pp-warning mt-2">
                   You can still create this appointment, but consider adjusting the time.
                 </p>
               </div>
             )}
             {checkingConflicts && (
-              <div className="md:col-span-3 text-sm text-gray-500 dark:text-gray-400">
+              <div className="md:col-span-3 text-sm text-pp-fg-muted">
                 Checking for conflicts...
               </div>
             )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
+          <div className="flex justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
             <Link
               href={appointmentsPath}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
             >
               Cancel
             </Link>
             <button
               type="submit"
               disabled={creating}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {creating && <Loader2 className="animate-spin" size={16} />}
               Create Appointment
@@ -730,8 +732,8 @@ export default function AppointmentDetailPage() {
   if (!appointment) {
     return (
       <div className="text-center py-12">
-        <p className="text-gray-500 dark:text-gray-400">Appointment not found</p>
-        <Link href={appointmentsPath} className="text-blue-600 hover:underline mt-2 inline-block">
+        <p className="text-pp-fg-muted">Appointment not found</p>
+        <Link href={appointmentsPath} className="text-pp-accent hover:text-pp-accent-hover hover:underline mt-2 inline-block">
           Back to Appointments
         </Link>
       </div>
@@ -744,17 +746,17 @@ export default function AppointmentDetailPage() {
   return (
     <div className="max-w-4xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex items-center gap-4">
           <Link
             href={appointmentsPath}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg hover:bg-pp-surface-2 rounded"
           >
-            <ArrowLeft size={20} className="dark:text-white" />
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
           </Link>
           <div>
-            <h1 className="text-2xl font-bold dark:text-white">Appointment Details</h1>
-            <p className="text-gray-500 dark:text-gray-400">
+            <h1 className="text-2xl font-bold text-pp-fg">Appointment Details</h1>
+            <p className="text-pp-fg-muted">
               {new Date(appointment.scheduledDate).toLocaleDateString('en-US', {
                 weekday: 'long',
                 year: 'numeric',
@@ -770,118 +772,118 @@ export default function AppointmentDetailPage() {
       </div>
 
       {/* Main Content */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-6 space-y-6">
+      <div className="bg-pp-surface rounded border border-pp-border p-4 sm:p-6 space-y-6">
         {/* Date & Time */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-blue-100 dark:bg-blue-900/30 rounded">
-              <Calendar className="text-blue-600 dark:text-blue-400" size={20} />
+            <div className="p-2 bg-pp-info-soft rounded">
+              <Calendar className="text-pp-info" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Date</p>
-              <p className="font-medium dark:text-white">
+              <p className="text-sm text-pp-fg-muted">Date</p>
+              <p className="font-medium text-pp-fg">
                 {new Date(appointment.scheduledDate).toLocaleDateString()}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-green-100 dark:bg-green-900/30 rounded">
-              <Clock className="text-green-600 dark:text-green-400" size={20} />
+            <div className="p-2 bg-pp-success-soft rounded">
+              <Clock className="text-pp-success" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Time</p>
-              <p className="font-medium dark:text-white">{appointment.scheduledTime}</p>
+              <p className="text-sm text-pp-fg-muted">Time</p>
+              <p className="font-medium text-pp-fg">{appointment.scheduledTime}</p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-purple-100 dark:bg-purple-900/30 rounded">
-              <Clock className="text-purple-600 dark:text-purple-400" size={20} />
+            <div className="p-2 bg-pp-info-soft rounded">
+              <Clock className="text-pp-info" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Duration</p>
-              <p className="font-medium dark:text-white">{appointment.durationMinutes} minutes</p>
+              <p className="text-sm text-pp-fg-muted">Duration</p>
+              <p className="font-medium text-pp-fg">{appointment.durationMinutes} minutes</p>
             </div>
           </div>
         </div>
 
         {/* Customer & Vehicle */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t dark:border-gray-700">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-pp-border">
           <div className="flex items-start gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-700 rounded">
-              <User className="text-gray-600 dark:text-gray-400" size={20} />
+            <div className="p-2 bg-pp-surface-2 rounded">
+              <User className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Customer</p>
+              <p className="text-sm text-pp-fg-muted">Customer</p>
               {appointment.customer ? (
                 <>
-                  <p className="font-medium dark:text-white">{appointment.customer.name}</p>
+                  <p className="font-medium text-pp-fg">{appointment.customer.name}</p>
                   {appointment.customer.phone && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{appointment.customer.phone}</p>
+                    <p className="text-sm text-pp-fg-muted"><bdi dir="ltr">{appointment.customer.phone}</bdi></p>
                   )}
                 </>
               ) : (
-                <p className="text-gray-400">-</p>
+                <p className="text-pp-fg-muted">-</p>
               )}
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-700 rounded">
-              <Car className="text-gray-600 dark:text-gray-400" size={20} />
+            <div className="p-2 bg-pp-surface-2 rounded">
+              <Car className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Vehicle</p>
+              <p className="text-sm text-pp-fg-muted">Vehicle</p>
               {appointment.vehicle ? (
                 <>
-                  <p className="font-medium dark:text-white">
+                  <p className="font-medium text-pp-fg">
                     {appointment.vehicle.year} {appointment.vehicle.make} {appointment.vehicle.model}
                   </p>
                   {appointment.vehicle.licensePlate && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400">{appointment.vehicle.licensePlate}</p>
+                    <p className="text-sm text-pp-fg-muted"><bdi dir="ltr">{appointment.vehicle.licensePlate}</bdi></p>
                   )}
                 </>
               ) : (
-                <p className="text-gray-400">-</p>
+                <p className="text-pp-fg-muted">-</p>
               )}
             </div>
           </div>
         </div>
 
         {/* Service & Work Order */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t dark:border-gray-700">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-pp-border">
           <div className="flex items-start gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-700 rounded">
-              <Wrench className="text-gray-600 dark:text-gray-400" size={20} />
+            <div className="p-2 bg-pp-surface-2 rounded">
+              <Wrench className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Service Type</p>
-              <p className="font-medium dark:text-white">
+              <p className="text-sm text-pp-fg-muted">Service Type</p>
+              <p className="font-medium text-pp-fg">
                 {appointment.serviceType?.name || '-'}
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
-            <div className="p-2 bg-gray-100 dark:bg-gray-700 rounded">
-              <FileText className="text-gray-600 dark:text-gray-400" size={20} />
+            <div className="p-2 bg-pp-surface-2 rounded">
+              <FileText className="text-pp-fg-muted" size={20} />
             </div>
             <div>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Work Order</p>
+              <p className="text-sm text-pp-fg-muted">Work Order</p>
               {appointment.workOrder ? (
                 <Link
                   href={tenantSlug ? `/c/${tenantSlug}/work-orders/${appointment.workOrder.id}` : `/work-orders/${appointment.workOrder.id}`}
-                  className="font-medium text-blue-600 hover:underline"
+                  className="font-medium text-pp-accent hover:text-pp-accent-hover hover:underline"
                 >
-                  {appointment.workOrder.orderNo}
+                  <bdi dir="ltr">{appointment.workOrder.orderNo}</bdi>
                 </Link>
               ) : (
-                <p className="text-gray-400">-</p>
+                <p className="text-pp-fg-muted">-</p>
               )}
             </div>
           </div>
         </div>
 
         {/* Notes */}
-        <div className="pt-4 border-t dark:border-gray-700">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+        <div className="pt-4 border-t border-pp-border">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">
             Notes
           </label>
           <textarea
@@ -889,27 +891,27 @@ export default function AppointmentDetailPage() {
             onChange={(e) => handleNotesChange(e.target.value)}
             disabled={!canModify}
             rows={3}
-            className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring disabled:opacity-50 disabled:cursor-not-allowed"
             placeholder="Add notes..."
           />
         </div>
 
         {/* Cancellation Reason */}
         {appointment.status === 'cancelled' && appointment.cancellationReason && (
-          <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded">
-            <p className="text-sm font-medium text-red-800 dark:text-red-200">Cancellation Reason:</p>
-            <p className="text-red-700 dark:text-red-300">{appointment.cancellationReason}</p>
+          <div className="p-4 bg-pp-danger-soft border border-pp-danger rounded">
+            <p className="text-sm font-medium text-pp-danger">Cancellation Reason:</p>
+            <p className="text-pp-danger">{appointment.cancellationReason}</p>
           </div>
         )}
 
         {/* Actions */}
         {canModify && (
-          <div className="pt-4 border-t dark:border-gray-700 flex flex-wrap gap-3">
+          <div className="pt-4 border-t border-pp-border flex flex-wrap gap-3">
             {isDirty && (
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
               >
                 {saving ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />}
                 Save Changes
@@ -920,7 +922,7 @@ export default function AppointmentDetailPage() {
               <button
                 onClick={() => setShowStatusConfirm('confirmed')}
                 disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 disabled:opacity-50"
               >
                 <CheckCircle size={16} />
                 Confirm
@@ -931,7 +933,7 @@ export default function AppointmentDetailPage() {
               <button
                 onClick={() => setShowStatusConfirm('arrived')}
                 disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-warning text-pp-primary-fg rounded hover:bg-pp-warning/90 disabled:opacity-50"
               >
                 <CheckCircle size={16} />
                 Mark Arrived
@@ -942,7 +944,7 @@ export default function AppointmentDetailPage() {
               <button
                 onClick={openCreateWorkOrderModal}
                 disabled={saving}
-                className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
               >
                 <FileText size={16} />
                 Create Work Order
@@ -952,7 +954,7 @@ export default function AppointmentDetailPage() {
             <button
               onClick={() => setShowCancelModal(true)}
               disabled={saving}
-              className="flex items-center gap-2 px-4 py-2 border border-red-300 text-red-600 rounded hover:bg-red-50 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-900/20 disabled:opacity-50"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 border border-pp-danger text-pp-danger rounded hover:bg-pp-danger-soft disabled:opacity-50"
             >
               <XCircle size={16} />
               Cancel Appointment
@@ -991,46 +993,52 @@ export default function AppointmentDetailPage() {
       />
 
       {/* Create Work Order Modal */}
-      {showCreateWorkOrderModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white dark:bg-gray-800 rounded shadow-xl w-full max-w-md mx-4 p-6">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">Create Work Order</h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-              This will create a new work order for this appointment and link them together.
-            </p>
-            {warehouses.length > 1 && (
-              <div className="mb-4">
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Warehouse</label>
-                <select
-                  value={selectedWarehouseId}
-                  onChange={(e) => setSelectedWarehouseId(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-sm"
-                >
-                  <option value="">Select warehouse...</option>
-                  {warehouses.map((w) => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setShowCreateWorkOrderModal(false)}
-                className="px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreateWorkOrder}
-                disabled={saving || (warehouses.length > 1 && !selectedWarehouseId)}
-                className="px-4 py-2 text-sm bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50"
-              >
-                {saving ? 'Creating...' : 'Create Work Order'}
-              </button>
-            </div>
+      <Modal
+        isOpen={showCreateWorkOrderModal}
+        onClose={() => { if (!saving) setShowCreateWorkOrderModal(false) }}
+        title="Create Work Order"
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowCreateWorkOrderModal(false)}
+              disabled={saving}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleCreateWorkOrder}
+              disabled={saving || (warehouses.length > 1 && !selectedWarehouseId)}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {saving ? 'Creating...' : 'Create Work Order'}
+            </Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <p className="text-sm text-pp-fg-soft mb-4">
+          This will create a new work order for this appointment and link them together.
+        </p>
+        {warehouses.length > 1 && (
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Warehouse</label>
+            <select
+              value={selectedWarehouseId}
+              onChange={(e) => setSelectedWarehouseId(e.target.value)}
+              className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring"
+            >
+              <option value="">Select warehouse...</option>
+              {warehouses.map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

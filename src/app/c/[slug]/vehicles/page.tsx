@@ -110,24 +110,24 @@ export default function VehiclesPage() {
       moduleHref="/auto-service"
       title="Vehicle"
       actionContent={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Upload size={16} />
             Import
           </button>
           <button
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
           </button>
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Vehicle
@@ -139,106 +139,112 @@ export default function VehiclesPage() {
       onRefresh={refresh}
       searchPlaceholder="Search vehicles..."
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
-        <table className="w-full">
-          <caption className="sr-only">List of vehicles</caption>
-          <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
-            <tr>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Vehicle</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Type</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">License Plate</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Customer</th>
-              <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Created</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-            {vehicles.length === 0 ? (
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <caption className="sr-only">List of vehicles</caption>
+            <thead className="bg-pp-surface-2 sticky top-0 z-10">
               <tr>
-                <td colSpan={6}>
-                  <EmptyState
-                    icon={<Car size={24} />}
-                    title={search ? 'No vehicles found' : 'No vehicles yet'}
-                    description={search ? 'Try adjusting your search terms' : 'Add your first vehicle to get started'}
-                    action={
-                      !search && (
-                        <Button onClick={() => setShowModal(true)} size="sm">
-                          <Plus size={16} className="mr-1" />
-                          Add Vehicle
-                        </Button>
-                      )
-                    }
-                  />
-                </td>
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Vehicle</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Type</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">License Plate</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Customer</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Created</th>
+                <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
               </tr>
-            ) : (
-              vehicles.map((vehicle) => (
-                <tr key={vehicle.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                        <Car className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                      </div>
-                      <div>
-                        <div className="font-medium text-gray-900 dark:text-white">
-                          {vehicle.year ? `${vehicle.year} ` : ''}{vehicle.make} {vehicle.model}
-                        </div>
-                        {vehicle.color && (
-                          <div className="text-xs text-gray-500 dark:text-gray-400">{vehicle.color}</div>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    {vehicle.vehicleType ? (
-                      <Badge variant="secondary" size="sm">{vehicle.vehicleType.name}</Badge>
-                    ) : (
-                      <span className="text-gray-400 dark:text-gray-500">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {vehicle.licensePlate ? (
-                      <span className="font-mono text-sm font-medium text-blue-600 dark:text-blue-400">
-                        {vehicle.licensePlate}
-                      </span>
-                    ) : (
-                      <span className="text-gray-400 dark:text-gray-500">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3">
-                    {vehicle.customer ? (
-                      <div className="flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400">
-                        <User size={14} className="text-gray-400" />
-                        {vehicle.customer.name}
-                      </div>
-                    ) : (
-                      <span className="text-gray-400 dark:text-gray-500">-</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
-                    {new Date(vehicle.createdAt).toLocaleDateString()}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      onClick={() => handleEdit(vehicle)}
-                      aria-label={`Edit ${vehicle.make} ${vehicle.model}`}
-                      className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
-                    >
-                      <Pencil size={16} />
-                    </button>
-                    <button
-                      onClick={() => setDeleteConfirm({ open: true, id: vehicle.id, name: `${vehicle.make} ${vehicle.model}` })}
-                      aria-label={`Delete ${vehicle.make} ${vehicle.model}`}
-                      className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded ml-1 transition-colors"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+            </thead>
+            <tbody className="divide-y divide-pp-border">
+              {vehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>
+                    <EmptyState
+                      icon={<Car size={24} />}
+                      title={search ? 'No vehicles found' : 'No vehicles yet'}
+                      description={search ? 'Try adjusting your search terms' : 'Add your first vehicle to get started'}
+                      action={
+                        !search && (
+                          <Button
+                            onClick={() => setShowModal(true)}
+                            size="sm"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                          >
+                            <Plus size={16} className="me-1" />
+                            Add Vehicle
+                          </Button>
+                        )
+                      }
+                    />
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                vehicles.map((vehicle) => (
+                  <tr key={vehicle.id} className="hover:bg-pp-surface-2 transition-colors">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-pp-info-soft rounded-full flex items-center justify-center flex-shrink-0">
+                          <Car className="w-5 h-5 text-pp-info" />
+                        </div>
+                        <div>
+                          <div className="font-medium text-pp-fg">
+                            {vehicle.year ? `${vehicle.year} ` : ''}{vehicle.make} {vehicle.model}
+                          </div>
+                          {vehicle.color && (
+                            <div className="text-xs text-pp-fg-muted">{vehicle.color}</div>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {vehicle.vehicleType ? (
+                        <Badge variant="secondary" size="sm">{vehicle.vehicleType.name}</Badge>
+                      ) : (
+                        <span className="text-pp-fg-muted">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {vehicle.licensePlate ? (
+                        <span className="font-mono text-sm font-medium text-pp-accent">
+                          <bdi dir="ltr">{vehicle.licensePlate}</bdi>
+                        </span>
+                      ) : (
+                        <span className="text-pp-fg-muted">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {vehicle.customer ? (
+                        <div className="flex items-center gap-1.5 text-sm text-pp-fg-soft">
+                          <User size={14} className="text-pp-fg-muted" />
+                          {vehicle.customer.name}
+                        </div>
+                      ) : (
+                        <span className="text-pp-fg-muted">-</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-pp-fg-muted">
+                      {new Date(vehicle.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-3 text-end">
+                      <button
+                        onClick={() => handleEdit(vehicle)}
+                        aria-label={`Edit ${vehicle.make} ${vehicle.model}`}
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                      <button
+                        onClick={() => setDeleteConfirm({ open: true, id: vehicle.id, name: `${vehicle.make} ${vehicle.model}` })}
+                        aria-label={`Delete ${vehicle.make} ${vehicle.model}`}
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
         <Pagination
           page={pagination.page}
           pageSize={pagination.pageSize}
@@ -246,7 +252,7 @@ export default function VehiclesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 pagination-sticky"
+          className="border-t border-pp-border px-4 bg-pp-surface sticky bottom-0 z-10"
         />
       </div>
 

@@ -18,9 +18,9 @@ const fuelLevels = [
 
 export function FuelGauge({ value, onChange, readonly = false }: Props) {
   const getColor = (level: number) => {
-    if (level <= 25) return 'bg-red-500'
-    if (level <= 50) return 'bg-yellow-500'
-    return 'bg-green-500'
+    if (level <= 25) return 'bg-pp-danger'
+    if (level <= 50) return 'bg-pp-warning'
+    return 'bg-pp-success'
   }
 
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -36,17 +36,17 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
   return (
     <div className="space-y-3">
       {/* Visual gauge */}
-      <div className="relative bg-gray-100 rounded-full h-8 overflow-hidden">
+      <div className="relative bg-pp-surface-2 rounded-full h-8 overflow-hidden">
         <div
-          className={`absolute left-0 top-0 h-full transition-all ${getColor(value)}`}
+          className={`absolute start-0 top-0 h-full transition-all ${getColor(value)}`}
           style={{ width: `${value}%` }}
         />
         <div className="absolute inset-0 flex items-center justify-between px-3 text-xs font-medium">
-          <span className={value < 15 ? 'text-white' : 'text-gray-600'}>E</span>
-          <span className={value > 85 ? 'text-white' : 'text-gray-600'}>F</span>
+          <span className={value < 15 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>E</span>
+          <span className={value > 85 ? 'text-pp-primary-fg' : 'text-pp-fg-soft'}>F</span>
         </div>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className={`text-sm font-bold ${value > 40 && value < 60 ? 'text-white' : 'text-gray-700'}`}>
+          <span className={`text-sm font-bold tabular-nums ${value > 40 && value < 60 ? 'text-pp-primary-fg' : 'text-pp-fg'}`}>
             {value}%
           </span>
         </div>
@@ -62,7 +62,7 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
             step="5"
             value={value}
             onChange={handleSliderChange}
-            className="w-full h-2 bg-gray-200 rounded appearance-none cursor-pointer accent-blue-600"
+            className="w-full h-2 bg-pp-surface-3 rounded appearance-none cursor-pointer accent-pp-accent"
           />
         </div>
       )}
@@ -75,10 +75,10 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
             type="button"
             onClick={() => handlePresetClick(level.value)}
             disabled={readonly}
-            className={`flex-1 py-2 text-sm font-medium rounded transition-colors ${
+            className={`min-h-[44px] xl:min-h-0 flex-1 py-2 text-sm font-medium rounded transition-colors ${
               value === level.value
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:hover:bg-gray-100'
+                ? 'bg-pp-primary text-pp-primary-fg'
+                : 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3 disabled:hover:bg-pp-surface-2'
             } disabled:cursor-default`}
           >
             {level.label}
@@ -87,10 +87,10 @@ export function FuelGauge({ value, onChange, readonly = false }: Props) {
       </div>
 
       {/* Icon and value display */}
-      <div className="flex items-center justify-center gap-2 text-gray-600">
-        <Fuel size={20} className={value <= 25 ? 'text-red-500' : 'text-gray-400'} />
+      <div className="flex items-center justify-center gap-2 text-pp-fg-soft">
+        <Fuel size={20} className={value <= 25 ? 'text-pp-danger' : 'text-pp-fg-muted'} />
         <span className="text-sm">
-          Fuel Level: <span className="font-medium">{value}%</span>
+          Fuel Level: <span className="font-medium tabular-nums">{value}%</span>
         </span>
       </div>
     </div>

@@ -44,25 +44,25 @@ export function InspectionSummaryCard({
     : 0
 
   return (
-    <div className={`bg-white border rounded-md p-4 ${inspection.status === 'completed' ? 'border-green-200' : 'border-yellow-200'}`}>
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
+    <div className={`bg-pp-surface border rounded-md p-4 ${inspection.status === 'completed' ? 'border-pp-success' : 'border-pp-warning'}`}>
+      <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0">
           <div className={`p-2 rounded ${
             inspection.inspectionType === 'check_in'
-              ? 'bg-green-100'
-              : 'bg-blue-100'
+              ? 'bg-pp-success-soft'
+              : 'bg-pp-info-soft'
           }`}>
             <ClipboardCheck size={20} className={
               inspection.inspectionType === 'check_in'
-                ? 'text-green-600'
-                : 'text-blue-600'
+                ? 'text-pp-success'
+                : 'text-pp-info'
             } />
           </div>
-          <div>
-            <h3 className="font-medium">
+          <div className="min-w-0">
+            <h3 className="font-medium text-pp-fg">
               {inspection.inspectionType === 'check_in' ? 'Check-in Inspection' : 'Check-out Inspection'}
             </h3>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-pp-fg-muted">
               {inspection.status === 'completed' ? (
                 <>Completed {inspection.completedAt && new Date(inspection.completedAt).toLocaleDateString()}</>
               ) : (
@@ -71,10 +71,10 @@ export function InspectionSummaryCard({
             </p>
           </div>
         </div>
-        <span className={`px-2 py-1 text-xs font-medium rounded-full ${
+        <span className={`px-2 py-1 text-xs font-medium rounded-full shrink-0 ${
           inspection.status === 'completed'
-            ? 'bg-green-100 text-green-700'
-            : 'bg-yellow-100 text-yellow-700'
+            ? 'bg-pp-success-soft text-pp-success'
+            : 'bg-pp-warning-soft text-pp-warning'
         }`}>
           {inspection.status === 'completed' ? 'Completed' : 'In Progress'}
         </span>
@@ -83,13 +83,13 @@ export function InspectionSummaryCard({
       {/* Progress bar */}
       {inspection.status === 'draft' && totalChecklistItems > 0 && (
         <div className="mb-3">
-          <div className="flex justify-between text-xs text-gray-500 mb-1">
+          <div className="flex justify-between text-xs text-pp-fg-muted mb-1">
             <span>Checklist progress</span>
             <span>{responseCount}/{totalChecklistItems}</span>
           </div>
-          <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
+          <div className="h-2 bg-pp-surface-3 rounded-full overflow-hidden">
             <div
-              className="h-full bg-blue-500 transition-all"
+              className="h-full bg-pp-accent transition-all"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
@@ -97,45 +97,46 @@ export function InspectionSummaryCard({
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-4 gap-2 mb-3">
-        <div className="text-center p-2 bg-gray-50 rounded">
-          <CheckCircle2 size={16} className="mx-auto mb-1 text-green-500" />
-          <div className="text-sm font-medium">{responseCount}</div>
-          <div className="text-xs text-gray-500">Items</div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+        <div className="text-center p-2 bg-pp-surface-2 rounded">
+          <CheckCircle2 size={16} className="mx-auto mb-1 text-pp-success" />
+          <div className="text-sm font-medium text-pp-fg">{responseCount}</div>
+          <div className="text-xs text-pp-fg-muted">Items</div>
         </div>
-        <div className="text-center p-2 bg-gray-50 rounded">
-          <AlertTriangle size={16} className="mx-auto mb-1 text-orange-500" />
-          <div className="text-sm font-medium">{damageCount}</div>
-          <div className="text-xs text-gray-500">Damage</div>
+        <div className="text-center p-2 bg-pp-surface-2 rounded">
+          <AlertTriangle size={16} className="mx-auto mb-1 text-pp-warning" />
+          <div className="text-sm font-medium text-pp-fg">{damageCount}</div>
+          <div className="text-xs text-pp-fg-muted">Damage</div>
         </div>
-        <div className="text-center p-2 bg-gray-50 rounded">
-          <Camera size={16} className="mx-auto mb-1 text-blue-500" />
-          <div className="text-sm font-medium">{photoCount}</div>
-          <div className="text-xs text-gray-500">Photos</div>
+        <div className="text-center p-2 bg-pp-surface-2 rounded">
+          <Camera size={16} className="mx-auto mb-1 text-pp-info" />
+          <div className="text-sm font-medium text-pp-fg">{photoCount}</div>
+          <div className="text-xs text-pp-fg-muted">Photos</div>
         </div>
-        <div className="text-center p-2 bg-gray-50 rounded">
-          <Fuel size={16} className="mx-auto mb-1 text-purple-500" />
-          <div className="text-sm font-medium">{inspection.fuelLevel ?? '-'}%</div>
-          <div className="text-xs text-gray-500">Fuel</div>
+        <div className="text-center p-2 bg-pp-surface-2 rounded">
+          <Fuel size={16} className="mx-auto mb-1 text-pp-fg-soft" />
+          <div className="text-sm font-medium text-pp-fg">{inspection.fuelLevel ?? '-'}%</div>
+          <div className="text-xs text-pp-fg-muted">Fuel</div>
         </div>
       </div>
 
       {/* Odometer */}
       {inspection.odometerReading && (
-        <div className="text-sm text-gray-600 mb-3">
-          <Clock size={14} className="inline mr-1" />
-          Odometer: {parseFloat(inspection.odometerReading).toLocaleString()} km
+        <div className="text-sm text-pp-fg-soft mb-3">
+          <Clock size={14} className="inline me-1" />
+          Odometer: <bdi>{parseFloat(inspection.odometerReading).toLocaleString()}</bdi> km
         </div>
       )}
 
       {/* Action buttons */}
       <div className="flex gap-2">
         <button
+          type="button"
           onClick={onView || onEdit}
-          className={`flex-1 text-center py-2 rounded font-medium transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 flex-1 text-center py-2 px-3 rounded font-medium transition-colors ${
             inspection.status === 'completed'
-              ? 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              : 'bg-blue-600 text-white hover:bg-blue-700'
+              ? 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3'
+              : 'bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover'
           }`}
         >
           {inspection.status === 'completed' ? 'View Inspection' : 'Continue Inspection'}
@@ -144,12 +145,14 @@ export function InspectionSummaryCard({
         {/* Edit button - only show for completed inspections when canModify is true */}
         {canModify && inspection.status === 'completed' && onEdit && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onEdit()
             }}
-            className="px-3 py-2 bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center px-3 py-2 bg-pp-info-soft text-pp-info rounded hover:bg-pp-surface-3 transition-colors"
             title="Edit Inspection"
+            aria-label="Edit Inspection"
           >
             <Pencil size={16} />
           </button>
@@ -158,12 +161,14 @@ export function InspectionSummaryCard({
         {/* Delete button - only show when canModify is true and inspection is draft */}
         {canModify && inspection.status === 'draft' && onDelete && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               onDelete()
             }}
-            className="px-3 py-2 bg-red-100 text-red-700 rounded hover:bg-red-200 transition-colors"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center px-3 py-2 bg-pp-danger-soft text-pp-danger rounded hover:bg-pp-danger/20 transition-colors"
             title="Delete Inspection"
+            aria-label="Delete Inspection"
           >
             <Trash2 size={16} />
           </button>

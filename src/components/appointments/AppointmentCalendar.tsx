@@ -24,12 +24,12 @@ interface Props<T extends BaseAppointment> {
 }
 
 const statusColors: Record<string, string> = {
-  scheduled: 'bg-blue-500',
-  confirmed: 'bg-green-500',
-  arrived: 'bg-yellow-500',
-  completed: 'bg-purple-500',
-  cancelled: 'bg-red-500',
-  no_show: 'bg-gray-500',
+  scheduled: 'bg-pp-info',
+  confirmed: 'bg-pp-success',
+  arrived: 'bg-pp-warning',
+  completed: 'bg-pp-primary',
+  cancelled: 'bg-pp-danger',
+  no_show: 'bg-pp-fg-muted',
 }
 
 const statusLabels: Record<string, string> = {
@@ -111,40 +111,40 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
   const todayStr = formatDateKey(new Date())
 
   return (
-    <div className="bg-white rounded border">
+    <div className="bg-pp-surface rounded border border-pp-border">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4 border-b border-pp-border">
         <div className="flex items-center gap-2">
           <button
             onClick={goToPreviousMonth}
-            className="p-2 hover:bg-gray-100 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
             aria-label="Previous month"
           >
-            <ChevronLeft size={20} />
+            <ChevronLeft size={20} className="rtl:-scale-x-100" />
           </button>
           <button
             onClick={goToNextMonth}
-            className="p-2 hover:bg-gray-100 rounded"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-soft hover:bg-pp-surface-2 rounded"
             aria-label="Next month"
           >
-            <ChevronRight size={20} />
+            <ChevronRight size={20} className="rtl:-scale-x-100" />
           </button>
-          <h2 className="text-lg font-semibold ml-2">
+          <h2 className="text-lg font-semibold ms-2 text-pp-fg">
             {currentMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </h2>
         </div>
         <button
           onClick={goToToday}
-          className="px-3 py-1 text-sm border rounded hover:bg-gray-50"
+          className="min-h-[44px] xl:min-h-0 px-3 py-1 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft rounded hover:bg-pp-surface-2"
         >
           Today
         </button>
       </div>
 
       {/* Days of week header */}
-      <div className="grid grid-cols-7 border-b">
+      <div className="grid grid-cols-7 border-b border-pp-border">
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-          <div key={day} className="py-2 text-center text-sm font-medium text-gray-500">
+          <div key={day} className="py-2 text-center text-xs sm:text-sm font-medium text-pp-fg-muted">
             {day}
           </div>
         ))}
@@ -162,17 +162,17 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
           return (
             <div
               key={idx}
-              className={`min-h-[100px] border-b border-r p-1 cursor-pointer transition-colors ${
-                !day.isCurrentMonth ? 'bg-gray-50' : ''
-              } ${isSelected ? 'bg-blue-50' : isHovered ? 'bg-gray-50' : ''}`}
+              className={`min-h-[80px] sm:min-h-[100px] min-w-0 border-b border-e border-pp-border p-1 cursor-pointer transition-colors ${
+                isSelected ? 'bg-pp-accent-soft' : !day.isCurrentMonth || isHovered ? 'bg-pp-surface-2' : ''
+              }`}
               onClick={() => onSelectDate?.(dateKey)}
               onMouseEnter={() => setHoveredDate(dateKey)}
               onMouseLeave={() => setHoveredDate(null)}
             >
               <div className={`text-sm font-medium mb-1 ${
                 isToday
-                  ? 'w-7 h-7 flex items-center justify-center bg-blue-600 text-white rounded-full mx-auto'
-                  : day.isCurrentMonth ? 'text-gray-900' : 'text-gray-400'
+                  ? 'w-7 h-7 flex items-center justify-center bg-pp-accent text-pp-accent-fg rounded-full mx-auto'
+                  : day.isCurrentMonth ? 'text-pp-fg' : 'text-pp-fg-muted'
               }`}>
                 {day.date.getDate()}
               </div>
@@ -184,14 +184,14 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
                       e.stopPropagation()
                       onSelectAppointment?.(apt)
                     }}
-                    className={`text-xs px-1 py-0.5 rounded truncate cursor-pointer hover:opacity-80 ${statusColors[apt.status]} text-white`}
+                    className={`text-xs px-1 py-0.5 rounded truncate cursor-pointer hover:opacity-80 ${statusColors[apt.status]} text-pp-primary-fg`}
                     title={`${apt.scheduledTime.slice(0, 5)} - ${apt.customer?.name || 'No customer'} - ${apt.serviceType?.name || 'No service'}`}
                   >
                     {apt.scheduledTime.slice(0, 5)} {apt.customer?.name?.split(' ')[0] || ''}
                   </div>
                 ))}
                 {dayAppointments.length > 3 && (
-                  <div className="text-xs text-gray-500 pl-1">
+                  <div className="text-xs text-pp-fg-muted ps-1">
                     +{dayAppointments.length - 3} more
                   </div>
                 )}
@@ -202,19 +202,19 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
       </div>
 
       {/* Legend */}
-      <div className="p-3 border-t flex flex-wrap gap-3">
+      <div className="p-3 border-t border-pp-border flex flex-wrap gap-3">
         {Object.entries(statusLabels).map(([status, label]) => (
           <div key={status} className="flex items-center gap-1 text-xs">
             <div className={`w-3 h-3 rounded ${statusColors[status]}`} />
-            <span className="text-gray-600">{label}</span>
+            <span className="text-pp-fg-soft">{label}</span>
           </div>
         ))}
       </div>
 
       {/* Selected date appointments detail */}
       {selectedDate && appointmentsByDate[selectedDate]?.length > 0 && (
-        <div className="border-t p-4">
-          <h3 className="font-medium mb-3">
+        <div className="border-t border-pp-border p-4">
+          <h3 className="font-medium text-pp-fg mb-3">
             {new Date(selectedDate + 'T00:00:00').toLocaleDateString('en-US', {
               weekday: 'long',
               month: 'long',
@@ -228,24 +228,30 @@ export function AppointmentCalendar<T extends BaseAppointment>({ appointments, o
                 <div
                   key={apt.id}
                   onClick={() => onSelectAppointment?.(apt)}
-                  className="flex items-center gap-3 p-2 rounded border hover:bg-gray-50 cursor-pointer"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-3 p-2 rounded border border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
                   <div className={`w-1 h-10 rounded ${statusColors[apt.status]}`} />
                   <div className="flex items-center gap-1 text-sm font-medium min-w-[60px]">
-                    <Clock size={14} className="text-gray-400" />
+                    <Clock size={14} className="text-pp-fg-muted" />
                     {apt.scheduledTime.slice(0, 5)}
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <User size={14} className="text-gray-400" />
-                      <span className="font-medium">{apt.customer?.name || 'No customer'}</span>
+                      <User size={14} className="text-pp-fg-muted" />
+                      <span className="font-medium text-pp-fg">{apt.customer?.name || 'No customer'}</span>
                     </div>
-                    <div className="text-sm text-gray-500">
+                    <div className="text-sm text-pp-fg-muted">
                       {apt.serviceType?.name || 'No service'}
-                      {apt.vehicle && ` • ${apt.vehicle.licensePlate || ''} ${apt.vehicle.make} ${apt.vehicle.model}`}
+                      {apt.vehicle && (
+                        <>
+                          {' • '}
+                          {apt.vehicle.licensePlate && <><bdi dir="ltr">{apt.vehicle.licensePlate}</bdi>{' '}</>}
+                          {apt.vehicle.make} {apt.vehicle.model}
+                        </>
+                      )}
                     </div>
                   </div>
-                  <span className={`px-2 py-0.5 text-xs rounded-full ${statusColors[apt.status]} text-white`}>
+                  <span className={`px-2 py-0.5 text-xs rounded-full ${statusColors[apt.status]} text-pp-primary-fg`}>
                     {statusLabels[apt.status]}
                   </span>
                 </div>

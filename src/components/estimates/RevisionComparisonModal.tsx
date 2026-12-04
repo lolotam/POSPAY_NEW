@@ -1,7 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { X, ArrowRight, Plus, Minus, Edit } from 'lucide-react'
+import { ArrowRight, Plus, Minus, Edit } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -108,7 +110,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
 
   const getValueClass = (oldVal: unknown, newVal: unknown) => {
     if (oldVal === newVal) return ''
-    return 'bg-yellow-100'
+    return 'bg-pp-warning-soft'
   }
 
   const compareItems = (leftItems: ItemSnapshot[], rightItems: ItemSnapshot[]) => {
@@ -146,244 +148,238 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b">
-          <h2 className="text-lg font-semibold">Compare Revisions</h2>
-          <button
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Compare Revisions"
+      size="2xl"
+      footer={
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="secondary"
             onClick={onClose}
-            className="p-1 hover:bg-gray-100 rounded"
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Revision selectors */}
-        <div className="p-4 border-b bg-gray-50 flex items-center gap-4">
-          <div className="flex-1">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              From (older)
-            </label>
-            <select
-              value={leftRevision}
-              onChange={(e) => setLeftRevision(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select revision</option>
-              {revisions.map((rev) => (
-                <option key={rev.id} value={rev.id}>
-                  Rev {rev.revisionNumber} - {formatDate(rev.createdAt)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <ArrowRight size={24} className="text-gray-400 mt-6" />
-          <div className="flex-1">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              To (newer)
-            </label>
-            <select
-              value={rightRevision}
-              onChange={(e) => setRightRevision(e.target.value)}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Select revision</option>
-              {revisions.map((rev) => (
-                <option key={rev.id} value={rev.id}>
-                  Rev {rev.revisionNumber} - {formatDate(rev.createdAt)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Comparison content */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {loading ? (
-            <div className="text-center py-8 text-gray-500">Loading...</div>
-          ) : !leftData && !rightData ? (
-            <div className="text-center py-8 text-gray-500">
-              Select revisions to compare
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Summary comparison */}
-              <div>
-                <h3 className="font-medium mb-3">Estimate Summary</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  {/* Left side */}
-                  <div className="bg-gray-50 rounded p-4">
-                    <h4 className="text-sm font-medium text-gray-500 mb-2">
-                      Rev {leftData?.revisionNumber || '-'}
-                    </h4>
-                    {leftData?.estimateSnapshot && (
-                      <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Original Total:</span>
-                          <span>{formatAmount(leftData.estimateSnapshot.originalTotal)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Approved Total:</span>
-                          <span>{formatAmount(leftData.estimateSnapshot.approvedTotal)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Status:</span>
-                          <span className="capitalize">{String(leftData.estimateSnapshot.status || '-').replace('_', ' ')}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Right side */}
-                  <div className="bg-blue-50 rounded p-4">
-                    <h4 className="text-sm font-medium text-blue-600 mb-2">
-                      Rev {rightData?.revisionNumber || '-'}
-                    </h4>
-                    {rightData?.estimateSnapshot && (
-                      <div className="space-y-2 text-sm">
-                        <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.originalTotal, rightData.estimateSnapshot.originalTotal)}`}>
-                          <span className="text-gray-600">Original Total:</span>
-                          <span>{formatAmount(rightData.estimateSnapshot.originalTotal)}</span>
-                        </div>
-                        <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.approvedTotal, rightData.estimateSnapshot.approvedTotal)}`}>
-                          <span className="text-gray-600">Approved Total:</span>
-                          <span>{formatAmount(rightData.estimateSnapshot.approvedTotal)}</span>
-                        </div>
-                        <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.status, rightData.estimateSnapshot.status)}`}>
-                          <span className="text-gray-600">Status:</span>
-                          <span className="capitalize">{String(rightData.estimateSnapshot.status || '-').replace('_', ' ')}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Items comparison */}
-              {leftData && rightData && (
-                <div>
-                  <h3 className="font-medium mb-3">Item Changes</h3>
-                  {(() => {
-                    const changes = compareItems(
-                      leftData.itemsSnapshot,
-                      rightData.itemsSnapshot
-                    )
-
-                    if (changes.length === 0) {
-                      return (
-                        <p className="text-sm text-gray-500 py-4 text-center">
-                          No item changes between these revisions
-                        </p>
-                      )
-                    }
-
-                    return (
-                      <div className="space-y-2">
-                        {changes.map((change, idx) => (
-                          <div
-                            key={idx}
-                            className={`p-3 rounded border ${
-                              change.type === 'added'
-                                ? 'bg-green-50 border-green-200'
-                                : change.type === 'removed'
-                                ? 'bg-red-50 border-red-200'
-                                : 'bg-yellow-50 border-yellow-200'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 mb-2">
-                              {change.type === 'added' && (
-                                <>
-                                  <Plus size={16} className="text-green-600" />
-                                  <span className="text-sm font-medium text-green-700">Added</span>
-                                </>
-                              )}
-                              {change.type === 'removed' && (
-                                <>
-                                  <Minus size={16} className="text-red-600" />
-                                  <span className="text-sm font-medium text-red-700">Removed</span>
-                                </>
-                              )}
-                              {change.type === 'modified' && (
-                                <>
-                                  <Edit size={16} className="text-yellow-600" />
-                                  <span className="text-sm font-medium text-yellow-700">Modified</span>
-                                </>
-                              )}
-                            </div>
-                            <div className="text-sm">
-                              {change.rightItem && (
-                                <div>
-                                  <span className="font-medium">
-                                    {change.rightItem.itemType === 'service'
-                                      ? (change.rightItem.description || 'Service')
-                                      : (change.rightItem.partName || 'Part')}
-                                  </span>
-                                  <span className="text-gray-500 ml-2">
-                                    {formatAmount(change.rightItem.originalAmount)}
-                                  </span>
-                                </div>
-                              )}
-                              {change.leftItem && !change.rightItem && (
-                                <div className="line-through text-gray-500">
-                                  <span className="font-medium">
-                                    {change.leftItem.itemType === 'service'
-                                      ? (change.leftItem.description || 'Service')
-                                      : (change.leftItem.partName || 'Part')}
-                                  </span>
-                                  <span className="ml-2">
-                                    {formatAmount(change.leftItem.originalAmount)}
-                                  </span>
-                                </div>
-                              )}
-                              {change.type === 'modified' && change.leftItem && change.rightItem && (
-                                <div className="mt-2 text-xs text-gray-600">
-                                  {change.leftItem.status !== change.rightItem.status && (
-                                    <div>
-                                      Status: <span className="line-through">{String(change.leftItem.status)}</span>
-                                      {' → '}<span className="font-medium">{String(change.rightItem.status)}</span>
-                                    </div>
-                                  )}
-                                  {change.leftItem.approvedAmount !== change.rightItem.approvedAmount && (
-                                    <div>
-                                      Approved: <span className="line-through">{formatAmount(change.leftItem.approvedAmount)}</span>
-                                      {' → '}<span className="font-medium">{formatAmount(change.rightItem.approvedAmount)}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )
-                  })()}
-                </div>
-              )}
-
-              {/* Change reason */}
-              {rightData?.changeReason && (
-                <div>
-                  <h3 className="font-medium mb-2">Change Reason</h3>
-                  <p className="text-sm text-gray-600 bg-gray-50 p-3 rounded">
-                    {rightData.changeReason}
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-4 border-t flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-gray-600 border rounded hover:bg-gray-50"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
             Close
-          </button>
+          </Button>
+        </div>
+      }
+    >
+      {/* Revision selectors */}
+      <div className="-mx-4 -mt-3 mb-4 p-4 border-b border-pp-border bg-pp-surface-2 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex-1">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            From (older)
+          </label>
+          <select
+            value={leftRevision}
+            onChange={(e) => setLeftRevision(e.target.value)}
+            className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+          >
+            <option value="">Select revision</option>
+            {revisions.map((rev) => (
+              <option key={rev.id} value={rev.id}>
+                Rev {rev.revisionNumber} - {formatDate(rev.createdAt)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <ArrowRight size={24} className="hidden sm:block text-pp-fg-muted mt-6 rtl:-scale-x-100" aria-hidden="true" />
+        <div className="flex-1">
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+            To (newer)
+          </label>
+          <select
+            value={rightRevision}
+            onChange={(e) => setRightRevision(e.target.value)}
+            className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+          >
+            <option value="">Select revision</option>
+            {revisions.map((rev) => (
+              <option key={rev.id} value={rev.id}>
+                Rev {rev.revisionNumber} - {formatDate(rev.createdAt)}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
-    </div>
+
+      {/* Comparison content */}
+      <div>
+        {loading ? (
+          <div className="text-center py-8 text-pp-fg-muted">Loading...</div>
+        ) : !leftData && !rightData ? (
+          <div className="text-center py-8 text-pp-fg-muted">
+            Select revisions to compare
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Summary comparison */}
+            <div>
+              <h3 className="font-medium text-pp-fg mb-3">Estimate Summary</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Left side */}
+                <div className="bg-pp-surface-2 rounded p-4">
+                  <h4 className="text-sm font-medium text-pp-fg-muted mb-2">
+                    Rev {leftData?.revisionNumber || '-'}
+                  </h4>
+                  {leftData?.estimateSnapshot && (
+                    <div className="space-y-2 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-pp-fg-soft">Original Total:</span>
+                        <span className="tabular-nums"><bdi>{formatAmount(leftData.estimateSnapshot.originalTotal)}</bdi></span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-pp-fg-soft">Approved Total:</span>
+                        <span className="tabular-nums"><bdi>{formatAmount(leftData.estimateSnapshot.approvedTotal)}</bdi></span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-pp-fg-soft">Status:</span>
+                        <span className="capitalize">{String(leftData.estimateSnapshot.status || '-').replace('_', ' ')}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right side */}
+                <div className="bg-pp-info-soft rounded p-4">
+                  <h4 className="text-sm font-medium text-pp-info mb-2">
+                    Rev {rightData?.revisionNumber || '-'}
+                  </h4>
+                  {rightData?.estimateSnapshot && (
+                    <div className="space-y-2 text-sm">
+                      <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.originalTotal, rightData.estimateSnapshot.originalTotal)}`}>
+                        <span className="text-pp-fg-soft">Original Total:</span>
+                        <span className="tabular-nums"><bdi>{formatAmount(rightData.estimateSnapshot.originalTotal)}</bdi></span>
+                      </div>
+                      <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.approvedTotal, rightData.estimateSnapshot.approvedTotal)}`}>
+                        <span className="text-pp-fg-soft">Approved Total:</span>
+                        <span className="tabular-nums"><bdi>{formatAmount(rightData.estimateSnapshot.approvedTotal)}</bdi></span>
+                      </div>
+                      <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.status, rightData.estimateSnapshot.status)}`}>
+                        <span className="text-pp-fg-soft">Status:</span>
+                        <span className="capitalize">{String(rightData.estimateSnapshot.status || '-').replace('_', ' ')}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Items comparison */}
+            {leftData && rightData && (
+              <div>
+                <h3 className="font-medium text-pp-fg mb-3">Item Changes</h3>
+                {(() => {
+                  const changes = compareItems(
+                    leftData.itemsSnapshot,
+                    rightData.itemsSnapshot
+                  )
+
+                  if (changes.length === 0) {
+                    return (
+                      <p className="text-sm text-pp-fg-muted py-4 text-center">
+                        No item changes between these revisions
+                      </p>
+                    )
+                  }
+
+                  return (
+                    <div className="space-y-2">
+                      {changes.map((change, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-3 rounded border ${
+                            change.type === 'added'
+                              ? 'bg-pp-success-soft border-pp-success'
+                              : change.type === 'removed'
+                              ? 'bg-pp-danger-soft border-pp-danger'
+                              : 'bg-pp-warning-soft border-pp-warning'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 mb-2">
+                            {change.type === 'added' && (
+                              <>
+                                <Plus size={16} className="text-pp-success" />
+                                <span className="text-sm font-medium text-pp-success">Added</span>
+                              </>
+                            )}
+                            {change.type === 'removed' && (
+                              <>
+                                <Minus size={16} className="text-pp-danger" />
+                                <span className="text-sm font-medium text-pp-danger">Removed</span>
+                              </>
+                            )}
+                            {change.type === 'modified' && (
+                              <>
+                                <Edit size={16} className="text-pp-warning" />
+                                <span className="text-sm font-medium text-pp-warning">Modified</span>
+                              </>
+                            )}
+                          </div>
+                          <div className="text-sm">
+                            {change.rightItem && (
+                              <div>
+                                <span className="font-medium">
+                                  {change.rightItem.itemType === 'service'
+                                    ? (change.rightItem.description || 'Service')
+                                    : (change.rightItem.partName || 'Part')}
+                                </span>
+                                <span className="text-pp-fg-muted ms-2 tabular-nums">
+                                  <bdi>{formatAmount(change.rightItem.originalAmount)}</bdi>
+                                </span>
+                              </div>
+                            )}
+                            {change.leftItem && !change.rightItem && (
+                              <div className="line-through text-pp-fg-muted">
+                                <span className="font-medium">
+                                  {change.leftItem.itemType === 'service'
+                                    ? (change.leftItem.description || 'Service')
+                                    : (change.leftItem.partName || 'Part')}
+                                </span>
+                                <span className="ms-2 tabular-nums">
+                                  <bdi>{formatAmount(change.leftItem.originalAmount)}</bdi>
+                                </span>
+                              </div>
+                            )}
+                            {change.type === 'modified' && change.leftItem && change.rightItem && (
+                              <div className="mt-2 text-xs text-pp-fg-soft">
+                                {change.leftItem.status !== change.rightItem.status && (
+                                  <div>
+                                    Status: <span className="line-through">{String(change.leftItem.status)}</span>
+                                    {' → '}<span className="font-medium">{String(change.rightItem.status)}</span>
+                                  </div>
+                                )}
+                                {change.leftItem.approvedAmount !== change.rightItem.approvedAmount && (
+                                  <div>
+                                    Approved: <span className="line-through tabular-nums"><bdi>{formatAmount(change.leftItem.approvedAmount)}</bdi></span>
+                                    {' → '}<span className="font-medium tabular-nums"><bdi>{formatAmount(change.rightItem.approvedAmount)}</bdi></span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
+
+            {/* Change reason */}
+            {rightData?.changeReason && (
+              <div>
+                <h3 className="font-medium text-pp-fg mb-2">Change Reason</h3>
+                <p className="text-sm text-pp-fg-soft bg-pp-surface-2 p-3 rounded">
+                  {rightData.changeReason}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
   )
 }

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { CustomerFormModal, VehicleMakeModal, VehicleModelModal } from '@/components/modals'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
@@ -320,16 +322,41 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={handleClose} title={editVehicle ? 'Edit Vehicle' : 'New Vehicle'} size="lg">
-        <form onSubmit={handleSubmit} className="flex flex-col h-full">
+      <Modal
+        isOpen={isOpen}
+        onClose={handleClose}
+        title={editVehicle ? 'Edit Vehicle' : 'New Vehicle'}
+        size="lg"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleClose}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="vehicle-form"
+              disabled={saving || !formData.make || !formData.model}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : editVehicle ? 'Update Vehicle' : 'Create Vehicle'}
+            </Button>
+          </div>
+        }
+      >
+        <form id="vehicle-form" onSubmit={handleSubmit} className="flex flex-col h-full">
           {error && (
-            <div className="p-3 mb-4 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+            <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded text-sm">
               {error}
             </div>
           )}
 
           {/* Tabs */}
-          <div className="flex gap-1 mb-4 border-b dark:border-gray-700">
+          <div className="flex gap-1 mb-4 border-b border-pp-border overflow-x-auto">
             {tabs.filter(tab => !tab.editOnly || editVehicle).map((tab) => (
               <button
                 key={tab.key}
@@ -340,10 +367,10 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                     fetchOwnershipHistory(editVehicle.id)
                   }
                 }}
-                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap transition ${
                   activeTab === tab.key
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'
+                    ? 'border-pp-accent text-pp-accent'
+                    : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
                 }`}
               >
                 {tab.icon}
@@ -358,7 +385,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'basic' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Make *</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Make *</label>
                   <CreatableSelect
                     options={makes.map(m => ({ value: m.id, label: m.name }))}
                     value={formData.makeId}
@@ -372,7 +399,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Model *</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Model *</label>
                   <CreatableSelect
                     options={models.map(m => ({ value: m.id, label: m.name }))}
                     value={formData.modelId}
@@ -387,22 +414,22 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Year</label>
-                  <input
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Year</label>
+                  <Input
                     type="number"
                     min="1900"
                     max="2100"
                     value={formData.year}
                     onChange={(e) => setFormData({ ...formData, year: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Vehicle Type</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Vehicle Type</label>
                   <select
                     value={formData.vehicleTypeId}
                     onChange={(e) => setFormData({ ...formData, vehicleTypeId: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   >
                     <option value="">Select Vehicle Type</option>
                     {vehicleTypes.map(vt => (
@@ -413,12 +440,12 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                   </select>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Color</label>
-                  <input
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Color</label>
+                  <Input
                     type="text"
                     value={formData.color}
                     onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   />
                 </div>
               </div>
@@ -428,22 +455,22 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'identification' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">License Plate</label>
-                  <input
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">License Plate</label>
+                  <Input
                     type="text"
                     value={formData.licensePlate}
                     onChange={(e) => setFormData({ ...formData, licensePlate: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="e.g., ABC-1234"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">VIN / Chassis No</label>
-                  <input
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">VIN / Chassis No</label>
+                  <Input
                     type="text"
                     value={formData.vin}
                     onChange={(e) => setFormData({ ...formData, vin: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="17-character VIN"
                   />
                 </div>
@@ -454,7 +481,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
             {activeTab === 'owner' && (
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Customer</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Customer</label>
                   <CreatableSelect
                     options={customers.map(c => ({ value: c.id, label: c.name }))}
                     value={formData.customerId}
@@ -468,12 +495,12 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium mb-1 dark:text-gray-300">Notes</label>
+                  <label className="block text-sm font-medium mb-1 text-pp-fg-soft">Notes</label>
                   <textarea
                     value={formData.notes}
                     onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                     rows={3}
-                    className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                    className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring placeholder:text-pp-fg-muted"
                     placeholder="Any additional notes about this vehicle..."
                   />
                 </div>
@@ -485,8 +512,8 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
               <div>
                 {historyLoading ? (
                   <div className="flex items-center justify-center py-8">
-                    <Loader2 size={20} className="animate-spin text-gray-400 mr-2" />
-                    <span className="text-sm text-gray-500">Loading history...</span>
+                    <Loader2 size={20} className="animate-spin text-pp-fg-muted me-2" />
+                    <span className="text-sm text-pp-fg-muted">Loading history...</span>
                   </div>
                 ) : (
                   <Timeline
@@ -509,24 +536,6 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                 )}
               </div>
             )}
-          </div>
-
-          {/* Footer */}
-          <div className="flex justify-end gap-2 pt-4 mt-4 border-t dark:border-gray-700">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || !formData.make || !formData.model}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-            >
-              {saving ? 'Saving...' : editVehicle ? 'Update Vehicle' : 'Create Vehicle'}
-            </button>
           </div>
         </form>
       </Modal>
