@@ -40,19 +40,19 @@ interface Pagination {
 }
 
 const actionColors: Record<string, string> = {
-  create: 'bg-green-100 text-green-700',
-  update: 'bg-blue-100 text-blue-700',
-  delete: 'bg-red-100 text-red-700',
-  status_change: 'bg-yellow-100 text-yellow-700',
-  submit: 'bg-purple-100 text-purple-700',
-  approve: 'bg-green-100 text-green-700',
-  reject: 'bg-red-100 text-red-700',
-  cancel: 'bg-orange-100 text-orange-700',
-  convert: 'bg-teal-100 text-teal-700',
-  login: 'bg-gray-100 text-gray-700',
-  logout: 'bg-gray-100 text-gray-700',
-  print: 'bg-indigo-100 text-indigo-700',
-  export: 'bg-indigo-100 text-indigo-700',
+  create: 'bg-pp-success-soft text-pp-success',
+  update: 'bg-pp-info-soft text-pp-primary',
+  delete: 'bg-pp-danger-soft text-pp-danger',
+  status_change: 'bg-pp-warning-soft text-pp-warning',
+  submit: 'bg-pp-accent-soft text-pp-accent',
+  approve: 'bg-pp-success-soft text-pp-success',
+  reject: 'bg-pp-danger-soft text-pp-danger',
+  cancel: 'bg-pp-warning-soft text-pp-warning',
+  convert: 'bg-pp-info-soft text-pp-info',
+  login: 'bg-pp-surface-2 text-pp-fg-soft',
+  logout: 'bg-pp-surface-2 text-pp-fg-soft',
+  print: 'bg-pp-info-soft text-pp-primary',
+  export: 'bg-pp-info-soft text-pp-primary',
 }
 
 const entityIcons: Record<string, React.ReactNode> = {
@@ -214,7 +214,7 @@ export default function ActivityLogPage() {
       actionContent={
         <button
           onClick={openExport}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
         >
           <Download size={14} />
           Export
@@ -226,7 +226,7 @@ export default function ActivityLogPage() {
           <select
             value={filters.entityType}
             onChange={(e) => handleFilterChange('entityType', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             <option value="work_order">Work Orders</option>
@@ -260,7 +260,7 @@ export default function ActivityLogPage() {
           <select
             value={filters.action}
             onChange={(e) => handleFilterChange('action', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Actions</option>
             <option value="create">Create</option>
@@ -276,7 +276,7 @@ export default function ActivityLogPage() {
           <select
             value={filters.userId}
             onChange={(e) => handleFilterChange('userId', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Users</option>
             {users.map(u => (
@@ -287,16 +287,16 @@ export default function ActivityLogPage() {
             type="date"
             value={filters.startDate}
             onChange={(e) => handleFilterChange('startDate', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           <input
             type="date"
             value={filters.endDate}
             onChange={(e) => handleFilterChange('endDate', e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           />
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
               <X size={14} />
             </button>
           )}
@@ -304,37 +304,37 @@ export default function ActivityLogPage() {
       }
     >
       {/* Activity List */}
-      <div className="bg-white rounded border flex-1 overflow-auto">
+      <div className="bg-pp-surface rounded border flex-1 overflow-auto">
         {logs.length === 0 ? (
-          <div className="p-8 text-center text-gray-500">
+          <div className="p-8 text-center text-pp-fg-muted">
             No activity logs found
           </div>
         ) : (
           <div className="divide-y">
             {logs.map((log) => (
-              <div key={log.id} className="p-4 hover:bg-gray-50">
+              <div key={log.id} className="p-4 hover:bg-pp-surface-2">
                 <div className="flex items-start gap-4">
-                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-gray-600">
+                  <div className="flex-shrink-0 w-10 h-10 rounded-full bg-pp-surface-2 flex items-center justify-center text-pp-fg-soft">
                     {entityIcons[log.entityType] || <Activity size={16} />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-gray-100 text-gray-700'}`}>
+                      <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${actionColors[log.action] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                         {log.action.replace(/_/g, ' ')}
                       </span>
-                      <span className="text-sm font-medium text-gray-900">
+                      <span className="text-sm font-medium text-pp-fg">
                         {log.entityType.replace(/_/g, ' ')}
                       </span>
                       {log.entityName && (
-                        <span className="text-sm text-gray-600">
+                        <span className="text-sm text-pp-fg-soft">
                           - {log.entityName}
                         </span>
                       )}
                     </div>
                     {log.description && (
-                      <p className="mt-1 text-sm text-gray-600">{log.description}</p>
+                      <p className="mt-1 text-sm text-pp-fg-soft">{log.description}</p>
                     )}
-                    <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
+                    <div className="mt-2 flex items-center gap-4 text-xs text-pp-fg-muted">
                       {log.user && (
                         <span className="flex items-center gap-1">
                           <User size={12} />
@@ -355,7 +355,7 @@ export default function ActivityLogPage() {
         {/* Pagination */}
         {serverPagination.totalPages > 1 && (
           <div className="p-4 border-t flex items-center justify-between">
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-pp-fg-soft">
               Showing {((serverPagination.page - 1) * serverPagination.limit) + 1} to{' '}
               {Math.min(serverPagination.page * serverPagination.limit, serverPagination.total)} of{' '}
               {serverPagination.total} entries
@@ -364,7 +364,7 @@ export default function ActivityLogPage() {
               <button
                 onClick={() => handlePageChange(serverPagination.page - 1)}
                 disabled={serverPagination.page <= 1}
-                className="p-2 border rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="p-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ChevronLeft size={18} />
               </button>
@@ -374,7 +374,7 @@ export default function ActivityLogPage() {
               <button
                 onClick={() => handlePageChange(serverPagination.page + 1)}
                 disabled={serverPagination.page >= serverPagination.totalPages}
-                className="p-2 border rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="p-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ChevronRight size={18} />
               </button>

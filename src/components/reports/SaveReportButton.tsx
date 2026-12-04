@@ -56,35 +56,35 @@ export function SaveReportButton({ reportType, currentFilters }: SaveReportButto
     <div className="relative" ref={dropdownRef}>
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 border border-gray-300 dark:border-gray-600 rounded hover:border-blue-300 dark:hover:border-blue-500 transition-colors"
+        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-primary border border-pp-border rounded hover:border-pp-primary transition-colors"
       >
         <Bookmark size={14} />
         Save
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-gray-800 rounded shadow-lg border dark:border-gray-700 p-3 z-50">
-          <p className="text-sm font-medium text-gray-900 dark:text-white mb-2">Save Report Filters</p>
+        <div className="absolute end-0 top-full mt-1 w-72 bg-pp-surface rounded shadow-pp-lg border p-3 z-50">
+          <p className="text-sm font-medium text-pp-fg mb-2">Save Report Filters</p>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Report name..."
-            className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 mb-2"
+            className="w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring mb-2"
             onKeyDown={(e) => { if (e.key === 'Enter') handleSave() }}
             autoFocus
           />
           <div className="flex justify-end gap-2">
             <button
               onClick={() => setOpen(false)}
-              className="px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+              className="px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg"
             >
               Cancel
             </button>
             <button
               onClick={handleSave}
               disabled={saving || !name.trim()}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
             >
               {saving && <Loader2 size={12} className="animate-spin" />}
               Save

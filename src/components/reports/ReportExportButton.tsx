@@ -55,35 +55,35 @@ export function ReportExportButton({ data, columns, reportName, printElementId }
       <button
         onClick={() => setOpen(!open)}
         disabled={disabled}
-        className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
       >
         {exporting ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
         Export
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-48 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded shadow-lg z-50 py-1">
+        <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface border border-pp-border rounded shadow-pp-lg z-50 py-1">
           <button
             onClick={handleExcel}
             disabled={exporting}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2 disabled:opacity-50"
           >
-            <FileSpreadsheet size={14} className="text-green-600" />
+            <FileSpreadsheet size={14} className="text-pp-success" />
             Excel (.xlsx)
           </button>
           <button
             onClick={handleCSV}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2"
           >
-            <FileText size={14} className="text-blue-600" />
+            <FileText size={14} className="text-pp-primary" />
             CSV (.csv)
           </button>
           {printElementId && (
             <button
               onClick={handlePrint}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-pp-fg-soft hover:bg-pp-surface-2"
             >
-              <Printer size={14} className="text-gray-600" />
+              <Printer size={14} className="text-pp-fg-soft" />
               Print / PDF
             </button>
           )}
