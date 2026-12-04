@@ -49,8 +49,8 @@ const statusColors: Record<string, string> = {
   available: 'bg-pp-success-soft text-pp-success',
   reserved: 'bg-pp-warning-soft text-pp-warning',
   sold: 'bg-pp-info-soft text-pp-info',
-  in_transit: 'bg-pp-info-soft text-pp-info',
-  in_preparation: 'bg-pp-warning-soft text-pp-warning',
+  in_transit: 'bg-pp-surface text-pp-info border border-pp-info',
+  in_preparation: 'bg-pp-surface text-pp-warning border border-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {

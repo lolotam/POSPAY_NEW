@@ -82,10 +82,10 @@ interface VehicleDocument {
 const statusColors: Record<string, string> = {
   pending: 'bg-pp-warning-soft text-pp-warning',
   in_transit: 'bg-pp-info-soft text-pp-info',
-  at_port: 'bg-pp-info-soft text-pp-info',
-  customs_clearing: 'bg-pp-warning-soft text-pp-warning',
+  at_port: 'bg-pp-surface text-pp-info border border-pp-info',
+  customs_clearing: 'bg-pp-surface text-pp-warning border border-pp-warning',
   cleared: 'bg-pp-success-soft text-pp-success',
-  registered: 'bg-pp-success-soft text-pp-success',
+  registered: 'bg-pp-surface text-pp-success border border-pp-success',
 }
 
 const statusLabels: Record<string, string> = {
