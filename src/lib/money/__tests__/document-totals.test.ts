@@ -55,6 +55,15 @@ const TWO_EXCLUSIVE_TAXES: RawTaxTemplate = {
   ],
 }
 
+const TWO_EQUAL_EXCLUSIVE_TAXES: RawTaxTemplate = {
+  id: 'template-two-equal-exclusive',
+  name: 'VAT 5% and municipal 5%',
+  items: [
+    { taxName: 'VAT', rate: '5', accountId: 'account-vat', includedInPrice: false },
+    { taxName: 'Municipal', rate: '5', accountId: 'account-municipal', includedInPrice: false },
+  ],
+}
+
 /**
  * The database the document calculator reads: the currency of the tenant and the
  * default tax template of the tenant. A document without a template has no tax.
@@ -120,20 +129,54 @@ describe('the lines of a document', () => {
     expect(sumMoney(lineTotals.map(String), 'KWD')).toBe('12.851')
   })
 
-  it('keeps every fil of a wide document total', async () => {
+  it('keeps every fil of a wide document total', () => {
+    // Two totals that both fit numeric(16,3) and that are one fil apart.
+    const wide = computePosTotal('9999999999999.999', [], 'KWD')
+    const wideByAFil = computePosTotal('9999999999999.998', [], 'KWD')
+
+    // The totals reach the money column as decimal text, so not one digit is lost on
+    // the way. A float would collapse the two into the same number and the money
+    // module would refuse it, because it is no longer exact.
+    expect(toDbAmount(wide, 'KWD', { integerDigits: 13 })).toBe('9999999999999.999')
+    expect(toDbAmount(wideByAFil, 'KWD', { integerDigits: 13 })).toBe('9999999999999.998')
+    expect(subMoney(wide, wideByAFil, 'KWD')).toBe('0.001')
+  })
+
+  it('keeps every fil of a wide document total through the document calculator', async () => {
+    const wide = await recalculateDocumentTax(
+      documentDb('KWD', null),
+      'tenant-1',
+      [{ itemId: null, lineTotal: '98765432109.876' }],
+      { type: 'sales' },
+    )
+    const wideByAFil = await recalculateDocumentTax(
+      documentDb('KWD', null),
+      'tenant-1',
+      [{ itemId: null, lineTotal: '98765432109.875' }],
+      { type: 'sales' },
+    )
+
+    // Both totals fit numeric(14,3) and they reach the column with every digit.
+    expect(toDbAmount(wide.subtotal, 'KWD', { integerDigits: 11 })).toBe('98765432109.876')
+    expect(toDbAmount(wideByAFil.subtotal, 'KWD', { integerDigits: 11 })).toBe('98765432109.875')
+    expect(subMoney(wide.subtotal, wideByAFil.subtotal, 'KWD')).toBe('0.001')
+  })
+
+  it('adds the lines of a wide document to the fil', async () => {
     const result = await recalculateDocumentTax(
       documentDb('KWD', null),
       'tenant-1',
       [
-        { itemId: null, lineTotal: '9999999999999.999' },
-        { itemId: null, lineTotal: '0.001' },
+        { itemId: null, lineTotal: '98765432109.876' },
+        { itemId: null, lineTotal: '0.005' },
       ],
       { type: 'sales' },
     )
 
-    expect(result.subtotal).toBe(10000000000000)
-    expect(result.total).toBe(10000000000000)
-    expect(toDbAmount('9999999999999.999', 'KWD', { integerDigits: 13 })).toBe('9999999999999.999')
+    // 98,765,432,109.876 + 0.005 is 98,765,432,109.881. Added as floats the two
+    // lines give 98,765,432,109.88101, so the sum is exact only when it is decimal.
+    expect(result.subtotal).toBe(98765432109.881)
+    expect(result.total).toBe(98765432109.881)
   })
 })
 
@@ -167,7 +210,24 @@ describe('the taxes of a document', () => {
     expect(result.total).toBe(11.523)
   })
 
-  it('rounds each of several exclusive taxes once', async () => {
+  it('rounds each of several exclusive taxes on its own, not their sum', async () => {
+    const result = await recalculateDocumentTax(
+      documentDb('KWD', TWO_EQUAL_EXCLUSIVE_TAXES),
+      'tenant-1',
+      [{ itemId: null, lineTotal: '0.050' }],
+      { type: 'sales' },
+    )
+
+    // Each 5 % of 0.050 is 0.0025 and is rounded on its own: 0.003 and 0.003.
+    // Their sum rounded once would be 0.005, so the two ways of rounding the same
+    // taxes are told apart here.
+    expect(result.taxBreakdown?.map((item) => item.amount)).toEqual([0.003, 0.003])
+    expect(result.totalTax).toBe(0.006)
+    expect(result.exclusiveTax).toBe(0.006)
+    expect(result.total).toBe(0.056)
+  })
+
+  it('adds the exclusive taxes of a wide line and rounds each of them once', async () => {
     const result = await recalculateDocumentTax(
       documentDb('KWD', TWO_EXCLUSIVE_TAXES),
       'tenant-1',
@@ -221,10 +281,28 @@ describe('the discounts of a document', () => {
     expect(subMoney('10.999', '1.100', 'KWD')).toBe('9.899')
   })
 
-  it('shares a document discount across the lines so the parts sum to the whole', () => {
-    const parts = allocate('1.000', ['10.999', '1.235', '0.005'], 'KWD')
+  it('shares a document discount across the lines so the parts sum to the whole', async () => {
+    const document = await recalculateDocumentTax(
+      documentDb('KWD', null),
+      'tenant-1',
+      [
+        { itemId: null, lineTotal: '1.000' },
+        { itemId: null, lineTotal: '1.000' },
+        { itemId: null, lineTotal: '1.000' },
+      ],
+      { type: 'sales' },
+    )
 
-    expect(parts).toEqual(['0.899', '0.101', '0.000'])
+    // The discount of the document is shared over its three equal lines.
+    const parts = allocate(
+      '1.000',
+      document.perItemTax.map((line) => String(line.totalAmount)),
+      'KWD',
+    )
+
+    // The largest remainder gives the extra fil to the first line, and the parts add
+    // up to the whole: rounding each share on its own would lose that fil.
+    expect(parts).toEqual(['0.334', '0.333', '0.333'])
     expect(sumMoney(parts, 'KWD')).toBe('1.000')
   })
 })

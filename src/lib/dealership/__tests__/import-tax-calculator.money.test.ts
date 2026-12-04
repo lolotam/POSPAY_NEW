@@ -14,7 +14,8 @@
  * own output.
  */
 
-import { calculateImportTax, type ImportTaxInput } from '../import-tax-calculator'
+import { calculateImportTax, formatTaxSummary, type ImportTaxInput } from '../import-tax-calculator'
+import { DEFAULT_CURRENCY_CODE, formatMoney, PLATFORM_BILLING_CURRENCY } from '@/lib/money'
 
 /**
  * A petrol car bought in USD. The exchange rate carries five decimals, so the
@@ -184,5 +185,30 @@ describe('calculateImportTax money correctness', () => {
         Number.isFinite(value) && Number(value.toFixed(2)) === value,
       ]),
     ).toEqual(Object.keys(computedMoney).map((field) => [field, true]))
+  })
+
+  it('labels the sheet in the billing currency and never in the tenant currency', () => {
+    const breakdown = calculateImportTax(MAIN_IMPORT)
+    const summary = formatTaxSummary(breakdown)
+
+    // The tenant currency of the product is KWD, and the import sheet is not a KWD
+    // document: no amount of it is ever labelled with the tenant currency.
+    expect(DEFAULT_CURRENCY_CODE).toBe('KWD')
+    expect(summary).not.toContain('KWD')
+
+    // Every computed amount of the sheet is an LKR amount ...
+    expect(summary).toContain('CIF Value: LKR ')
+    expect(summary).toContain('Total Taxes: LKR ')
+    expect(summary).toContain('Total Landed Cost: LKR ')
+
+    // ... and the source amounts keep the purchase currency: they are neither
+    // converted nor relabelled.
+    expect(summary).toContain('Insurance: 100)')
+
+    // The shared formatter labels the two sides of the sheet the same way: the
+    // computed amount in the billing currency, the source amount in the purchase
+    // currency, and the tenant currency labels neither.
+    expect(formatMoney(breakdown.cifValueLkr, PLATFORM_BILLING_CURRENCY)).toBe('LKR 3,091,602.17')
+    expect(formatMoney(breakdown.fobValue, 'USD')).toBe('USD 10,000.00')
   })
 })

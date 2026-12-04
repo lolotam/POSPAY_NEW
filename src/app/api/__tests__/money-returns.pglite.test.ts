@@ -37,6 +37,40 @@ const WAREHOUSE_ID = '33333333-3333-4333-8333-333333333333'
 const CUSTOMER_ID = '44444444-4444-4444-8444-444444444444'
 const ITEM_ID = '55555555-5555-4555-8555-555555555555'
 
+const SAR_TENANT_ID = '66666666-6666-4666-8666-666666666666'
+const SAR_USER_ID = '77777777-7777-4777-8777-777777777777'
+const SAR_WAREHOUSE_ID = '88888888-8888-4888-8888-888888888888'
+const SAR_CUSTOMER_ID = '99999999-9999-4999-8999-999999999999'
+const SAR_ITEM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+
+/** A store of the suite: the currency of the tenant decides the decimals. */
+interface StoreFixture {
+  tenantId: string
+  userId: string
+  warehouseId: string
+  customerId: string
+  itemId: string
+  currency: 'KWD' | 'SAR'
+}
+
+const KWD_STORE: StoreFixture = {
+  tenantId: TENANT_ID,
+  userId: USER_ID,
+  warehouseId: WAREHOUSE_ID,
+  customerId: CUSTOMER_ID,
+  itemId: ITEM_ID,
+  currency: 'KWD',
+}
+
+const SAR_STORE: StoreFixture = {
+  tenantId: SAR_TENANT_ID,
+  userId: SAR_USER_ID,
+  warehouseId: SAR_WAREHOUSE_ID,
+  customerId: SAR_CUSTOMER_ID,
+  itemId: SAR_ITEM_ID,
+  currency: 'SAR',
+}
+
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
 
@@ -112,20 +146,21 @@ jest.mock('@/lib/websocket/broadcast', () => ({
 }))
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
+import { sumMoney } from '@/lib/money'
 import { POST as createSale } from '@/app/api/sales/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
 
-function buildSession() {
+function buildSession(store: StoreFixture) {
   return {
     user: {
-      id: USER_ID,
+      id: store.userId,
       accountId: null,
       email: 'cashier@example.com',
       name: 'Cashier',
       role: 'owner',
-      tenantId: TENANT_ID,
+      tenantId: store.tenantId,
       tenantSlug: 'return-store',
       tenantName: 'Return Store',
       businessType: 'retail',
@@ -141,23 +176,26 @@ function buildSession() {
  * A stored sale with one line, written straight to the database so the test controls
  * the stored line to the fil.
  */
-async function seedSale(options: {
-  invoiceNo: string
-  quantity: string
-  unitPrice: string
-  discount: string
-  lineTotal: string
-  subtotal: string
-  discountAmount: string
-  total: string
-}) {
+async function seedSale(
+  store: StoreFixture,
+  options: {
+    invoiceNo: string
+    quantity: string
+    unitPrice: string
+    discount: string
+    lineTotal: string
+    subtotal: string
+    discountAmount: string
+    total: string
+  },
+) {
   const [sale] = await testDb
     .insert(schema.sales)
     .values({
-      tenantId: TENANT_ID,
+      tenantId: store.tenantId,
       invoiceNo: options.invoiceNo,
-      customerId: CUSTOMER_ID,
-      warehouseId: WAREHOUSE_ID,
+      customerId: store.customerId,
+      warehouseId: store.warehouseId,
       subtotal: options.subtotal,
       discountAmount: options.discountAmount,
       taxAmount: '0.000',
@@ -166,14 +204,14 @@ async function seedSale(options: {
       paymentMethod: 'cash',
       status: 'completed',
       isReturn: false,
-      createdBy: USER_ID,
+      createdBy: store.userId,
     })
     .returning()
 
   await testDb.insert(schema.saleItems).values({
-    tenantId: TENANT_ID,
+    tenantId: store.tenantId,
     saleId: sale.id,
-    itemId: ITEM_ID,
+    itemId: store.itemId,
     itemName: 'Returnable Item',
     quantity: options.quantity,
     unitPrice: options.unitPrice,
@@ -184,17 +222,18 @@ async function seedSale(options: {
   })
 
   await testDb.insert(schema.payments).values({
-    tenantId: TENANT_ID,
+    tenantId: store.tenantId,
     saleId: sale.id,
     amount: options.total,
     method: 'cash',
-    receivedBy: USER_ID,
+    receivedBy: store.userId,
   })
 
   return sale
 }
 
 async function returnOneUnit(
+  store: StoreFixture,
   saleId: string,
   refundMethod: 'cash' | 'credit',
   unitPrice: number,
@@ -203,11 +242,11 @@ async function returnOneUnit(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      customerId: CUSTOMER_ID,
-      warehouseId: WAREHOUSE_ID,
+      customerId: store.customerId,
+      warehouseId: store.warehouseId,
       cartItems: [
         {
-          itemId: ITEM_ID,
+          itemId: store.itemId,
           name: 'Returnable Item',
           quantity: -1,
           unitPrice,
@@ -226,6 +265,18 @@ async function returnOneUnit(
   })
 
   return createSale(request)
+}
+
+/** The refund of one return, read back by the id of the return it belongs to. */
+async function refundOf(returnSaleId: string) {
+  const rows = await testDb
+    .select()
+    .from(schema.refunds)
+    .where(eq(schema.refunds.saleId, returnSaleId))
+  if (rows.length !== 1) {
+    throw new Error(`Expected exactly one refund for the return, found ${rows.length}`)
+  }
+  return rows[0]
 }
 
 describe('a return of a stored line (PGlite)', () => {
@@ -274,56 +325,113 @@ describe('a return of a stored line (PGlite)', () => {
 
     testDb = drizzle(fakeClient as never, { schema })
 
-    await testDb.insert(schema.tenants).values({
-      id: TENANT_ID,
-      name: 'Return Store',
-      slug: 'return-store',
-      email: 'return-store@example.com',
-      currency: 'KWD',
-    })
+    await testDb.insert(schema.tenants).values([
+      {
+        id: TENANT_ID,
+        name: 'Return Store',
+        slug: 'return-store',
+        email: 'return-store@example.com',
+        currency: 'KWD',
+      },
+      {
+        id: SAR_TENANT_ID,
+        name: 'Return Store SAR',
+        slug: 'return-store-sar',
+        email: 'return-store-sar@example.com',
+        currency: 'SAR',
+      },
+    ])
 
-    await testDb.insert(schema.users).values({
-      id: USER_ID,
-      tenantId: TENANT_ID,
-      email: 'cashier@example.com',
-      passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
-      fullName: 'Cashier',
-      role: 'owner',
-    })
+    await testDb.insert(schema.users).values([
+      {
+        id: USER_ID,
+        tenantId: TENANT_ID,
+        email: 'cashier@example.com',
+        passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+        fullName: 'Cashier',
+        role: 'owner',
+      },
+      {
+        id: SAR_USER_ID,
+        tenantId: SAR_TENANT_ID,
+        email: 'cashier-sar@example.com',
+        passwordHash: '$2b$10$placeholderhashforseedonly0000000000000000000000',
+        fullName: 'Cashier',
+        role: 'owner',
+      },
+    ])
 
-    await testDb.insert(schema.warehouses).values({
-      id: WAREHOUSE_ID,
-      tenantId: TENANT_ID,
-      name: 'Main',
-      code: 'MAIN',
-      isDefault: true,
-    })
+    await testDb.insert(schema.warehouses).values([
+      {
+        id: WAREHOUSE_ID,
+        tenantId: TENANT_ID,
+        name: 'Main',
+        code: 'MAIN',
+        isDefault: true,
+      },
+      {
+        id: SAR_WAREHOUSE_ID,
+        tenantId: SAR_TENANT_ID,
+        name: 'Main SAR',
+        code: 'MAIN-SAR',
+        isDefault: true,
+      },
+    ])
 
-    await testDb.insert(schema.customers).values({
-      id: CUSTOMER_ID,
-      tenantId: TENANT_ID,
-      name: 'Return Customer',
-      balance: '5.000',
-    })
+    await testDb.insert(schema.customers).values([
+      {
+        id: CUSTOMER_ID,
+        tenantId: TENANT_ID,
+        name: 'Return Customer',
+        balance: '5.000',
+      },
+      {
+        id: SAR_CUSTOMER_ID,
+        tenantId: SAR_TENANT_ID,
+        name: 'Return Customer SAR',
+        balance: '5.000',
+      },
+    ])
 
-    await testDb.insert(schema.items).values({
-      id: ITEM_ID,
-      tenantId: TENANT_ID,
-      name: 'Returnable Item',
-      sku: 'RET-1',
-      sellingPrice: '0.334',
-      costPrice: '0.100',
-      trackStock: true,
-      trackSerialNumbers: false,
-    })
+    await testDb.insert(schema.items).values([
+      {
+        id: ITEM_ID,
+        tenantId: TENANT_ID,
+        name: 'Returnable Item',
+        sku: 'RET-1',
+        sellingPrice: '0.334',
+        costPrice: '0.100',
+        trackStock: true,
+        trackSerialNumbers: false,
+      },
+      {
+        id: SAR_ITEM_ID,
+        tenantId: SAR_TENANT_ID,
+        name: 'Returnable Item SAR',
+        sku: 'RET-SAR-1',
+        sellingPrice: '0.335',
+        costPrice: '0.100',
+        trackStock: true,
+        trackSerialNumbers: false,
+      },
+    ])
 
-    await testDb.insert(schema.warehouseStock).values({
-      tenantId: TENANT_ID,
-      warehouseId: WAREHOUSE_ID,
-      itemId: ITEM_ID,
-      currentStock: '3.000',
-      minStock: '0',
-    })
+    await testDb.insert(schema.warehouseStock).values([
+      {
+        tenantId: TENANT_ID,
+        warehouseId: WAREHOUSE_ID,
+        itemId: ITEM_ID,
+        currentStock: '3.000',
+        minStock: '0',
+      },
+      {
+        tenantId: SAR_TENANT_ID,
+        warehouseId: SAR_WAREHOUSE_ID,
+        itemId: SAR_ITEM_ID,
+        currentStock: '3.000',
+        minStock: '0',
+      },
+    ])
   }, 240_000)
 
   afterAll(async () => {
@@ -334,7 +442,7 @@ describe('a return of a stored line (PGlite)', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks()
-    mockAuthWithCompany.mockResolvedValue(buildSession())
+    mockAuthWithCompany.mockResolvedValue(buildSession(KWD_STORE))
     mockResolveUserIdRequired.mockResolvedValue(USER_ID)
 
     await testDb.delete(schema.refunds)
@@ -348,13 +456,21 @@ describe('a return of a stored line (PGlite)', () => {
       .set({ balance: '5.000' })
       .where(eq(schema.customers.id, CUSTOMER_ID))
     await testDb
+      .update(schema.customers)
+      .set({ balance: '5.000' })
+      .where(eq(schema.customers.id, SAR_CUSTOMER_ID))
+    await testDb
       .update(schema.warehouseStock)
       .set({ currentStock: '3.000' })
       .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    await testDb
+      .update(schema.warehouseStock)
+      .set({ currentStock: '3.000' })
+      .where(eq(schema.warehouseStock.itemId, SAR_ITEM_ID))
   })
 
   it('refunds a whole line for exactly the stored total of the line', async () => {
-    const originalSale = await seedSale({
+    const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000001',
       quantity: '1.000',
       unitPrice: '1.235',
@@ -365,7 +481,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.235',
     })
 
-    const response = await returnOneUnit(originalSale.id, 'credit', 1.235)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 1.235)
     expect(response.status).toBe(200)
 
     const refundRows = await testDb.select().from(schema.refunds)
@@ -386,7 +502,7 @@ describe('a return of a stored line (PGlite)', () => {
   })
 
   it('gives a cash refund the exact negative mirror of the payment it reverses', async () => {
-    const originalSale = await seedSale({
+    const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000002',
       quantity: '1.000',
       unitPrice: '1.235',
@@ -397,7 +513,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.235',
     })
 
-    const response = await returnOneUnit(originalSale.id, 'cash', 1.235)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'cash', 1.235)
     expect(response.status).toBe(200)
 
     const paymentRows = await testDb
@@ -414,7 +530,7 @@ describe('a return of a stored line (PGlite)', () => {
 
   it('splits a line of 1.000 into three returns that add up to it exactly', async () => {
     // Three units of 0.334 with a 0.002 line discount: the stored line is 1.000.
-    const originalSale = await seedSale({
+    const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000003',
       quantity: '3.000',
       unitPrice: '0.334',
@@ -425,18 +541,29 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.000',
     })
 
+    const returnIds: string[] = []
     for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await returnOneUnit(originalSale.id, 'credit', 0.334)
+      const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.334)
       expect(response.status).toBe(200)
+      returnIds.push(((await response.json()) as { id: string }).id)
     }
 
+    // Every refund is read back by the return it belongs to, so the order the rows
+    // come back in never decides the outcome.
+    expect((await refundOf(returnIds[0])).amount).toBe('0.333')
+    expect((await refundOf(returnIds[1])).amount).toBe('0.333')
+    // The last return takes what is left of the stored line.
+    expect((await refundOf(returnIds[2])).amount).toBe('0.334')
+
+    // 0.333 + 0.333 + 0.334 is the stored line, 1.000.
     const refundRows = await testDb
       .select()
       .from(schema.refunds)
       .where(eq(schema.refunds.originalSaleId, originalSale.id))
-
-    // 0.333 + 0.333 + 0.334 is the stored line, 1.000.
-    expect(refundRows.map((row) => row.amount)).toEqual(['0.333', '0.333', '0.334'])
+    expect(refundRows.map((row) => row.amount).sort()).toEqual(['0.333', '0.333', '0.334'])
+    expect(
+      sumMoney(refundRows.map((row) => row.amount), 'KWD'),
+    ).toBe('1.000')
 
     const [customer] = await testDb
       .select()
@@ -445,11 +572,55 @@ describe('a return of a stored line (PGlite)', () => {
     expect(customer.balance).toBe('6.000')
   })
 
+  it('splits a line of a two-decimal store into three returns at its own decimals', async () => {
+    mockAuthWithCompany.mockResolvedValue(buildSession(SAR_STORE))
+    mockResolveUserIdRequired.mockResolvedValue(SAR_USER_ID)
+
+    // Three units of 0.340 with a 0.020 line discount: the stored line is 1.000.
+    const originalSale = await seedSale(SAR_STORE, {
+      invoiceNo: 'INV-SAR-000001',
+      quantity: '3.000',
+      unitPrice: '0.340',
+      discount: '0.020',
+      lineTotal: '1.000',
+      subtotal: '1.000',
+      discountAmount: '0.000',
+      total: '1.000',
+    })
+
+    const returnIds: string[] = []
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await returnOneUnit(SAR_STORE, originalSale.id, 'credit', 0.34)
+      expect(response.status).toBe(200)
+      returnIds.push(((await response.json()) as { id: string }).id)
+    }
+
+    // A two-decimal store refunds at its own decimals: 0.33 and 0.33, and the last
+    // return takes the 0.34 that is left of the stored line. At three decimals the
+    // refunds would have been 0.333, 0.333 and 0.334.
+    expect((await refundOf(returnIds[0])).amount).toBe('0.330')
+    expect((await refundOf(returnIds[1])).amount).toBe('0.330')
+    expect((await refundOf(returnIds[2])).amount).toBe('0.340')
+
+    expect(
+      sumMoney(
+        (await Promise.all(returnIds.map((id) => refundOf(id)))).map((refund) => refund.amount),
+        'SAR',
+      ),
+    ).toBe('1.00')
+
+    const [customer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, SAR_CUSTOMER_ID))
+    expect(customer.balance).toBe('6.000')
+  })
+
   it('rounds a tie away from zero and still adds up to the stored line', async () => {
     // Two units that are worth 0.003 together: half a fil each, and the half rounds
     // away from zero, so the first return takes 0.002 and the last one takes the
     // remaining 0.001.
-    const originalSale = await seedSale({
+    const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000004',
       quantity: '2.000',
       unitPrice: '0.002',
@@ -460,22 +631,25 @@ describe('a return of a stored line (PGlite)', () => {
       total: '0.003',
     })
 
-    const first = await returnOneUnit(originalSale.id, 'credit', 0.002)
+    const first = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002)
     expect(first.status).toBe(200)
-    const second = await returnOneUnit(originalSale.id, 'credit', 0.002)
+    const second = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.002)
     expect(second.status).toBe(200)
 
+    // Each refund is read back by the return it belongs to.
+    expect((await refundOf(((await first.json()) as { id: string }).id)).amount).toBe('0.002')
+    expect((await refundOf(((await second.json()) as { id: string }).id)).amount).toBe('0.001')
+
+    // 0.002 + 0.001 is the stored line, 0.003.
     const refundRows = await testDb
       .select()
       .from(schema.refunds)
       .where(eq(schema.refunds.originalSaleId, originalSale.id))
-
-    // 0.002 + 0.001 is the stored line, 0.003.
-    expect(refundRows.map((row) => row.amount)).toEqual(['0.002', '0.001'])
+    expect(refundRows.map((row) => row.amount).sort()).toEqual(['0.001', '0.002'])
   })
 
   it('returns the stock and moves the customer balance by the refunded amount', async () => {
-    const originalSale = await seedSale({
+    const originalSale = await seedSale(KWD_STORE, {
       invoiceNo: 'INV-000005',
       quantity: '3.000',
       unitPrice: '0.334',
@@ -486,7 +660,7 @@ describe('a return of a stored line (PGlite)', () => {
       total: '1.000',
     })
 
-    const response = await returnOneUnit(originalSale.id, 'credit', 0.334)
+    const response = await returnOneUnit(KWD_STORE, originalSale.id, 'credit', 0.334)
     expect(response.status).toBe(200)
 
     const stockMovements = await testDb.select().from(schema.stockMovements)

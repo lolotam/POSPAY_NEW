@@ -532,32 +532,34 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
           {
             itemId: KWD_ITEM_IDS[1],
             name: 'Line 2',
-            quantity: 3,
-            unitPrice: 1,
+            quantity: 1,
+            unitPrice: 1.235,
           },
         ],
         paymentMethod: 'credit',
-        subtotal: 3,
+        subtotal: 1.235,
         tax: 0,
-        total: 3,
+        total: 1.235,
         amountPaid: 0,
-        creditAmount: 3,
+        creditAmount: 1.235,
       })
     )
 
     expect(response.status).toBe(200)
 
+    // The credit that is taken keeps its third decimal: 1.235, not the 1.240 a
+    // two-decimal rounding would leave behind.
     const creditRows = await testDb.select().from(schema.customerCreditTransactions)
     expect(creditRows).toHaveLength(1)
     expect(creditRows[0].type).toBe('use')
-    expect(creditRows[0].amount).toBe('3.000')
-    expect(creditRows[0].balanceAfter).toBe('2.000')
+    expect(creditRows[0].amount).toBe('1.235')
+    expect(creditRows[0].balanceAfter).toBe('3.765')
 
     const [customer] = await testDb
       .select()
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
-    expect(customer.balance).toBe('2.000')
+    expect(customer.balance).toBe('3.765')
   })
 
   it('turns an overpayment into the credit of the customer, to the fil', async () => {
@@ -577,23 +579,24 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
         subtotal: 10.999,
         tax: 0,
         total: 10.999,
-        amountPaid: 12.239,
+        amountPaid: 12.235,
         addOverpaymentToCredit: true,
       })
     )
 
     expect(response.status).toBe(200)
 
+    // 12.235 - 10.999 is 1.236: the overpayment keeps its third decimal.
     const creditRows = await testDb.select().from(schema.customerCreditTransactions)
     expect(creditRows).toHaveLength(1)
     expect(creditRows[0].type).toBe('overpayment')
-    expect(creditRows[0].amount).toBe('1.240')
-    expect(creditRows[0].balanceAfter).toBe('6.240')
+    expect(creditRows[0].amount).toBe('1.236')
+    expect(creditRows[0].balanceAfter).toBe('6.236')
 
     const [customer] = await testDb
       .select()
       .from(schema.customers)
       .where(eq(schema.customers.id, CUSTOMER_ID))
-    expect(customer.balance).toBe('6.240')
+    expect(customer.balance).toBe('6.236')
   })
 })

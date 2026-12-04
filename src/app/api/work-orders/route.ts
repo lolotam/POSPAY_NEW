@@ -319,6 +319,27 @@ export async function POST(request: NextRequest) {
         }
       }
 
+      // The prices of the parts are money as well, so they are checked against the same
+      // currency: a submitted price that carries more decimals than the currency has is
+      // refused instead of being silently rounded (FR-017).
+      for (const part of parts) {
+        const parsedPrice = parseMoneyInput(toAmountText(part.unitPrice), currency)
+        if (!parsedPrice.ok) {
+          return NextResponse.json(
+            { error: `Unit price is not valid for ${currency}: ${parsedPrice.reason}` },
+            { status: 400 },
+          )
+        }
+
+        const parsedDiscount = parseMoneyInput(toAmountText(part.discount || '0'), currency)
+        if (!parsedDiscount.ok) {
+          return NextResponse.json(
+            { error: `Discount is not valid for ${currency}: ${parsedDiscount.reason}` },
+            { status: 400 },
+          )
+        }
+      }
+
       const { subtotal, taxAmount, total } = calculateTotals(services, parts, currency)
 
       // withTenant already runs in one transaction: the order number lock and all inserts share it, no nested transaction

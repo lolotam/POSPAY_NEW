@@ -114,11 +114,14 @@ jest.mock('@/lib/ai/error-logger', () => ({
 
 import { authWithCompany, resolveUserIdRequired } from '@/lib/auth'
 import { postSaleToGL } from '@/lib/accounting/auto-post'
+import { normalizeCartPrice } from '@/lib/pos/cart-money'
 import type { TaxBreakdownItem } from '@/lib/utils/tax-template'
 import { POST as createHeldSale } from '@/app/api/held-sales/route'
+import { GET as getHeldSale } from '@/app/api/held-sales/[id]/route'
 import { POST as createSale } from '@/app/api/sales/route'
 import { POST as addRestaurantOrderItem } from '@/app/api/restaurant-orders/[id]/items/route'
 import { POST as reviseEstimate } from '@/app/api/insurance-estimates/[id]/revise/route'
+import { GET as getEstimateRevisions } from '@/app/api/insurance-estimates/[id]/revisions/route'
 
 const mockAuthWithCompany = authWithCompany as jest.Mock
 const mockResolveUserIdRequired = resolveUserIdRequired as jest.Mock
@@ -514,6 +517,43 @@ describe('the money inside a JSONB column (PGlite)', () => {
     }
   )
 
+  it('recalls a held cart with every fil of its prices', async () => {
+    mockAuthWithCompany.mockResolvedValue(buildSession(KWD_TENANT_ID))
+
+    const created = await createHeldSale(
+      jsonRequest('http://localhost/api/held-sales', {
+        cartItems: [
+          { itemId: KWD_ITEM_ID, name: 'Widget', quantity: 1, unitPrice: '1.235', total: '1.235' },
+        ],
+        subtotal: '1.235',
+      }),
+    )
+    expect(created.status).toBe(200)
+    const { id } = (await created.json()) as { id: string }
+
+    // The cart is read back through the endpoint the cashier resumes it from.
+    const response = await getHeldSale(
+      new NextRequest(`http://localhost/api/held-sales/${id}`),
+      { params: Promise.resolve({ id }) },
+    )
+    expect(response.status).toBe(200)
+
+    const body = (await response.json()) as {
+      cartItems: Array<{ unitPrice: string; total: string }>
+      subtotal: string
+    }
+
+    // The price of the recalled line is the price the cart was held with: a fil is
+    // neither dropped nor invented on the way to the screen.
+    expect(body.cartItems[0].unitPrice).toBe('1.235')
+    expect(body.cartItems[0].total).toBe('1.235')
+    expect(body.subtotal).toBe('1.235')
+
+    // The client normalizes the recalled price to the currency's decimals, and it
+    // reads the same amount back.
+    expect(normalizeCartPrice(body.cartItems[0].unitPrice, 'KWD')).toBe(1.235)
+  })
+
   it.each(BREAKDOWN_SHAPES)(
     'posts a tax breakdown written as %s to the ledger with the same amount',
     async (_shape, amount) => {
@@ -704,5 +744,50 @@ describe('the money inside a JSONB column (PGlite)', () => {
     expect(typeof itemsSnapshot[0].originalAmount).toBe('string')
     expect(itemsSnapshot[0].originalAmount).toBe('1.235')
     expect(itemsSnapshot[0].rate).toBe('1.235')
+  })
+
+  it('reads the revisions of an estimate back with the same amounts', async () => {
+    const response = await reviseEstimate(
+      jsonRequest(`http://localhost/api/insurance-estimates/${ESTIMATE_ID}/revise`, {
+        changeReason: 'Price corrected',
+      }),
+      { params: Promise.resolve({ id: ESTIMATE_ID }) },
+    )
+
+    expect(response.status).toBe(200)
+
+    // The revisions are read back through the endpoint that shows them.
+    const revisionsResponse = await getEstimateRevisions(
+      new NextRequest(`http://localhost/api/insurance-estimates/${ESTIMATE_ID}/revisions`),
+      { params: Promise.resolve({ id: ESTIMATE_ID }) },
+    )
+    expect(revisionsResponse.status).toBe(200)
+
+    const revisions = (await revisionsResponse.json()) as Array<{
+      estimateSnapshot: {
+        originalSubtotal: string
+        originalTaxAmount: string
+        originalTotal: string
+        approvedSubtotal: string
+        approvedTaxAmount: string
+        approvedTotal: string
+      }
+      itemsSnapshot: Array<{ rate: string; originalAmount: string }>
+    }>
+
+    expect(revisions).toHaveLength(1)
+
+    // Every amount of the snapshot comes back with the digits it was written with.
+    const snapshot = revisions[0].estimateSnapshot
+    expect(snapshot.originalSubtotal).toBe('1.235')
+    expect(snapshot.originalTaxAmount).toBe('0.185')
+    expect(snapshot.originalTotal).toBe('1.420')
+    expect(snapshot.approvedSubtotal).toBe('1.235')
+    expect(snapshot.approvedTaxAmount).toBe('0.185')
+    expect(snapshot.approvedTotal).toBe('1.420')
+
+    const itemsSnapshot = revisions[0].itemsSnapshot
+    expect(itemsSnapshot[0].rate).toBe('1.235')
+    expect(itemsSnapshot[0].originalAmount).toBe('1.235')
   })
 })

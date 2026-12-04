@@ -554,8 +554,8 @@ describe('work order money at the currency decimals (PGlite)', () => {
       workOrderRequest(SAR, {
         services: [{ serviceTypeId: SAR.serviceTypeId, hours: 0.5, rate: '1.23' }],
         parts: [
-          { itemId: SAR.itemId, quantity: 1, unitPrice: '0.015' },
-          { itemId: SAR.itemId, quantity: 2, unitPrice: '1.235' },
+          { itemId: SAR.itemId, quantity: 0.5, unitPrice: '1.23', discount: '0.00' },
+          { itemId: SAR.itemId, quantity: 2, unitPrice: '1.24', discount: '0.00' },
         ],
       }),
     )
@@ -567,18 +567,20 @@ describe('work order money at the currency decimals (PGlite)', () => {
     const parts = await readPartLines(SAR)
 
     // A SAR amount is rounded half-up to two decimals before it is stored, so the
-    // third decimal is always zero: 1.235 becomes 1.24 and 0.015 becomes 0.02.
-    expect(parts[0].unitPrice).toBe('0.020')
-    expect(parts[0].total).toBe('0.020')
+    // third decimal is always zero: 0.5 x 1.23 is 0.615 and becomes 0.62.
+    expect(parts[0].unitPrice).toBe('1.230')
+    expect(parts[0].discount).toBe('0.000')
+    expect(parts[0].total).toBe('0.620')
     expect(parts[1].unitPrice).toBe('1.240')
-    expect(parts[1].total).toBe('2.470')
+    expect(parts[1].discount).toBe('0.000')
+    expect(parts[1].total).toBe('2.480')
     // 0.5 x 1.23 is 0.615, rounded once at two decimals: 0.62.
     expect(service.rate).toBe('1.230')
     expect(service.amount).toBe('0.620')
 
-    expect(workOrder.subtotal).toBe('3.110')
+    expect(workOrder.subtotal).toBe('3.720')
     expect(workOrder.taxAmount).toBe('0.000')
-    expect(workOrder.total).toBe('3.110')
+    expect(workOrder.total).toBe('3.720')
 
     // Every stored amount of a two-decimal tenant ends in a zero third decimal.
     const storedAmounts = [
@@ -592,6 +594,25 @@ describe('work order money at the currency decimals (PGlite)', () => {
     for (const amount of storedAmounts) {
       expect(amount).toMatch(/^-?\d+\.\d{2}0$/)
     }
+  })
+
+  it('refuses a part price with more decimals than the currency and writes nothing', async () => {
+    activeTenant = SAR
+
+    const res = await createWorkOrder(
+      workOrderRequest(SAR, {
+        parts: [{ itemId: SAR.itemId, quantity: 1, unitPrice: '1.235' }],
+      }),
+    )
+
+    // FR-017: the submitted price carries more decimals than the currency has, so it
+    // is refused instead of being rounded to 1.24 behind the cashier's back.
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { error: string }
+    expect(body.error).toBe('Unit price is not valid for SAR: too_many_decimals')
+
+    expect(await countWorkOrders(SAR)).toBe(0)
+    expect(await countRows('workOrderParts', SAR)).toBe(0)
   })
 
   it('refuses a fil-priced labour rate for a two-decimal tenant and writes nothing', async () => {
