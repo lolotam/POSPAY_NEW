@@ -7,6 +7,9 @@ import { CreditCard, Eye, Play, Ban, Trash2, RefreshCw, X, Loader2, DollarSign }
 import { usePaginatedData, useCurrency } from '@/hooks'
 import { toast } from '@/components/ui/toast'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Pagination, StatusBadge, EmptyState } from '@/components/ui'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -399,14 +402,19 @@ export default function GiftCardsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
             {STATUS_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>{option.label}</option>
             ))}
           </select>
           {statusFilter && (
-            <button onClick={() => setStatusFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('')}
+              aria-label="Clear status filter"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+            >
               <X size={14} />
             </button>
           )}
@@ -414,21 +422,21 @@ export default function GiftCardsPage() {
       }
     >
       <div className="p-4 flex-1 flex flex-col">
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 flex-1 overflow-hidden flex flex-col">
+        <div className="bg-pp-surface rounded border border-pp-border flex-1 overflow-hidden flex flex-col">
           <div className="overflow-x-auto flex-1">
-            <table className="w-full">
+            <table className="w-full text-xs sm:text-sm">
               <caption className="sr-only">List of gift cards</caption>
-              <thead className="bg-gray-50 dark:bg-gray-700 table-sticky-header">
+              <thead className="bg-pp-surface-2 table-sticky-header">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Card Number</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Balance</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Expiry Date</th>
-                  <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Issued To</th>
-                  <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Card Number</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Balance</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Status</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Expiry Date</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Issued To</th>
+                  <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+              <tbody className="divide-y divide-pp-border">
                 {giftCards.length === 0 ? (
                   <tr>
                     <td colSpan={6}>
@@ -440,21 +448,21 @@ export default function GiftCardsPage() {
                   </tr>
                 ) : (
                   giftCards.map((card) => (
-                    <tr key={card.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                    <tr key={card.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <CreditCard size={16} className="text-gray-400" />
-                          <span className="font-mono font-medium text-gray-900 dark:text-white">{card.cardNumber}</span>
+                          <CreditCard size={16} className="text-pp-fg-muted shrink-0" />
+                          <span className="font-mono font-medium text-pp-fg"><bdi dir="ltr">{card.cardNumber}</bdi></span>
                         </div>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 tabular-nums">
                         <div className="flex flex-col">
-                          <span className="font-medium text-gray-900 dark:text-white">
-                            {displayMoney(parseFloat(card.currentBalance), currency, { symbol: true })}
+                          <span className="font-medium text-pp-fg">
+                            <bdi>{displayMoney(parseFloat(card.currentBalance), currency, { symbol: true })}</bdi>
                           </span>
                           {card.currentBalance !== card.initialBalance && (
-                            <span className="text-xs text-gray-500">
-                              of {displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}
+                            <span className="text-xs text-pp-fg-muted">
+                              of <bdi>{displayMoney(parseFloat(card.initialBalance), currency, { symbol: true })}</bdi>
                             </span>
                           )}
                         </div>
@@ -462,27 +470,31 @@ export default function GiftCardsPage() {
                       <td className="px-4 py-3">
                         <StatusBadge status={card.status} size="sm" />
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {formatDate(card.expiryDate)}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {card.issuedToCustomer?.name || '-'}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            type="button"
                             onClick={() => openDetailModal(card)}
-                            className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded transition-colors"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                             title="View Details"
+                            aria-label="View Details"
                           >
                             <Eye size={16} />
                           </button>
                           {card.status === 'inactive' && (
                             <button
+                              type="button"
                               onClick={() => handleActivate(card.id)}
                               disabled={activating === card.id}
-                              className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/50 rounded transition-colors disabled:opacity-50"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-success hover:bg-pp-success-soft rounded transition-colors disabled:opacity-50"
                               title="Activate"
+                              aria-label="Activate"
                             >
                               {activating === card.id ? (
                                 <Loader2 size={16} className="animate-spin" />
@@ -493,26 +505,32 @@ export default function GiftCardsPage() {
                           )}
                           {(card.status === 'active' || card.status === 'used') && (
                             <button
+                              type="button"
                               onClick={() => openReloadModal(card)}
-                              className="p-1.5 text-gray-500 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/50 rounded transition-colors"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                               title="Reload Balance"
+                              aria-label="Reload Balance"
                             >
                               <DollarSign size={16} />
                             </button>
                           )}
                           {card.status !== 'blocked' && card.status !== 'expired' && (
                             <button
+                              type="button"
                               onClick={() => setBlockConfirm({ open: true, id: card.id, cardNumber: card.cardNumber })}
-                              className="p-1.5 text-gray-500 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/50 rounded transition-colors"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-warning hover:bg-pp-warning-soft rounded transition-colors"
                               title="Block"
+                              aria-label="Block"
                             >
                               <Ban size={16} />
                             </button>
                           )}
                           <button
+                            type="button"
                             onClick={() => setDeleteConfirm({ open: true, id: card.id, cardNumber: card.cardNumber })}
-                            className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/50 rounded transition-colors"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded transition-colors"
                             title="Delete"
+                            aria-label="Delete"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -532,266 +550,157 @@ export default function GiftCardsPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4"
+            className="border-t border-pp-border px-4"
           />
         </div>
       </div>
 
       {/* Create Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-md w-full max-w-md mx-4 shadow-xl">
-            <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-              <h2 className="text-lg font-semibold dark:text-white">Create Gift Card</h2>
+      <Modal
+        isOpen={showCreateModal}
+        onClose={closeCreateModal}
+        title="Create Gift Card"
+        size="sm"
+        footer={
+          <ModalFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeCreateModal}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="create-gift-card-form"
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            >
+              {submitting && <Loader2 size={16} className="animate-spin" />}
+              Create
+            </Button>
+          </ModalFooter>
+        }
+      >
+        <form id="create-gift-card-form" onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Card Number *
+            </label>
+            <div className="flex gap-2">
+              <Input
+                type="text"
+                value={formData.cardNumber}
+                onChange={(e) => setFormData({ ...formData, cardNumber: e.target.value })}
+                className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent font-mono"
+                required
+              />
               <button
-                onClick={closeCreateModal}
-                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                type="button"
+                onClick={() => setFormData({ ...formData, cardNumber: generateCardNumber() })}
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-muted rounded hover:bg-pp-surface-2 transition-colors"
+                title="Generate new number"
+                aria-label="Generate new number"
               >
-                <X size={20} className="dark:text-gray-400" />
+                <RefreshCw size={18} />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="p-4 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Card Number *
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={formData.cardNumber}
-                    onChange={(e) => setFormData({ ...formData, cardNumber: e.target.value })}
-                    className="flex-1 px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white font-mono"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, cardNumber: generateCardNumber() })}
-                    className="px-3 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-                    title="Generate new number"
-                  >
-                    <RefreshCw size={18} className="dark:text-gray-400" />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Initial Balance *
-                </label>
-                <input
-                  type="number"
-                  step={moneyInputStep(currency)}
-                  min="0.01"
-                  value={formData.initialBalance}
-                  onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  placeholder={moneyText(0, currency)}
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  PIN (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={formData.pin}
-                  onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
-                  maxLength={10}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  placeholder="Enter PIN"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Expiry Date (Optional)
-                </label>
-                <input
-                  type="date"
-                  value={formData.expiryDate}
-                  onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Issue to Customer (Optional)
-                </label>
-                <select
-                  value={formData.issuedTo}
-                  onChange={(e) => setFormData({ ...formData, issuedTo: e.target.value })}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  disabled={loadingCustomers}
-                >
-                  <option value="">Select a customer</option>
-                  {customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeCreateModal}
-                  className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
-                >
-                  {submitting && <Loader2 size={16} className="animate-spin" />}
-                  Create
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Initial Balance *
+            </label>
+            <Input
+              type="number"
+              step={moneyInputStep(currency)}
+              min="0.01"
+              value={formData.initialBalance}
+              onChange={(e) => setFormData({ ...formData, initialBalance: e.target.value })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              placeholder={moneyText(0, currency)}
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              PIN (Optional)
+            </label>
+            <Input
+              type="text"
+              value={formData.pin}
+              onChange={(e) => setFormData({ ...formData, pin: e.target.value })}
+              maxLength={10}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              placeholder="Enter PIN"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Expiry Date (Optional)
+            </label>
+            <Input
+              type="date"
+              value={formData.expiryDate}
+              onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Issue to Customer (Optional)
+            </label>
+            <select
+              value={formData.issuedTo}
+              onChange={(e) => setFormData({ ...formData, issuedTo: e.target.value })}
+              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              disabled={loadingCustomers}
+            >
+              <option value="">Select a customer</option>
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </form>
+      </Modal>
 
       {/* Detail Modal */}
-      {showDetailModal && selectedCard && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-md w-full max-w-2xl mx-4 shadow-xl max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-purple-100 dark:bg-purple-900/50 rounded-md flex items-center justify-center">
-                  <CreditCard className="text-purple-600 dark:text-purple-400" size={20} />
-                </div>
-                <div>
-                  <h2 className="text-lg font-semibold dark:text-white font-mono">{selectedCard.cardNumber}</h2>
-                  <StatusBadge status={selectedCard.status} size="sm" />
-                </div>
+      <Modal
+        isOpen={showDetailModal && !!selectedCard}
+        onClose={closeDetailModal}
+        title={
+          selectedCard ? (
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-pp-info-soft rounded-md flex items-center justify-center shrink-0">
+                <CreditCard className="text-pp-info" size={20} />
               </div>
-              <button
-                onClick={closeDetailModal}
-                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-              >
-                <X size={20} className="dark:text-gray-400" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {loadingDetail ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 size={24} className="animate-spin text-gray-400" />
+              <div>
+                <div className="text-lg font-semibold text-pp-fg font-mono">
+                  <bdi dir="ltr">{selectedCard.cardNumber}</bdi>
                 </div>
-              ) : (
-                <div className="space-y-6">
-                  {/* Card Info */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-gray-50 dark:bg-gray-900 rounded p-4">
-                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Current Balance</div>
-                      <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                        {displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}
-                      </div>
-                    </div>
-                    <div className="bg-gray-50 dark:bg-gray-900 rounded p-4">
-                      <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Initial Balance</div>
-                      <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                        {displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true })}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <span className="text-gray-500 dark:text-gray-400">Expiry Date:</span>
-                      <span className="ml-2 text-gray-900 dark:text-white">{formatDate(selectedCard.expiryDate)}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-500 dark:text-gray-400">PIN:</span>
-                      <span className="ml-2 text-gray-900 dark:text-white font-mono">{selectedCard.pin || '-'}</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-500 dark:text-gray-400">Issued To:</span>
-                      <span className="ml-2 text-gray-900 dark:text-white">
-                        {selectedCard.issuedToCustomer?.name || '-'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-500 dark:text-gray-400">Created By:</span>
-                      <span className="ml-2 text-gray-900 dark:text-white">
-                        {selectedCard.createdByUser?.fullName || '-'}
-                      </span>
-                    </div>
-                    <div className="col-span-2">
-                      <span className="text-gray-500 dark:text-gray-400">Created At:</span>
-                      <span className="ml-2 text-gray-900 dark:text-white">{formatDateTime(selectedCard.createdAt)}</span>
-                    </div>
-                  </div>
-
-                  {/* Transaction History */}
-                  <div>
-                    <h3 className="text-sm font-semibold text-gray-900 dark:text-white uppercase tracking-wider mb-3">
-                      Transaction History
-                    </h3>
-                    {selectedCard.transactions && selectedCard.transactions.length > 0 ? (
-                      <div className="border dark:border-gray-700 rounded overflow-hidden">
-                        <table className="w-full text-sm">
-                          <thead className="bg-gray-50 dark:bg-gray-900">
-                            <tr>
-                              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Type</th>
-                              <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Amount</th>
-                              <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Balance</th>
-                              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Reference</th>
-                              <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Date</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                            {selectedCard.transactions.map((tx) => (
-                              <tr key={tx.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                                <td className="px-3 py-2 capitalize text-gray-900 dark:text-white">
-                                  {tx.type}
-                                </td>
-                                <td className={`px-3 py-2 text-right font-medium ${
-                                  tx.type === 'reload' || tx.type === 'refund'
-                                    ? 'text-green-600 dark:text-green-400'
-                                    : 'text-red-600 dark:text-red-400'
-                                }`}>
-                                  {tx.type === 'reload' || tx.type === 'refund' ? '+' : '-'}
-                                  {displayMoney(parseFloat(tx.amount), currency, { symbol: true })}
-                                </td>
-                                <td className="px-3 py-2 text-right text-gray-600 dark:text-gray-400">
-                                  {displayMoney(parseFloat(tx.balanceAfter), currency, { symbol: true })}
-                                </td>
-                                <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                                  {tx.sale?.invoiceNo || '-'}
-                                </td>
-                                <td className="px-3 py-2 text-gray-600 dark:text-gray-400">
-                                  {formatDateTime(tx.createdAt)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <div className="text-center py-8 text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-900 rounded">
-                        <CreditCard size={32} className="mx-auto mb-2 opacity-50" />
-                        <p>No transactions yet</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+                <StatusBadge status={selectedCard.status} size="sm" />
+              </div>
             </div>
-
-            <div className="p-4 border-t dark:border-gray-700 flex justify-between">
-              <div className="flex gap-2">
+          ) : 'Gift Card'
+        }
+        size="lg"
+        footer={
+          selectedCard ? (
+            <div className="flex flex-wrap justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 {selectedCard.status === 'inactive' && (
-                  <button
+                  <Button
+                    type="button"
                     onClick={() => handleActivate(selectedCard.id)}
                     disabled={activating === selectedCard.id}
-                    className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                    className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 active:bg-pp-success/90 disabled:opacity-50"
                   >
                     {activating === selectedCard.id ? (
                       <Loader2 size={16} className="animate-spin" />
@@ -799,102 +708,210 @@ export default function GiftCardsPage() {
                       <Play size={16} />
                     )}
                     Activate
-                  </button>
+                  </Button>
                 )}
                 {(selectedCard.status === 'active' || selectedCard.status === 'used') && (
-                  <button
+                  <Button
+                    type="button"
                     onClick={() => {
                       closeDetailModal()
                       openReloadModal(selectedCard)
                     }}
-                    className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700"
+                    className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                   >
                     <DollarSign size={16} />
                     Reload
-                  </button>
+                  </Button>
                 )}
               </div>
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={closeDetailModal}
-                className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
               >
                 Close
-              </button>
+              </Button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reload Modal */}
-      {showReloadModal && selectedCard && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-md w-full max-w-sm mx-4 shadow-xl">
-            <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
-              <h2 className="text-lg font-semibold dark:text-white">Reload Gift Card</h2>
-              <button
-                onClick={closeReloadModal}
-                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-              >
-                <X size={20} className="dark:text-gray-400" />
-              </button>
+          ) : undefined
+        }
+      >
+        {selectedCard && (
+          loadingDetail ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
             </div>
-            <form onSubmit={handleReload} className="p-4 space-y-4">
-              <div className="bg-gray-50 dark:bg-gray-900 rounded p-4">
-                <div className="text-sm text-gray-500 dark:text-gray-400 mb-1">Card Number</div>
-                <div className="font-mono font-medium text-gray-900 dark:text-white">{selectedCard.cardNumber}</div>
-                <div className="text-sm text-gray-500 dark:text-gray-400 mt-2">Current Balance</div>
-                <div className="font-semibold text-gray-900 dark:text-white">
-                  {displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}
+          ) : (
+            <div className="space-y-6">
+              {/* Card Info */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-pp-surface-2 rounded p-4">
+                  <div className="text-sm text-pp-fg-muted mb-1">Current Balance</div>
+                  <div className="text-2xl font-bold text-pp-fg tabular-nums">
+                    <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
+                  </div>
+                </div>
+                <div className="bg-pp-surface-2 rounded p-4">
+                  <div className="text-sm text-pp-fg-muted mb-1">Initial Balance</div>
+                  <div className="text-2xl font-bold text-pp-fg tabular-nums">
+                    <bdi>{displayMoney(parseFloat(selectedCard.initialBalance), currency, { symbol: true })}</bdi>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Amount to Add *
-                </label>
-                <input
-                  type="number"
-                  step={moneyInputStep(currency)}
-                  min="0.01"
-                  value={reloadAmount}
-                  onChange={(e) => setReloadAmount(e.target.value)}
-                  className="w-full px-3 py-2 border dark:border-gray-600 rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:bg-gray-700 dark:text-white"
-                  placeholder={moneyText(0, currency)}
-                  required
-                  autoFocus
-                />
-              </div>
-
-              {reloadAmount && parseFloat(reloadAmount) > 0 && (
-                <div className="bg-green-50 dark:bg-green-900/30 rounded p-3 text-sm">
-                  <span className="text-green-700 dark:text-green-400">New Balance: </span>
-                  <span className="font-semibold text-green-800 dark:text-green-300">
-                    {displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div>
+                  <span className="text-pp-fg-muted">Expiry Date:</span>
+                  <span className="ms-2 text-pp-fg">{formatDate(selectedCard.expiryDate)}</span>
+                </div>
+                <div>
+                  <span className="text-pp-fg-muted">PIN:</span>
+                  <span className="ms-2 text-pp-fg font-mono"><bdi dir="ltr">{selectedCard.pin || '-'}</bdi></span>
+                </div>
+                <div>
+                  <span className="text-pp-fg-muted">Issued To:</span>
+                  <span className="ms-2 text-pp-fg">
+                    {selectedCard.issuedToCustomer?.name || '-'}
                   </span>
                 </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeReloadModal}
-                  className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={reloading}
-                  className="px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 flex items-center gap-2"
-                >
-                  {reloading && <Loader2 size={16} className="animate-spin" />}
-                  Add Balance
-                </button>
+                <div>
+                  <span className="text-pp-fg-muted">Created By:</span>
+                  <span className="ms-2 text-pp-fg">
+                    {selectedCard.createdByUser?.fullName || '-'}
+                  </span>
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="text-pp-fg-muted">Created At:</span>
+                  <span className="ms-2 text-pp-fg">{formatDateTime(selectedCard.createdAt)}</span>
+                </div>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              {/* Transaction History */}
+              <div>
+                <h3 className="text-sm font-semibold text-pp-fg uppercase tracking-wider mb-3">
+                  Transaction History
+                </h3>
+                {selectedCard.transactions && selectedCard.transactions.length > 0 ? (
+                  <div className="border border-pp-border rounded overflow-x-auto">
+                    <table className="w-full text-xs sm:text-sm">
+                      <thead className="bg-pp-surface-2">
+                        <tr>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Type</th>
+                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
+                          <th className="px-3 py-2 text-end text-xs font-medium text-pp-fg-muted uppercase">Balance</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Reference</th>
+                          <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-muted uppercase">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-pp-border">
+                        {selectedCard.transactions.map((tx) => (
+                          <tr key={tx.id} className="hover:bg-pp-surface-2">
+                            <td className="px-3 py-2 capitalize text-pp-fg">
+                              {tx.type}
+                            </td>
+                            <td className={`px-3 py-2 text-end font-medium tabular-nums ${
+                              tx.type === 'reload' || tx.type === 'refund'
+                                ? 'text-pp-success'
+                                : 'text-pp-danger'
+                            }`}>
+                              <bdi>
+                                {tx.type === 'reload' || tx.type === 'refund' ? '+' : '-'}
+                                {displayMoney(parseFloat(tx.amount), currency, { symbol: true })}
+                              </bdi>
+                            </td>
+                            <td className="px-3 py-2 text-end text-pp-fg-soft tabular-nums">
+                              <bdi>{displayMoney(parseFloat(tx.balanceAfter), currency, { symbol: true })}</bdi>
+                            </td>
+                            <td className="px-3 py-2 text-pp-fg-soft">
+                              {tx.sale?.invoiceNo ? <bdi dir="ltr">{tx.sale.invoiceNo}</bdi> : '-'}
+                            </td>
+                            <td className="px-3 py-2 text-pp-fg-soft">
+                              {formatDateTime(tx.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8 text-pp-fg-muted bg-pp-surface-2 rounded">
+                    <CreditCard size={32} className="mx-auto mb-2 opacity-50" />
+                    <p>No transactions yet</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        )}
+      </Modal>
+
+      {/* Reload Modal */}
+      <Modal
+        isOpen={showReloadModal && !!selectedCard}
+        onClose={closeReloadModal}
+        title="Reload Gift Card"
+        size="sm"
+        footer={
+          <ModalFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeReloadModal}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="reload-gift-card-form"
+              disabled={reloading}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            >
+              {reloading && <Loader2 size={16} className="animate-spin" />}
+              Add Balance
+            </Button>
+          </ModalFooter>
+        }
+      >
+        {selectedCard && (
+          <form id="reload-gift-card-form" onSubmit={handleReload} className="space-y-4">
+            <div className="bg-pp-surface-2 rounded p-4">
+              <div className="text-sm text-pp-fg-muted mb-1">Card Number</div>
+              <div className="font-mono font-medium text-pp-fg"><bdi dir="ltr">{selectedCard.cardNumber}</bdi></div>
+              <div className="text-sm text-pp-fg-muted mt-2">Current Balance</div>
+              <div className="font-semibold text-pp-fg tabular-nums">
+                <bdi>{displayMoney(parseFloat(selectedCard.currentBalance), currency, { symbol: true })}</bdi>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                Amount to Add *
+              </label>
+              <Input
+                type="number"
+                step={moneyInputStep(currency)}
+                min="0.01"
+                value={reloadAmount}
+                onChange={(e) => setReloadAmount(e.target.value)}
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                placeholder={moneyText(0, currency)}
+                required
+                autoFocus
+              />
+            </div>
+
+            {reloadAmount && parseFloat(reloadAmount) > 0 && (
+              <div className="bg-pp-success-soft rounded p-3 text-sm tabular-nums">
+                <span className="text-pp-success">New Balance: </span>
+                <span className="font-semibold text-pp-success">
+                  <bdi>{displayMoney(parseFloat(selectedCard.currentBalance) + parseFloat(reloadAmount), currency, { symbol: true })}</bdi>
+                </span>
+              </div>
+            )}
+          </form>
+        )}
+      </Modal>
 
       {/* Block Confirmation */}
       <ConfirmModal

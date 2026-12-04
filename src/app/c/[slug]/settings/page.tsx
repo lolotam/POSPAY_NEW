@@ -20,6 +20,7 @@ import { AIConsentModal } from '@/components/modals'
 import { SectionCard, Field, FieldGrid } from '@/components/ui/section-card'
 import { LogoUpload } from '@/components/ui/logo-upload'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { FormInput, FormField, FormSelect, FormCheckbox } from '@/components/ui/form-elements'
 
 const documentTypes: { key: DocumentType; label: string; description: string }[] = [
@@ -40,15 +41,15 @@ interface NavCardProps {
 function SettingsNavCard({ href, icon, iconBg, title, description }: NavCardProps) {
   return (
     <Link href={href}>
-      <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-4 hover:border-blue-500 dark:hover:border-blue-400 transition-colors group flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className={`p-2 ${iconBg} rounded`}>{icon}</div>
-          <div>
-            <h3 className="font-medium text-gray-900 dark:text-white">{title}</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400">{description}</p>
+      <div className="bg-pp-surface border border-pp-border rounded p-4 hover:border-pp-accent transition-colors group flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className={`p-2 ${iconBg} rounded shrink-0`}>{icon}</div>
+          <div className="min-w-0">
+            <h3 className="font-medium text-pp-fg truncate">{title}</h3>
+            <p className="text-sm text-pp-fg-muted truncate">{description}</p>
           </div>
         </div>
-        <ChevronRight size={18} className="text-gray-400 group-hover:text-blue-500 dark:group-hover:text-blue-400 transition-colors flex-shrink-0" />
+        <ChevronRight size={18} className="text-pp-fg-muted group-hover:text-pp-accent transition-colors flex-shrink-0 rtl:-scale-x-100" />
       </div>
     </Link>
   )
@@ -221,22 +222,22 @@ export default function SettingsPage() {
   const allNavCards = useMemo(() => {
     const role = session?.user?.role || ''
     const cards: (NavCardProps & { visible: boolean })[] = [
-      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-purple-600 dark:text-purple-400" />, iconBg: 'bg-purple-100 dark:bg-purple-900/30', title: 'Staff', description: 'Manage users and roles', visible: hasPermission(role, 'manageUsers') },
-      { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-red-600 dark:text-red-400" />, iconBg: 'bg-red-100 dark:bg-red-900/30', title: 'Role Permissions', description: 'Customize permissions per role', visible: role === 'owner' },
-      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-green-600 dark:text-green-400" />, iconBg: 'bg-green-100 dark:bg-green-900/30', title: 'Commissions', description: 'Rates, payouts and tracking', visible: hasPermission(role, 'manageCommissions') },
-      { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-blue-600 dark:text-blue-400" />, iconBg: 'bg-blue-100 dark:bg-blue-900/30', title: 'Notifications', description: 'Email, SMS and alerts', visible: true },
-      { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-amber-600 dark:text-amber-400" />, iconBg: 'bg-amber-100 dark:bg-amber-900/30', title: 'File Manager', description: 'Upload and manage files', visible: true },
-      { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-sky-600 dark:text-sky-400" />, iconBg: 'bg-sky-100 dark:bg-sky-900/30', title: 'Import / Export', description: 'Bulk data import and export', visible: true },
-      { href: `/c/${tenantSlug}/settings/warehouses`, icon: <Warehouse size={20} className="text-emerald-600 dark:text-emerald-400" />, iconBg: 'bg-emerald-100 dark:bg-emerald-900/30', title: 'Warehouses', description: 'Manage inventory locations', visible: true },
-      { href: `/c/${tenantSlug}/settings/pos-profiles`, icon: <Monitor size={20} className="text-indigo-600 dark:text-indigo-400" />, iconBg: 'bg-indigo-100 dark:bg-indigo-900/30', title: 'POS Profiles', description: 'Configure POS terminals', visible: true },
-      { href: `/c/${tenantSlug}/settings/loyalty`, icon: <Gift size={20} className="text-pink-600 dark:text-pink-400" />, iconBg: 'bg-pink-100 dark:bg-pink-900/30', title: 'Loyalty Program', description: 'Points and rewards tiers', visible: true },
-      { href: `/c/${tenantSlug}/settings/gift-cards`, icon: <CreditCard size={20} className="text-rose-600 dark:text-rose-400" />, iconBg: 'bg-rose-100 dark:bg-rose-900/30', title: 'Gift Cards', description: 'Manage gift cards and balances', visible: true },
-      { href: `/c/${tenantSlug}/settings/vehicle-types`, icon: <Car size={20} className="text-cyan-600 dark:text-cyan-400" />, iconBg: 'bg-cyan-100 dark:bg-cyan-900/30', title: 'Vehicle Types', description: 'Body types and diagrams', visible: isVehicleBusiness },
-      { href: `/c/${tenantSlug}/settings/inspection-templates`, icon: <ClipboardList size={20} className="text-teal-600 dark:text-teal-400" />, iconBg: 'bg-teal-100 dark:bg-teal-900/30', title: 'Inspections', description: 'Vehicle inspection checklists', visible: isVehicleBusiness },
-      { href: `/c/${tenantSlug}/settings/ai-logs`, icon: <Sparkles size={20} className="text-purple-500 dark:text-purple-400" />, iconBg: 'bg-purple-100 dark:bg-purple-900/30', title: 'AI Intelligence', description: 'Error logs and AI analysis', visible: hasPermission(role, 'manageUsers') },
-      { href: `/c/${tenantSlug}/settings/letter-heads`, icon: <FileText size={20} className="text-orange-600 dark:text-orange-400" />, iconBg: 'bg-orange-100 dark:bg-orange-900/30', title: 'Letter Heads', description: 'Company branding for prints', visible: true },
-      { href: `/c/${tenantSlug}/settings/print-templates`, icon: <Bookmark size={20} className="text-violet-600 dark:text-violet-400" />, iconBg: 'bg-violet-100 dark:bg-violet-900/30', title: 'Print Templates', description: 'Configure print layouts', visible: true },
-      { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-blue-600 dark:text-blue-400" />, iconBg: 'bg-blue-100 dark:bg-blue-900/30', title: 'System Audit', description: 'Integrity checks and diagnostics', visible: hasPermission(role, 'manageSettings') },
+      { href: `/c/${tenantSlug}/settings/staff`, icon: <Users size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Staff', description: 'Manage users and roles', visible: hasPermission(role, 'manageUsers') },
+      { href: `/c/${tenantSlug}/settings/role-permissions`, icon: <ShieldCheck size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: 'Role Permissions', description: 'Customize permissions per role', visible: role === 'owner' },
+      { href: `/c/${tenantSlug}/settings/commissions`, icon: <DollarSign size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Commissions', description: 'Rates, payouts and tracking', visible: hasPermission(role, 'manageCommissions') },
+      { href: `/c/${tenantSlug}/settings/notifications`, icon: <Bell size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Notifications', description: 'Email, SMS and alerts', visible: true },
+      { href: `/c/${tenantSlug}/settings/files`, icon: <FolderTree size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: 'File Manager', description: 'Upload and manage files', visible: true },
+      { href: `/c/${tenantSlug}/settings/import-export`, icon: <ArrowLeftRight size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Import / Export', description: 'Bulk data import and export', visible: true },
+      { href: `/c/${tenantSlug}/settings/warehouses`, icon: <Warehouse size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Warehouses', description: 'Manage inventory locations', visible: true },
+      { href: `/c/${tenantSlug}/settings/pos-profiles`, icon: <Monitor size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'POS Profiles', description: 'Configure POS terminals', visible: true },
+      { href: `/c/${tenantSlug}/settings/loyalty`, icon: <Gift size={20} className="text-pp-accent-soft-fg" />, iconBg: 'bg-pp-accent-soft', title: 'Loyalty Program', description: 'Points and rewards tiers', visible: true },
+      { href: `/c/${tenantSlug}/settings/gift-cards`, icon: <CreditCard size={20} className="text-pp-danger" />, iconBg: 'bg-pp-danger-soft', title: 'Gift Cards', description: 'Manage gift cards and balances', visible: true },
+      { href: `/c/${tenantSlug}/settings/vehicle-types`, icon: <Car size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Vehicle Types', description: 'Body types and diagrams', visible: isVehicleBusiness },
+      { href: `/c/${tenantSlug}/settings/inspection-templates`, icon: <ClipboardList size={20} className="text-pp-success" />, iconBg: 'bg-pp-success-soft', title: 'Inspections', description: 'Vehicle inspection checklists', visible: isVehicleBusiness },
+      { href: `/c/${tenantSlug}/settings/ai-logs`, icon: <Sparkles size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'AI Intelligence', description: 'Error logs and AI analysis', visible: hasPermission(role, 'manageUsers') },
+      { href: `/c/${tenantSlug}/settings/letter-heads`, icon: <FileText size={20} className="text-pp-warning" />, iconBg: 'bg-pp-warning-soft', title: 'Letter Heads', description: 'Company branding for prints', visible: true },
+      { href: `/c/${tenantSlug}/settings/print-templates`, icon: <Bookmark size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'Print Templates', description: 'Configure print layouts', visible: true },
+      { href: `/c/${tenantSlug}/settings/system-audit`, icon: <ShieldCheck size={20} className="text-pp-info" />, iconBg: 'bg-pp-info-soft', title: 'System Audit', description: 'Integrity checks and diagnostics', visible: hasPermission(role, 'manageSettings') },
     ]
     return cards.filter(c => c.visible)
   }, [tenantSlug, session?.user?.role, isVehicleBusiness])
@@ -250,28 +251,28 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
-        <Link href={`/c/${tenantSlug}`} className="hover:text-gray-700 dark:hover:text-gray-300 transition-colors">
+      <nav className="flex items-center gap-1.5 text-sm text-pp-fg-muted">
+        <Link href={`/c/${tenantSlug}`} className="hover:text-pp-fg-soft transition-colors" aria-label="Home">
           <Home size={14} />
         </Link>
-        <ChevronRight size={14} />
-        <span className="text-gray-900 dark:text-white font-medium">Settings</span>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span className="text-pp-fg font-medium">Settings</span>
       </nav>
 
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Settings</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Configure your business settings and preferences</p>
+          <h1 className="text-2xl font-bold text-pp-fg">Settings</h1>
+          <p className="text-sm text-pp-fg-muted mt-1">Configure your business settings and preferences</p>
         </div>
         <div className="relative w-full sm:w-64">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input
+          <Search size={16} className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" />
+          <Input
             type="text"
             placeholder="Search settings..."
             value={settingsSearch}
             onChange={(e) => setSettingsSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent transition-all"
           />
         </div>
       </div>
@@ -282,7 +283,7 @@ export default function SettingsPage() {
           <SettingsNavCard key={card.href} {...card} />
         ))}
         {filteredNavCards.length === 0 && (
-          <div className="col-span-full py-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="col-span-full py-8 text-center text-pp-fg-muted">
             <Search size={24} className="mx-auto mb-2 opacity-50" />
             <p className="text-sm">No settings match &quot;{settingsSearch}&quot;</p>
           </div>
@@ -297,11 +298,11 @@ export default function SettingsPage() {
             <Field label="Business Name" value={session?.user?.tenantName || '-'} />
             <Field label="Business Code" value={session?.user?.tenantSlug || '-'} copyable />
             <Field label="Your Name" value={session?.user?.name || '-'} />
-            <Field label="Email" value={session?.user?.email || '-'} />
+            <Field label="Email" value={session?.user?.email ? <bdi dir="ltr">{session.user.email}</bdi> : '-'} />
             <Field
               label="Role"
               value={
-                <span className="capitalize bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded text-sm">
+                <span className="capitalize bg-pp-info-soft text-pp-info px-2 py-0.5 rounded text-sm">
                   {session?.user?.role}
                 </span>
               }
@@ -315,7 +316,7 @@ export default function SettingsPage() {
           {hasPermission(session?.user?.role || '', 'manageSettings') && (
             <SectionCard title="AI Features" icon={<Bot size={16} />}>
               <div className="space-y-3">
-                <p className="text-sm text-gray-600 dark:text-gray-400">
+                <p className="text-sm text-pp-fg-soft">
                   Enable AI-powered chat assistant, business insights, smart suggestions, and error analysis.
                 </p>
                 <FormCheckbox
@@ -332,7 +333,7 @@ export default function SettingsPage() {
                   disabled={togglingAI}
                 />
                 {togglingAI && (
-                  <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">
+                  <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
                     <Loader2 size={12} className="animate-spin" />
                     Updating...
                   </p>
@@ -342,16 +343,20 @@ export default function SettingsPage() {
           )}
 
           <SectionCard title="Subscription" icon={<CreditCard size={16} />}>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <span className="px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded-full text-sm font-medium">
+                <span className="px-3 py-1 bg-pp-success-soft text-pp-success rounded-full text-sm font-medium">
                   Free
                 </span>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                <p className="text-sm text-pp-fg-muted mt-2">
                   free forever
                 </p>
               </div>
-              <Button variant="default" size="sm">
+              <Button
+                variant="default"
+                size="sm"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+              >
                 Upgrade
               </Button>
             </div>
@@ -367,7 +372,7 @@ export default function SettingsPage() {
         defaultCollapsed
         actions={
           savingPrintSettings ? (
-            <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+            <span className="flex items-center gap-1.5 text-xs text-pp-fg-muted">
               <Loader2 size={12} className="animate-spin" />
               Saving...
             </span>
@@ -377,7 +382,7 @@ export default function SettingsPage() {
         {loadingPrintSettings ? (
           <div className="py-4 space-y-3">
             {[1, 2, 3].map(i => (
-              <div key={i} className="h-12 bg-gray-100 dark:bg-gray-700 rounded animate-pulse" />
+              <div key={i} className="h-12 bg-pp-surface-2 rounded animate-pulse" />
             ))}
           </div>
         ) : (
@@ -387,25 +392,26 @@ export default function SettingsPage() {
               const isExpanded = expandedDoc === doc.key
 
               return (
-                <div key={doc.key} className="border border-gray-200 dark:border-gray-600 rounded">
+                <div key={doc.key} className="border border-pp-border rounded">
                   <button
+                    type="button"
                     onClick={() => setExpandedDoc(isExpanded ? null : doc.key)}
-                    className="w-full flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                    className="w-full min-h-[44px] flex items-center justify-between gap-3 p-4 hover:bg-pp-surface-2 transition-colors"
                   >
-                    <div className="text-left">
-                      <p className="font-medium text-gray-900 dark:text-white">{doc.label}</p>
-                      <p className="text-sm text-gray-500 dark:text-gray-400">{doc.description}</p>
+                    <div className="text-start min-w-0">
+                      <p className="font-medium text-pp-fg">{doc.label}</p>
+                      <p className="text-sm text-pp-fg-muted">{doc.description}</p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm text-gray-400 dark:text-gray-500">
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-sm text-pp-fg-muted">
                         {PAPER_SIZES[settings.paperSize].label}
                       </span>
-                      {isExpanded ? <ChevronUp size={20} className="text-gray-400" /> : <ChevronDown size={20} className="text-gray-400" />}
+                      {isExpanded ? <ChevronUp size={20} className="text-pp-fg-muted" /> : <ChevronDown size={20} className="text-pp-fg-muted" />}
                     </div>
                   </button>
 
                   {isExpanded && (
-                    <div className="p-4 pt-0 border-t border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/30 space-y-4">
+                    <div className="p-4 pt-3 border-t border-pp-border bg-pp-surface-2 space-y-4">
                       <FormField label="Paper Size">
                         <FormSelect
                           value={settings.paperSize}
@@ -422,23 +428,25 @@ export default function SettingsPage() {
                         <FormField label="Orientation">
                           <div className="flex gap-2">
                             <button
+                              type="button"
                               onClick={() => updateDocumentSettings(doc.key, { orientation: 'portrait' })}
                               disabled={savingPrintSettings}
-                              className={`flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
+                              className={`min-h-[44px] xl:min-h-0 flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
                                 settings.orientation === 'portrait'
-                                  ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-500 dark:border-blue-400 text-blue-700 dark:text-blue-300'
-                                  : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50 text-gray-700 dark:text-gray-300'
+                                  ? 'bg-pp-accent-soft border-pp-accent text-pp-accent-soft-fg'
+                                  : 'border-pp-border-strong bg-pp-surface hover:bg-pp-surface-3 text-pp-fg-soft'
                               }`}
                             >
                               Portrait
                             </button>
                             <button
+                              type="button"
                               onClick={() => updateDocumentSettings(doc.key, { orientation: 'landscape' })}
                               disabled={savingPrintSettings}
-                              className={`flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
+                              className={`min-h-[44px] xl:min-h-0 flex-1 px-3 py-2 border rounded text-sm font-medium transition-colors ${
                                 settings.orientation === 'landscape'
-                                  ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-500 dark:border-blue-400 text-blue-700 dark:text-blue-300'
-                                  : 'border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700/50 text-gray-700 dark:text-gray-300'
+                                  ? 'bg-pp-accent-soft border-pp-accent text-pp-accent-soft-fg'
+                                  : 'border-pp-border-strong bg-pp-surface hover:bg-pp-surface-3 text-pp-fg-soft'
                               }`}
                             >
                               Landscape
@@ -460,7 +468,7 @@ export default function SettingsPage() {
                       </FormField>
 
                       <FormField label="Margins (mm)">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                           {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
                             <FormField key={side} label={side} labelClassName="text-xs capitalize">
                               <FormInput
@@ -524,23 +532,24 @@ export default function SettingsPage() {
           }}
           maxSizeMB={2}
         />
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
+        <p className="text-xs text-pp-fg-muted mt-3">
           Your logo will appear on invoices, receipts, reports, and other printed documents.
           Recommended: Square image, transparent background, at least 200×200 pixels.
         </p>
       </SectionCard>
 
       {/* Danger Zone - Session */}
-      <div className="border border-red-200 dark:border-red-900/50 rounded p-6 bg-white dark:bg-gray-800">
-        <div className="flex items-center justify-between">
+      <div className="border border-pp-danger/30 rounded p-6 bg-pp-surface">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="font-medium text-gray-900 dark:text-white">Session</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Log out of your current session on this device</p>
+            <h3 className="font-medium text-pp-fg">Session</h3>
+            <p className="text-sm text-pp-fg-muted mt-1">Log out of your current session on this device</p>
           </div>
           <Button
             variant="destructive"
             size="sm"
-            leftIcon={<LogOut size={16} />}
+            leftIcon={<LogOut size={16} className="rtl:-scale-x-100" />}
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-danger text-pp-primary-fg hover:bg-pp-danger/90 active:bg-pp-danger/90 self-start sm:self-auto"
             onClick={async () => {
               broadcastAuthEvent('logout', 'company')
               await signOut({ redirect: false })

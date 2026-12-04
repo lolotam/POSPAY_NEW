@@ -11,6 +11,8 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney } from '@/lib/utils/money-values'
 import { PageTabs, Breadcrumb } from '@/components/ui/page-header'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { FormField, FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { Pagination } from '@/components/ui/pagination'
 import { CancellationReasonModal } from '@/components/modals'
@@ -105,11 +107,11 @@ interface PaginationInfo {
 // ==================== STATUS COLORS ====================
 
 const statusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300',
-  approved: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-  paid: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300',
-  cancelled: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400',
-  draft: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  approved: 'bg-pp-info-soft text-pp-info',
+  paid: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-surface-2 text-pp-fg-muted',
+  draft: 'bg-pp-info-soft text-pp-info',
 }
 
 // ==================== MAIN PAGE COMPONENT ====================
@@ -123,7 +125,7 @@ export default function CommissionsPage() {
   if (session && !hasPermission(session.user.role, 'manageCommissions')) {
     return (
       <div className="p-8 text-center">
-        <p className="text-gray-500 dark:text-gray-400">You do not have permission to access this page.</p>
+        <p className="text-pp-fg-muted">You do not have permission to access this page.</p>
       </div>
     )
   }
@@ -148,11 +150,11 @@ export default function CommissionsPage() {
 
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2 text-gray-900 dark:text-white">
+        <h1 className="text-2xl font-bold flex items-center gap-2 text-pp-fg">
           <DollarSign size={24} />
           Commissions
         </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+        <p className="text-sm text-pp-fg-muted mt-1">
           Manage commission rates, track earned commissions, and process payouts
         </p>
       </div>
@@ -380,94 +382,106 @@ function CommissionRatesTab() {
   return (
     <>
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="text-sm text-gray-500 dark:text-gray-400">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="text-sm text-pp-fg-muted">
           Define commission rates for staff members by service type or category
         </div>
-        <button
+        <Button
+          type="button"
           onClick={openCreateModal}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
         >
           <Plus size={18} />
           Add Rate
-        </button>
+        </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md border dark:border-gray-700 shadow-sm overflow-hidden">
+      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
         ) : rates.length === 0 ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-pp-fg-muted">
             No commission rates found. Click &quot;Add Rate&quot; to create one.
           </div>
         ) : (
           <>
-            <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
-                <tr>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">User</th>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Service Type / Category</th>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Rate</th>
-                  <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-                  <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y dark:divide-gray-700">
-                {rates.map((rate) => (
-                  <tr key={rate.id}>
-                    <td className="px-4 py-3">
-                      <span className="font-medium dark:text-white">
-                        {rate.userName || 'Default (All Users)'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                      {rate.serviceTypeName || rate.categoryName || 'All'}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-medium dark:text-white">
-                        {rate.rateType === 'percentage' ? `${rate.rate}%` : `${currency} ${rate.rate}`}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <button
-                        onClick={() => toggleStatus(rate)}
-                        className={`px-2 py-1 rounded text-xs font-medium ${
-                          rate.isActive
-                            ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-                            : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'
-                        }`}
-                      >
-                        {rate.isActive ? 'Active' : 'Inactive'}
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => openEditModal(rate)}
-                          className="p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-                          title="Edit"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(rate.id)}
-                          disabled={deleting === rate.id}
-                          className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
-                          title="Delete"
-                        >
-                          {deleting === rate.id ? (
-                            <Loader2 size={16} className="animate-spin" />
-                          ) : (
-                            <Trash2 size={16} />
-                          )}
-                        </button>
-                      </div>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs sm:text-sm">
+                <thead className="bg-pp-surface-2 border-b border-pp-border">
+                  <tr>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Service Type / Category</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Rate</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-pp-border">
+                  {rates.map((rate) => (
+                    <tr key={rate.id}>
+                      <td className="px-4 py-3">
+                        <span className="font-medium text-pp-fg">
+                          {rate.userName || 'Default (All Users)'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-pp-fg-soft">
+                        {rate.serviceTypeName || rate.categoryName || 'All'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-medium text-pp-fg tabular-nums">
+                          {rate.rateType === 'percentage' ? (
+                            <bdi dir="ltr">{rate.rate}%</bdi>
+                          ) : (
+                            <>{currency} <bdi dir="ltr">{rate.rate}</bdi></>
+                          )}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleStatus(rate)}
+                          className={`min-h-[44px] xl:min-h-0 px-2 py-1 rounded text-xs font-medium ${
+                            rate.isActive
+                              ? 'bg-pp-success-soft text-pp-success'
+                              : 'bg-pp-surface-2 text-pp-fg-muted'
+                          }`}
+                        >
+                          {rate.isActive ? 'Active' : 'Inactive'}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(rate)}
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
+                            title="Edit"
+                            aria-label="Edit"
+                          >
+                            <Edit2 size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(rate.id)}
+                            disabled={deleting === rate.id}
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
+                            title="Delete"
+                            aria-label="Delete"
+                          >
+                            {deleting === rate.id ? (
+                              <Loader2 size={16} className="animate-spin" />
+                            ) : (
+                              <Trash2 size={16} />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <Pagination
               page={pagination.page}
               pageSize={pagination.pageSize}
@@ -475,7 +489,7 @@ function CommissionRatesTab() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t dark:border-gray-700 px-4"
+              className="border-t border-pp-border px-4"
             />
           </>
         )}
@@ -489,22 +503,23 @@ function CommissionRatesTab() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={closeModal}
-              className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="rate-form"
               disabled={submitting}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {submitting && <Loader2 size={16} className="animate-spin" />}
               {editingRate ? 'Update' : 'Create'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -547,7 +562,7 @@ function CommissionRatesTab() {
             </FormSelect>
           </FormField>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Rate Type" required>
               <FormSelect
                 value={formData.rateType}
@@ -722,7 +737,7 @@ function CommissionsTab() {
   return (
     <>
       {/* Filters */}
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 p-4 mb-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
             <FormLabel>User</FormLabel>
@@ -769,57 +784,57 @@ function CommissionsTab() {
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md border dark:border-gray-700 shadow-sm overflow-hidden">
+      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
         ) : commissions.length === 0 ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-pp-fg-muted">
             No commissions found matching the filters.
           </div>
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
+              <table className="w-full text-xs sm:text-sm">
+                <thead className="bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Date</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">User</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Reference</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Item</th>
-                    <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Amount</th>
-                    <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Commission</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-                    <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Actions</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Date</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Reference</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Item</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Amount</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Commission</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {commissions.map((commission) => (
                     <tr key={commission.id}>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {formatDate(commission.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-medium dark:text-white">{commission.userName || '-'}</span>
+                        <span className="font-medium text-pp-fg">{commission.userName || '-'}</span>
                       </td>
-                      <td className="px-4 py-3 text-sm">
+                      <td className="px-4 py-3">
                         {commission.saleInvoiceNo ? (
-                          <span className="text-blue-600 dark:text-blue-400">Sale #{commission.saleInvoiceNo}</span>
+                          <span className="text-pp-accent">Sale <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi></span>
                         ) : commission.workOrderNo ? (
-                          <span className="text-purple-600 dark:text-purple-400">WO #{commission.workOrderNo}</span>
+                          <span className="text-pp-info">WO <bdi dir="ltr">#{commission.workOrderNo}</bdi></span>
                         ) : '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {commission.itemName || '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-right text-gray-600 dark:text-gray-400">
-                        {formatAmount(commission.amount)}
+                      <td className="px-4 py-3 text-end text-pp-fg-soft tabular-nums">
+                        <bdi>{formatAmount(commission.amount)}</bdi>
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-medium dark:text-white">
-                          {formatAmount(commission.commissionAmount)}
+                      <td className="px-4 py-3 text-end tabular-nums">
+                        <span className="font-medium text-pp-fg">
+                          <bdi>{formatAmount(commission.commissionAmount)}</bdi>
                         </span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400 ml-1">
-                          ({commission.rateType === 'percentage' ? `${commission.rate}%` : 'fixed'})
+                        <span className="text-xs text-pp-fg-muted ms-1">
+                          ({commission.rateType === 'percentage' ? <bdi dir="ltr">{commission.rate}%</bdi> : 'fixed'})
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -827,14 +842,16 @@ function CommissionsTab() {
                           {commission.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         {commission.status === 'pending' && (
                           <div className="flex items-center justify-end gap-2">
                             <button
+                              type="button"
                               onClick={() => handleApprove(commission.id)}
                               disabled={processing === commission.id}
-                              className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded"
                               title="Approve"
+                              aria-label="Approve"
                             >
                               {processing === commission.id ? (
                                 <Loader2 size={16} className="animate-spin" />
@@ -843,10 +860,12 @@ function CommissionsTab() {
                               )}
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleCancelClick(commission.id)}
                               disabled={processing === commission.id}
-                              className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
                               title="Cancel"
+                              aria-label="Cancel"
                             >
                               <X size={16} />
                             </button>
@@ -865,7 +884,7 @@ function CommissionsTab() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t dark:border-gray-700 px-4"
+              className="border-t border-pp-border px-4"
             />
           </>
         )}
@@ -1187,59 +1206,60 @@ function PayoutsTab() {
   return (
     <>
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="text-sm text-gray-500 dark:text-gray-400">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div className="text-sm text-pp-fg-muted">
           Create and manage commission payouts for staff members
         </div>
-        <button
+        <Button
+          type="button"
           onClick={openCreateModal}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
         >
           <Plus size={18} />
           Create Payout
-        </button>
+        </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-gray-800 rounded-md border dark:border-gray-700 shadow-sm overflow-hidden">
+      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden">
         {loading ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">Loading...</div>
+          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
         ) : payouts.length === 0 ? (
-          <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+          <div className="p-8 text-center text-pp-fg-muted">
             No payouts found. Click &quot;Create Payout&quot; to create one.
           </div>
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
+              <table className="w-full text-xs sm:text-sm">
+                <thead className="bg-pp-surface-2 border-b border-pp-border">
                   <tr>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Payout #</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">User</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Period</th>
-                    <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Amount</th>
-                    <th className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-300">Items</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-                    <th className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Payment</th>
-                    <th className="px-4 py-3 text-right text-sm font-medium text-gray-600 dark:text-gray-300">Actions</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Payout #</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">User</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Period</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Amount</th>
+                    <th className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Items</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
+                    <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Payment</th>
+                    <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y dark:divide-gray-700">
+                <tbody className="divide-y divide-pp-border">
                   {payouts.map((payout) => (
                     <tr key={payout.id}>
                       <td className="px-4 py-3">
-                        <span className="font-medium dark:text-white">{payout.payoutNo}</span>
+                        <span className="font-medium text-pp-fg"><bdi dir="ltr">{payout.payoutNo}</bdi></span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {payout.userName || '-'}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {formatDate(payout.periodStart)} - {formatDate(payout.periodEnd)}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-medium dark:text-white">{formatAmount(payout.totalAmount)}</span>
+                      <td className="px-4 py-3 text-end tabular-nums">
+                        <span className="font-medium text-pp-fg"><bdi>{formatAmount(payout.totalAmount)}</bdi></span>
                       </td>
-                      <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-center text-pp-fg-soft tabular-nums">
                         {payout.commissionsCount}
                       </td>
                       <td className="px-4 py-3">
@@ -1247,22 +1267,24 @@ function PayoutsTab() {
                           {payout.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
+                      <td className="px-4 py-3 text-pp-fg-soft">
                         {payout.paymentMethod ? (
                           <div>
                             <div className="capitalize">{payout.paymentMethod}</div>
                             {payout.paidAt && (
-                              <div className="text-xs text-gray-400">{formatDate(payout.paidAt)}</div>
+                              <div className="text-xs text-pp-fg-muted">{formatDate(payout.paidAt)}</div>
                             )}
                           </div>
                         ) : '-'}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            type="button"
                             onClick={() => handleViewDetail(payout.id)}
-                            className="p-1.5 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                             title="View Details"
+                            aria-label="View Details"
                           >
                             <Eye size={16} />
                           </button>
@@ -1270,10 +1292,12 @@ function PayoutsTab() {
                           {payout.status === 'draft' && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => handleApprove(payout.id)}
                                 disabled={processing === payout.id}
-                                className="p-1.5 text-green-600 hover:bg-green-50 dark:hover:bg-green-900/20 rounded"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-success hover:bg-pp-success-soft rounded"
                                 title="Approve"
+                                aria-label="Approve"
                               >
                                 {processing === payout.id ? (
                                   <Loader2 size={16} className="animate-spin" />
@@ -1282,10 +1306,12 @@ function PayoutsTab() {
                                 )}
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleCancel(payout.id)}
                                 disabled={processing === payout.id}
-                                className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
                                 title="Cancel"
+                                aria-label="Cancel"
                               >
                                 <Ban size={16} />
                               </button>
@@ -1295,18 +1321,22 @@ function PayoutsTab() {
                           {payout.status === 'approved' && (
                             <>
                               <button
+                                type="button"
                                 onClick={() => openPayModal(payout.id)}
                                 disabled={processing === payout.id}
-                                className="p-1.5 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-accent hover:bg-pp-accent-soft rounded"
                                 title="Mark as Paid"
+                                aria-label="Mark as Paid"
                               >
                                 <DollarSign size={16} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleCancel(payout.id)}
                                 disabled={processing === payout.id}
-                                className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded"
                                 title="Cancel"
+                                aria-label="Cancel"
                               >
                                 <Ban size={16} />
                               </button>
@@ -1326,7 +1356,7 @@ function PayoutsTab() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t dark:border-gray-700 px-4"
+              className="border-t border-pp-border px-4"
             />
           </>
         )}
@@ -1340,22 +1370,23 @@ function PayoutsTab() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={closeCreateModal}
-              className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="create-payout-form"
               disabled={creatingPayout || eligibleAmount === null || eligibleAmount <= 0}
-              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {creatingPayout && <Loader2 size={16} className="animate-spin" />}
               Create Payout
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -1373,7 +1404,7 @@ function PayoutsTab() {
             </FormSelect>
           </FormField>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Period Start" required>
               <FormInput
                 type="date"
@@ -1395,20 +1426,20 @@ function PayoutsTab() {
 
           {/* Eligible Amount Display */}
           {createFormData.userId && createFormData.periodStart && createFormData.periodEnd && (
-            <div className={`p-4 rounded ${eligibleAmount && eligibleAmount > 0 ? 'bg-green-50 dark:bg-green-900/20' : 'bg-gray-50 dark:bg-gray-700'}`}>
-              <div className="text-sm text-gray-600 dark:text-gray-400">Eligible Commission Amount</div>
+            <div className={`p-4 rounded ${eligibleAmount && eligibleAmount > 0 ? 'bg-pp-success-soft' : 'bg-pp-surface-2'}`}>
+              <div className="text-sm text-pp-fg-soft">Eligible Commission Amount</div>
               {loadingEligible ? (
-                <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400 mt-1">
+                <div className="flex items-center gap-2 text-pp-fg-muted mt-1">
                   <Loader2 size={16} className="animate-spin" />
                   Calculating...
                 </div>
               ) : (
-                <div className={`text-2xl font-bold ${eligibleAmount && eligibleAmount > 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'}`}>
-                  {formatAmount(eligibleAmount || 0)}
+                <div className={`text-2xl font-bold tabular-nums ${eligibleAmount && eligibleAmount > 0 ? 'text-pp-success' : 'text-pp-fg-muted'}`}>
+                  <bdi>{formatAmount(eligibleAmount || 0)}</bdi>
                 </div>
               )}
               {eligibleAmount === 0 && (
-                <div className="text-sm text-amber-600 dark:text-amber-400 mt-1">
+                <div className="text-sm text-pp-warning mt-1">
                   No approved commissions found for this period
                 </div>
               )}
@@ -1419,7 +1450,7 @@ function PayoutsTab() {
             <textarea
               value={createFormData.notes}
               onChange={(e) => setCreateFormData({ ...createFormData, notes: e.target.value })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
               rows={3}
               placeholder="Add any notes about this payout..."
             />
@@ -1436,70 +1467,72 @@ function PayoutsTab() {
       >
         {loadingDetail ? (
           <div className="flex items-center justify-center py-8">
-            <Loader2 size={24} className="animate-spin text-gray-400" />
+            <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
           </div>
         ) : selectedPayout ? (
           <div className="space-y-4">
             {/* Payout Info */}
-            <div className="grid grid-cols-2 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <span className="text-gray-500 dark:text-gray-400">User:</span>
-                <span className="ml-2 font-medium dark:text-white">{selectedPayout.userName}</span>
+                <span className="text-pp-fg-muted">User:</span>
+                <span className="ms-2 font-medium text-pp-fg">{selectedPayout.userName}</span>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Status:</span>
-                <span className={`ml-2 px-2 py-0.5 rounded text-xs font-medium capitalize ${statusColors[selectedPayout.status]}`}>
+                <span className="text-pp-fg-muted">Status:</span>
+                <span className={`ms-2 px-2 py-0.5 rounded text-xs font-medium capitalize ${statusColors[selectedPayout.status]}`}>
                   {selectedPayout.status}
                 </span>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Period:</span>
-                <span className="ml-2 dark:text-white">{formatDate(selectedPayout.periodStart)} - {formatDate(selectedPayout.periodEnd)}</span>
+                <span className="text-pp-fg-muted">Period:</span>
+                <span className="ms-2 text-pp-fg">{formatDate(selectedPayout.periodStart)} - {formatDate(selectedPayout.periodEnd)}</span>
               </div>
               <div>
-                <span className="text-gray-500 dark:text-gray-400">Total:</span>
-                <span className="ml-2 font-bold dark:text-white">{formatAmount(selectedPayout.totalAmount)}</span>
+                <span className="text-pp-fg-muted">Total:</span>
+                <span className="ms-2 font-bold text-pp-fg tabular-nums"><bdi>{formatAmount(selectedPayout.totalAmount)}</bdi></span>
               </div>
               {selectedPayout.paymentMethod && (
                 <>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Payment Method:</span>
-                    <span className="ml-2 capitalize dark:text-white">{selectedPayout.paymentMethod}</span>
+                    <span className="text-pp-fg-muted">Payment Method:</span>
+                    <span className="ms-2 capitalize text-pp-fg">{selectedPayout.paymentMethod}</span>
                   </div>
                   <div>
-                    <span className="text-gray-500 dark:text-gray-400">Reference:</span>
-                    <span className="ml-2 dark:text-white">{selectedPayout.paymentReference || '-'}</span>
+                    <span className="text-pp-fg-muted">Reference:</span>
+                    <span className="ms-2 text-pp-fg">
+                      {selectedPayout.paymentReference ? <bdi dir="ltr">{selectedPayout.paymentReference}</bdi> : '-'}
+                    </span>
                   </div>
                 </>
               )}
             </div>
 
             {/* Linked Commissions */}
-            <div className="border-t dark:border-gray-700 pt-4">
-              <h4 className="font-medium mb-3 dark:text-white">Included Commissions ({selectedPayout.commissionsCount})</h4>
-              <div className="max-h-64 overflow-y-auto border dark:border-gray-700 rounded">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-700 sticky top-0">
+            <div className="border-t border-pp-border pt-4">
+              <h4 className="font-medium mb-3 text-pp-fg">Included Commissions ({selectedPayout.commissionsCount})</h4>
+              <div className="max-h-64 overflow-y-auto overflow-x-auto border border-pp-border rounded">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead className="bg-pp-surface-2 sticky top-0">
                     <tr>
-                      <th className="px-3 py-2 text-left text-gray-600 dark:text-gray-300">Date</th>
-                      <th className="px-3 py-2 text-left text-gray-600 dark:text-gray-300">Reference</th>
-                      <th className="px-3 py-2 text-left text-gray-600 dark:text-gray-300">Item</th>
-                      <th className="px-3 py-2 text-right text-gray-600 dark:text-gray-300">Amount</th>
+                      <th className="px-3 py-2 text-start text-pp-fg-soft">Date</th>
+                      <th className="px-3 py-2 text-start text-pp-fg-soft">Reference</th>
+                      <th className="px-3 py-2 text-start text-pp-fg-soft">Item</th>
+                      <th className="px-3 py-2 text-end text-pp-fg-soft">Amount</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y dark:divide-gray-700">
+                  <tbody className="divide-y divide-pp-border">
                     {selectedPayout.commissions?.map((commission) => (
                       <tr key={commission.id}>
-                        <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{formatDate(commission.createdAt)}</td>
+                        <td className="px-3 py-2 text-pp-fg-soft">{formatDate(commission.createdAt)}</td>
                         <td className="px-3 py-2">
                           {commission.saleInvoiceNo ? (
-                            <span className="text-blue-600 dark:text-blue-400">Sale #{commission.saleInvoiceNo}</span>
+                            <span className="text-pp-accent">Sale <bdi dir="ltr">#{commission.saleInvoiceNo}</bdi></span>
                           ) : commission.workOrderNo ? (
-                            <span className="text-purple-600 dark:text-purple-400">WO #{commission.workOrderNo}</span>
+                            <span className="text-pp-info">WO <bdi dir="ltr">#{commission.workOrderNo}</bdi></span>
                           ) : '-'}
                         </td>
-                        <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{commission.itemName || '-'}</td>
-                        <td className="px-3 py-2 text-right font-medium dark:text-white">{formatAmount(commission.commissionAmount)}</td>
+                        <td className="px-3 py-2 text-pp-fg-soft">{commission.itemName || '-'}</td>
+                        <td className="px-3 py-2 text-end font-medium text-pp-fg tabular-nums"><bdi>{formatAmount(commission.commissionAmount)}</bdi></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1509,9 +1542,9 @@ function PayoutsTab() {
 
             {/* Notes */}
             {selectedPayout.notes && (
-              <div className="border-t dark:border-gray-700 pt-4">
-                <h4 className="font-medium mb-2 dark:text-white">Notes</h4>
-                <p className="text-sm text-gray-600 dark:text-gray-400">{selectedPayout.notes}</p>
+              <div className="border-t border-pp-border pt-4">
+                <h4 className="font-medium mb-2 text-pp-fg">Notes</h4>
+                <p className="text-sm text-pp-fg-soft">{selectedPayout.notes}</p>
               </div>
             )}
           </div>
@@ -1526,22 +1559,23 @@ function PayoutsTab() {
         size="sm"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={closePayModal}
-              className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               form="pay-form"
               disabled={processing === payingPayoutId}
-              className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50 flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg rounded hover:bg-pp-success/90 active:bg-pp-success/90 disabled:opacity-50 flex items-center gap-2"
             >
               {processing === payingPayoutId && <Loader2 size={16} className="animate-spin" />}
               Confirm Payment
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -1581,35 +1615,35 @@ function ApplyAllControl({ onApply }: { onApply: (rate: string, rateType: 'perce
   const [rateType, setRateType] = useState<'percentage' | 'fixed'>('percentage')
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-xs text-gray-500 dark:text-gray-400">Apply to all:</span>
-      <input
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-pp-fg-muted">Apply to all:</span>
+      <Input
         type="number"
         step={rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
         value={rate}
         onChange={(e) => setRate(e.target.value)}
-        className="w-20 px-2 py-1 border rounded text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+        className="w-20 h-auto min-h-[44px] xl:min-h-0 px-2 py-1 border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent"
         placeholder="0"
       />
       <select
         value={rateType}
         onChange={(e) => setRateType(e.target.value as 'percentage' | 'fixed')}
-        className="px-2 py-1 border rounded text-sm dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+        className="min-h-[44px] xl:min-h-0 px-2 py-1 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
       >
         <option value="percentage">%</option>
         <option value="fixed">Fixed</option>
       </select>
-      <button
+      <Button
         type="button"
         onClick={() => {
           if (!rate) return
           onApply(rate, rateType)
         }}
         disabled={!rate}
-        className="px-2 py-1 bg-blue-600 text-white rounded text-xs font-medium hover:bg-blue-700 disabled:opacity-50"
+        className="h-auto min-h-[44px] xl:min-h-0 px-2.5 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
       >
         Apply
-      </button>
+      </Button>
     </div>
   )
 }
@@ -1767,13 +1801,13 @@ function RateMatrixTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <label className="text-sm font-medium">Employee:</label>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="text-sm font-medium text-pp-fg-soft">Employee:</label>
           <select
             value={selectedUserId}
             onChange={(e) => setSelectedUserId(e.target.value)}
-            className="px-3 py-2 border rounded text-sm min-w-[200px]"
+            className="w-full sm:w-auto sm:min-w-[200px] min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded text-sm bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">Select employee...</option>
             {users.map((u) => (
@@ -1782,33 +1816,34 @@ function RateMatrixTab() {
           </select>
         </div>
         {selectedUserId && (
-          <button
+          <Button
+            type="button"
             onClick={handleSave}
             disabled={saving || !dirty}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 self-start sm:self-auto"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
             Save All
-          </button>
+          </Button>
         )}
       </div>
 
       {!selectedUserId ? (
-        <div className="text-center py-12 text-gray-500">
-          <DollarSign className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+        <div className="text-center py-12 text-pp-fg-muted">
+          <DollarSign className="w-12 h-12 mx-auto mb-3 text-pp-border-strong" />
           <p>Select an employee to view and edit their commission rates</p>
         </div>
       ) : loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+          <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
         </div>
       ) : (
         <div className="space-y-6">
           {/* Category Rates Grid */}
           {categories.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700 flex items-center justify-between gap-4 flex-wrap">
-                <h3 className="text-sm font-semibold dark:text-white">Category Commission Rates</h3>
+            <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
+              <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-4 flex-wrap">
+                <h3 className="text-sm font-semibold text-pp-fg">Category Commission Rates</h3>
                 <ApplyAllControl
                   onApply={(rate, rateType) => {
                     setDirty(true)
@@ -1822,54 +1857,56 @@ function RateMatrixTab() {
                   }}
                 />
               </div>
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
-                    <th className="px-4 py-2">Category</th>
-                    <th className="px-4 py-2 w-32">Rate</th>
-                    <th className="px-4 py-2 w-32">Type</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {categories.map((cat) => {
-                    const key = `cat-${cat.id}`
-                    const cell = matrixData[key]
-                    return (
-                      <tr key={cat.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-2 text-sm font-medium">{cat.name}</td>
-                        <td className="px-4 py-2">
-                          <input
-                            type="number"
-                            step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
-                            value={cell?.rate || ''}
-                            onChange={(e) => updateCell(key, e.target.value)}
-                            className="w-full px-2 py-1 border rounded text-sm"
-                            placeholder="0"
-                          />
-                        </td>
-                        <td className="px-4 py-2">
-                          <select
-                            value={cell?.rateType || 'percentage'}
-                            onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
-                            className="w-full px-2 py-1 border rounded text-sm"
-                          >
-                            <option value="percentage">%</option>
-                            <option value="fixed">Fixed</option>
-                          </select>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead className="bg-pp-surface-2 table-sticky-header">
+                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                      <th className="px-4 py-2">Category</th>
+                      <th className="px-4 py-2 w-32">Rate</th>
+                      <th className="px-4 py-2 w-32">Type</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-pp-border">
+                    {categories.map((cat) => {
+                      const key = `cat-${cat.id}`
+                      const cell = matrixData[key]
+                      return (
+                        <tr key={cat.id} className="hover:bg-pp-surface-2">
+                          <td className="px-4 py-2 font-medium text-pp-fg">{cat.name}</td>
+                          <td className="px-4 py-2">
+                            <Input
+                              type="number"
+                              step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
+                              value={cell?.rate || ''}
+                              onChange={(e) => updateCell(key, e.target.value)}
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="px-4 py-2">
+                            <select
+                              value={cell?.rateType || 'percentage'}
+                              onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
+                              className="min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+                            >
+                              <option value="percentage">%</option>
+                              <option value="fixed">Fixed</option>
+                            </select>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
           {/* Service Type Rates Grid */}
           {serviceTypes.length > 0 && (
-            <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
-              <div className="px-4 py-3 border-b dark:border-gray-700 flex items-center justify-between gap-4 flex-wrap">
-                <h3 className="text-sm font-semibold dark:text-white">Service Type Commission Rates</h3>
+            <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
+              <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between gap-4 flex-wrap">
+                <h3 className="text-sm font-semibold text-pp-fg">Service Type Commission Rates</h3>
                 <ApplyAllControl
                   onApply={(rate, rateType) => {
                     setDirty(true)
@@ -1883,46 +1920,48 @@ function RateMatrixTab() {
                   }}
                 />
               </div>
-              <table className="w-full">
-                <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
-                    <th className="px-4 py-2">Service Type</th>
-                    <th className="px-4 py-2 w-32">Rate</th>
-                    <th className="px-4 py-2 w-32">Type</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {serviceTypes.map((svc) => {
-                    const key = `svc-${svc.id}`
-                    const cell = matrixData[key]
-                    return (
-                      <tr key={svc.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-2 text-sm font-medium">{svc.name}</td>
-                        <td className="px-4 py-2">
-                          <input
-                            type="number"
-                            step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
-                            value={cell?.rate || ''}
-                            onChange={(e) => updateCell(key, e.target.value)}
-                            className="w-full px-2 py-1 border rounded text-sm"
-                            placeholder="0"
-                          />
-                        </td>
-                        <td className="px-4 py-2">
-                          <select
-                            value={cell?.rateType || 'percentage'}
-                            onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
-                            className="w-full px-2 py-1 border rounded text-sm"
-                          >
-                            <option value="percentage">%</option>
-                            <option value="fixed">Fixed</option>
-                          </select>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs sm:text-sm">
+                  <thead className="bg-pp-surface-2 table-sticky-header">
+                    <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
+                      <th className="px-4 py-2">Service Type</th>
+                      <th className="px-4 py-2 w-32">Rate</th>
+                      <th className="px-4 py-2 w-32">Type</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-pp-border">
+                    {serviceTypes.map((svc) => {
+                      const key = `svc-${svc.id}`
+                      const cell = matrixData[key]
+                      return (
+                        <tr key={svc.id} className="hover:bg-pp-surface-2">
+                          <td className="px-4 py-2 font-medium text-pp-fg">{svc.name}</td>
+                          <td className="px-4 py-2">
+                            <Input
+                              type="number"
+                              step={cell?.rateType === 'percentage' ? '0.01' : moneyInputStep(currency)}
+                              value={cell?.rate || ''}
+                              onChange={(e) => updateCell(key, e.target.value)}
+                              className="h-auto min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-accent text-sm"
+                              placeholder="0"
+                            />
+                          </td>
+                          <td className="px-4 py-2">
+                            <select
+                              value={cell?.rateType || 'percentage'}
+                              onChange={(e) => updateCellType(key, e.target.value as 'percentage' | 'fixed')}
+                              className="min-h-[44px] xl:min-h-0 w-full min-w-[80px] px-2 py-1 border border-pp-border-strong bg-pp-surface text-pp-fg rounded text-sm focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+                            >
+                              <option value="percentage">%</option>
+                              <option value="fixed">Fixed</option>
+                            </select>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
