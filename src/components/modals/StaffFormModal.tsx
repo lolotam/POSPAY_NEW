@@ -339,7 +339,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
           <button
             type="button"
             onClick={handleClose}
-            className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>

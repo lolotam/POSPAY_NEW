@@ -168,7 +168,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
     <PermissionGuard permission="approveAdvances">
       <div className="p-6 space-y-6 max-w-3xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+          <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
             <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
           <Breadcrumb items={[
@@ -279,7 +279,7 @@ export default function AdvanceDetailPage({ params }: { params: Promise<{ slug: 
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button onClick={() => setShowApproveModal(false)} className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2">Cancel</button>
+                <button onClick={() => setShowApproveModal(false)} className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2">Cancel</button>
                 <button onClick={handleApprove} disabled={processing}
                   className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-success text-pp-primary-fg rounded hover:brightness-95 disabled:opacity-50 flex items-center gap-2">
                   {processing && <Loader2 className="w-4 h-4 animate-spin" />} Approve

@@ -498,7 +498,7 @@ export default function EmployeesPage() {
                       <td className="px-4 py-3 text-end">
                         <button
                           onClick={() => openEditModal(emp)}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1.5 text-pp-fg-muted hover:text-pp-info hover:bg-pp-info-soft rounded transition-colors"
                           title="Edit employee"
                         >
                           <Edit2 size={16} />
@@ -533,7 +533,7 @@ export default function EmployeesPage() {
             <button
               type="button"
               onClick={closeModal}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2 text-pp-fg-soft"
+              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2 text-pp-fg-soft"
             >
               Cancel
             </button>

@@ -350,21 +350,21 @@ export default function SalaryComponentsPage() {
                           <div className="flex items-center gap-1">
                             <button
                               onClick={() => setViewComponent(comp)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
                               title="View details"
                             >
                               <Eye className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => openEdit(comp)}
-                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
+                              className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary"
                               title="Edit"
                             >
                               <Edit2 className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => handleToggleActive(comp)}
-                              className={`min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 ${
+                              className={`min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 ${
                                 comp.isActive
                                   ? 'text-pp-fg-muted hover:text-pp-danger'
                                   : 'text-pp-fg-muted hover:text-pp-success'
@@ -467,7 +467,7 @@ export default function SalaryComponentsPage() {
                   type="button"
                   onClick={previewFormula}
                   disabled={!form.formulaExpression.trim()}
-                  className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-3 py-1.5 text-xs border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-3 py-1.5 text-xs border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                 >
                   Preview
                 </button>
@@ -604,7 +604,7 @@ export default function SalaryComponentsPage() {
           <ModalFooter>
             <button
               onClick={handleCloseModal}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
@@ -734,7 +734,7 @@ export default function SalaryComponentsPage() {
           <ModalFooter>
             <button
               onClick={() => setViewComponent(null)}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Close
             </button>

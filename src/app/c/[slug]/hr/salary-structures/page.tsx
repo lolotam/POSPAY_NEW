@@ -228,7 +228,7 @@ export default function SalaryStructuresPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <button onClick={() => openEdit(s)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-primary">
+                        <button onClick={() => openEdit(s)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary">
                           <Edit2 className="w-4 h-4" />
                         </button>
                       </td>
@@ -307,7 +307,7 @@ export default function SalaryStructuresPage() {
                     </div>
                     <button
                       onClick={() => removeComponent(idx)}
-                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-danger"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -342,7 +342,7 @@ export default function SalaryStructuresPage() {
           <ModalFooter>
             <button
               onClick={() => setShowModal(false)}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
+              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
