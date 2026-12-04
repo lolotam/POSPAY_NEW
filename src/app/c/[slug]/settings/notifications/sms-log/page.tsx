@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { X } from 'lucide-react'
-import { Card } from '@/components/ui/card'
+import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -98,14 +98,14 @@ export default function SmsLogPage() {
 
   const getStatusBadge = (status: string) => {
     const styles: Record<string, string> = {
-      sent: 'bg-green-100 text-green-800',
-      delivered: 'bg-blue-100 text-blue-800',
-      pending: 'bg-yellow-100 text-yellow-800',
-      queued: 'bg-yellow-100 text-yellow-800',
-      failed: 'bg-red-100 text-red-800',
+      sent: 'bg-pp-success-soft text-pp-success',
+      delivered: 'bg-pp-info-soft text-pp-info',
+      pending: 'bg-pp-warning-soft text-pp-warning',
+      queued: 'bg-pp-warning-soft text-pp-warning',
+      failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-gray-100 text-gray-800'}`}>
+      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
         {status.charAt(0).toUpperCase() + status.slice(1)}
       </span>
     )
@@ -117,16 +117,16 @@ export default function SmsLogPage() {
       moduleHref="/settings"
       title="SMS Log"
       actionContent={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link
             href={`${basePath}/settings/notifications/sms`}
-            className="px-3 py-1.5 text-sm border rounded hover:bg-gray-50 transition-colors"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 transition-colors"
           >
             SMS Settings
           </Link>
           <Link
             href={`${basePath}/settings/notifications/sms-center`}
-            className="px-3 py-1.5 text-sm border rounded hover:bg-gray-50 transition-colors"
+            className="min-h-[44px] xl:min-h-0 inline-flex items-center px-3 py-1.5 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg rounded hover:bg-pp-surface-2 transition-colors"
           >
             SMS Center
           </Link>
@@ -141,7 +141,7 @@ export default function SmsLogPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="">All Statuses</option>
             {Object.entries(statusLabels).map(([value, label]) => (
@@ -149,37 +149,42 @@ export default function SmsLogPage() {
             ))}
           </select>
           {statusFilter && (
-            <button onClick={() => setStatusFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('')}
+              aria-label="Clear status filter"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
+            >
               <X size={14} />
             </button>
           )}
         </>
       }
     >
-      <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+        <table className="w-full text-xs sm:text-sm">
           <caption className="sr-only">List of SMS logs</caption>
-          <thead className="bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
+          <thead className="bg-pp-surface-2 border-b border-pp-border">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Status</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Sent On</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Sender</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Receiver</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Message</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">SMS</th>
-              <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500 dark:text-gray-400">Message ID</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Status</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Sent On</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Sender</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Receiver</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Message</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">SMS</th>
+              <th scope="col" className="px-4 py-3 text-start font-medium text-pp-fg-muted">Message ID</th>
             </tr>
           </thead>
-          <tbody className="divide-y dark:divide-gray-700">
+          <tbody className="divide-y divide-pp-border">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                   Loading...
                 </td>
               </tr>
             ) : logs.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || statusFilter ? 'No SMS logs match your filters' : 'No SMS logs found'}
                 </td>
               </tr>
@@ -187,25 +192,27 @@ export default function SmsLogPage() {
               logs.map((log) => (
                 <tr
                   key={log.id}
-                  className="hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                  className="hover:bg-pp-surface-2 cursor-pointer"
                   onClick={() => setSelectedLog(log)}
                 >
                   <td className="px-4 py-3">{getStatusBadge(log.status)}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">{formatDate(log.sentAt || log.createdAt)}</td>
-                  <td className="px-4 py-3">{log.senderName || '-'}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-pp-fg-soft">{formatDate(log.sentAt || log.createdAt)}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{log.senderName || '-'}</td>
                   <td className="px-4 py-3">
-                    <div>{log.recipientContact}</div>
+                    <div className="text-pp-fg"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                     {log.recipientName && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400">{log.recipientName}</div>
+                      <div className="text-xs text-pp-fg-muted">{log.recipientName}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 max-w-[300px]">
+                  <td className="px-4 py-3 max-w-[300px] text-pp-fg">
                     <div className="truncate" title={log.content}>
                       {log.content}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-center">{log.segments || 1}</td>
-                  <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">{log.providerMessageId || '-'}</td>
+                  <td className="px-4 py-3 text-center text-pp-fg-soft">{log.segments || 1}</td>
+                  <td className="px-4 py-3 text-xs text-pp-fg-muted">
+                    {log.providerMessageId ? <bdi dir="ltr">{log.providerMessageId}</bdi> : '-'}
+                  </td>
                 </tr>
               ))
             )}
@@ -219,80 +226,85 @@ export default function SmsLogPage() {
           totalPages={pagination.totalPages}
           onPageChange={(page) => setPagination(prev => ({ ...prev, page }))}
           onPageSizeChange={(pageSize) => setPagination(prev => ({ ...prev, pageSize, page: 1 }))}
-          className="border-t dark:border-gray-700 px-4"
+          className="border-t border-pp-border px-4"
         />
       </div>
 
       {/* Detail Modal */}
-      {selectedLog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setSelectedLog(null)}>
-          <Card className="w-full max-w-lg m-4 p-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">SMS Details</h2>
-              <button onClick={() => setSelectedLog(null)} className="text-gray-500 hover:text-gray-700 text-xl">
-                &times;
-              </button>
+      <Modal
+        isOpen={!!selectedLog}
+        onClose={() => setSelectedLog(null)}
+        title="SMS Details"
+        size="md"
+        closeOnBackdrop
+        footer={
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setSelectedLog(null)}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3"
+            >
+              Close
+            </Button>
+          </div>
+        }
+      >
+        {selectedLog && (
+          <div className="space-y-4">
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">Status</span>
+              {getStatusBadge(selectedLog.status)}
             </div>
 
-            <div className="space-y-4">
-              <div className="flex justify-between">
-                <span className="text-gray-500">Status</span>
-                {getStatusBadge(selectedLog.status)}
-              </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">Sent On</span>
+              <span className="text-pp-fg">{formatDate(selectedLog.sentAt || selectedLog.createdAt)}</span>
+            </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">Sent On</span>
-                <span>{formatDate(selectedLog.sentAt || selectedLog.createdAt)}</span>
-              </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">Sender</span>
+              <span className="text-pp-fg">{selectedLog.senderName || '-'}</span>
+            </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">Sender</span>
-                <span>{selectedLog.senderName || '-'}</span>
-              </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">Receiver</span>
+              <span className="text-pp-fg">
+                <bdi dir="ltr">{selectedLog.recipientContact}</bdi>
+                {selectedLog.recipientName && ` (${selectedLog.recipientName})`}
+              </span>
+            </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">Receiver</span>
-                <span>
-                  {selectedLog.recipientContact}
-                  {selectedLog.recipientName && ` (${selectedLog.recipientName})`}
-                </span>
-              </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">SMS Segments</span>
+              <span className="text-pp-fg">{selectedLog.segments || 1}</span>
+            </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">SMS Segments</span>
-                <span>{selectedLog.segments || 1}</span>
-              </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-pp-fg-muted">Message ID</span>
+              <span className="text-xs text-pp-fg-soft">
+                {selectedLog.providerMessageId ? <bdi dir="ltr">{selectedLog.providerMessageId}</bdi> : '-'}
+              </span>
+            </div>
 
-              <div className="flex justify-between">
-                <span className="text-gray-500">Message ID</span>
-                <span className="text-xs">{selectedLog.providerMessageId || '-'}</span>
+            <div>
+              <span className="text-pp-fg-muted block mb-2">Message</span>
+              <div className="bg-pp-surface-2 p-3 rounded-md text-sm text-pp-fg whitespace-pre-wrap">
+                {selectedLog.content}
               </div>
+            </div>
 
+            {selectedLog.errorMessage && (
               <div>
-                <span className="text-gray-500 block mb-2">Message</span>
-                <div className="bg-gray-50 p-3 rounded-md text-sm whitespace-pre-wrap">
-                  {selectedLog.content}
+                <span className="text-pp-danger block mb-2">Error</span>
+                <div className="bg-pp-danger-soft p-3 rounded-md text-sm text-pp-danger">
+                  {selectedLog.errorMessage}
                 </div>
               </div>
-
-              {selectedLog.errorMessage && (
-                <div>
-                  <span className="text-red-500 block mb-2">Error</span>
-                  <div className="bg-red-50 p-3 rounded-md text-sm text-red-800">
-                    {selectedLog.errorMessage}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex justify-end">
-              <Button variant="outline" onClick={() => setSelectedLog(null)}>
-                Close
-              </Button>
-            </div>
-          </Card>
-        </div>
-      )}
+            )}
+          </div>
+        )}
+      </Modal>
     </ListPageLayout>
   )
 }

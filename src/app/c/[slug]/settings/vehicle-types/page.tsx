@@ -3,6 +3,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Car, Plus, Edit2, Eye, EyeOff, Loader2, Image as ImageIcon, Upload, Trash2 } from 'lucide-react'
 import { bodyTypeDisplayNames } from '@/lib/data/default-vehicle-types'
@@ -272,26 +275,27 @@ export default function VehicleTypesPage() {
       moduleHref="/settings"
       title="Vehicle Type"
       actionContent={
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm text-pp-fg-soft">
             <input
               type="checkbox"
               checked={showInactive}
               onChange={(e) => setShowInactive(e.target.checked)}
-              className="rounded"
+              className="rounded border-pp-border-strong accent-pp-accent"
             />
             Show inactive
           </label>
-          <button
+          <Button
+            type="button"
             onClick={() => {
               setFormData({ name: '', bodyType: 'sedan', description: '', wheelCount: 4 })
               setShowCreateModal(true)
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
             Add Custom Type
-          </button>
+          </Button>
         </div>
       }
       onRefresh={fetchVehicleTypes}
@@ -299,13 +303,13 @@ export default function VehicleTypesPage() {
       <div className="p-4 overflow-y-auto flex-1">
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+          <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
         </div>
       ) : (
         <>
           {systemTypes.length === 0 && customTypes.length === 0 && (
-            <div className="bg-yellow-50 border border-yellow-200 rounded-md p-6 mb-6">
-              <p className="text-sm text-yellow-700">
+            <div className="bg-pp-warning-soft border border-pp-warning/30 rounded-md p-6 mb-6">
+              <p className="text-sm text-pp-warning">
                 No vehicle types yet. Add one to get started.
               </p>
             </div>
@@ -314,67 +318,75 @@ export default function VehicleTypesPage() {
           {/* System Default Types */}
           {systemTypes.length > 0 && (
             <div className="mb-8">
-              <h2 className="text-lg font-semibold mb-4">System Default Types</h2>
+              <h2 className="text-lg font-semibold text-pp-fg mb-4">System Default Types</h2>
               <div className="grid gap-3">
                 {systemTypes.map((type) => (
                   <div
                     key={type.id}
-                    className={`bg-white border rounded-md p-4 flex items-center gap-4 ${
+                    className={`bg-pp-surface border border-pp-border rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 ${
                       !type.isActive ? 'opacity-50' : ''
                     }`}
                   >
-                    <div className="w-12 h-12 bg-gray-100 rounded flex items-center justify-center">
-                      <Car size={24} className="text-gray-500" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{type.name}</span>
-                        <span className="text-xs bg-gray-100 px-2 py-0.5 rounded">
-                          {bodyTypeDisplayNames[type.bodyType] || type.bodyType}
-                        </span>
-                        <span className="text-xs text-gray-500">{type.wheelCount} wheels</span>
-                        {type.wheelCount >= 3 && (
-                          hasDiagram(type) ? (
-                            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">
-                              Diagram
-                            </span>
-                          ) : (
-                            <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded">
-                              No Diagram
-                            </span>
-                          )
-                        )}
-                        {type.wheelCount < 3 && (
-                          <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
-                            Checklist Only
-                          </span>
-                        )}
+                    <div className="flex items-start sm:items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                      <div className="w-12 h-12 shrink-0 bg-pp-surface-2 rounded flex items-center justify-center">
+                        <Car size={24} className="text-pp-fg-muted" />
                       </div>
-                      <p className="text-sm text-gray-500">
-                        {type.description || `Default ${type.name.toLowerCase()} type`}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-medium text-pp-fg">{type.name}</span>
+                          <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded">
+                            {bodyTypeDisplayNames[type.bodyType] || type.bodyType}
+                          </span>
+                          <span className="text-xs text-pp-fg-muted">{type.wheelCount} wheels</span>
+                          {type.wheelCount >= 3 && (
+                            hasDiagram(type) ? (
+                              <span className="text-xs bg-pp-success-soft text-pp-success px-2 py-0.5 rounded">
+                                Diagram
+                              </span>
+                            ) : (
+                              <span className="text-xs bg-pp-warning-soft text-pp-warning px-2 py-0.5 rounded">
+                                No Diagram
+                              </span>
+                            )
+                          )}
+                          {type.wheelCount < 3 && (
+                            <span className="text-xs bg-pp-surface-2 text-pp-fg-muted px-2 py-0.5 rounded">
+                              Checklist Only
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-pp-fg-muted">
+                          {type.description || `Default ${type.name.toLowerCase()} type`}
+                        </p>
+                      </div>
                     </div>
-                    {/* Diagram button - only for 3+ wheel vehicles */}
-                    {type.wheelCount >= 3 && (
+                    <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
+                      {/* Diagram button - only for 3+ wheel vehicles */}
+                      {type.wheelCount >= 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setDiagramModalType(type)}
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-accent hover:bg-pp-accent-soft rounded"
+                          title="Manage Diagram"
+                          aria-label="Manage Diagram"
+                        >
+                          <ImageIcon size={18} />
+                        </button>
+                      )}
                       <button
-                        onClick={() => setDiagramModalType(type)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 rounded"
-                        title="Manage Diagram"
+                        type="button"
+                        onClick={() => handleToggleActive(type)}
+                        className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
+                          type.isActive
+                            ? 'text-pp-fg-muted hover:bg-pp-surface-2'
+                            : 'text-pp-success hover:bg-pp-success-soft'
+                        }`}
+                        title={type.isActive ? 'Deactivate' : 'Activate'}
+                        aria-label={type.isActive ? 'Deactivate' : 'Activate'}
                       >
-                        <ImageIcon size={18} />
+                        {type.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
                       </button>
-                    )}
-                    <button
-                      onClick={() => handleToggleActive(type)}
-                      className={`p-2 rounded ${
-                        type.isActive
-                          ? 'text-gray-500 hover:bg-gray-100'
-                          : 'text-green-600 hover:bg-green-50'
-                      }`}
-                      title={type.isActive ? 'Deactivate' : 'Activate'}
-                    >
-                      {type.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -383,12 +395,12 @@ export default function VehicleTypesPage() {
 
           {/* Custom Types */}
           <div>
-            <h2 className="text-lg font-semibold mb-4">Custom Types</h2>
+            <h2 className="text-lg font-semibold text-pp-fg mb-4">Custom Types</h2>
             {customTypes.length === 0 ? (
-              <div className="bg-gray-50 border border-dashed rounded-md p-8 text-center">
-                <Car size={32} className="mx-auto mb-3 text-gray-400" />
-                <p className="text-gray-500">No custom vehicle types yet</p>
-                <p className="text-sm text-gray-400 mt-1">
+              <div className="bg-pp-surface-2 border border-dashed border-pp-border-strong rounded-md p-8 text-center">
+                <Car size={32} className="mx-auto mb-3 text-pp-fg-muted" />
+                <p className="text-pp-fg-muted">No custom vehicle types yet</p>
+                <p className="text-sm text-pp-fg-muted mt-1">
                   Create custom types for specialized vehicles
                 </p>
               </div>
@@ -397,70 +409,82 @@ export default function VehicleTypesPage() {
                 {customTypes.map((type) => (
                   <div
                     key={type.id}
-                    className={`bg-white border rounded-md p-4 flex items-center gap-4 ${
+                    className={`bg-pp-surface border border-pp-border rounded-md p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 ${
                       !type.isActive ? 'opacity-50' : ''
                     }`}
                   >
-                    <div className="w-12 h-12 bg-blue-50 rounded flex items-center justify-center">
-                      <Car size={24} className="text-blue-500" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{type.name}</span>
-                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded">
-                          Custom
-                        </span>
-                        <span className="text-xs bg-gray-100 px-2 py-0.5 rounded">
-                          {bodyTypeDisplayNames[type.bodyType] || type.bodyType}
-                        </span>
-                        <span className="text-xs text-gray-500">{type.wheelCount} wheels</span>
-                        {type.wheelCount >= 3 && (
-                          hasDiagram(type) ? (
-                            <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded">
-                              Diagram
-                            </span>
-                          ) : (
-                            <span className="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded">
-                              No Diagram
-                            </span>
-                          )
-                        )}
-                        {type.wheelCount < 3 && (
-                          <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded">
-                            Checklist Only
+                    <div className="flex items-start sm:items-center gap-3 sm:gap-4 flex-1 min-w-0">
+                      <div className="w-12 h-12 shrink-0 bg-pp-accent-soft rounded flex items-center justify-center">
+                        <Car size={24} className="text-pp-accent" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-medium text-pp-fg">{type.name}</span>
+                          <span className="text-xs bg-pp-accent-soft text-pp-accent-soft-fg px-2 py-0.5 rounded">
+                            Custom
                           </span>
+                          <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded">
+                            {bodyTypeDisplayNames[type.bodyType] || type.bodyType}
+                          </span>
+                          <span className="text-xs text-pp-fg-muted">{type.wheelCount} wheels</span>
+                          {type.wheelCount >= 3 && (
+                            hasDiagram(type) ? (
+                              <span className="text-xs bg-pp-success-soft text-pp-success px-2 py-0.5 rounded">
+                                Diagram
+                              </span>
+                            ) : (
+                              <span className="text-xs bg-pp-warning-soft text-pp-warning px-2 py-0.5 rounded">
+                                No Diagram
+                              </span>
+                            )
+                          )}
+                          {type.wheelCount < 3 && (
+                            <span className="text-xs bg-pp-surface-2 text-pp-fg-muted px-2 py-0.5 rounded">
+                              Checklist Only
+                            </span>
+                          )}
+                        </div>
+                        {type.description && (
+                          <p className="text-sm text-pp-fg-muted">{type.description}</p>
                         )}
                       </div>
-                      {type.description && (
-                        <p className="text-sm text-gray-500">{type.description}</p>
-                      )}
                     </div>
-                    {/* Diagram button - only for 3+ wheel vehicles */}
-                    {type.wheelCount >= 3 && (
+                    <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
+                      {/* Diagram button - only for 3+ wheel vehicles */}
+                      {type.wheelCount >= 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setDiagramModalType(type)}
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-accent hover:bg-pp-accent-soft rounded"
+                          title="Manage Diagram"
+                          aria-label="Manage Diagram"
+                        >
+                          <ImageIcon size={18} />
+                        </button>
+                      )}
                       <button
-                        onClick={() => setDiagramModalType(type)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 rounded"
-                        title="Manage Diagram"
+                        type="button"
+                        onClick={() => openEditModal(type)}
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
+                        title="Edit"
+                        aria-label="Edit"
                       >
-                        <ImageIcon size={18} />
+                        <Edit2 size={18} />
                       </button>
-                    )}
-                    <button
-                      onClick={() => openEditModal(type)}
-                      className="p-2 text-gray-500 hover:bg-gray-100 rounded"
-                    >
-                      <Edit2 size={18} />
-                    </button>
-                    <button
-                      onClick={() => handleToggleActive(type)}
-                      className={`p-2 rounded ${
-                        type.isActive
-                          ? 'text-gray-500 hover:bg-gray-100'
-                          : 'text-green-600 hover:bg-green-50'
-                      }`}
-                    >
-                      {type.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(type)}
+                        className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded ${
+                          type.isActive
+                            ? 'text-pp-fg-muted hover:bg-pp-surface-2'
+                            : 'text-pp-success hover:bg-pp-success-soft'
+                        }`}
+                        title={type.isActive ? 'Deactivate' : 'Activate'}
+                        aria-label={type.isActive ? 'Deactivate' : 'Activate'}
+                      >
+                        {type.isActive ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -470,175 +494,185 @@ export default function VehicleTypesPage() {
       )}
 
       {/* Create/Edit Modal */}
-      {(showCreateModal || editingType) && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-md shadow-xl w-full max-w-md mx-4 p-6">
-            <h2 className="text-xl font-bold mb-4">
-              {editingType ? 'Edit Vehicle Type' : 'Create Vehicle Type'}
-            </h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  placeholder="e.g., Electric Scooter"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Body Type</label>
-                <select
-                  value={formData.bodyType}
-                  onChange={(e) => setFormData({ ...formData, bodyType: e.target.value })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  disabled={!!editingType}
-                >
-                  {Object.entries(bodyTypeDisplayNames).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Wheel Count</label>
-                <input
-                  type="number"
-                  value={formData.wheelCount}
-                  onChange={(e) => setFormData({ ...formData, wheelCount: parseInt(e.target.value) || 4 })}
-                  className="w-24 px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  min={1}
-                  max={20}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500"
-                  rows={2}
-                  placeholder="Optional description"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                onClick={() => {
-                  setShowCreateModal(false)
-                  setEditingType(null)
-                }}
-                className="px-4 py-2 border rounded hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={editingType ? handleUpdate : handleCreate}
-                disabled={submitting}
-                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-              >
-                {submitting ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {editingType ? 'Updating...' : 'Creating...'}
-                  </span>
-                ) : (
-                  editingType ? 'Update' : 'Create'
-                )}
-              </button>
-            </div>
+      <Modal
+        isOpen={showCreateModal || !!editingType}
+        onClose={() => {
+          setShowCreateModal(false)
+          setEditingType(null)
+        }}
+        title={editingType ? 'Edit Vehicle Type' : 'Create Vehicle Type'}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setShowCreateModal(false)
+                setEditingType(null)
+              }}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={editingType ? handleUpdate : handleCreate}
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
+            >
+              {submitting ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {editingType ? 'Updating...' : 'Creating...'}
+                </span>
+              ) : (
+                editingType ? 'Update' : 'Create'
+              )}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Name</label>
+            <Input
+              type="text"
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              placeholder="e.g., Electric Scooter"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Body Type</label>
+            <select
+              value={formData.bodyType}
+              onChange={(e) => setFormData({ ...formData, bodyType: e.target.value })}
+              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              disabled={!!editingType}
+            >
+              {Object.entries(bodyTypeDisplayNames).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Wheel Count</label>
+            <Input
+              type="number"
+              value={formData.wheelCount}
+              onChange={(e) => setFormData({ ...formData, wheelCount: parseInt(e.target.value) || 4 })}
+              className="h-auto min-h-[44px] xl:min-h-0 w-24 px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+              min={1}
+              max={20}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Description</label>
+            <textarea
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              className="w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              rows={2}
+              placeholder="Optional description"
+            />
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Diagram Management Modal */}
-      {diagramModalType && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-md shadow-xl w-full max-w-lg mx-4 p-6">
-            <h2 className="text-xl font-bold mb-4">
-              Manage Diagram - {diagramModalType.name}
-            </h2>
-
-            {hasDiagram(diagramModalType) ? (
-              // Show existing diagram
-              <div className="space-y-4">
-                <div className="border rounded p-4 bg-gray-50">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={getDiagramUrl(diagramModalType) || ''}
-                    alt={`${diagramModalType.name} diagram`}
-                    className="max-w-full max-h-[300px] mx-auto object-contain"
-                  />
-                </div>
-                <div className="flex gap-3">
-                  <label className="flex-1 flex items-center justify-center gap-2 px-4 py-2 border border-blue-600 text-blue-600 rounded cursor-pointer hover:bg-blue-50">
-                    <Upload size={18} />
-                    Replace Image
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/jpg,image/webp"
-                      onChange={handleDiagramUpload}
-                      disabled={uploadingDiagram}
-                      className="hidden"
-                    />
-                  </label>
-                  <button
-                    onClick={handleDeleteDiagram}
-                    disabled={deletingDiagram}
-                    className="flex items-center gap-2 px-4 py-2 text-red-600 border border-red-600 rounded hover:bg-red-50 disabled:opacity-50"
-                  >
-                    {deletingDiagram ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Trash2 size={18} />
-                    )}
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ) : (
-              // Upload prompt
-              <div className="space-y-4">
-                <div className="border-2 border-dashed rounded p-8 text-center bg-gray-50">
-                  <ImageIcon size={48} className="mx-auto mb-4 text-gray-400" />
-                  <p className="text-gray-600 mb-2">
-                    No diagram uploaded yet
-                  </p>
-                  <p className="text-sm text-gray-500 mb-4">
-                    Upload a top-view diagram image for damage marking during inspections.
-                    <br />
-                    Recommended: PNG or JPG, max 5MB
-                  </p>
-                  <label className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">
-                    {uploadingDiagram ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Upload size={18} />
-                    )}
-                    Upload Image
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/jpg,image/webp"
-                      onChange={handleDiagramUpload}
-                      disabled={uploadingDiagram}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-            )}
-
-            <div className="flex justify-end mt-6">
-              <button
-                onClick={() => setDiagramModalType(null)}
-                className="px-4 py-2 border rounded hover:bg-gray-50"
-              >
-                Close
-              </button>
-            </div>
+      <Modal
+        isOpen={!!diagramModalType}
+        onClose={() => setDiagramModalType(null)}
+        title={diagramModalType ? `Manage Diagram - ${diagramModalType.name}` : 'Manage Diagram'}
+        size="md"
+        footer={
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDiagramModalType(null)}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+            >
+              Close
+            </Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        {diagramModalType && (
+          hasDiagram(diagramModalType) ? (
+            // Show existing diagram
+            <div className="space-y-4">
+              <div className="border border-pp-border rounded p-4 bg-pp-surface-2">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={getDiagramUrl(diagramModalType) || ''}
+                  alt={`${diagramModalType.name} diagram`}
+                  className="max-w-full max-h-[300px] mx-auto object-contain"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <label className="min-h-[44px] xl:min-h-0 flex-1 flex items-center justify-center gap-2 px-4 py-2 border border-pp-accent text-pp-accent rounded cursor-pointer hover:bg-pp-accent-soft">
+                  <Upload size={18} />
+                  Replace Image
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    onChange={handleDiagramUpload}
+                    disabled={uploadingDiagram}
+                    className="hidden"
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleDeleteDiagram}
+                  disabled={deletingDiagram}
+                  className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-pp-danger border-pp-danger bg-pp-surface rounded hover:bg-pp-danger-soft shadow-none disabled:opacity-50"
+                >
+                  {deletingDiagram ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Trash2 size={18} />
+                  )}
+                  Delete
+                </Button>
+              </div>
+            </div>
+          ) : (
+            // Upload prompt
+            <div className="space-y-4">
+              <div className="border-2 border-dashed border-pp-border-strong rounded p-8 text-center bg-pp-surface-2">
+                <ImageIcon size={48} className="mx-auto mb-4 text-pp-fg-muted" />
+                <p className="text-pp-fg-soft mb-2">
+                  No diagram uploaded yet
+                </p>
+                <p className="text-sm text-pp-fg-muted mb-4">
+                  Upload a top-view diagram image for damage marking during inspections.
+                  <br />
+                  Recommended: PNG or JPG, max 5MB
+                </p>
+                <label className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded cursor-pointer hover:bg-pp-primary-hover">
+                  {uploadingDiagram ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Upload size={18} />
+                  )}
+                  Upload Image
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    onChange={handleDiagramUpload}
+                    disabled={uploadingDiagram}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+          )
+        )}
+      </Modal>
 
       <ConfirmModal
         isOpen={showDeleteDiagramConfirm}

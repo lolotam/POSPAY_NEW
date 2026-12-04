@@ -4,7 +4,10 @@ import { useState, useEffect, useCallback } from 'react'
 import { useSession } from 'next-auth/react'
 import { useRealtimeData } from '@/hooks/useRealtimeData'
 import { toast } from '@/components/ui/toast'
-import { Edit2, Eye, EyeOff, Loader2, X, Warehouse, Check, Clock, Mail, RefreshCw, Trash2 } from 'lucide-react'
+import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Edit2, Eye, EyeOff, Loader2, Warehouse, Check, Clock, Mail, RefreshCw, Trash2 } from 'lucide-react'
 import { hasPermission, canModifyUser, type UserRole } from '@/lib/auth/roles'
 import { PermissionGuard } from '@/components/auth/PermissionGuard'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -44,21 +47,21 @@ interface UserWarehouseAssignment {
 }
 
 const roleColors: Record<string, string> = {
-  owner: 'bg-purple-100 text-purple-700',
-  manager: 'bg-blue-100 text-blue-700',
-  cashier: 'bg-green-100 text-green-700',
-  technician: 'bg-orange-100 text-orange-700',
-  chef: 'bg-red-100 text-red-700',
-  waiter: 'bg-teal-100 text-teal-700',
-  system_manager: 'bg-slate-100 text-slate-700',
-  accounts_manager: 'bg-indigo-100 text-indigo-700',
-  sales_manager: 'bg-emerald-100 text-emerald-700',
-  purchase_manager: 'bg-amber-100 text-amber-700',
-  hr_manager: 'bg-pink-100 text-pink-700',
-  stock_manager: 'bg-cyan-100 text-cyan-700',
-  pos_user: 'bg-lime-100 text-lime-700',
-  report_user: 'bg-violet-100 text-violet-700',
-  dealer_sales: 'bg-yellow-100 text-yellow-700',
+  owner: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  manager: 'bg-pp-info-soft text-pp-info',
+  cashier: 'bg-pp-success-soft text-pp-success',
+  technician: 'bg-pp-warning-soft text-pp-warning',
+  chef: 'bg-pp-danger-soft text-pp-danger',
+  waiter: 'bg-pp-success-soft text-pp-success',
+  system_manager: 'bg-pp-surface-2 text-pp-fg-soft',
+  accounts_manager: 'bg-pp-info-soft text-pp-info',
+  sales_manager: 'bg-pp-success-soft text-pp-success',
+  purchase_manager: 'bg-pp-warning-soft text-pp-warning',
+  hr_manager: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+  stock_manager: 'bg-pp-info-soft text-pp-info',
+  pos_user: 'bg-pp-success-soft text-pp-success',
+  report_user: 'bg-pp-info-soft text-pp-info',
+  dealer_sales: 'bg-pp-warning-soft text-pp-warning',
 }
 
 export default function StaffPage() {
@@ -130,7 +133,7 @@ export default function StaffPage() {
   if (session && !hasPermission(session.user.role, 'manageUsers')) {
     return (
       <div className="p-8 text-center">
-        <p className="text-gray-500">You do not have permission to access this page.</p>
+        <p className="text-pp-fg-muted">You do not have permission to access this page.</p>
       </div>
     )
   }
@@ -445,7 +448,7 @@ export default function StaffPage() {
           <select
             value={showInactive ? 'all' : 'active'}
             onChange={(e) => setShowInactive(e.target.value === 'all')}
-            className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-accent"
           >
             <option value="active">Active Only</option>
             <option value="all">Show Inactive</option>
@@ -455,41 +458,43 @@ export default function StaffPage() {
     >
       {/* Pending Invitations */}
       {pendingInvites.length > 0 && (
-        <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border border-amber-200 rounded-md overflow-hidden mb-4">
-          <div className="px-4 py-3 border-b border-amber-200 flex items-center gap-3">
-            <div className="w-8 h-8 bg-amber-100 rounded flex items-center justify-center">
-              <Clock size={16} className="text-amber-600" />
+        <div className="bg-pp-warning-soft border border-pp-warning/30 rounded-md overflow-hidden mb-4">
+          <div className="px-4 py-3 border-b border-pp-warning/30 flex items-center gap-3">
+            <div className="w-8 h-8 shrink-0 bg-pp-surface rounded flex items-center justify-center">
+              <Clock size={16} className="text-pp-warning" />
             </div>
             <div>
-              <h3 className="font-semibold text-amber-900 text-sm">Pending Invitations</h3>
-              <p className="text-xs text-amber-700">{pendingInvites.length} invitation{pendingInvites.length > 1 ? 's' : ''} awaiting response</p>
+              <h3 className="font-semibold text-pp-fg text-sm">Pending Invitations</h3>
+              <p className="text-xs text-pp-warning">{pendingInvites.length} invitation{pendingInvites.length > 1 ? 's' : ''} awaiting response</p>
             </div>
           </div>
-          <div className="divide-y divide-amber-200">
+          <div className="divide-y divide-pp-warning/30">
             {pendingInvites.map((invite) => (
-              <div key={invite.id} className="px-4 py-3 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-amber-100 rounded flex items-center justify-center">
-                    <Mail size={14} className="text-amber-600" />
+              <div key={invite.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-8 h-8 shrink-0 bg-pp-surface rounded flex items-center justify-center">
+                    <Mail size={14} className="text-pp-warning" />
                   </div>
-                  <div>
-                    <p className="font-medium text-gray-900 text-sm">{invite.email}</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className={`px-2 py-0.5 rounded text-xs font-medium capitalize ${roleColors[invite.role] || 'bg-gray-100 text-gray-700'}`}>
+                  <div className="min-w-0">
+                    <p className="font-medium text-pp-fg text-sm truncate"><bdi dir="ltr">{invite.email}</bdi></p>
+                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded text-xs font-medium capitalize ${roleColors[invite.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                         {invite.role}
                       </span>
-                      <span className="text-xs text-amber-700">
+                      <span className="text-xs text-pp-warning">
                         Expires {formatDate(invite.expiresAt)}
                       </span>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 self-end sm:self-center shrink-0">
                   <button
+                    type="button"
                     onClick={() => handleResendInvite(invite)}
                     disabled={resending === invite.id}
-                    className="p-1.5 text-amber-700 hover:bg-amber-100 rounded transition-colors disabled:opacity-50"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-warning hover:bg-pp-surface rounded transition-colors disabled:opacity-50"
                     title="Resend invitation"
+                    aria-label="Resend invitation"
                   >
                     {resending === invite.id ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -498,10 +503,12 @@ export default function StaffPage() {
                     )}
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleCancelInvite(invite)}
                     disabled={cancelling === invite.id}
-                    className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50"
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-danger hover:bg-pp-danger-soft rounded transition-colors disabled:opacity-50"
                     title="Cancel invitation"
+                    aria-label="Cancel invitation"
                   >
                     {cancelling === invite.id ? (
                       <Loader2 size={14} className="animate-spin" />
@@ -517,79 +524,83 @@ export default function StaffPage() {
       )}
 
       {/* Table */}
-      <div className="bg-white rounded-md border shadow-sm overflow-hidden flex-1 overflow-auto">
+      <div className="bg-pp-surface rounded-md border border-pp-border shadow-pp-xs overflow-hidden flex-1 overflow-auto">
         {loading ? (
-          <div className="p-8 text-center text-gray-500">Loading...</div>
+          <div className="p-8 text-center text-pp-fg-muted">Loading...</div>
         ) : filteredUsers.length === 0 ? (
-          <div className="p-8 text-center text-gray-500">
+          <div className="p-8 text-center text-pp-fg-muted">
             {showInactive ? 'No staff members found' : 'No active staff members'}
           </div>
         ) : (
-          <table className="w-full">
-            <thead className="bg-gray-50 border-b table-sticky-header">
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
+            <thead className="bg-pp-surface-2 border-b border-pp-border table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Name</th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Email</th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Role</th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Last Login</th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Status</th>
-                <th className="px-4 py-3 text-left text-sm font-medium text-gray-600">Warehouses</th>
-                <th className="px-4 py-3 text-right text-sm font-medium text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Name</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Email</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Role</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Last Login</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Status</th>
+                <th className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-muted">Warehouses</th>
+                <th className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-muted">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-pp-border">
               {filteredUsers.map((user) => (
-                <tr key={user.id} className={!user.isActive ? 'bg-gray-50' : ''}>
+                <tr key={user.id} className={!user.isActive ? 'bg-pp-surface-2 opacity-75' : 'hover:bg-pp-surface-2'}>
                   <td className="px-4 py-3">
-                    <div className="font-medium">
+                    <div className="font-medium text-pp-fg">
                       {user.fullName}
                       {user.id === session?.user?.id && (
-                        <span className="ml-2 text-xs text-gray-400">(You)</span>
+                        <span className="ms-2 text-xs text-pp-fg-muted">(You)</span>
                       )}
                     </div>
-                    <div className="text-xs text-gray-500">
+                    <div className="text-xs text-pp-fg-muted">
                       Joined {formatDate(user.createdAt)}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
-                    {user.email}
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
+                    <bdi dir="ltr">{user.email}</bdi>
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${roleColors[user.role]}`}>
+                    <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${roleColors[user.role] || 'bg-pp-surface-2 text-pp-fg-soft'}`}>
                       {user.role}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
+                  <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
                     {formatDateTime(user.lastLoginAt)}
                   </td>
                   <td className="px-4 py-3">
                     {user.isActive ? (
-                      <span className="px-2 py-1 rounded text-xs font-medium bg-green-100 text-green-700">
+                      <span className="px-2 py-1 rounded text-xs font-medium bg-pp-success-soft text-pp-success">
                         Active
                       </span>
                     ) : (
-                      <span className="px-2 py-1 rounded text-xs font-medium bg-gray-100 text-gray-600">
+                      <span className="px-2 py-1 rounded text-xs font-medium bg-pp-surface-2 text-pp-fg-soft">
                         Inactive
                       </span>
                     )}
                   </td>
                   <td className="px-4 py-3">
                     <button
+                      type="button"
                       onClick={() => openWarehouseModal(user)}
-                      className="flex items-center gap-1.5 px-2 py-1 text-sm text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-2 py-1 text-sm text-pp-accent hover:bg-pp-accent-soft rounded transition-colors"
                     >
                       <Warehouse size={14} />
                       Manage
                     </button>
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-2">
                       {user.id !== session?.user?.id && canModifyUser(session?.user?.role || '', user.role) && (
                         <button
+                          type="button"
                           onClick={() => toggleUserStatus(user)}
                           disabled={toggling === user.id}
-                          className="p-1.5 text-gray-500 hover:bg-gray-100 rounded"
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                           title={user.isActive ? 'Deactivate' : 'Activate'}
+                          aria-label={user.isActive ? 'Deactivate' : 'Activate'}
                         >
                           {toggling === user.id ? (
                             <Loader2 size={16} className="animate-spin" />
@@ -602,9 +613,11 @@ export default function StaffPage() {
                       )}
                       {canModifyUser(session?.user?.role || '', user.role) && (
                         <button
+                          type="button"
                           onClick={() => openEditModal(user)}
-                          className="p-1.5 text-gray-500 hover:bg-gray-100 rounded"
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded"
                           title="Edit"
+                          aria-label="Edit"
                         >
                           <Edit2 size={16} />
                         </button>
@@ -615,279 +628,276 @@ export default function StaffPage() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </ListPageLayout>
 
     {/* Create/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-md w-full max-w-md mx-4 shadow-xl">
-            <div className="flex items-center justify-between p-4 border-b">
-              <h2 className="text-lg font-semibold">
-                {editingUser ? 'Edit Staff Member' : 'Add Staff Member'}
-              </h2>
-              <button
-                onClick={closeModal}
-                className="p-1 hover:bg-gray-100 rounded"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="p-4 space-y-4">
-              {editingUser ? (
-                <>
-                  {/* Edit mode — full form */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.fullName}
-                      onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                      className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Email *
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Password (leave blank to keep current)
-                    </label>
-                    <input
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      minLength={8}
-                      placeholder="Leave blank to keep current"
-                    />
-                    <p className="text-xs text-gray-500 mt-1">Minimum 8 characters</p>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {/* Add mode — email + role only */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Email *
-                    </label>
-                    <input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      placeholder="colleague@example.com"
-                      required
-                    />
-                  </div>
-                  <div className="p-3 bg-blue-50 border border-blue-200 rounded">
-                    <p className="text-sm text-blue-800">
-                      If this person already has an account, they&apos;ll be added immediately. Otherwise, an invitation email will be sent.
-                    </p>
-                  </div>
-                </>
-              )}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Role *
-                </label>
-                <select
-                  value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
-                  className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  disabled={editingUser?.id === session?.user?.id || editingUser?.role === 'owner'}
-                >
-                  {/* Owner role cannot be created/changed via POS - only through account dashboard */}
-                  {editingUser?.role === 'owner' && <option value="owner">Owner</option>}
-                  {/* Only show roles the current user is allowed to assign */}
-                  {canModifyUser(session?.user?.role || '', 'manager', 'manager') && (
-                    <option value="manager">Manager</option>
-                  )}
-                  <option value="cashier">Cashier</option>
-                  <option value="technician">Technician</option>
-                  <option value="chef">Chef</option>
-                  <option value="waiter">Waiter</option>
-                  {canModifyUser(session?.user?.role || '', 'system_manager', 'system_manager') && (
-                    <option value="system_manager">System Manager</option>
-                  )}
-                  {canModifyUser(session?.user?.role || '', 'accounts_manager', 'accounts_manager') && (
-                    <option value="accounts_manager">Accounts Manager</option>
-                  )}
-                  {canModifyUser(session?.user?.role || '', 'sales_manager', 'sales_manager') && (
-                    <option value="sales_manager">Sales Manager</option>
-                  )}
-                  {canModifyUser(session?.user?.role || '', 'purchase_manager', 'purchase_manager') && (
-                    <option value="purchase_manager">Purchase Manager</option>
-                  )}
-                  {canModifyUser(session?.user?.role || '', 'hr_manager', 'hr_manager') && (
-                    <option value="hr_manager">HR Manager</option>
-                  )}
-                  {canModifyUser(session?.user?.role || '', 'stock_manager', 'stock_manager') && (
-                    <option value="stock_manager">Stock Manager</option>
-                  )}
-                  <option value="pos_user">POS User</option>
-                  <option value="report_user">Report User</option>
-                  <option value="dealer_sales">Dealer Sales</option>
-                </select>
-                {editingUser?.id === session?.user?.id && (
-                  <p className="text-xs text-amber-600 mt-1">You cannot change your own role</p>
-                )}
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="px-4 py-2 border rounded hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
-                >
-                  {submitting && <Loader2 size={16} className="animate-spin" />}
-                  {editingUser ? 'Update' : 'Add'}
-                </button>
-              </div>
-            </form>
+      <Modal
+        isOpen={showModal}
+        onClose={closeModal}
+        title={editingUser ? 'Edit Staff Member' : 'Add Staff Member'}
+        size="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeModal}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="staff-form"
+              disabled={submitting}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            >
+              {submitting && <Loader2 size={16} className="animate-spin" />}
+              {editingUser ? 'Update' : 'Add'}
+            </Button>
           </div>
-        </div>
-      )}
-
-      {/* Warehouse Assignment Modal */}
-      {showWarehouseModal && warehouseModalUser && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-gray-800 rounded-md w-full max-w-md mx-4 shadow-xl max-h-[80vh] flex flex-col">
-            <div className="flex items-center justify-between p-4 border-b dark:border-gray-700">
+        }
+      >
+        <form id="staff-form" onSubmit={handleSubmit} className="space-y-4">
+          {editingUser ? (
+            <>
+              {/* Edit mode — full form */}
               <div>
-                <h2 className="text-lg font-semibold dark:text-white">Warehouse Access</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {warehouseModalUser.fullName}
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                  Full Name *
+                </label>
+                <Input
+                  type="text"
+                  value={formData.fullName}
+                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                  Email *
+                </label>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                  Password (leave blank to keep current)
+                </label>
+                <Input
+                  type="password"
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  minLength={8}
+                  placeholder="Leave blank to keep current"
+                />
+                <p className="text-xs text-pp-fg-muted mt-1">Minimum 8 characters</p>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Add mode — email + role only */}
+              <div>
+                <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+                  Email *
+                </label>
+                <Input
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted rounded focus-visible:ring-pp-ring focus-visible:border-pp-accent"
+                  placeholder="colleague@example.com"
+                  required
+                />
+              </div>
+              <div className="p-3 bg-pp-info-soft border border-pp-info/20 rounded">
+                <p className="text-sm text-pp-info">
+                  If this person already has an account, they&apos;ll be added immediately. Otherwise, an invitation email will be sent.
                 </p>
               </div>
-              <button
-                onClick={closeWarehouseModal}
-                className="p-1 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
-              >
-                <X size={20} className="dark:text-gray-400" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4">
-              {loadingWarehouses ? (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 size={24} className="animate-spin text-gray-400" />
-                </div>
-              ) : warehouseModalUser.role === 'owner' ? (
-                <div className="text-center py-8">
-                  <div className="w-16 h-16 bg-purple-100 dark:bg-purple-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Warehouse size={28} className="text-purple-600" />
-                  </div>
-                  <p className="font-medium text-gray-900 dark:text-white">Full Access</p>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                    Owners automatically have access to all warehouses.
-                  </p>
-                  <div className="mt-4 space-y-1">
-                    {allWarehouses.map((warehouse) => (
-                      <div key={warehouse.id} className="flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <Check size={14} className="text-green-500" />
-                        <span>{warehouse.name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : allWarehouses.length === 0 ? (
-                <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-                  <Warehouse size={32} className="mx-auto mb-2 opacity-50" />
-                  <p>No warehouses found.</p>
-                  <p className="text-sm">Create warehouses in Settings first.</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
-                    Select warehouses this user can access:
-                  </p>
-                  {allWarehouses.map((warehouse) => {
-                    const isSelected = selectedWarehouseIds.has(warehouse.id)
-                    return (
-                      <button
-                        key={warehouse.id}
-                        onClick={() => toggleWarehouseSelection(warehouse.id)}
-                        className={`w-full p-3 rounded border text-left flex items-center gap-3 transition-colors ${
-                          isSelected
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 dark:border-blue-600'
-                            : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                        }`}
-                      >
-                        <div className={`w-5 h-5 rounded border flex items-center justify-center ${
-                          isSelected
-                            ? 'bg-blue-600 border-blue-600'
-                            : 'border-gray-300 dark:border-gray-600'
-                        }`}>
-                          {isSelected && <Check size={14} className="text-white" />}
-                        </div>
-                        <div className="flex-1">
-                          <div className="font-medium dark:text-white">{warehouse.name}</div>
-                          <div className="text-sm text-gray-500">{warehouse.code}</div>
-                        </div>
-                        {warehouse.isDefault && (
-                          <span className="text-xs bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 px-2 py-0.5 rounded">
-                            Default
-                          </span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
+            </>
+          )}
+          <div>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">
+              Role *
+            </label>
+            <select
+              value={formData.role}
+              onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
+              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
+              disabled={editingUser?.id === session?.user?.id || editingUser?.role === 'owner'}
+            >
+              {/* Owner role cannot be created/changed via POS - only through account dashboard */}
+              {editingUser?.role === 'owner' && <option value="owner">Owner</option>}
+              {/* Only show roles the current user is allowed to assign */}
+              {canModifyUser(session?.user?.role || '', 'manager', 'manager') && (
+                <option value="manager">Manager</option>
               )}
-            </div>
+              <option value="cashier">Cashier</option>
+              <option value="technician">Technician</option>
+              <option value="chef">Chef</option>
+              <option value="waiter">Waiter</option>
+              {canModifyUser(session?.user?.role || '', 'system_manager', 'system_manager') && (
+                <option value="system_manager">System Manager</option>
+              )}
+              {canModifyUser(session?.user?.role || '', 'accounts_manager', 'accounts_manager') && (
+                <option value="accounts_manager">Accounts Manager</option>
+              )}
+              {canModifyUser(session?.user?.role || '', 'sales_manager', 'sales_manager') && (
+                <option value="sales_manager">Sales Manager</option>
+              )}
+              {canModifyUser(session?.user?.role || '', 'purchase_manager', 'purchase_manager') && (
+                <option value="purchase_manager">Purchase Manager</option>
+              )}
+              {canModifyUser(session?.user?.role || '', 'hr_manager', 'hr_manager') && (
+                <option value="hr_manager">HR Manager</option>
+              )}
+              {canModifyUser(session?.user?.role || '', 'stock_manager', 'stock_manager') && (
+                <option value="stock_manager">Stock Manager</option>
+              )}
+              <option value="pos_user">POS User</option>
+              <option value="report_user">Report User</option>
+              <option value="dealer_sales">Dealer Sales</option>
+            </select>
+            {editingUser?.id === session?.user?.id && (
+              <p className="text-xs text-pp-warning mt-1">You cannot change your own role</p>
+            )}
+          </div>
+        </form>
+      </Modal>
 
-            <div className="p-4 border-t dark:border-gray-700 flex justify-between items-center">
+      {/* Warehouse Assignment Modal */}
+      <Modal
+        isOpen={showWarehouseModal && !!warehouseModalUser}
+        onClose={closeWarehouseModal}
+        title={
+          <div>
+            <div>Warehouse Access</div>
+            {warehouseModalUser && (
+              <div className="text-sm font-normal text-pp-fg-muted">{warehouseModalUser.fullName}</div>
+            )}
+          </div>
+        }
+        size="sm"
+        footer={
+          warehouseModalUser && (
+            <div className="flex flex-wrap justify-between items-center gap-2">
               {warehouseModalUser.role === 'owner' ? (
-                <div className="text-sm text-purple-600 dark:text-purple-400">
+                <div className="text-sm text-pp-accent">
                   Owner has automatic access
                 </div>
               ) : (
-                <div className="text-sm text-gray-500 dark:text-gray-400">
+                <div className="text-sm text-pp-fg-muted">
                   {selectedWarehouseIds.size} warehouse{selectedWarehouseIds.size !== 1 ? 's' : ''} selected
                 </div>
               )}
               <div className="flex gap-2">
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={closeWarehouseModal}
-                  className="px-4 py-2 border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 dark:text-white"
+                  className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border-pp-border-strong bg-pp-surface text-pp-fg hover:bg-pp-surface-2 shadow-none active:bg-pp-surface-3 rounded"
                 >
                   {warehouseModalUser.role === 'owner' ? 'Close' : 'Cancel'}
-                </button>
+                </Button>
                 {warehouseModalUser.role !== 'owner' && (
-                  <button
+                  <Button
+                    type="button"
                     onClick={saveWarehouseAssignments}
                     disabled={savingWarehouses}
-                    className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
                   >
                     {savingWarehouses && <Loader2 size={16} className="animate-spin" />}
                     Save
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
+          )
+        }
+      >
+        {warehouseModalUser && (
+          <div>
+            {loadingWarehouses ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 size={24} className="animate-spin text-pp-fg-muted" />
+              </div>
+            ) : warehouseModalUser.role === 'owner' ? (
+              <div className="text-center py-8">
+                <div className="w-16 h-16 bg-pp-accent-soft rounded-full flex items-center justify-center mx-auto mb-4">
+                  <Warehouse size={28} className="text-pp-accent" />
+                </div>
+                <p className="font-medium text-pp-fg">Full Access</p>
+                <p className="text-sm text-pp-fg-muted mt-1">
+                  Owners automatically have access to all warehouses.
+                </p>
+                <div className="mt-4 space-y-1">
+                  {allWarehouses.map((warehouse) => (
+                    <div key={warehouse.id} className="flex items-center justify-center gap-2 text-sm text-pp-fg-soft">
+                      <Check size={14} className="text-pp-success" />
+                      <span>{warehouse.name}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : allWarehouses.length === 0 ? (
+              <div className="text-center py-8 text-pp-fg-muted">
+                <Warehouse size={32} className="mx-auto mb-2 opacity-50" />
+                <p>No warehouses found.</p>
+                <p className="text-sm">Create warehouses in Settings first.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-sm text-pp-fg-soft mb-3">
+                  Select warehouses this user can access:
+                </p>
+                {allWarehouses.map((warehouse) => {
+                  const isSelected = selectedWarehouseIds.has(warehouse.id)
+                  return (
+                    <button
+                      type="button"
+                      key={warehouse.id}
+                      onClick={() => toggleWarehouseSelection(warehouse.id)}
+                      className={`min-h-[44px] w-full p-3 rounded border text-start flex items-center gap-3 transition-colors ${
+                        isSelected
+                          ? 'border-pp-accent bg-pp-accent-soft'
+                          : 'border-pp-border hover:border-pp-border-strong'
+                      }`}
+                    >
+                      <div className={`w-5 h-5 shrink-0 rounded border flex items-center justify-center ${
+                        isSelected
+                          ? 'bg-pp-accent border-pp-accent'
+                          : 'border-pp-border-strong'
+                      }`}>
+                        {isSelected && <Check size={14} className="text-pp-primary-fg" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-pp-fg truncate">{warehouse.name}</div>
+                        <div className="text-sm text-pp-fg-muted"><bdi dir="ltr">{warehouse.code}</bdi></div>
+                      </div>
+                      {warehouse.isDefault && (
+                        <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded shrink-0">
+                          Default
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
-        </div>
-    )}
+        )}
+      </Modal>
     </PermissionGuard>
   )
 }
