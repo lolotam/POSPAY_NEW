@@ -61,7 +61,7 @@ const statusColors: Record<string, string> = {
   approved: 'bg-pp-success-soft text-pp-success',
   price_adjusted: 'bg-pp-info-soft text-pp-info',
   rejected: 'bg-pp-danger-soft text-pp-danger',
-  requires_reinspection: 'bg-pp-warning-soft text-pp-warning',
+  requires_reinspection: 'bg-pp-warning-soft text-pp-warning border border-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {

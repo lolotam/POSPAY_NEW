@@ -40,7 +40,7 @@ const damageTypes = [
 
 const severityLevels = [
   { value: 'minor', label: 'Minor', color: 'bg-pp-warning-soft text-pp-warning' },
-  { value: 'moderate', label: 'Moderate', color: 'bg-pp-warning-soft text-pp-warning' },
+  { value: 'moderate', label: 'Moderate', color: 'bg-pp-warning-soft text-pp-warning border border-pp-warning' },
   { value: 'severe', label: 'Severe', color: 'bg-pp-danger-soft text-pp-danger' },
 ]
 

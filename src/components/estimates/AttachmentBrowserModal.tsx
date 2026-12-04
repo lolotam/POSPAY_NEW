@@ -137,7 +137,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => { if (!linking) onClose() }}
       title="Browse Existing Attachments"
       size="xl"
       footer={
@@ -152,6 +152,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
               type="button"
               variant="secondary"
               onClick={onClose}
+              disabled={linking}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
               Cancel
@@ -180,7 +181,7 @@ export function AttachmentBrowserModal({ isOpen, onClose, estimateId, onLink }: 
               placeholder="Search files..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
             />
           </div>
         </div>

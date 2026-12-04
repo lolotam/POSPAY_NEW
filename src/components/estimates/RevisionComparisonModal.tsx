@@ -228,11 +228,11 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                     <div className="space-y-2 text-sm">
                       <div className="flex justify-between">
                         <span className="text-pp-fg-soft">Original Total:</span>
-                        <span className="tabular-nums"><bdi dir="ltr">{formatAmount(leftData.estimateSnapshot.originalTotal)}</bdi></span>
+                        <span className="tabular-nums"><bdi>{formatAmount(leftData.estimateSnapshot.originalTotal)}</bdi></span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-pp-fg-soft">Approved Total:</span>
-                        <span className="tabular-nums"><bdi dir="ltr">{formatAmount(leftData.estimateSnapshot.approvedTotal)}</bdi></span>
+                        <span className="tabular-nums"><bdi>{formatAmount(leftData.estimateSnapshot.approvedTotal)}</bdi></span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-pp-fg-soft">Status:</span>
@@ -251,11 +251,11 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                     <div className="space-y-2 text-sm">
                       <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.originalTotal, rightData.estimateSnapshot.originalTotal)}`}>
                         <span className="text-pp-fg-soft">Original Total:</span>
-                        <span className="tabular-nums"><bdi dir="ltr">{formatAmount(rightData.estimateSnapshot.originalTotal)}</bdi></span>
+                        <span className="tabular-nums"><bdi>{formatAmount(rightData.estimateSnapshot.originalTotal)}</bdi></span>
                       </div>
                       <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.approvedTotal, rightData.estimateSnapshot.approvedTotal)}`}>
                         <span className="text-pp-fg-soft">Approved Total:</span>
-                        <span className="tabular-nums"><bdi dir="ltr">{formatAmount(rightData.estimateSnapshot.approvedTotal)}</bdi></span>
+                        <span className="tabular-nums"><bdi>{formatAmount(rightData.estimateSnapshot.approvedTotal)}</bdi></span>
                       </div>
                       <div className={`flex justify-between ${getValueClass(leftData?.estimateSnapshot?.status, rightData.estimateSnapshot.status)}`}>
                         <span className="text-pp-fg-soft">Status:</span>
@@ -327,7 +327,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                     : (change.rightItem.partName || 'Part')}
                                 </span>
                                 <span className="text-pp-fg-muted ms-2 tabular-nums">
-                                  <bdi dir="ltr">{formatAmount(change.rightItem.originalAmount)}</bdi>
+                                  <bdi>{formatAmount(change.rightItem.originalAmount)}</bdi>
                                 </span>
                               </div>
                             )}
@@ -339,7 +339,7 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                     : (change.leftItem.partName || 'Part')}
                                 </span>
                                 <span className="ms-2 tabular-nums">
-                                  <bdi dir="ltr">{formatAmount(change.leftItem.originalAmount)}</bdi>
+                                  <bdi>{formatAmount(change.leftItem.originalAmount)}</bdi>
                                 </span>
                               </div>
                             )}
@@ -353,8 +353,8 @@ export function RevisionComparisonModal({ isOpen, onClose, revisions, estimateId
                                 )}
                                 {change.leftItem.approvedAmount !== change.rightItem.approvedAmount && (
                                   <div>
-                                    Approved: <span className="line-through tabular-nums"><bdi dir="ltr">{formatAmount(change.leftItem.approvedAmount)}</bdi></span>
-                                    {' → '}<span className="font-medium tabular-nums"><bdi dir="ltr">{formatAmount(change.rightItem.approvedAmount)}</bdi></span>
+                                    Approved: <span className="line-through tabular-nums"><bdi>{formatAmount(change.leftItem.approvedAmount)}</bdi></span>
+                                    {' → '}<span className="font-medium tabular-nums"><bdi>{formatAmount(change.rightItem.approvedAmount)}</bdi></span>
                                   </div>
                                 )}
                               </div>

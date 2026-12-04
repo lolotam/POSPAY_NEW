@@ -67,7 +67,7 @@ const paymentStatusColors: Record<string, string> = {
   paid: 'bg-pp-success-soft text-pp-success',
   partial: 'bg-pp-warning-soft text-pp-warning',
   unpaid: 'bg-pp-danger-soft text-pp-danger',
-  void: 'bg-pp-surface-2 text-pp-fg-soft',
+  void: 'bg-pp-surface-2 text-pp-fg-muted',
 }
 
 const paymentStatusLabels: Record<string, string> = {

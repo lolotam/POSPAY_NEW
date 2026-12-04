@@ -110,7 +110,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             placeholder="e.g., Oil Change, Brake Service, Full Service"
             required
             autoFocus
@@ -134,7 +134,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
               min="0"
               value={formData.defaultHours}
               onChange={(e) => setFormData({ ...formData, defaultHours: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
               placeholder="e.g., 1.5"
             />
           </div>
@@ -146,7 +146,7 @@ export function ServiceTypeModal({ isOpen, onClose, onCreated, initialName = '' 
               min="0"
               value={formData.defaultRate}
               onChange={(e) => setFormData({ ...formData, defaultRate: e.target.value })}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
               placeholder="e.g., 500.00"
             />
           </div>

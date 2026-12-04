@@ -237,7 +237,7 @@ interface PartGridRow {
 // ============================================
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-pp-info-soft text-pp-info',
+  draft: 'bg-pp-warning-soft text-pp-warning',
   invoiced: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
@@ -2257,7 +2257,7 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ slug
                               <span className={`text-[10px] px-1.5 py-0.5 rounded ${
                                 entry.status === 'invoiced' ? 'bg-pp-success-soft text-pp-success' :
                                 entry.status === 'cancelled' ? 'bg-pp-danger-soft text-pp-danger' :
-                                'bg-pp-info-soft text-pp-info'
+                                'bg-pp-warning-soft text-pp-warning'
                               }`}>{entry.status}</span>
                             </div>
                             <div className="text-xs text-pp-fg-muted">

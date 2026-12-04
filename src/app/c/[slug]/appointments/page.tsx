@@ -66,7 +66,7 @@ const statusColors: Record<string, string> = {
   scheduled: 'bg-pp-info-soft text-pp-info',
   confirmed: 'bg-pp-success-soft text-pp-success',
   arrived: 'bg-pp-warning-soft text-pp-warning',
-  completed: 'bg-pp-info-soft text-pp-info',
+  completed: 'bg-pp-primary text-pp-primary-fg',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
   no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
@@ -93,7 +93,7 @@ const validStatusTransitions: Record<string, string[]> = {
 const statusButtonColors: Record<string, string> = {
   confirmed: 'bg-pp-success-soft text-pp-success hover:bg-pp-success/20',
   arrived: 'bg-pp-warning-soft text-pp-warning hover:bg-pp-warning/20',
-  completed: 'bg-pp-info-soft text-pp-info hover:bg-pp-info/20',
+  completed: 'bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover',
   no_show: 'bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-surface-3',
 }
 

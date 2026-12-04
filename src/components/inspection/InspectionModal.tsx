@@ -917,7 +917,7 @@ export function InspectionModal({
                               >
                                 <span className={`px-2 py-0.5 text-xs rounded ${
                                   mark.severity === 'minor' ? 'bg-pp-warning-soft text-pp-warning' :
-                                  mark.severity === 'moderate' ? 'bg-pp-warning-soft text-pp-warning' :
+                                  mark.severity === 'moderate' ? 'bg-pp-warning-soft text-pp-warning border border-pp-warning' :
                                   'bg-pp-danger-soft text-pp-danger'
                                 }`}>
                                   {mark.severity}

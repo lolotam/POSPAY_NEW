@@ -421,7 +421,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                     max="2100"
                     value={formData.year}
                     onChange={(e) => setFormData({ ...formData, year: e.target.value })}
-                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   />
                 </div>
                 <div>
@@ -445,7 +445,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                     type="text"
                     value={formData.color}
                     onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                   />
                 </div>
               </div>
@@ -460,7 +460,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                     type="text"
                     value={formData.licensePlate}
                     onChange={(e) => setFormData({ ...formData, licensePlate: e.target.value.toUpperCase() })}
-                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="e.g., ABC-1234"
                   />
                 </div>
@@ -470,7 +470,7 @@ export function VehicleFormModal({ isOpen, onClose, onSaved, editVehicle }: Vehi
                     type="text"
                     value={formData.vin}
                     onChange={(e) => setFormData({ ...formData, vin: e.target.value.toUpperCase() })}
-                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
+                    className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
                     placeholder="17-character VIN"
                   />
                 </div>

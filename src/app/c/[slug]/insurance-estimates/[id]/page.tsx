@@ -164,9 +164,9 @@ const statusConfig: Record<string, { color: string; bgColor: string; icon: React
   submitted: { color: 'text-pp-info', bgColor: 'bg-pp-info-soft', icon: Clock, label: 'Submitted' },
   under_review: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft', icon: AlertCircle, label: 'Under Review' },
   approved: { color: 'text-pp-success', bgColor: 'bg-pp-success-soft', icon: CheckCircle, label: 'Approved' },
-  partially_approved: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft', icon: AlertCircle, label: 'Partially Approved' },
+  partially_approved: { color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border border-pp-warning', icon: AlertCircle, label: 'Partially Approved' },
   rejected: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, label: 'Rejected' },
-  work_order_created: { color: 'text-pp-info', bgColor: 'bg-pp-info-soft', icon: CheckCircle, label: 'Work Order Created' },
+  work_order_created: { color: 'text-pp-primary-fg', bgColor: 'bg-pp-primary', icon: CheckCircle, label: 'Work Order Created' },
   cancelled: { color: 'text-pp-danger', bgColor: 'bg-pp-danger-soft', icon: XCircle, label: 'Cancelled' },
 }
 
@@ -3351,6 +3351,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
       <Modal
         isOpen={showCompleteReviewModal}
         onClose={() => {
+          if (processing) return
           setShowCompleteReviewModal(false)
           setReviewRemarks('')
         }}
@@ -3361,6 +3362,7 @@ export default function InsuranceEstimateDetailPage({ params }: { params: Promis
             <Button
               type="button"
               variant="default"
+              disabled={processing}
               onClick={() => {
                 setShowCompleteReviewModal(false)
                 setReviewRemarks('')

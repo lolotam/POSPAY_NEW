@@ -60,9 +60,9 @@ const statusConfig: Record<string, { color: string; icon: React.ComponentType<{ 
   submitted: { color: 'bg-pp-info-soft text-pp-info', icon: Clock, label: 'Submitted' },
   under_review: { color: 'bg-pp-warning-soft text-pp-warning', icon: AlertCircle, label: 'Under Review' },
   approved: { color: 'bg-pp-success-soft text-pp-success', icon: CheckCircle, label: 'Approved' },
-  partially_approved: { color: 'bg-pp-warning-soft text-pp-warning', icon: AlertCircle, label: 'Partially Approved' },
+  partially_approved: { color: 'bg-pp-warning-soft text-pp-warning border border-pp-warning', icon: AlertCircle, label: 'Partially Approved' },
   rejected: { color: 'bg-pp-danger-soft text-pp-danger', icon: XCircle, label: 'Rejected' },
-  work_order_created: { color: 'bg-pp-info-soft text-pp-info', icon: CheckCircle, label: 'Work Order Created' },
+  work_order_created: { color: 'bg-pp-primary text-pp-primary-fg', icon: CheckCircle, label: 'Work Order Created' },
   cancelled: { color: 'bg-pp-danger-soft text-pp-danger', icon: XCircle, label: 'Cancelled' },
 }
 

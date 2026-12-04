@@ -80,9 +80,9 @@ const statusColors: Record<string, string> = {
   scheduled: 'bg-pp-info-soft text-pp-info',
   confirmed: 'bg-pp-success-soft text-pp-success',
   arrived: 'bg-pp-warning-soft text-pp-warning',
-  completed: 'bg-pp-info-soft text-pp-info',
+  completed: 'bg-pp-primary text-pp-primary-fg',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
-  no_show: 'bg-pp-surface-3 text-pp-fg-soft',
+  no_show: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -995,7 +995,7 @@ export default function AppointmentDetailPage() {
       {/* Create Work Order Modal */}
       <Modal
         isOpen={showCreateWorkOrderModal}
-        onClose={() => setShowCreateWorkOrderModal(false)}
+        onClose={() => { if (!saving) setShowCreateWorkOrderModal(false) }}
         title="Create Work Order"
         size="sm"
         footer={
@@ -1004,6 +1004,7 @@ export default function AppointmentDetailPage() {
               type="button"
               variant="secondary"
               onClick={() => setShowCreateWorkOrderModal(false)}
+              disabled={saving}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
             >
               Cancel
