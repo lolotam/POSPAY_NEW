@@ -661,15 +661,15 @@ export default function SalesOrderDetailPage() {
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
           <div className="flex items-center gap-2 text-pp-fg-muted">
             <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <span className="text-pp-fg-muted">Selling</span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
               Sales Order
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
@@ -761,13 +761,13 @@ export default function SalesOrderDetailPage() {
             <button
               onClick={handleCreate}
               disabled={saving}
-              className="px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
             >
               {saving ? 'Creating...' : 'Create'}
             </button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'}
-              className="px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
+              className="min-h-[44px] xl:min-h-0 inline-flex items-center px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
               Cancel
             </Link>
@@ -796,15 +796,15 @@ export default function SalesOrderDetailPage() {
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
           <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg-muted">Selling</span>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales-orders` : '/sales-orders'} className="hover:text-pp-primary">
             Sales Order
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg font-medium">{order.orderNo}</span>
         </div>
       </div>
@@ -826,7 +826,8 @@ export default function SalesOrderDetailPage() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => setLiked(!liked)}
-              className={`p-2 rounded transition-colors ${liked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
+              aria-label={liked ? 'Unlike' : 'Like'}
+              className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 rounded transition-colors ${liked ? 'text-pp-danger' : 'text-pp-fg-muted hover:text-pp-fg-soft'}`}
             >
               <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
             </button>
@@ -834,7 +835,7 @@ export default function SalesOrderDetailPage() {
             <div className="relative">
               <button
                 onClick={() => setShowMenuDropdown(!showMenuDropdown)}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+                className="min-h-[44px] xl:min-h-0 flex items-center gap-1 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
               >
                 Menu <ChevronDown size={14} />
               </button>
@@ -844,7 +845,7 @@ export default function SalesOrderDetailPage() {
                   <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                     <button
                       onClick={() => { setShowMenuDropdown(false); setShowPrintPreview(true) }}
-                      className="w-full px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
+                      className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2"
                     >
                       <Printer size={14} /> Print
                     </button>
@@ -853,14 +854,15 @@ export default function SalesOrderDetailPage() {
               )}
             </div>
 
-            <button onClick={() => fetchOrder()} className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
+            <button onClick={() => fetchOrder()} aria-label="Refresh" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors">
               <RotateCw size={16} />
             </button>
 
             <div className="relative">
               <button
                 onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-                className="p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
+                aria-label="More actions"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-2 text-pp-fg-muted hover:bg-pp-surface-2 rounded transition-colors"
               >
                 <MoreHorizontal size={16} />
               </button>
@@ -871,7 +873,7 @@ export default function SalesOrderDetailPage() {
                     {isDraft && (
                       <button
                         onClick={() => { setShowMoreDropdown(false); handleDelete() }}
-                        className="w-full px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
+                        className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2"
                       >
                         <Trash2 size={14} /> Delete
                       </button>
@@ -891,7 +893,7 @@ export default function SalesOrderDetailPage() {
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors"
                 >
                   {saving ? 'Saving...' : 'Save'}
                 </button>
@@ -899,7 +901,7 @@ export default function SalesOrderDetailPage() {
                 <button
                   onClick={() => setShowConfirmConfirm(true)}
                   disabled={saving || editingItems.length === 0}
-                  className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   Confirm
                 </button>
@@ -907,7 +909,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
+                className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
                 Cancel
               </button>
@@ -919,7 +921,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCreateInvoiceModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center gap-1.5"
+                className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center gap-1.5"
               >
                 <FileText size={14} />
                 Create Invoice
@@ -927,7 +929,7 @@ export default function SalesOrderDetailPage() {
               <button
                 onClick={() => setShowCancelModal(true)}
                 disabled={saving}
-                className="px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
+                className="min-h-[44px] xl:min-h-0 px-4 py-1.5 border border-pp-danger text-pp-danger text-sm font-medium rounded hover:bg-pp-danger-soft disabled:opacity-50 transition-colors"
               >
                 Cancel Order
               </button>
@@ -948,7 +950,7 @@ export default function SalesOrderDetailPage() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('customer')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><User size={16} /> Customer & Warehouse</span>
               {sectionsOpen.customer ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1058,7 +1060,7 @@ export default function SalesOrderDetailPage() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('items')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span className="flex items-center gap-2"><Package size={16} /> Items ({editingItems.length})</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1189,7 +1191,7 @@ export default function SalesOrderDetailPage() {
             <div className="bg-pp-surface rounded border border-pp-border">
               <button
                 onClick={() => toggleSection('invoices')}
-                className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+                className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
                 <span className="flex items-center gap-2"><FileText size={16} /> Linked Invoices ({order.linkedInvoices.length})</span>
                 {sectionsOpen.invoices ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -1237,7 +1239,7 @@ export default function SalesOrderDetailPage() {
           <div className="bg-pp-surface rounded border border-pp-border">
             <button
               onClick={() => toggleSection('moreInfo')}
-              className="w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
+              className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
               <span>Notes</span>
               {sectionsOpen.moreInfo ? <ChevronUp size={16} /> : <ChevronDown size={16} />}

@@ -73,10 +73,10 @@ interface LayawayDetail {
 }
 
 const statusColors: Record<string, string> = {
-  active: 'bg-blue-100 text-blue-800',
-  completed: 'bg-green-100 text-green-800',
-  cancelled: 'bg-red-100 text-red-800',
-  forfeited: 'bg-orange-100 text-orange-800',
+  active: 'bg-pp-info-soft text-pp-info',
+  completed: 'bg-pp-success-soft text-pp-success',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
 const statusLabels: Record<string, string> = {
@@ -279,7 +279,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
     <div>
       <div className="flex items-center gap-4 mb-6">
         <Link href={`/c/${tenantSlug}/layaways`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded-pp-sm" aria-label="Back to layaways">
-          <ArrowLeft size={20} className="text-pp-fg-soft" />
+          <ArrowLeft size={20} className="text-pp-fg-soft rtl:-scale-x-100" aria-hidden="true" />
         </Link>
         <div className="flex-1">
           <div className="flex items-center gap-3">

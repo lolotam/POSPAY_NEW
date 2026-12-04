@@ -266,7 +266,7 @@ export default function DailySummaryPage() {
                       className="w-full flex items-center justify-between p-4 text-start hover:bg-pp-surface-2 transition-colors"
                     >
                       <div className="flex items-center gap-4">
-                        {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" /> : <ChevronRight size={16} className="text-pp-fg-muted" />}
+                        {isExpanded ? <ChevronDown size={16} className="text-pp-fg-muted" /> : <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />}
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-pp-fg">{shift.entryNumber}</span>

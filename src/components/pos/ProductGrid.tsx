@@ -49,7 +49,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
     if (!el) return
     // scrollLeft is negative in RTL, so measure the distance from the start edge.
     const fromStart = Math.abs(el.scrollLeft)
-    setShowStartArrow(fromStart > 0)
+    setShowStartArrow(fromStart > 1)
     setShowEndArrow(fromStart < el.scrollWidth - el.clientWidth - 1)
   }, [])
 
@@ -83,7 +83,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
           type="button"
           aria-label="Scroll categories back"
           onClick={() => scroll('start')}
-          className="absolute start-0 top-0 z-10 h-full px-1 bg-gradient-to-r rtl:bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
+          className="absolute start-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-start px-1 bg-gradient-to-r rtl:bg-gradient-to-l from-pp-surface via-pp-surface to-transparent"
         >
           <ChevronLeft size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>
@@ -107,7 +107,7 @@ function CategoryPillBar({ categories, selectedCategory, onCategoryChange, allLa
           type="button"
           aria-label="Scroll categories forward"
           onClick={() => scroll('end')}
-          className="absolute end-0 top-0 z-10 h-full px-1 bg-gradient-to-l rtl:bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
+          className="absolute end-0 top-0 z-10 h-full min-w-[44px] xl:min-w-0 inline-flex items-center justify-end px-1 bg-gradient-to-l rtl:bg-gradient-to-r from-pp-surface via-pp-surface to-transparent"
         >
           <ChevronRight size={16} className="text-pp-fg-muted rtl:-scale-x-100" aria-hidden="true" />
         </button>

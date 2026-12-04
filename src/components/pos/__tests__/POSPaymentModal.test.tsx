@@ -156,7 +156,7 @@ describe('POSPaymentModal', () => {
     })
   })
 
-  it('calls onCompleteSale on Complete Sale and onClose on Cancel without a payment payload', async () => {
+  it('calls onCompleteSale on Complete Sale and onClose on Cancel', async () => {
     const user = userEvent.setup({ delay: null })
     const { onCompleteSale, onClose } = renderPaymentModal()
 

@@ -340,7 +340,7 @@ export function CartPanel({
               <Clock size={18} />
               <span className="font-medium">{heldSales.length} Held Sale{heldSales.length !== 1 ? 's' : ''}</span>
             </div>
-            <ChevronRight size={18} className="text-pp-warning" />
+            <ChevronRight size={18} className="text-pp-warning rtl:-scale-x-100" aria-hidden="true" />
           </button>
         )}
 

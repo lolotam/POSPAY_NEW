@@ -110,7 +110,7 @@ interface WarehouseData {
 
 const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
   pending: { label: 'Pending', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  partial: { label: 'Partial', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+  partial: { label: 'Partial', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
   completed: { label: 'Paid', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
   void: { label: 'Void', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
 }
@@ -513,15 +513,15 @@ export default function SalesInvoiceDetailPage() {
         <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
           <div className="flex items-center gap-2 text-pp-fg-muted">
             <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <span className="text-pp-fg-muted">Selling</span>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
               Sales Invoice
             </Link>
-            <ChevronRight size={14} />
+            <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <span className="text-pp-fg font-medium">New</span>
           </div>
         </div>
@@ -814,15 +814,15 @@ export default function SalesInvoiceDetailPage() {
       <div className="px-4 py-2 bg-pp-surface-2 border-b border-pp-border text-sm">
         <div className="flex items-center gap-2 text-pp-fg-muted">
           <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 01-1 1h-3m-6 0a1 001-1v-4a1 011-1h2a1 011 1v4a1 1m-6 0h6" /></svg>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg-muted">Selling</span>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
             Sales Invoice
           </Link>
-          <ChevronRight size={14} />
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <span className="text-pp-fg font-medium">{sale.invoiceNo}</span>
         </div>
       </div>

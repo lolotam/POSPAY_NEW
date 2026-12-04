@@ -46,31 +46,31 @@ const statusConfig: Record<string, { label: string; color: string; bgColor: stri
     label: 'Draft',
     color: 'text-pp-danger',
     bgColor: 'bg-pp-danger-soft',
-    borderColor: 'border-l-pp-danger',
+    borderColor: 'border-s-pp-danger',
   },
   confirmed: {
     label: 'Confirmed',
     color: 'text-pp-primary',
     bgColor: 'bg-pp-info-soft',
-    borderColor: 'border-l-pp-primary',
+    borderColor: 'border-s-pp-primary',
   },
   partially_fulfilled: {
     label: 'Partially Fulfilled',
     color: 'text-pp-warning',
     bgColor: 'bg-pp-warning-soft',
-    borderColor: 'border-l-pp-warning',
+    borderColor: 'border-s-pp-warning',
   },
   fulfilled: {
     label: 'Fulfilled',
     color: 'text-pp-success',
     bgColor: 'bg-pp-success-soft',
-    borderColor: 'border-l-pp-success',
+    borderColor: 'border-s-pp-success',
   },
   cancelled: {
     label: 'Cancelled',
     color: 'text-pp-fg-soft',
     bgColor: 'bg-pp-surface-2',
-    borderColor: 'border-l-pp-border-strong',
+    borderColor: 'border-s-pp-border-strong',
   },
 }
 
@@ -398,7 +398,7 @@ export default function SalesOrdersPage() {
               <div className="flex flex-col items-center justify-center py-16 px-4">
                 <div className="w-24 h-24 bg-pp-surface-2 rounded-full flex items-center justify-center mb-4">
                   <svg className="w-12 h-12 text-pp-fg-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 012-2h5.586a1 1 01.707.293l5.414 5.414a1 01.293.707V19a2 01-2 2z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
                 <h3 className="text-lg font-medium text-pp-fg mb-1">No Sales Orders</h3>
@@ -421,7 +421,7 @@ export default function SalesOrdersPage() {
                   label: order.status || 'Unknown',
                   color: 'text-pp-fg-soft',
                   bgColor: 'bg-pp-surface-2',
-                  borderColor: 'border-l-pp-border-strong',
+                  borderColor: 'border-s-pp-border-strong',
                 }
                 const isSelected = selectedIds.has(order.id)
                 const isLiked = likedIds.has(order.id)
