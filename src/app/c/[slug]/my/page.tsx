@@ -93,7 +93,7 @@ export default function MyPortalPage() {
             <Link
               key={card.title}
               href={card.href}
-              className="min-h-[44px] xl:min-h-0 inline-flex items-center bg-pp-surface rounded border border-pp-border p-6 hover:shadow-md transition-shadow group"
+              className="min-h-[44px] xl:min-h-0 bg-pp-surface rounded border border-pp-border p-6 hover:shadow-md transition-shadow group"
             >
               <div className="flex items-start justify-between">
                 <div className={`p-3 rounded ${card.color}`}>
