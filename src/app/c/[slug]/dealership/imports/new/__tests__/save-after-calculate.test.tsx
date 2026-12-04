@@ -240,6 +240,8 @@ describe('NewImportPage save after calculate', () => {
     const putBody = updatePuts[0].body as Record<string, unknown>
     expect(putBody.fobValue).toBe(25000)
     expect(putBody.exchangeRate).toBe(300)
+    expect(putBody).not.toHaveProperty('status')
+    expect(createPosts[0].body).toMatchObject({ status: 'pending' })
     expect(putBody.customsImportDuty).toBe(sampleBreakdown.customsImportDuty)
     expect(putBody.customsImportDutyRate).toBe(sampleBreakdown.customsImportDutyRate)
     expect(putBody.surcharge).toBe(sampleBreakdown.surcharge)
@@ -283,6 +285,7 @@ describe('NewImportPage save after calculate', () => {
 
     expect(createPosts).toHaveLength(1)
     expect(puts).toHaveLength(0)
+    expect(createPosts[0].body).toMatchObject({ status: 'pending' })
     expect(mockToast.success).toHaveBeenCalledWith('Import IMP-NEW created successfully')
   })
 

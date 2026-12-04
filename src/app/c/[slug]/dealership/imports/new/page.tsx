@@ -181,8 +181,9 @@ export default function NewImportPage() {
         customsDeclarationNo: customsDeclarationNo || null,
         portOfEntry: portOfEntry || null,
         supplierId: supplierId || null,
-        status: 'pending',
       }
+      // An existing record keeps its status; only a new one starts as pending.
+      if (!isUpdate) payload.status = 'pending'
 
       // Include tax data if calculated
       if (taxBreakdown) {
