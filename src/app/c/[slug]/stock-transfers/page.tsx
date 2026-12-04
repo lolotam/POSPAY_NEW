@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Eye, Warehouse, ArrowRight, X } from 'lucide-react'
 import { usePaginatedData, useTerminology } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -105,7 +106,7 @@ export default function StockTransfersPage() {
           <select
             value={statusFilter}
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Statuses</option>
             {statusOptions.map(([value, label]) => (
@@ -113,16 +114,23 @@ export default function StockTransfersPage() {
             ))}
           </select>
           {statusFilter && (
-            <button onClick={() => { setStatusFilter(''); setPage(1) }} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <Button
+              variant="ghost"
+              onClick={() => { setStatusFilter(''); setPage(1) }}
+              aria-label="Clear filter"
+              title="Clear filter"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </>
       }
     >
       {/* Table */}
       <div className="bg-pp-surface rounded border overflow-hidden">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
               <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Transfer #</th>
@@ -148,7 +156,7 @@ export default function StockTransfersPage() {
                       href={`/c/${tenantSlug}/stock-transfers/${transfer.id}`}
                       className="font-medium text-pp-primary hover:underline"
                     >
-                      {transfer.transferNo}
+                      <bdi dir="ltr">{transfer.transferNo}</bdi>
                     </Link>
                     {transfer._itemCount !== undefined && (
                       <span className="text-xs text-pp-fg-muted ms-2">
@@ -160,12 +168,12 @@ export default function StockTransfersPage() {
                     <div className="flex items-center gap-2 text-sm">
                       <span className="flex items-center gap-1">
                         <Warehouse size={14} className="text-pp-fg-muted" />
-                        {transfer.fromWarehouse?.code || '-'}
+                        <bdi dir="ltr">{transfer.fromWarehouse?.code || '-'}</bdi>
                       </span>
-                      <ArrowRight size={14} className="text-pp-fg-muted" />
+                      <ArrowRight size={14} className="text-pp-fg-muted rtl:-scale-x-100" />
                       <span className="flex items-center gap-1">
                         <Warehouse size={14} className="text-pp-fg-muted" />
-                        {transfer.toWarehouse?.code || '-'}
+                        <bdi dir="ltr">{transfer.toWarehouse?.code || '-'}</bdi>
                       </span>
                     </div>
                   </td>
@@ -183,7 +191,8 @@ export default function StockTransfersPage() {
                   <td className="px-4 py-3 text-end">
                     <Link
                       href={`/c/${tenantSlug}/stock-transfers/${transfer.id}`}
-                      className="p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded inline-flex"
+                      aria-label="View Details"
+                      className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 items-center justify-center p-1.5 text-pp-fg-muted hover:bg-pp-surface-2 rounded inline-flex"
                       title="View Details"
                     >
                       <Eye size={18} />
@@ -194,6 +203,7 @@ export default function StockTransfersPage() {
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}

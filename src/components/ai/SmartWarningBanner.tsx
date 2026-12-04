@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { AlertTriangle, AlertCircle, Info, Sparkles, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import type { SmartWarning } from '@/lib/ai/smart-warnings'
 
 interface SmartWarningBannerProps {
@@ -102,7 +103,7 @@ export function SmartWarningBanner({
       {/* Danger acknowledgment */}
       {hasDanger && (
         <div className="px-4 py-2.5 bg-pp-danger-soft border-t border-pp-danger">
-          <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={acknowledged}
@@ -117,20 +118,22 @@ export function SmartWarningBanner({
       )}
 
       {/* Actions */}
-      <div className="flex gap-2 justify-end px-4 py-3 border-t border-pp-border bg-pp-surface-2">
-        <button
+      <div className="flex flex-wrap gap-2 justify-end px-4 py-3 border-t border-pp-border bg-pp-surface-2">
+        <Button
           type="button"
+          variant="outline"
           onClick={onCancel}
           disabled={processing}
-          className="px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded-md hover:bg-pp-surface-2 disabled:opacity-50"
+          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-fg-soft bg-pp-surface border-pp-border rounded-md hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
         >
           {cancelText}
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
+          variant="outline"
           onClick={onProceed}
           disabled={!canProceed || processing}
-          className="px-3 py-1.5 text-sm font-medium text-pp-warning bg-pp-warning-soft border border-pp-warning rounded-md hover:bg-pp-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
+          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm font-medium text-pp-warning bg-pp-warning-soft border-pp-warning rounded-md hover:bg-pp-warning-soft disabled:opacity-50 disabled:cursor-not-allowed dark:bg-pp-warning-soft dark:text-pp-warning dark:border-pp-warning dark:hover:bg-pp-warning-soft"
         >
           {processing ? (
             <span className="flex items-center gap-1.5">
@@ -140,7 +143,7 @@ export function SmartWarningBanner({
           ) : (
             proceedText
           )}
-        </button>
+        </Button>
       </div>
     </div>
   )

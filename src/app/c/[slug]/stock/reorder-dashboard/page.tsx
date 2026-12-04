@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { Home, ChevronRight, AlertTriangle, Package, Truck, ShoppingCart, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
 import { useRealtimeData } from '@/hooks'
 
 interface ReorderItem {
@@ -133,10 +134,10 @@ export default function ReorderDashboardPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary">Stock</Link>
-        <ChevronRight size={14} />
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock</Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span>Reorder Dashboard</span>
       </div>
 
@@ -182,7 +183,7 @@ export default function ReorderDashboardPage() {
               <div className="flex items-center gap-3">
                 <ShoppingCart size={20} className="text-pp-primary" />
                 <div>
-                  <div className="text-2xl font-bold text-pp-fg">{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true })}</div>
+                  <div className="text-2xl font-bold text-pp-fg"><bdi>{displayMoney(data.summary.estimatedReorderValue, currency, { symbol: true })}</bdi></div>
                   <div className="text-xs text-pp-fg-muted">Estimated Reorder Value</div>
                 </div>
               </div>
@@ -201,33 +202,33 @@ export default function ReorderDashboardPage() {
                 <div key={group.supplierId} className="bg-pp-surface rounded border border-pp-border">
                   <button
                     onClick={() => toggleGroup(group.supplierId)}
-                    className="w-full px-4 py-3 flex items-center justify-between text-start hover:bg-pp-surface-2"
+                    className="w-full min-h-[44px] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-start hover:bg-pp-surface-2"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3">
                       <Truck size={16} className="text-pp-fg-muted" />
                       <span className="font-medium text-pp-fg">{group.supplierName}</span>
                       <span className="text-xs bg-pp-surface-2 text-pp-fg-soft px-2 py-0.5 rounded-full">
                         {group.items.length} item{group.items.length !== 1 ? 's' : ''}
                       </span>
-                      <span className="text-xs text-pp-fg-muted">Est: {displayMoney(group.totalCost, currency, { symbol: true })}</span>
+                      <span className="text-xs text-pp-fg-muted">Est: <bdi>{displayMoney(group.totalCost, currency, { symbol: true })}</bdi></span>
                     </div>
                     <div className="flex items-center gap-2">
                       {group.supplierId !== 'no-supplier' && (
-                        <button
+                        <Button
                           onClick={(e) => { e.stopPropagation(); handleCreatePO(group) }}
                           disabled={creatingPO === group.supplierId}
-                          className="px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-1"
+                          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1 bg-pp-primary text-pp-primary-fg rounded text-xs hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-1"
                         >
                           {creatingPO === group.supplierId ? <Loader2 size={12} className="animate-spin" /> : <ShoppingCart size={12} />}
                           Create PO
-                        </button>
+                        </Button>
                       )}
                       {expandedGroups.has(group.supplierId) ? <ChevronUp size={16} className="text-pp-fg-muted" /> : <ChevronDown size={16} className="text-pp-fg-muted" />}
                     </div>
                   </button>
                   {expandedGroups.has(group.supplierId) && (
-                    <div className="border-t border-pp-border">
-                      <table className="w-full text-sm">
+                    <div className="border-t border-pp-border overflow-x-auto">
+                      <table className="w-full text-xs md:text-sm">
                         <thead>
                           <tr className="bg-pp-surface-2 border-b border-pp-border">
                             <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
@@ -242,7 +243,7 @@ export default function ReorderDashboardPage() {
                           {group.items.map((item) => (
                             <tr key={item.itemId} className="hover:bg-pp-surface-2">
                               <td className="px-4 py-2 font-medium text-pp-fg">{item.itemName}</td>
-                              <td className="px-4 py-2 text-pp-fg-muted">{item.itemSku}</td>
+                              <td className="px-4 py-2 text-pp-fg-muted"><bdi dir="ltr">{item.itemSku}</bdi></td>
                               <td className="px-4 py-2 text-end">
                                 <span className={item.currentStock === 0 ? 'text-pp-danger font-bold' : 'text-pp-warning'}>
                                   {item.currentStock}
@@ -250,7 +251,7 @@ export default function ReorderDashboardPage() {
                               </td>
                               <td className="px-4 py-2 text-end text-pp-fg-soft">{item.minStock}</td>
                               <td className="px-4 py-2 text-end font-medium text-pp-primary">{item.suggestedQty}</td>
-                              <td className="px-4 py-2 text-end text-pp-fg-soft">{displayMoney(item.estimatedCost, currency, { symbol: true })}</td>
+                              <td className="px-4 py-2 text-end text-pp-fg-soft"><bdi>{displayMoney(item.estimatedCost, currency, { symbol: true })}</bdi></td>
                             </tr>
                           ))}
                         </tbody>

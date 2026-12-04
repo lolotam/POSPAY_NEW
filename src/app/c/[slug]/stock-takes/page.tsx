@@ -7,6 +7,8 @@ import { Home, ChevronRight, Plus, ClipboardCheck, Loader2 } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { usePaginatedData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { formatDate } from '@/lib/utils/date-format'
 
@@ -110,15 +112,15 @@ export default function StockTakesPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary">Stock</Link>
-        <ChevronRight size={14} />
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/stock`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock</Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
         <span>Stock Takes</span>
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-pp-info-soft rounded">
             <ClipboardCheck size={20} className="text-pp-info" />
@@ -128,62 +130,65 @@ export default function StockTakesPage() {
             <p className="text-sm text-pp-fg-muted">Physical inventory counts and reconciliation</p>
           </div>
         </div>
-        <button
+        <Button
           onClick={() => setShowCreateForm(!showCreateForm)}
-          className="flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
           <Plus size={16} />
           New Stock Take
-        </button>
+        </Button>
       </div>
 
       {/* Create form */}
       {showCreateForm && (
         <div className="bg-pp-surface rounded border border-pp-border p-4">
           <h3 className="text-sm font-medium text-pp-fg mb-3">New Stock Take</h3>
-          <div className="flex items-end gap-4">
-            <div className="flex-1 max-w-xs">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+            <div className="w-full sm:flex-1 sm:max-w-xs">
               <label className="block text-xs text-pp-fg-muted mb-1">Warehouse</label>
               <select
                 value={createWarehouseId}
                 onChange={(e) => setCreateWarehouseId(e.target.value)}
-                className="w-full border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
+                className="w-full min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
               >
                 <option value="">Select warehouse...</option>
                 {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
               </select>
             </div>
-            <button
-              onClick={handleCreate}
-              disabled={creating || !createWarehouseId}
-              className="px-4 py-2 bg-pp-info text-pp-primary-fg rounded text-sm hover:bg-pp-info disabled:opacity-50 flex items-center gap-2"
-            >
-              {creating ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCheck size={16} />}
-              Create
-            </button>
-            <button
-              onClick={() => setShowCreateForm(false)}
-              className="px-4 py-2 border border-pp-border text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2"
-            >
-              Cancel
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={handleCreate}
+                disabled={creating || !createWarehouseId}
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-info text-pp-primary-fg rounded text-sm hover:bg-pp-info active:bg-pp-info disabled:opacity-50 flex items-center gap-2"
+              >
+                {creating ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCheck size={16} />}
+                Create
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setShowCreateForm(false)}
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded text-sm hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
+              >
+                Cancel
+              </Button>
+            </div>
           </div>
         </div>
       )}
 
       {/* Filters */}
-      <div className="flex items-center gap-3">
-        <input
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <Input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by count number..."
-          className="flex-1 max-w-xs border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:flex-1 sm:max-w-xs border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-pp-ring focus-visible:border-pp-primary"
         />
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
+          className="w-full sm:w-auto min-h-[44px] xl:min-h-0 border border-pp-border rounded px-3 py-2 text-sm bg-pp-surface text-pp-fg"
         >
           <option value="">All Statuses</option>
           {Object.entries(statusConfig).map(([key, cfg]) => (
@@ -195,7 +200,7 @@ export default function StockTakesPage() {
       {/* Table */}
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead>
               <tr className="border-b border-pp-border bg-pp-surface-2">
                 <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Count No</th>
@@ -218,7 +223,7 @@ export default function StockTakesPage() {
                   return (
                     <tr key={st.id} className="hover:bg-pp-surface-2 cursor-pointer" onClick={() => router.push(`/c/${tenantSlug}/stock-takes/${st.id}`)}>
                       <td className="px-4 py-3">
-                        <span className="text-pp-primary font-medium">{st.countNo}</span>
+                        <span className="text-pp-primary font-medium"><bdi dir="ltr">{st.countNo}</bdi></span>
                       </td>
                       <td className="px-4 py-3 text-pp-fg">{st.warehouseName || '-'}</td>
                       <td className="px-4 py-3">

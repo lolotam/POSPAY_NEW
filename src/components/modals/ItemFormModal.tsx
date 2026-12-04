@@ -5,6 +5,7 @@ import { moneyInputStep } from '@/lib/money'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { CreatableSelect } from '@/components/ui/creatable-select'
 import { FormInput, FormSelect, FormLabel } from '@/components/ui/form-elements'
 import { CategoryModal } from './CategoryModal'
@@ -649,7 +650,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className={`flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                   activeTab === tab.key
                     ? 'border-pp-primary text-pp-primary'
                     : 'border-transparent text-pp-fg-muted hover:text-pp-fg-soft'
@@ -840,7 +841,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                 {/* Image Upload */}
                 <div className="pt-4 border-t">
                   <FormLabel>Product Image</FormLabel>
-                  <div className="flex items-start gap-4 mt-1">
+                  <div className="flex flex-col sm:flex-row items-start gap-4 mt-1">
                     {/* Preview */}
                     <div className="flex-shrink-0 w-24 h-24 border-2 border-dashed border-pp-border rounded-lg flex items-center justify-center bg-pp-surface-2 overflow-hidden">
                       {(imagePreview || formData.imageUrl) ? (
@@ -882,24 +883,28 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                           </span>
                         )}
                         {imageFile && (
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => { setImageFile(null); setImagePreview(null) }}
-                            className="text-xs text-pp-danger hover:text-pp-danger flex items-center gap-0.5"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
                           >
                             <X size={12} /> Clear
-                          </button>
+                          </Button>
                         )}
                         {!imageFile && formData.imageUrl && editItem && (
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="sm"
                             onClick={() => removeItemImage(editItem.id)}
                             disabled={imageUploading}
-                            className="text-xs text-pp-danger hover:text-pp-danger flex items-center gap-0.5 disabled:opacity-50"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-2 py-1 text-xs text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
                           >
                             {imageUploading ? <Loader2 size={12} className="animate-spin" /> : <X size={12} />}
                             Remove image
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </div>
@@ -1213,8 +1218,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                         No compatible models added yet.
                       </div>
                     ) : (
-                      <div className="border border-pp-border rounded overflow-hidden">
-                        <table className="w-full text-sm">
+                      <div className="border border-pp-border rounded overflow-x-auto">
+                        <table className="w-full text-xs md:text-sm">
                           <thead className="bg-pp-surface-2">
                             <tr>
                               <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft">Make</th>
@@ -1234,8 +1239,10 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                     : 'All years'}
                                 </td>
                                 <td className="px-3 py-2">
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="ghost"
+                                    size="icon"
                                     onClick={async () => {
                                       try {
                                         const res = await fetch(`/api/items/${editItem.id}/compatibility?compatId=${entry.id}`, { method: 'DELETE' })
@@ -1248,11 +1255,12 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                         toast.error('Failed to remove')
                                       }
                                     }}
-                                    className="text-pp-danger hover:text-pp-danger p-1"
+                                    className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger hover:bg-pp-danger-soft p-1 dark:hover:bg-pp-danger-soft"
                                     title="Remove"
+                                    aria-label="Remove"
                                   >
                                     <X size={14} />
-                                  </button>
+                                  </Button>
                                 </td>
                               </tr>
                             ))}
@@ -1264,7 +1272,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     {/* Add form */}
                     {showAddCompat ? (
                       <div className="p-3 border border-pp-primary rounded bg-pp-info-soft/50 space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <FormLabel>Make</FormLabel>
                             <CreatableSelect
@@ -1299,7 +1307,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             />
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <FormLabel>Year From</FormLabel>
                             <FormInput
@@ -1323,8 +1331,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                             />
                           </div>
                         </div>
-                        <div className="flex gap-2 pt-1">
-                          <button
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <Button
                             type="button"
                             disabled={!compatForm.makeId || compatSaving}
                             onClick={async () => {
@@ -1356,34 +1364,36 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                                 setCompatSaving(false)
                               }
                             }}
-                            className="px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
                           >
                             {compatSaving ? 'Adding...' : 'Add'}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="ghost"
                             onClick={() => {
                               setShowAddCompat(false)
                               setCompatForm({ makeId: '', modelId: '', yearFrom: '', yearTo: '' })
                               setCompatModels([])
                             }}
-                            className="px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
                           >
                             Cancel
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     ) : editItem && (
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
                         onClick={() => {
                           setShowAddCompat(true)
                           if (compatMakes.length === 0) fetchMakes()
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary border border-pp-primary rounded hover:bg-pp-info-soft"
+                        className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft"
                       >
                         <Plus size={14} /> Add Compatible Model
-                      </button>
+                      </Button>
                     )}
                   </>
                 )}
@@ -1401,8 +1411,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                   ) : supplierCosts.length === 0 ? (
                     <p className="text-sm text-pp-fg-muted py-4 text-center">No purchase records from suppliers yet.</p>
                   ) : (
-                    <div className="border rounded-lg overflow-hidden">
-                      <table className="w-full text-sm">
+                    <div className="border rounded-lg overflow-x-auto">
+                      <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
                             <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Supplier</th>
@@ -1419,7 +1429,7 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               <td className="px-3 py-2 text-end text-pp-fg-soft">{parseFloat(sc.totalPurchasedQty).toFixed(0)}</td>
                               <td className="px-3 py-2 text-pp-fg-soft">
                                 {sc.lastPurchaseDate ? new Date(sc.lastPurchaseDate).toLocaleDateString() : '-'}
-                                {sc.lastPurchaseNo && <span className="ms-1 text-xs text-pp-fg-muted">({sc.lastPurchaseNo})</span>}
+                                {sc.lastPurchaseNo && <span className="ms-1 text-xs text-pp-fg-muted">(<bdi>{sc.lastPurchaseNo}</bdi>)</span>}
                               </td>
                             </tr>
                           ))}
@@ -1438,7 +1448,8 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                     <p className="text-sm text-pp-fg-muted py-4 text-center">No cost changes recorded yet.</p>
                   ) : (
                     <div className="border rounded-lg overflow-hidden">
-                      <table className="w-full text-sm">
+                      <div className="overflow-x-auto">
+                      <table className="w-full text-xs md:text-sm">
                         <thead className="bg-pp-surface-2">
                           <tr>
                             <th className="text-start px-3 py-2 font-medium text-pp-fg-soft">Date</th>
@@ -1466,15 +1477,16 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
                               <td className="px-3 py-2 text-pp-fg-soft">{ch.supplierName || '-'}</td>
                               <td className="px-3 py-2 text-end font-mono whitespace-nowrap">
                                 <span className="text-pp-fg-muted">{displayMoney(parseFloat(ch.previousCostPrice), currency)}</span>
-                                <ArrowRight size={12} className="inline mx-1 text-pp-fg-muted" />
+                                <ArrowRight size={12} className="inline mx-1 text-pp-fg-muted rtl:-scale-x-100" />
                                 <span className="text-pp-fg">{displayMoney(parseFloat(ch.newCostPrice), currency)}</span>
                               </td>
                               <td className="px-3 py-2 text-end text-pp-fg-soft">{ch.quantity ? parseFloat(ch.quantity).toFixed(0) : '-'}</td>
-                              <td className="px-3 py-2 text-pp-fg-soft">{ch.referenceNo || '-'}</td>
+                              <td className="px-3 py-2 text-pp-fg-soft">{ch.referenceNo ? <bdi>{ch.referenceNo}</bdi> : '-'}</td>
                             </tr>
                           ))}
                         </tbody>
                       </table>
+                      </div>
                       {costHistoryTotal > costHistoryPageSize && (
                         <Pagination
                           page={costHistoryPage}
@@ -1516,21 +1528,22 @@ export function ItemFormModal({ isOpen, onClose, onSaved, editItem }: ItemFormMo
 
           {/* Footer */}
           {priceWarnings.warnings.length === 0 && (
-          <div className="flex justify-end gap-2 pt-4 mt-4 border-t">
-            <button
+          <div className="flex flex-wrap justify-end gap-2 pt-4 mt-4 border-t">
+            <Button
               type="button"
+              variant="outline"
               onClick={handleClose}
-              className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               disabled={saving}
-              className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving ? 'Saving...' : editItem ? `Update ${t.item}` : `Create ${t.item}`}
-            </button>
+            </Button>
           </div>
           )}
         </form>

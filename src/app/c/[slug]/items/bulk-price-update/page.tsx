@@ -7,6 +7,8 @@ import Link from 'next/link'
 import { Home, ChevronRight, Upload, Loader2, CheckCircle, AlertCircle } from 'lucide-react'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface PriceUpdate {
   itemId: string
@@ -134,11 +136,11 @@ export default function BulkPriceUpdatePage() {
   return (
     <div className="space-y-4">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-foreground"><Home className="h-4 w-4" /></Link>
-        <ChevronRight className="h-3 w-3" />
-        <Link href={`/c/${tenantSlug}/items`} className="hover:text-foreground">Items</Link>
-        <ChevronRight className="h-3 w-3" />
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-foreground inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home className="h-4 w-4" /></Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/items`} className="hover:text-foreground inline-flex items-center min-h-[44px] xl:min-h-0">Items</Link>
+        <ChevronRight className="h-3 w-3 rtl:-scale-x-100" />
         <span className="text-foreground font-medium">Bulk Price Update</span>
       </div>
 
@@ -153,13 +155,14 @@ export default function BulkPriceUpdatePage() {
         <p className="text-xs text-muted-foreground mb-3">
           CSV format: item_id, cost_price, selling_price (first row is header)
         </p>
-        <div className="flex items-center gap-3">
-          <button
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Upload className="h-4 w-4" /> Upload CSV
-          </button>
+          </Button>
           <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleCSVUpload} />
           <span className="text-sm text-muted-foreground">{updates.length} items queued</span>
         </div>
@@ -168,37 +171,37 @@ export default function BulkPriceUpdatePage() {
       {/* Manual entry */}
       <div className="bg-card rounded border p-4">
         <h3 className="text-sm font-medium text-foreground mb-2">Manual Entry</h3>
-        <div className="flex items-end gap-3">
-          <div>
+        <div className="flex flex-col md:flex-row md:items-end gap-3 flex-wrap">
+          <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Item ID</label>
-            <input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder="UUID" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-64" />
+            <Input value={manualItemId} onChange={e => setManualItemId(e.target.value)} placeholder="UUID" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-64" />
           </div>
-          <div>
+          <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Cost Price</label>
-            <input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
+            <Input type="number" value={manualCost} onChange={e => setManualCost(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
           </div>
-          <div>
+          <div className="w-full md:w-auto">
             <label className="text-xs text-muted-foreground">Selling Price</label>
-            <input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="block mt-1 px-3 py-2 border rounded text-sm bg-background text-foreground w-32" />
+            <Input type="number" value={manualSelling} onChange={e => setManualSelling(e.target.value)} step={moneyInputStep(currency)} min="0" className="mt-1 h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm bg-pp-surface text-pp-fg border-pp-border w-full md:w-32" />
           </div>
-          <button onClick={addManualEntry} disabled={!manualItemId} className="px-3 py-2 text-sm bg-primary text-primary-foreground rounded disabled:opacity-50">
+          <Button type="button" onClick={addManualEntry} disabled={!manualItemId} className="h-auto min-h-[44px] xl:min-h-0 w-full md:w-auto px-3 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover">
             Add
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Actions */}
       {updates.length > 0 && (
-        <div className="flex items-center gap-3">
-          <button onClick={handlePreview} disabled={loading} className="flex items-center gap-2 px-4 py-2 border rounded text-sm hover:bg-muted disabled:opacity-50">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" onClick={handlePreview} disabled={loading} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2">
             {loading && <Loader2 className="h-4 w-4 animate-spin" />} Preview Changes
-          </button>
-          <button onClick={handleApply} disabled={applying} className="flex items-center gap-2 px-4 py-2 bg-pp-success text-pp-primary-fg rounded text-sm hover:bg-pp-success disabled:opacity-50">
+          </Button>
+          <Button type="button" variant="success" onClick={handleApply} disabled={applying} className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-success text-pp-primary-fg text-sm hover:bg-pp-success active:bg-pp-success">
             {applying && <Loader2 className="h-4 w-4 animate-spin" />} Apply Updates
-          </button>
-          <button onClick={() => { setUpdates([]); setPreview([]); setResult(null) }} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground">
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => { setUpdates([]); setPreview([]); setResult(null) }} className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 text-sm text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg">
             Clear All
-          </button>
+          </Button>
         </div>
       )}
 
@@ -228,7 +231,7 @@ export default function BulkPriceUpdatePage() {
             <h3 className="text-sm font-medium text-foreground">Preview ({preview.length} items)</h3>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header">
                 <tr className="border-b bg-muted/50">
                   <th className="text-start px-4 py-3 font-medium text-muted-foreground">Item</th>
@@ -243,11 +246,11 @@ export default function BulkPriceUpdatePage() {
                   <tr key={i} className="border-b">
                     <td className="px-4 py-3">
                       {row.error ? (
-                        <span className="text-pp-danger">{row.itemId} - {row.error}</span>
+                        <span className="text-pp-danger"><bdi>{row.itemId}</bdi> - {row.error}</span>
                       ) : (
                         <div>
                           <span className="font-medium text-foreground">{row.name}</span>
-                          {row.sku && <span className="text-xs text-muted-foreground ms-2">{row.sku}</span>}
+                          {row.sku && <span className="text-xs text-muted-foreground ms-2"><bdi>{row.sku}</bdi></span>}
                         </div>
                       )}
                     </td>

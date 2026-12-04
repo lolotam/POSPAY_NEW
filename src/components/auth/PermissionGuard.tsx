@@ -11,7 +11,7 @@ interface PermissionGuardProps {
 }
 
 const defaultFallback = (
-  <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
+  <div className="flex flex-col items-center justify-center min-h-[400px] gap-4 px-4">
     <ShieldX size={48} className="text-pp-fg-muted" />
     <h2 className="text-xl font-semibold text-pp-fg-soft">Access Denied</h2>
     <p className="text-pp-fg-muted text-center max-w-md">

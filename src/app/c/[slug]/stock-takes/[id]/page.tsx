@@ -8,6 +8,8 @@ import { Home, ChevronRight, ClipboardCheck, Save, Play, Send, CheckCircle, Arro
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useRealtimeData } from '@/hooks'
 import { toast } from '@/components/ui/toast'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { formatDate } from '@/lib/utils/date-format'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-page-actions'
@@ -213,25 +215,30 @@ export default function StockTakeDetailPage() {
     <div className="space-y-4 p-4 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <div className="text-sm text-pp-fg-muted flex items-center gap-2">
-        <Link href={`/c/${tenantSlug}/dashboard`} className="hover:text-pp-primary"><Home size={14} /></Link>
-        <ChevronRight size={14} />
-        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-pp-primary">Stock Takes</Link>
-        <ChevronRight size={14} />
-        <span>{stockTake.countNo}</span>
+        <Link href={`/c/${tenantSlug}/dashboard`} aria-label="Dashboard" className="hover:text-pp-primary inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0"><Home size={14} /></Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <Link href={`/c/${tenantSlug}/stock-takes`} className="hover:text-pp-primary inline-flex items-center min-h-[44px] xl:min-h-0">Stock Takes</Link>
+        <ChevronRight size={14} className="rtl:-scale-x-100" />
+        <span><bdi dir="ltr">{stockTake.countNo}</bdi></span>
       </div>
 
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)} className="p-1 hover:bg-pp-surface-2 rounded">
-            <ArrowLeft size={18} className="text-pp-fg-muted" />
-          </button>
+          <Button
+            variant="ghost"
+            onClick={() => router.push(`/c/${tenantSlug}/stock-takes`)}
+            aria-label="Back to stock takes"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 rounded"
+          >
+            <ArrowLeft size={18} className="text-pp-fg-muted rtl:-scale-x-100" />
+          </Button>
           <div className="p-2 bg-pp-info-soft rounded">
             <ClipboardCheck size={20} className="text-pp-info" />
           </div>
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold text-pp-fg">{stockTake.countNo}</h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-xl font-bold text-pp-fg"><bdi dir="ltr">{stockTake.countNo}</bdi></h1>
               <span className={`text-xs px-2 py-0.5 rounded-full border ${status.bg} ${status.color}`}>{status.label}</span>
             </div>
             <p className="text-sm text-pp-fg-muted">{stockTake.warehouseName} &bull; {stockTake.countType} count</p>
@@ -250,10 +257,10 @@ export default function StockTakeDetailPage() {
         <div className="w-full bg-pp-surface-3 rounded-full h-2">
           <div className="bg-pp-info h-2 rounded-full transition-all" style={{ width: `${progress}%` }} />
         </div>
-        <div className="flex items-center gap-6 mt-3 text-xs text-pp-fg-muted">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 mt-3 text-xs text-pp-fg-muted">
           {stockTake.varianceCount > 0 && (
             <span className="text-pp-warning">
-              {stockTake.varianceCount} variance(s) &bull; {displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })} value
+              {stockTake.varianceCount} variance(s) &bull; <bdi>{displayMoney(parseFloat(stockTake.totalVarianceValue), currency, { symbol: true })}</bdi> value
             </span>
           )}
           {stockTake.startedAt && <span>Started: {formatDate(stockTake.startedAt)}</span>}
@@ -264,7 +271,7 @@ export default function StockTakeDetailPage() {
       {/* Items Table */}
       <div className="bg-pp-surface rounded border border-pp-border">
         <div className="overflow-x-auto list-container-xl">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs md:text-sm">
             <thead className="table-sticky-header bg-pp-surface-2">
               <tr className="border-b border-pp-border">
                 <th className="text-start px-4 py-3 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
@@ -289,18 +296,19 @@ export default function StockTakeDetailPage() {
                 return (
                   <tr key={item.id} className={`${variance !== null && variance !== 0 ? 'bg-pp-warning-soft/50' : ''}`}>
                     <td className="px-4 py-2 font-medium text-pp-fg">{item.itemName}</td>
-                    <td className="px-4 py-2 text-pp-fg-muted">{item.itemSku || '-'}</td>
-                    <td className="px-4 py-2 text-pp-fg-muted">{item.binLocation || '-'}</td>
+                    <td className="px-4 py-2 text-pp-fg-muted">{item.itemSku ? <bdi dir="ltr">{item.itemSku}</bdi> : '-'}</td>
+                    <td className="px-4 py-2 text-pp-fg-muted">{item.binLocation ? <bdi dir="ltr">{item.binLocation}</bdi> : '-'}</td>
                     <td className="px-4 py-2 text-end text-pp-fg-soft">{expectedQty}</td>
                     <td className="px-4 py-2 text-end">
                       {isEditable ? (
-                        <input
+                        <Input
                           type="number"
                           min="0"
                           step="1"
                           value={countVal}
                           onChange={(e) => handleCountChange(item.id, e.target.value)}
-                          className="w-24 text-end border border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring"
+                          aria-label={`Counted quantity for ${item.itemName}`}
+                          className="h-auto min-h-[44px] xl:min-h-0 w-24 text-end border-pp-border rounded px-2 py-1 text-sm bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                           placeholder="--"
                         />
                       ) : (

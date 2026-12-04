@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Download, FileSpreadsheet, FileText, Check, Filter, Calendar } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { getEntityConfig, getExportFields } from '@/lib/import-export/entity-config'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -193,7 +195,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       title={`Export ${entityConfig.label}`}
       size="lg"
       footer={
-        <div className="flex items-center justify-between w-full">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
           <div className="text-sm text-pp-fg-muted">
             {loading ? (
               <span className="flex items-center gap-1.5">
@@ -214,17 +216,20 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               )
             ) : ''}
           </div>
-          <div className="flex gap-2">
-            <button
+          <div className="flex flex-wrap gap-2 justify-end">
+            <Button
+              type="button"
+              variant="outline"
               onClick={onClose}
-              className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
               onClick={handleExport}
               disabled={exporting || selectedFields.size === 0}
-              className="flex items-center gap-2 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {exporting ? (
                 <>
@@ -237,7 +242,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   Export {rowCount !== null ? rowCount.toLocaleString() : ''} Records
                 </>
               )}
-            </button>
+            </Button>
           </div>
         </div>
       }
@@ -246,10 +251,11 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         {/* Format Selection */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-2">Format</label>
-          <div className="flex gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
             <button
+              type="button"
               onClick={() => setFormat('xlsx')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
+              className={`min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'xlsx'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border hover:border-pp-border'
@@ -263,8 +269,9 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               {format === 'xlsx' && <Check size={16} className="ms-2 text-pp-primary" />}
             </button>
             <button
+              type="button"
               onClick={() => setFormat('csv')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
+              className={`min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded border-2 transition-all ${
                 format === 'csv'
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border hover:border-pp-border'
@@ -287,15 +294,15 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               Columns ({selectedFields.size} of {exportFields.length})
             </label>
             <div className="flex gap-2">
-              <button onClick={selectAll} className="text-xs text-pp-primary hover:underline">Select All</button>
-              <button onClick={clearAll} className="text-xs text-pp-fg-muted hover:underline">Clear All</button>
+              <button type="button" onClick={selectAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-primary hover:underline">Select All</button>
+              <button type="button" onClick={clearAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:underline">Clear All</button>
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
             {exportFields.map(field => (
               <label
                 key={field.key}
-                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-pp-surface cursor-pointer"
+                className="flex items-center gap-2 px-2 py-1.5 min-h-[44px] xl:min-h-0 rounded hover:bg-pp-surface cursor-pointer"
               >
                 <input
                   type="checkbox"
@@ -354,27 +361,28 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                 <span className="text-sm text-pp-fg-soft">Date Range</span>
                 {(startDate || endDate) && (
                   <button
+                    type="button"
                     onClick={() => { setStartDate(''); setEndDate('') }}
-                    className="ms-auto text-xs text-pp-fg-muted hover:text-pp-danger"
+                    className="ms-auto min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:text-pp-danger"
                   >
                     Clear
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <input
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <Input
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
                   placeholder="Start date"
                 />
                 <span className="text-xs text-pp-fg-muted">to</span>
-                <input
+                <Input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="flex-1 px-2.5 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
+                  className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring"
                   placeholder="End date"
                 />
               </div>

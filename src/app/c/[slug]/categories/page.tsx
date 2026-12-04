@@ -8,11 +8,11 @@ import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { ImportWizard } from '@/components/import-export/ImportWizard'
 import { useExport } from '@/hooks/useExport'
 import { useImport } from '@/hooks/useImport'
+import { Button } from '@/components/ui/button'
 import {
   Pagination,
   StatusBadge,
   EmptyState,
-  Button,
   ConfirmModal,
 } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
@@ -91,28 +91,33 @@ export default function CategoriesPage() {
       moduleHref="/stock"
       title={t.category}
       actionContent={
-        <div className="flex items-center gap-2">
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             <Upload size={16} />
             Import
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
             {t.addCategory}
-          </button>
+          </Button>
         </div>
       }
       search={search}
@@ -121,7 +126,8 @@ export default function CategoriesPage() {
       searchPlaceholder="Search categories..."
     >
       <div className="bg-pp-surface rounded border list-container-xl">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of categories</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
@@ -141,7 +147,12 @@ export default function CategoriesPage() {
                     description={search ? 'Try adjusting your search terms' : 'Add your first category to organize your items'}
                     action={
                       !search && (
-                        <Button onClick={() => setShowModal(true)} size="sm">
+                        <Button
+                          type="button"
+                          onClick={() => setShowModal(true)}
+                          size="sm"
+                          className="h-auto min-h-[44px] xl:min-h-0 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                        >
                           <Plus size={16} className="me-1" />
                           {t.addCategory}
                         </Button>
@@ -170,26 +181,33 @@ export default function CategoriesPage() {
                     <StatusBadge status={category.isActive ? 'active' : 'inactive'} size="sm" />
                   </td>
                   <td className="px-4 py-3 text-end">
-                    <button
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => handleEdit(category)}
                       aria-label={`Edit ${category.name}`}
-                      className="p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft rounded transition-colors"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft dark:hover:text-pp-primary"
                     >
                       <Pencil size={16} />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setDeleteConfirm({ open: true, id: category.id, name: category.name })}
                       aria-label={`Delete ${category.name}`}
-                      className="p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft rounded ms-1 transition-colors"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft ms-1 dark:hover:bg-pp-danger-soft dark:hover:text-pp-danger"
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+        </div>
         <Pagination
           page={pagination.page}
           pageSize={pagination.pageSize}

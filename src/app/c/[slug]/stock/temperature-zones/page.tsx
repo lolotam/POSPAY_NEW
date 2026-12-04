@@ -175,7 +175,7 @@ export default function TemperatureZonesPage() {
             <button
               key={zone.key}
               onClick={() => handleZoneClick(zone.key)}
-              className={`${zone.color} border ${zone.borderColor} rounded p-5 text-start transition-all hover:shadow-pp-md ${isSelected ? zone.selectedBorder : ''}`}
+              className={`min-h-[44px] ${zone.color} border ${zone.borderColor} rounded p-5 text-start transition-all hover:shadow-pp-md ${isSelected ? zone.selectedBorder : ''}`}
             >
               <div className="flex items-center gap-3 mb-3">
                 <ZoneIcon size={28} className={zone.iconColor} />
@@ -205,7 +205,7 @@ export default function TemperatureZonesPage() {
               </div>
 
               {(summary.lowStockCount > 0 || summary.expiringCount > 0) && (
-                <div className="mt-3 flex gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   {summary.lowStockCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-xs text-pp-danger bg-pp-danger-soft px-2 py-1 rounded-full">
                       <AlertTriangle size={12} /> {summary.lowStockCount} low stock
@@ -244,7 +244,8 @@ export default function TemperatureZonesPage() {
                 <p className="text-sm text-pp-fg-muted">No items in this zone</p>
               </div>
             ) : (
-              <table className="w-full">
+              <div className="overflow-x-auto">
+              <table className="w-full text-xs md:text-sm">
                 <thead className="table-sticky-header bg-pp-surface-2">
                   <tr>
                     <th className="px-4 py-2 text-start text-xs font-medium text-pp-fg-soft">Item</th>
@@ -277,7 +278,7 @@ export default function TemperatureZonesPage() {
                       >
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-sm text-pp-fg">{item.name}</div>
-                          {item.sku && <div className="text-xs text-pp-fg-muted">{item.sku}</div>}
+                          {item.sku && <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{item.sku}</bdi></div>}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-pp-fg-soft">
                           {item.category?.name || '-'}
@@ -329,6 +330,7 @@ export default function TemperatureZonesPage() {
                   })}
                 </tbody>
               </table>
+              </div>
             )}
           </div>
         </div>

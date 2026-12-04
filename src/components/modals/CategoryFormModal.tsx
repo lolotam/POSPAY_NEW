@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { Folder, FolderTree, AlertTriangle } from 'lucide-react'
 import { useTerminology } from '@/hooks'
@@ -194,11 +196,11 @@ export function CategoryFormModal({
             <Folder size={14} className="inline me-1" />
             {t.category} Name <span className="text-pp-danger">*</span>
           </label>
-          <input
+          <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring"
             placeholder="e.g., Engine Parts, Brake Parts, Accessories"
             autoFocus
           />
@@ -213,7 +215,7 @@ export function CategoryFormModal({
           <select
             value={formData.parentId}
             onChange={(e) => setFormData(prev => ({ ...prev, parentId: e.target.value }))}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
           >
             <option value="">-- No Parent (Top Level) --</option>
             {categoryTree.map(({ category, level }) => (
@@ -264,22 +266,23 @@ export function CategoryFormModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
+          <Button
             type="button"
+            variant="outline"
             onClick={handleClose}
             disabled={saving}
-            className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {saving ? 'Saving...' : editCategory ? `Update ${t.category}` : `Create ${t.category}`}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

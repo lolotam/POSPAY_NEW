@@ -7,6 +7,7 @@ import {
   ArrowRight, Link2Off,
 } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import { getEntityConfig, getImportableEntities, getImportFields } from '@/lib/import-export/entity-config'
 import { useDataChange } from '@/hooks/useWebSocket'
@@ -437,7 +438,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     const currentIdx = steps.findIndex(s => s.key === step)
 
     return (
-      <div className="flex items-center gap-1 mb-4">
+      <div className="flex flex-wrap items-center gap-1 mb-4">
         {steps.map((s, i) => (
           <div key={s.key} className="flex items-center">
             <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
@@ -449,7 +450,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               {s.label}
             </div>
             {i < steps.length - 1 && (
-              <ChevronRight size={14} className="mx-0.5 text-pp-fg-muted" />
+              <ChevronRight size={14} className="mx-0.5 text-pp-fg-muted rtl:-scale-x-100" />
             )}
           </div>
         ))}
@@ -468,7 +469,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
             <select
               value={entity}
               onChange={(e) => setEntity(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             >
               <option value="">Select data type...</option>
               {importableEntities.map(e => (
@@ -521,21 +522,25 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {entity && (
           <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
             <div className="text-sm font-medium text-pp-fg-soft mb-2">Download Template</div>
-            <div className="flex gap-2">
-              <button
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => downloadTemplate('xlsx')}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
               >
                 <FileSpreadsheet size={14} />
                 Excel Template
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => downloadTemplate('csv')}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
               >
                 <FileText size={14} />
                 CSV Template
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -564,12 +569,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               <div className="text-xs text-pp-fg-muted">
                 {(file.size / 1024).toFixed(1)} KB
               </div>
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-                className="text-xs text-pp-danger hover:underline"
+                className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
               >
                 Remove
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="space-y-2">
@@ -578,12 +586,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 Drag & drop a CSV or Excel file here
               </div>
               <div className="text-xs text-pp-fg-muted">or</div>
-              <button
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-4 py-1.5 text-sm text-pp-primary border border-pp-primary rounded hover:bg-pp-info-soft"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft"
               >
                 Browse files
-              </button>
+              </Button>
             </div>
           )}
           <input
@@ -651,7 +661,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {/* Mapping table */}
         <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-[360px] overflow-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
                   <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft w-[40%]">
@@ -692,14 +702,14 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                         {isSkipped ? (
                           <Link2Off size={12} className="text-pp-fg-muted mx-auto" />
                         ) : (
-                          <ArrowRight size={12} className="text-pp-primary mx-auto" />
+                          <ArrowRight size={12} className="text-pp-primary mx-auto rtl:-scale-x-100" />
                         )}
                       </td>
                       <td className="px-3 py-2">
                         <select
                           value={fieldKey}
                           onChange={(e) => updateMapping(header, e.target.value)}
-                          className={`w-full px-2 py-1.5 text-xs border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring ${
+                          className={`min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-xs border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring ${
                             isDuplicate
                               ? 'border-pp-danger bg-pp-danger-soft'
                               : isSkipped
@@ -746,7 +756,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {renderStepIndicator()}
 
         {/* Summary */}
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1 p-3 bg-pp-success-soft rounded text-center">
             <div className="text-xl font-bold text-pp-success">{previewData.validRows}</div>
             <div className="text-xs text-pp-success">Valid</div>
@@ -764,7 +774,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {/* Preview Table */}
         <div className="border border-pp-border rounded overflow-hidden">
           <div className="max-h-64 overflow-auto">
-            <table className="w-full text-xs">
+            <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2 sticky top-0">
                 <tr>
                   <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">Row</th>
@@ -881,7 +891,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         </div>
 
         {/* Live counters */}
-        <div className="flex gap-3 text-sm">
+        <div className="flex flex-col sm:flex-row gap-3 text-sm">
           <div className="flex-1 text-center p-2 bg-pp-success-soft rounded">
             <div className="font-semibold text-pp-success">{imported.toLocaleString()}</div>
             <div className="text-xs text-pp-success">Imported</div>
@@ -974,97 +984,114 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     switch (step) {
       case 'select':
         return (
-          <div className="flex justify-end gap-2">
-            <button onClick={handleClose} className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
+            >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
               onClick={() => setStep('upload')}
               disabled={!entity}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              Next <ChevronRight size={16} />
-            </button>
+              Next <ChevronRight size={16} className="rtl:-scale-x-100" />
+            </Button>
           </div>
         )
       case 'upload':
         return (
-          <div className="flex justify-between">
-            <button
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => setStep('select')}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} /> Back
-            </button>
-            <button
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+            </Button>
+            <Button
+              type="button"
               onClick={handleParseHeaders}
               disabled={!file || loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-              {loading ? 'Analyzing...' : 'Next'} {!loading && <ChevronRight size={16} />}
-            </button>
+              {loading ? 'Analyzing...' : 'Next'} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
+            </Button>
           </div>
         )
       case 'mapping':
         return (
-          <div className="flex justify-between">
-            <button
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => { setStep('upload'); setHeaderData(null); setColumnMapping({}) }}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} /> Back
-            </button>
-            <button
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+            </Button>
+            <Button
+              type="button"
               onClick={handlePreview}
               disabled={!canProceedFromMapping() || loading}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-              {loading ? 'Validating...' : 'Next'} {!loading && <ChevronRight size={16} />}
-            </button>
+              {loading ? 'Validating...' : 'Next'} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
+            </Button>
           </div>
         )
       case 'preview':
         return (
-          <div className="flex justify-between">
-            <button
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => { setStep('mapping'); setPreviewData(null) }}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 rounded hover:bg-pp-surface-3"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} /> Back
-            </button>
-            <button
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+            </Button>
+            <Button
+              type="button"
               onClick={handleImport}
               disabled={loading || (previewData?.validRows === 0)}
-              className="flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
               {loading ? 'Starting...' : `Import ${previewData?.validRows || 0} Records`}
-            </button>
+            </Button>
           </div>
         )
       case 'importing':
         return (
           <div className="flex justify-end">
-            <button
+            <Button
+              type="button"
               disabled
-              className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded cursor-not-allowed opacity-60"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary"
             >
-              <Loader2 size={16} className="inline animate-spin me-1.5" />
+              <Loader2 size={16} className="animate-spin" />
               Importing...
-            </button>
+            </Button>
           </div>
         )
       case 'result':
         return (
           <div className="flex justify-end">
-            <button
+            <Button
+              type="button"
               onClick={handleClose}
-              className="px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               Done
-            </button>
+            </Button>
           </div>
         )
     }

@@ -18,6 +18,7 @@ import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { useRealtimeData, usePaginatedData, useTerminology } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { PrintLabelsModal } from '@/components/labels/PrintLabelsModal'
 
@@ -363,46 +364,57 @@ export default function ItemsPage() {
       moduleHref="/stock"
       title={t.item}
       actionContent={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {selectedItemIds.size > 0 && (
             <>
               <span className="text-sm text-pp-fg-muted">{selectedItemIds.size} selected</span>
-              <button
+              <Button
+                type="button"
+                variant="success"
                 onClick={() => setShowPrintLabels(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success font-medium"
+                className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-primary-fg bg-pp-success hover:bg-pp-success active:bg-pp-success font-medium"
               >
                 <Barcode size={16} />
                 Print Labels
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setSelectedItemIds(new Set())}
-                className="text-sm text-pp-fg-muted hover:text-pp-fg-soft px-1"
+                aria-label="Clear selection"
+                className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-sm text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2 px-1"
               >
                 <X size={14} />
-              </button>
+              </Button>
             </>
           )}
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={openImport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             <Upload size={16} />
             Import
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={openExport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             <Download size={16} />
             Export
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={handleAdd}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             <Plus size={16} />
             {t.addItem}
-          </button>
+          </Button>
         </div>
       }
       search={isLowStockFilter ? localSearch : search}
@@ -442,7 +454,7 @@ export default function ItemsPage() {
                 setInStockOnly(false)
               }
             }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Items</option>
             <option value="in-stock">In Stock</option>
@@ -450,15 +462,23 @@ export default function ItemsPage() {
             {isSupermarket && <option value="expiring">Expiring Soon</option>}
           </select>
           {hasFilters && (
-            <button onClick={clearFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={clearFilters}
+              aria-label="Clear filters"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft px-2 py-1.5 dark:hover:bg-pp-danger-soft"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </>
       }
     >
-      <div className="bg-pp-surface rounded border list-container-xl overflow-x-auto">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border list-container-xl">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of items</caption>
           <thead className="bg-pp-surface-2 table-sticky-header">
             <tr>
@@ -537,17 +557,18 @@ export default function ItemsPage() {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">{item.sku || '-'}</td>
-                  <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber || '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.sku ? <bdi>{item.sku}</bdi> : '-'}</td>
+                  <td className="px-4 py-3 text-pp-fg-soft">{item.oemPartNumber ? <bdi>{item.oemPartNumber}</bdi> : '-'}</td>
                   <td className="px-4 py-3 text-pp-fg-soft">{item.category?.name || '-'}</td>
                   <td className="px-4 py-3 text-end">{displayMoney(parseFloat(item.costPrice), currency)}</td>
                   <td className="px-4 py-3 text-end font-medium">{displayMoney(parseFloat(item.sellingPrice), currency)}</td>
                   <td className="px-4 py-3 text-end">
                     {item.trackStock ? (
                       <button
+                        type="button"
                         onClick={(e) => { e.stopPropagation(); viewWarehouseStock(item.id) }}
                         aria-label={`View warehouse stock for ${item.name}`}
-                        className="text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
+                        className="min-h-[44px] xl:min-h-0 text-pp-primary font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.currentStock).toFixed(0)}
                         <Warehouse size={14} />
@@ -559,9 +580,10 @@ export default function ItemsPage() {
                   <td className="px-4 py-3 text-end">
                     {parseFloat(item.reservedStock) > 0 ? (
                       <button
+                        type="button"
                         onClick={(e) => { e.stopPropagation(); viewReservations(item.id) }}
                         aria-label={`View reservations for ${item.name}`}
-                        className="text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
+                        className="min-h-[44px] xl:min-h-0 text-pp-warning font-medium hover:underline flex items-center gap-1 ms-auto"
                       >
                         {parseFloat(item.reservedStock).toFixed(0)}
                         <Eye size={14} />
@@ -576,7 +598,7 @@ export default function ItemsPage() {
                     </span>
                   </td>
                   {isSupermarket && (
-                    <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode || '-'}</td>
+                    <td className="px-4 py-3 text-pp-fg-soft">{item.pluCode ? <bdi>{item.pluCode}</bdi> : '-'}</td>
                   )}
                   {isSupermarket && (
                     <td className="px-4 py-3">
@@ -611,19 +633,23 @@ export default function ItemsPage() {
                     </td>
                   )}
                   <td className="px-4 py-3 text-end" onClick={(e) => e.stopPropagation()}>
-                    <button
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setDeleteId(item.id)}
                       aria-label={`Delete ${item.name}`}
-                      className="p-1 text-pp-danger hover:bg-pp-danger-soft rounded"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-danger hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft"
                     >
                       <Trash2 size={18} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+        </div>
 
         {/* Pagination - only for normal view */}
         {!isLowStockFilter && (
@@ -679,7 +705,7 @@ export default function ItemsPage() {
             </div>
           ) : reservationDetails ? (
             <>
-              <div className="grid grid-cols-3 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
                 <div className="bg-pp-surface-2 p-3 rounded text-center">
                   <div className="text-2xl font-bold">{parseFloat(reservationDetails.item.currentStock).toFixed(0)}</div>
                   <div className="text-sm text-pp-fg-muted">Current Stock</div>
@@ -699,7 +725,8 @@ export default function ItemsPage() {
               {reservationDetails.reservations.length === 0 ? (
                 <p className="text-center text-pp-fg-muted py-4">No reservations found</p>
               ) : (
-                <table className="w-full">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
                       <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Type</th>
@@ -729,7 +756,7 @@ export default function ItemsPage() {
                               className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
-                              {r.referenceNo}
+                              <bdi>{r.referenceNo}</bdi>
                             </Link>
                           ) : r.type === 'estimate' ? (
                             <Link
@@ -737,10 +764,10 @@ export default function ItemsPage() {
                               className="text-pp-primary hover:underline font-medium"
                               onClick={() => setShowReservations(false)}
                             >
-                              {r.referenceNo}
+                              <bdi>{r.referenceNo}</bdi>
                             </Link>
                           ) : (
-                            <span className="font-medium text-pp-fg-soft">{r.referenceNo}</span>
+                            <span className="font-medium text-pp-fg-soft"><bdi>{r.referenceNo}</bdi></span>
                           )}
                         </td>
                         <td className="px-3 py-2 text-pp-fg-soft">{r.customer}</td>
@@ -752,22 +779,25 @@ export default function ItemsPage() {
                     ))}
                   </tbody>
                 </table>
+                </div>
               )}
             </>
           ) : null}
         </div>
 
         <div className="pt-4 mt-4 border-t">
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setShowReservations(false)
               setReservationDetails(null)
               currentReservationItemId.current = null
             }}
-            className="px-4 py-2 bg-pp-surface-3 rounded hover:bg-pp-surface-3"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             Close
-          </button>
+          </Button>
         </div>
       </Modal>
 
@@ -793,7 +823,7 @@ export default function ItemsPage() {
             </div>
           ) : warehouseStockDetails ? (
             <>
-              <div className="grid grid-cols-2 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div className="bg-pp-info-soft p-3 rounded">
                   <div className="text-2xl font-bold text-pp-primary">
                     {parseFloat(warehouseStockDetails.totalStock).toFixed(0)}
@@ -810,7 +840,7 @@ export default function ItemsPage() {
 
               {warehouseStockDetails.item.sku && (
                 <div className="mb-4 text-sm text-pp-fg-muted">
-                  SKU: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.sku}</span>
+                  SKU: <span className="font-medium text-pp-fg-soft"><bdi>{warehouseStockDetails.item.sku}</bdi></span>
                   <span className="mx-2">|</span>
                   Unit: <span className="font-medium text-pp-fg-soft">{warehouseStockDetails.item.unit}</span>
                 </div>
@@ -819,7 +849,8 @@ export default function ItemsPage() {
               {warehouseStockDetails.warehouses.length === 0 ? (
                 <p className="text-center text-pp-fg-muted py-4">No warehouses configured</p>
               ) : (
-                <table className="w-full">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs md:text-sm">
                   <thead className="bg-pp-surface-2">
                     <tr>
                       <th className="px-3 py-2 text-start text-sm font-medium text-pp-fg-soft">Warehouse</th>
@@ -834,7 +865,7 @@ export default function ItemsPage() {
                         <td className="px-3 py-2">
                           <span className="font-medium">{ws.warehouseName}</span>
                           {ws.warehouseCode && (
-                            <span className="ms-2 text-xs text-pp-fg-muted">({ws.warehouseCode})</span>
+                            <span className="ms-2 text-xs text-pp-fg-muted">(<bdi>{ws.warehouseCode}</bdi>)</span>
                           )}
                           {ws.isDefault && (
                             <span className="ms-2 px-1.5 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
@@ -871,21 +902,24 @@ export default function ItemsPage() {
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               )}
             </>
           ) : null}
         </div>
 
         <div className="pt-4 mt-4 border-t">
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => {
               setShowWarehouseStock(false)
               setWarehouseStockDetails(null)
             }}
-            className="px-4 py-2 bg-pp-surface-3 rounded hover:bg-pp-surface-3"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface-3 border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-pp-surface-3 dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             Close
-          </button>
+          </Button>
         </div>
       </Modal>
 

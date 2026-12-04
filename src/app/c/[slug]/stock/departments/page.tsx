@@ -99,7 +99,7 @@ export default function DepartmentsPage() {
       onRefresh={fetchItems}
     >
       {/* Summary Cards */}
-      <div className="grid grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         <div className="bg-pp-surface border rounded p-4 text-center">
           <div className="text-2xl font-bold text-pp-fg">{departments.length}</div>
           <div className="text-sm text-pp-fg-muted">Departments</div>
@@ -109,7 +109,7 @@ export default function DepartmentsPage() {
           <div className="text-sm text-pp-fg-muted">Total Items</div>
         </div>
         <div className="bg-pp-surface border rounded p-4 text-center">
-          <div className="text-2xl font-bold text-pp-primary">{displayMoney(totalValue, currency, { symbol: true })}</div>
+          <div className="text-2xl font-bold text-pp-primary"><bdi>{displayMoney(totalValue, currency, { symbol: true })}</bdi></div>
           <div className="text-sm text-pp-fg-muted">Total Stock Value</div>
         </div>
       </div>
@@ -126,7 +126,7 @@ export default function DepartmentsPage() {
                 router.push(`/c/${slug}/items`)
               }
             }}
-            className="bg-pp-surface border rounded p-5 text-start hover:border-pp-primary transition-colors hover:shadow-pp-sm"
+            className="min-h-[44px] bg-pp-surface border rounded p-5 text-start hover:border-pp-primary transition-colors hover:shadow-pp-sm"
           >
             <div className="flex items-center gap-3 mb-3">
               <div className="p-2 bg-pp-info-soft rounded">
@@ -145,7 +145,7 @@ export default function DepartmentsPage() {
               </div>
               <div>
                 <div className="text-xs text-pp-fg-muted">Value</div>
-                <div className="text-lg font-bold text-pp-primary">{displayMoney(dept.totalStockValue, currency, { symbol: true })}</div>
+                <div className="text-lg font-bold text-pp-primary"><bdi>{displayMoney(dept.totalStockValue, currency, { symbol: true })}</bdi></div>
               </div>
               <div>
                 {dept.lowStockCount > 0 ? (

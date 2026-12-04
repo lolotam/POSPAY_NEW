@@ -6,6 +6,8 @@ import { usePaginatedData, useTerminology } from '@/hooks'
 import { ExportDialog } from '@/components/import-export/ExportDialog'
 import { useExport } from '@/hooks/useExport'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
@@ -162,13 +164,14 @@ export default function StockMovementsPage() {
       moduleHref="/stock"
       title="Stock Ledger"
       actionContent={
-        <button
+        <Button
+          variant="outline"
           onClick={openExport}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border-pp-border rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
         >
           <Download size={14} />
           Export
-        </button>
+        </Button>
       }
       search={search}
       setSearch={setSearch}
@@ -179,7 +182,7 @@ export default function StockMovementsPage() {
           <select
             value={typeFilter}
             onChange={(e) => { setTypeFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Types</option>
             {typeOptions.map(([value, label]) => (
@@ -189,7 +192,7 @@ export default function StockMovementsPage() {
           <select
             value={referenceTypeFilter}
             onChange={(e) => { setReferenceTypeFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Sources</option>
             {referenceTypeOptions.map(([value, label]) => (
@@ -199,36 +202,43 @@ export default function StockMovementsPage() {
           <select
             value={warehouseFilter}
             onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
             <option value="">All Warehouses</option>
             {warehouseOptions.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
           </select>
-          <input
+          <Input
             type="date"
             value={startDate}
             onChange={(e) => { setStartDate(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
-          <input
+          <Input
             type="date"
             value={endDate}
             onChange={(e) => { setEndDate(e.target.value); setPage(1) }}
-            className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-3 py-1.5 text-sm bg-pp-surface border-pp-border text-pp-fg rounded focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
           {hasFilters && (
-            <button onClick={clearAllFilters} className="text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
+            <Button
+              variant="ghost"
+              onClick={clearAllFilters}
+              aria-label="Clear filters"
+              title="Clear filters"
+              className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-fg-muted hover:text-pp-danger hover:bg-transparent dark:hover:bg-transparent px-2 py-1.5"
+            >
               <X size={14} />
-            </button>
+            </Button>
           )}
         </>
       }
     >
       {/* Table */}
       <div className="bg-pp-surface rounded border overflow-hidden">
-        <table className="w-full">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
           <thead className="bg-pp-surface-2">
             <tr>
               <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Date</th>
@@ -261,14 +271,14 @@ export default function StockMovementsPage() {
                     <td className="px-4 py-3">
                       <div className="text-sm font-medium">{movement.itemName || '-'}</div>
                       {movement.itemSku && (
-                        <div className="text-xs text-pp-fg-muted">{movement.itemSku}</div>
+                        <div className="text-xs text-pp-fg-muted"><bdi dir="ltr">{movement.itemSku}</bdi></div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                      {movement.itemBarcode || '-'}
+                      {movement.itemBarcode ? <bdi dir="ltr">{movement.itemBarcode}</bdi> : '-'}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
-                      {movement.itemOemPartNumber || '-'}
+                      {movement.itemOemPartNumber ? <bdi dir="ltr">{movement.itemOemPartNumber}</bdi> : '-'}
                     </td>
                     <td className="px-4 py-3 text-sm text-pp-fg-soft">
                       {movement.warehouseName || '-'}
@@ -279,7 +289,7 @@ export default function StockMovementsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm text-end font-mono">
-                      {movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}
+                      <bdi dir="ltr">{movement.type === 'out' ? '-' : ''}{parseFloat(movement.quantity).toLocaleString()}</bdi>
                     </td>
                     <td className="px-4 py-3 text-sm">
                       {refLink ? (
@@ -308,6 +318,7 @@ export default function StockMovementsPage() {
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}

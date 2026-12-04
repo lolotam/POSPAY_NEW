@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormTextarea, FormField } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { Loader2 } from 'lucide-react'
@@ -192,21 +193,22 @@ export function WarehouseFormModal({ isOpen, onClose, onSaved, editWarehouse }: 
         </FormField>
 
         <div className="flex flex-col sm:flex-row justify-end gap-2 pt-4 border-t">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-pp-surface-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
             {editWarehouse ? 'Update' : 'Create'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

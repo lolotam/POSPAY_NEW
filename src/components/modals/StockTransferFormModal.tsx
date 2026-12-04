@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { WarehouseSelector } from '@/components/ui/warehouse-selector'
 import { toast } from '@/components/ui/toast'
 import { ArrowRightLeft, Warehouse, AlertTriangle, ArrowRight } from 'lucide-react'
@@ -177,7 +178,7 @@ export function StockTransferFormModal({
             <Warehouse size={32} className="mx-auto text-pp-primary mb-2" />
             <span className="text-sm text-pp-fg-soft">Source</span>
           </div>
-          <ArrowRight size={24} className="text-pp-fg-muted" />
+          <ArrowRight size={24} className="text-pp-fg-muted rtl:-scale-x-100" />
           <div className="text-center">
             <Warehouse size={32} className="mx-auto text-pp-success mb-2" />
             <span className="text-sm text-pp-fg-soft">Destination</span>
@@ -247,30 +248,31 @@ export function StockTransferFormModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
           {isViewOnly ? (
-            <button
+            <Button
               type="button"
               onClick={handleClose}
-              className="px-4 py-2 bg-pp-fg text-pp-primary-fg rounded hover:bg-pp-fg"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-fg text-pp-primary-fg rounded hover:bg-pp-fg active:bg-pp-fg"
             >
               Close
-            </button>
+            </Button>
           ) : (
             <>
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={handleClose}
                 disabled={saving}
-                className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 disabled:opacity-50 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={saving || sameWarehouse || !formData.fromWarehouseId || !formData.toWarehouseId}
-                className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
               >
                 {saving ? (
                   isEditMode ? 'Updating...' : 'Creating...'
@@ -282,7 +284,7 @@ export function StockTransferFormModal({
                     Create & Add Items
                   </>
                 )}
-              </button>
+              </Button>
             </>
           )}
         </div>

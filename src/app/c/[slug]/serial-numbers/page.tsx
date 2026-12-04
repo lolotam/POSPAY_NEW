@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { useRealtimeData, useDebouncedValue } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -84,7 +86,7 @@ const statusStyles: Record<string, string> = {
     'bg-pp-danger-soft text-pp-danger',
   scrapped:
     'bg-pp-surface-2 text-pp-fg-soft',
-  lost: 'bg-pp-warning-soft text-pp-warning',
+  lost: 'bg-pp-danger-soft text-pp-danger',
 }
 
 function getStatusBadge(status: string) {
@@ -271,9 +273,9 @@ export default function SerialNumbersPage() {
   }
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="p-4 md:p-6 space-y-4">
       {/* Page Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-pp-info-soft rounded">
             <Hash className="h-5 w-5 text-pp-primary" />
@@ -288,13 +290,15 @@ export default function SerialNumbersPage() {
           </div>
         </div>
         {hasSearched && (
-          <button
+          <Button
+            type="button"
+            variant="ghost"
             onClick={fetchData}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
           >
             <RefreshCw size={14} />
             Refresh
-          </button>
+          </Button>
         )}
       </div>
 
@@ -302,13 +306,13 @@ export default function SerialNumbersPage() {
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Search Input */}
         <div className="relative flex-1">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted" size={16} />
-          <input
+          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={16} />
+          <Input
             type="text"
             placeholder="Search by serial number..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary bg-pp-surface text-pp-fg placeholder-pp-fg-muted"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-10 pe-4 py-2 text-sm border-pp-border bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 
@@ -316,7 +320,7 @@ export default function SerialNumbersPage() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg sm:w-44"
+          className="min-h-[44px] xl:min-h-0 w-full sm:w-44 px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface text-pp-fg"
         >
           {STATUS_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -345,7 +349,7 @@ export default function SerialNumbersPage() {
         /* Results table */
         <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
           <div className="overflow-x-auto list-container-xl">
-            <table className="w-full">
+            <table className="w-full text-xs md:text-sm">
               <thead className="table-sticky-header bg-pp-surface-2">
                 <tr>
                   <th className="w-8 px-3 py-3" />
@@ -355,16 +359,16 @@ export default function SerialNumbersPage() {
                   <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Item
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider hidden md:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Warehouse
                   </th>
                   <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Status
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider hidden lg:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Warranty Expiry
                   </th>
-                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider hidden lg:table-cell">
+                  <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     Created
                   </th>
                 </tr>
@@ -404,12 +408,12 @@ export default function SerialNumbersPage() {
                           {expandedId === serial.id ? (
                             <ChevronDown size={16} />
                           ) : (
-                            <ChevronRight size={16} />
+                            <ChevronRight size={16} className="rtl:-scale-x-100" />
                           )}
                         </td>
                         <td className="px-4 py-3">
                           <span className="text-sm font-mono font-medium text-pp-fg">
-                            {serial.serialNumber}
+                            <bdi>{serial.serialNumber}</bdi>
                           </span>
                         </td>
                         <td className="px-4 py-3">
@@ -418,20 +422,20 @@ export default function SerialNumbersPage() {
                           </div>
                           {serial.itemSku && (
                             <div className="text-xs text-pp-fg-muted">
-                              SKU: {serial.itemSku}
+                              SKU: <bdi>{serial.itemSku}</bdi>
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft hidden md:table-cell">
+                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
                           {serial.warehouseName || '-'}
                         </td>
                         <td className="px-4 py-3">
                           {getStatusBadge(serial.status)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft hidden lg:table-cell">
+                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
                           {formatDate(serial.warrantyEndDate)}
                         </td>
-                        <td className="px-4 py-3 text-sm text-pp-fg-soft hidden lg:table-cell">
+                        <td className="px-4 py-3 text-sm text-pp-fg-soft">
                           {formatDate(serial.createdAt)}
                         </td>
                       </tr>
@@ -479,7 +483,7 @@ export default function SerialNumbersPage() {
                                               {getStatusBadge(movement.fromStatus)}
                                               <ArrowRight
                                                 size={12}
-                                                className="text-pp-fg-muted"
+                                                className="text-pp-fg-muted rtl:-scale-x-100"
                                               />
                                             </>
                                           ) : null}

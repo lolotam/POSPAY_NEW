@@ -23,6 +23,8 @@ import {
 import { usePaginatedData, useRealtimeData } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { PageLoading } from '@/components/ui/loading-spinner'
 
@@ -83,7 +85,7 @@ function getStatusBadge(status: string) {
       'bg-pp-danger-soft text-pp-danger',
     scrapped:
       'bg-pp-surface-2 text-pp-fg-soft',
-    lost: 'bg-pp-warning-soft text-pp-warning',
+    lost: 'bg-pp-danger-soft text-pp-danger',
   }
   return (
     <span
@@ -110,7 +112,7 @@ function getStatusIcon(status: string) {
     case 'scrapped':
       return <Trash2 {...iconProps} className="text-pp-fg-muted" />
     case 'lost':
-      return <XCircle {...iconProps} className="text-pp-warning" />
+      return <XCircle {...iconProps} className="text-pp-danger" />
     default:
       return <Hash {...iconProps} className="text-pp-fg-muted" />
   }
@@ -129,7 +131,7 @@ function getStatusCardStyle(status: string) {
       'bg-pp-danger-soft border-pp-danger',
     scrapped:
       'bg-pp-surface-2 border-pp-border',
-    lost: 'bg-pp-warning-soft border-pp-warning',
+    lost: 'bg-pp-danger-soft border-pp-danger',
   }
   return styles[status] || 'bg-pp-surface-2 border-pp-border'
 }
@@ -142,7 +144,7 @@ function getStatusCountColor(status: string) {
     returned: 'text-pp-accent',
     defective: 'text-pp-danger',
     scrapped: 'text-pp-fg-soft',
-    lost: 'text-pp-warning',
+    lost: 'text-pp-danger',
   }
   return colors[status] || 'text-pp-fg-soft'
 }
@@ -406,13 +408,16 @@ export default function ItemSerialNumbersPage({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => router.back()}
-            className="mt-0.5 p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded-md transition-colors"
+            className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 mt-0.5 p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
             aria-label="Go back"
           >
-            <ArrowLeft size={20} />
-          </button>
+            <ArrowLeft size={20} className="rtl:-scale-x-100" />
+          </Button>
           <div>
             <h1 className="text-xl font-bold text-pp-fg">
               Serial Numbers
@@ -422,7 +427,7 @@ export default function ItemSerialNumbersPage({
                 {item.name}
                 {item.sku && (
                   <span className="ms-2 text-pp-fg-muted">
-                    SKU: {item.sku}
+                    SKU: <bdi>{item.sku}</bdi>
                   </span>
                 )}
               </p>
@@ -430,13 +435,14 @@ export default function ItemSerialNumbersPage({
           </div>
         </div>
 
-        <button
+        <Button
+          type="button"
           onClick={openAddModal}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors self-start sm:self-auto"
+          className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover self-start sm:self-auto"
         >
           <Plus size={16} />
           Add Serial Numbers
-        </button>
+        </Button>
       </div>
 
       {/* Status Summary Cards */}
@@ -447,6 +453,7 @@ export default function ItemSerialNumbersPage({
             return (
               <button
                 key={status}
+                type="button"
                 onClick={() => {
                   if (statusFilter === status) {
                     setStatusFilter('')
@@ -455,7 +462,7 @@ export default function ItemSerialNumbersPage({
                   }
                   setPage(1)
                 }}
-                className={`p-3 rounded border transition-all text-start ${getStatusCardStyle(status)} ${
+                className={`min-h-[44px] p-3 rounded border transition-all text-start ${getStatusCardStyle(status)} ${
                   statusFilter === status
                     ? 'ring-2 ring-pp-ring ring-offset-1'
                     : 'hover:shadow-pp-sm'
@@ -484,14 +491,14 @@ export default function ItemSerialNumbersPage({
         <div className="relative flex-1">
           <Search
             size={16}
-            className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted"
+            className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none"
           />
-          <input
+          <Input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by serial number..."
-            className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+            className="h-auto min-h-[44px] xl:min-h-0 w-full ps-9 pe-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
           />
         </div>
 
@@ -502,7 +509,7 @@ export default function ItemSerialNumbersPage({
             setStatusFilter(e.target.value)
             setPage(1)
           }}
-          className="px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+          className="min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
         >
           <option value="">All Statuses</option>
           {STATUS_OPTIONS.map((s) => (
@@ -519,7 +526,7 @@ export default function ItemSerialNumbersPage({
             setWarehouseFilter(e.target.value)
             setPage(1)
           }}
-          className="px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+          className="min-h-[44px] xl:min-h-0 px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
         >
           <option value="">All Warehouses</option>
           {warehouses.map((w) => (
@@ -530,21 +537,24 @@ export default function ItemSerialNumbersPage({
         </select>
 
         {/* Refresh button */}
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
           onClick={() => {
             refresh()
             fetchStatusCounts()
           }}
-          className="p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded-md transition-colors"
+          className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-2 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 dark:hover:bg-pp-surface-2"
           aria-label="Refresh"
         >
           <RefreshCw size={18} />
-        </button>
+        </Button>
       </div>
 
       {/* Active filters indicator */}
       {(statusFilter || warehouseFilter) && (
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-pp-fg-muted">
             Filtered by:
           </span>
@@ -552,11 +562,12 @@ export default function ItemSerialNumbersPage({
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pp-info-soft text-pp-primary text-xs font-medium">
               Status: {statusFilter}
               <button
+                type="button"
                 onClick={() => {
                   setStatusFilter('')
                   setPage(1)
                 }}
-                className="ms-0.5 hover:text-pp-info"
+                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-2 -me-2 xl:min-h-0 xl:min-w-0 xl:my-0 xl:me-0 xl:ms-0.5 hover:text-pp-info"
                 aria-label="Clear status filter"
               >
                 <XCircle size={12} />
@@ -568,11 +579,12 @@ export default function ItemSerialNumbersPage({
               Warehouse:{' '}
               {warehouses.find((w) => w.id === warehouseFilter)?.name || '...'}
               <button
+                type="button"
                 onClick={() => {
                   setWarehouseFilter('')
                   setPage(1)
                 }}
-                className="ms-0.5 hover:text-pp-info"
+                className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] -my-2 -me-2 xl:min-h-0 xl:min-w-0 xl:my-0 xl:me-0 xl:ms-0.5 hover:text-pp-info"
                 aria-label="Clear warehouse filter"
               >
                 <XCircle size={12} />
@@ -580,12 +592,13 @@ export default function ItemSerialNumbersPage({
             </span>
           )}
           <button
+            type="button"
             onClick={() => {
               setStatusFilter('')
               setWarehouseFilter('')
               setPage(1)
             }}
-            className="text-xs text-pp-fg-muted hover:text-pp-fg-soft underline"
+            className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:text-pp-fg-soft underline"
           >
             Clear all
           </button>
@@ -593,8 +606,9 @@ export default function ItemSerialNumbersPage({
       )}
 
       {/* Serial Numbers Table */}
-      <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border list-container-xl">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">
             Serial numbers for {item?.name || 'item'}
           </caption>
@@ -686,7 +700,7 @@ export default function ItemSerialNumbersPage({
                         className="text-pp-fg-muted flex-shrink-0"
                       />
                       <span className="font-mono text-sm font-medium text-pp-fg">
-                        {serial.serialNumber}
+                        <bdi>{serial.serialNumber}</bdi>
                       </span>
                     </div>
                   </td>
@@ -737,19 +751,23 @@ export default function ItemSerialNumbersPage({
                     {formatDate(serial.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-end">
-                    <button
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => openEditModal(serial)}
                       aria-label={`Edit serial number ${serial.serialNumber}`}
-                      className="p-1.5 text-pp-primary hover:bg-pp-info-soft rounded transition-colors"
+                      className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 text-pp-primary hover:bg-pp-info-soft dark:hover:bg-pp-info-soft"
                     >
                       <Pencil size={16} />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}
@@ -805,7 +823,7 @@ export default function ItemSerialNumbersPage({
             <select
               value={addWarehouseId}
               onChange={(e) => setAddWarehouseId(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             >
               <option value="">-- No Warehouse --</option>
               {warehouses.map((w) => (
@@ -823,11 +841,11 @@ export default function ItemSerialNumbersPage({
                 <Calendar size={14} className="inline me-1" />
                 Warranty Start
               </label>
-              <input
+              <Input
                 type="date"
                 value={warrantyStart}
                 onChange={(e) => setWarrantyStart(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
             <div>
@@ -835,11 +853,11 @@ export default function ItemSerialNumbersPage({
                 <Shield size={14} className="inline me-1" />
                 Warranty End
               </label>
-              <input
+              <Input
                 type="date"
                 value={warrantyEnd}
                 onChange={(e) => setWarrantyEnd(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
               />
             </div>
           </div>
@@ -849,34 +867,37 @@ export default function ItemSerialNumbersPage({
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
               Notes
             </label>
-            <input
+            <Input
               type="text"
               value={addNotes}
               onChange={(e) => setAddNotes(e.target.value)}
               placeholder="Optional notes for all serial numbers..."
-              className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
             />
           </div>
         </div>
 
         {/* Add modal footer */}
-        <div className="flex justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setShowAddModal(false)}
-            className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded-md transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
             onClick={handleBulkAdd}
             disabled={adding || !bulkInput.trim()}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
             {adding && (
               <RefreshCw size={14} className="animate-spin" />
             )}
             {adding ? 'Adding...' : 'Add Serial Numbers'}
-          </button>
+          </Button>
         </div>
       </Modal>
 
@@ -903,7 +924,7 @@ export default function ItemSerialNumbersPage({
                   Serial Number
                 </label>
                 <div className="px-3 py-2 text-sm font-mono bg-pp-surface-2 border border-pp-border rounded-md text-pp-fg">
-                  {editSerial.serialNumber}
+                  <bdi>{editSerial.serialNumber}</bdi>
                 </div>
               </div>
 
@@ -915,7 +936,7 @@ export default function ItemSerialNumbersPage({
                 <select
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                  className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 >
                   {STATUS_OPTIONS.map((s) => (
                     <option key={s} value={s}>
@@ -933,7 +954,7 @@ export default function ItemSerialNumbersPage({
                 <select
                   value={editWarehouseId}
                   onChange={(e) => setEditWarehouseId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                  className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
                 >
                   <option value="">-- No Warehouse --</option>
                   {warehouses.map((w) => (
@@ -951,13 +972,13 @@ export default function ItemSerialNumbersPage({
                     <Calendar size={14} className="inline me-1" />
                     Warranty Start
                   </label>
-                  <input
+                  <Input
                     type="date"
                     value={editWarrantyStart}
                     onChange={(e) =>
                       setEditWarrantyStart(e.target.value)
                     }
-                    className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
                 <div>
@@ -965,13 +986,13 @@ export default function ItemSerialNumbersPage({
                     <Shield size={14} className="inline me-1" />
                     Warranty End
                   </label>
-                  <input
+                  <Input
                     type="date"
                     value={editWarrantyEnd}
                     onChange={(e) =>
                       setEditWarrantyEnd(e.target.value)
                     }
-                    className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                    className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                   />
                 </div>
               </div>
@@ -981,14 +1002,14 @@ export default function ItemSerialNumbersPage({
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Warranty Notes
                 </label>
-                <input
+                <Input
                   type="text"
                   value={editWarrantyNotes}
                   onChange={(e) =>
                     setEditWarrantyNotes(e.target.value)
                   }
                   placeholder="Warranty details or terms..."
-                  className="w-full px-3 py-2 text-sm border border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+                  className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border-pp-border rounded-md bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-primary"
                 />
               </div>
 
@@ -1008,23 +1029,26 @@ export default function ItemSerialNumbersPage({
             </div>
 
             {/* Edit modal footer */}
-            <div className="flex justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
-              <button
+            <div className="flex flex-wrap justify-end gap-2 pt-4 mt-4 border-t border-pp-border">
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setEditSerial(null)}
-                className="px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded-md transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
                 onClick={handleSaveEdit}
                 disabled={saving}
-                className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
               >
                 {saving && (
                   <RefreshCw size={14} className="animate-spin" />
                 )}
                 {saving ? 'Saving...' : 'Save Changes'}
-              </button>
+              </Button>
             </div>
           </>
         )}
