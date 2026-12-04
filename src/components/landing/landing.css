@@ -1711,6 +1711,39 @@
   color: var(--pp-accent-soft-fg);
 }
 
+/* The kinds of business under the five scenes: cards, with no page of their own. */
+.lp-more-types {
+  container-type: inline-size;
+  margin-block-start: 48px;
+}
+
+.lp-more-types__title {
+  margin-block-end: 20px;
+  font-size: var(--pp-text-2xl);
+  font-weight: 600;
+  color: var(--pp-fg);
+}
+
+.lp-more-types__grid {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (min-width: 640px) {
+  .lp-more-types__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.lp-more-types__tagline {
+  color: var(--pp-fg-soft);
+  font-size: var(--pp-text-lg);
+  line-height: 1.5;
+}
+
 .lp-feature__title,
 .lp-group__title {
   font-size: var(--pp-text-xl);
