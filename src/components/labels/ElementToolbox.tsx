@@ -143,7 +143,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
             const preset = PRESET_LABEL_SIZES.find(p => p.name === e.target.value)
             handlePresetChange(preset || null)
           }}
-          className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+          className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] sm:text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
           {Object.entries(groups).map(([group, presets]) => (
             <optgroup key={group} label={group}>
@@ -161,7 +161,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               type="number"
               value={widthMm}
               onChange={(e) => onWidthChange(Math.max(10, Math.min(300, Number(e.target.value))))}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
               min={10}
               max={300}
             />
@@ -172,7 +172,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               type="number"
               value={heightMm}
               onChange={(e) => onHeightChange(Math.max(10, Math.min(300, Number(e.target.value))))}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
               min={10}
               max={300}
             />
@@ -194,7 +194,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               onHeightChange(size)
             }
           }}
-          className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
+          className="min-h-[44px] xl:min-h-0 w-full px-2 py-1.5 text-[16px] sm:text-[16px] md:text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
         >
           <option value="rectangle">Rectangle</option>
           <option value="rounded-rectangle">Rounded Rectangle</option>
@@ -208,7 +208,7 @@ export function ElementToolbox({ widthMm, heightMm, labelShape, cornerRadius, on
               type="number"
               value={cornerRadius ?? 5}
               onChange={(e) => onCornerRadiusChange(Math.max(1, Math.min(50, Number(e.target.value))))}
-              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-2 py-1 text-[16px] sm:text-[16px] md:text-sm border-pp-border bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-primary rounded"
               min={1}
               max={50}
             />
