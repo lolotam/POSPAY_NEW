@@ -410,7 +410,7 @@ D7). The squash itself is not started and waits for the owner's explicit go-ahea
 
 **F11. Snapshots are sparse.** Fixed 2026-12-04 (`specs/drizzle-snapshot-repair.md`). The broken stubs
 0109–0117 are replaced by one `0131_snapshot.json` built from `schema.ts`, and `npm run db:generate` now
-gives an empty diff. `schema.ts` still differs from the database built by the migrations in 428 places
+gives an empty diff. `schema.ts` still differs from the database built by the migrations in 427 places
 (follow-up: align `schema.ts` with the migrated database). Until that lands, read every generated
 migration by hand before committing it.
 
