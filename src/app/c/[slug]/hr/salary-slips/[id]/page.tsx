@@ -139,7 +139,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
       <div className="p-6 space-y-6 max-w-4xl mx-auto">
         <div className="flex items-center gap-4">
           <Link href={`/c/${slug}/hr/salary-slips`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
           <Breadcrumb items={[{ label: 'HR' }, { label: 'Salary Slips', href: `/c/${slug}/hr/salary-slips` }, { label: slip.slipNo }]} />
         </div>
@@ -301,7 +301,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
         {employerContributions.length > 0 && (
           <div className="bg-pp-surface rounded border border-pp-border">
             <div className="px-4 py-3 border-b border-pp-border bg-pp-accent-soft">
-              <h3 className="text-sm font-semibold text-pp-accent">Employer Contributions (Not deducted from salary)</h3>
+              <h3 className="text-sm font-semibold text-pp-accent-soft-fg">Employer Contributions (Not deducted from salary)</h3>
             </div>
             <table className="w-full">
               <tbody className="divide-y divide-pp-border">
@@ -309,14 +309,14 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
                   <tr key={c.id}>
                     <td className="px-4 py-2 text-sm">{c.componentName}</td>
                     <td className="px-4 py-2 text-sm font-mono text-pp-fg-muted">{c.abbreviation}</td>
-                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-accent">{fmt(c.amount, currency)}</td>
+                    <td className="px-4 py-2 text-sm text-end font-medium text-pp-accent-soft-fg">{fmt(c.amount, currency)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr className="border-t border-pp-border bg-pp-accent-soft font-semibold">
                   <td className="px-4 py-2 text-sm" colSpan={2}>Total Employer Contributions</td>
-                  <td className="px-4 py-2 text-sm text-end text-pp-accent">{fmt(slip.totalEmployerContributions, currency)}</td>
+                  <td className="px-4 py-2 text-sm text-end text-pp-accent-soft-fg">{fmt(slip.totalEmployerContributions, currency)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -325,7 +325,7 @@ export default function SalarySlipDetailPage({ params }: { params: Promise<{ slu
 
         {/* Net Pay */}
         <div className="bg-pp-info-soft rounded border border-pp-info p-6 text-center">
-          <p className="text-sm text-pp-primary font-medium">NET PAY</p>
+          <p className="text-sm text-pp-info font-medium">NET PAY</p>
           <p className="text-3xl font-bold text-pp-info mt-1">{fmt(slip.netPay, currency)}</p>
         </div>
 

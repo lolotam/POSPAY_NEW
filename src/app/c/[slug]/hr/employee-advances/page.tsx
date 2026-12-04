@@ -27,8 +27,8 @@ const statusColors: Record<string, string> = {
   draft: 'bg-pp-surface-2 text-pp-fg',
   pending_approval: 'bg-pp-warning-soft text-pp-warning',
   approved: 'bg-pp-info-soft text-pp-info',
-  disbursed: 'bg-pp-info-soft text-pp-info',
-  partially_recovered: 'bg-pp-warning-soft text-pp-warning',
+  disbursed: 'border border-pp-info text-pp-info',
+  partially_recovered: 'border border-pp-warning text-pp-warning',
   fully_recovered: 'bg-pp-success-soft text-pp-success',
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
@@ -75,13 +75,13 @@ export default function EmployeeAdvancesPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by employee..."
-                className="w-full ps-10 pe-4 py-2 border border-pp-border rounded text-sm"
+                className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 border border-pp-border rounded text-sm"
+              className="px-3 py-2 border border-pp-border-strong rounded text-sm"
             >
               <option value="">All Status</option>
               <option value="draft">Draft</option>
@@ -144,7 +144,7 @@ export default function EmployeeAdvancesPage() {
                       <td className="px-4 py-3">
                         <Link
                           href={`/c/${slug}/hr/employee-advances/${adv.id}`}
-                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-block"
+                          className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
                         >
                           <Eye className="w-4 h-4" />
                         </Link>

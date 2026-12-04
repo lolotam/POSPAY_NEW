@@ -92,7 +92,7 @@ export default function NewAdvancePage() {
       <div className="p-6 space-y-6 max-w-2xl mx-auto">
         <div className="flex items-center gap-4">
           <Link href={`/c/${slug}/hr/employee-advances`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
           <Breadcrumb items={[
             { label: 'HR' },
@@ -172,7 +172,7 @@ export default function NewAdvancePage() {
             <textarea
               value={form.reason}
               onChange={(e) => setForm((p) => ({ ...p, reason: e.target.value }))}
-              className="w-full px-3 py-2 border border-pp-border rounded text-sm"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
               rows={3}
               placeholder="Detailed reason for the advance..."
             />
@@ -183,7 +183,7 @@ export default function NewAdvancePage() {
             <textarea
               value={form.notes}
               onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-              className="w-full px-3 py-2 border border-pp-border rounded text-sm"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
               rows={2}
               placeholder="Internal notes..."
             />

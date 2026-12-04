@@ -81,7 +81,7 @@ const statusColors: Record<string, string> = {
   on_leave: 'bg-pp-warning-soft text-pp-warning',
   suspended: 'bg-pp-danger-soft text-pp-danger',
   terminated: 'bg-pp-surface-2 text-pp-fg',
-  resigned: 'bg-pp-warning-soft text-pp-warning',
+  resigned: 'border border-pp-border-strong text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -391,7 +391,7 @@ export default function EmployeesPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or employee code..."
-              className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              className="w-full ps-9 pe-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             />
           </div>
 
@@ -404,7 +404,7 @@ export default function EmployeesPage() {
                 setStatusFilter(e.target.value)
                 setPage(1)
               }}
-              className="px-3 py-2 text-sm border border-pp-border rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
+              className="px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-primary"
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>

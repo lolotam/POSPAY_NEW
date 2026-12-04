@@ -178,7 +178,7 @@ export default function SalaryStructuresPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search structures..."
-              className="w-full ps-10 pe-4 py-2 border border-pp-border rounded text-sm"
+              className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
             />
           </div>
           <button
@@ -270,7 +270,7 @@ export default function SalaryStructuresPage() {
               <textarea
                 value={form.description}
                 onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                className="w-full px-3 py-2 border border-pp-border rounded text-sm"
+                className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
                 rows={2}
                 placeholder="Optional description"
               />
@@ -302,7 +302,7 @@ export default function SalaryStructuresPage() {
                           setForm((p) => ({ ...p, components: updated }))
                         }}
                         placeholder="Override formula (optional)"
-                        className="mt-1 w-full px-2 py-1 border border-pp-border rounded text-xs"
+                        className="mt-1 w-full px-2 py-1 border border-pp-border-strong rounded text-xs"
                       />
                     </div>
                     <button
@@ -322,7 +322,7 @@ export default function SalaryStructuresPage() {
                       if (e.target.value) addComponent(e.target.value)
                       e.target.value = ''
                     }}
-                    className="w-full px-3 py-2 border border-pp-border rounded text-sm text-pp-fg-muted"
+                    className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm text-pp-fg-muted"
                     defaultValue=""
                   >
                     <option value="">+ Add component...</option>

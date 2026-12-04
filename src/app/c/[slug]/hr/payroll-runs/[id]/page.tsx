@@ -125,7 +125,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
       <div className="p-6 space-y-6 max-w-5xl mx-auto">
         <div className="flex items-center gap-4">
           <Link href={`/c/${slug}/hr/payroll-runs`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft">
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
           <Breadcrumb items={[
             { label: 'HR' },
@@ -167,7 +167,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">Employer Contributions</p>
-            <p className="text-lg font-semibold mt-1 text-pp-accent">{fmt(run.totalEmployerContributions, currency)}</p>
+            <p className="text-lg font-semibold mt-1 text-pp-accent-soft-fg">{fmt(run.totalEmployerContributions, currency)}</p>
           </div>
           <div className="bg-pp-surface rounded border border-pp-border p-4">
             <p className="text-xs text-pp-fg-muted uppercase">Total Net Pay</p>
@@ -212,7 +212,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
                   <td className="px-4 py-3">
                     <Link
                       href={`/c/${slug}/hr/salary-slips/${slip.id}`}
-                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-block"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
                     >
                       <Eye className="w-4 h-4" />
                     </Link>

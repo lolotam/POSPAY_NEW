@@ -226,13 +226,13 @@ export default function SalaryComponentsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search components..."
-              className="w-full ps-10 pe-4 py-2 border border-pp-border rounded text-sm"
+              className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
             />
           </div>
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 border border-pp-border rounded text-sm"
+            className="px-3 py-2 border border-pp-border-strong rounded text-sm"
           >
             <option value="">All Types</option>
             <option value="earning">Earning</option>
@@ -507,7 +507,7 @@ export default function SalaryComponentsPage() {
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, isStatutory: e.target.checked }))
                     }
-                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
                   <span>Is Statutory</span>
                 </label>
@@ -521,7 +521,7 @@ export default function SalaryComponentsPage() {
                         isFlexibleBenefit: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
                   <span>Is Flexible Benefit</span>
                 </label>
@@ -535,7 +535,7 @@ export default function SalaryComponentsPage() {
                         dependsOnPaymentDays: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
                   <span>Depends on Payment Days</span>
                 </label>
@@ -549,7 +549,7 @@ export default function SalaryComponentsPage() {
                         doNotIncludeInTotal: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
                   <span>Do Not Include in Total</span>
                 </label>
@@ -563,7 +563,7 @@ export default function SalaryComponentsPage() {
                         isPayableByEmployer: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                    className="w-4 h-4 rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                   />
                   <span>Is Payable by Employer</span>
                 </label>
@@ -577,7 +577,7 @@ export default function SalaryComponentsPage() {
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, description: e.target.value }))
                 }
-                className="w-full px-3 py-2 border border-pp-border rounded text-sm resize-y min-h-[60px]"
+                className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm resize-y min-h-[60px]"
                 rows={2}
                 placeholder="Optional description"
               />

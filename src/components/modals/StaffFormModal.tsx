@@ -221,7 +221,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
               type="text"
               value={formData.fullName}
               onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             />
           </div>
@@ -231,7 +231,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             />
           </div>
@@ -243,7 +243,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
               type="password"
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               minLength={8}
               required={!editUser}
               placeholder={editUser ? 'Leave blank to keep current' : ''}
@@ -255,7 +255,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             <select
               value={formData.role}
               onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
-              className="w-full px-3 py-2 border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               disabled={isOwnAccount}
             >
               <option value="owner">Owner</option>
@@ -290,11 +290,11 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
             </label>
             {formData.role === 'owner' ? (
               <div className="bg-pp-accent-soft border border-pp-accent rounded p-3">
-                <div className="flex items-center gap-2 text-pp-accent">
+                <div className="flex items-center gap-2 text-pp-accent-soft-fg">
                   <Check size={16} />
                   <span className="font-medium">Full Access</span>
                 </div>
-                <p className="text-xs text-pp-accent mt-1">
+                <p className="text-xs text-pp-accent-soft-fg mt-1">
                   Owners automatically have access to all warehouses
                 </p>
               </div>
@@ -314,7 +314,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
                         type="checkbox"
                         checked={selectedWarehouseIds.includes(warehouse.id)}
                         onChange={() => toggleWarehouse(warehouse.id)}
-                        className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                        className="rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                       />
                       <Warehouse size={16} className="text-pp-fg-muted" />
                       <span className="flex-1">{warehouse.name}</span>
