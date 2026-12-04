@@ -257,34 +257,34 @@ export default function SendEmailPage() {
             {/* Content mode toggle */}
             <div>
               <div className="mb-[4px] block text-pp-sm font-medium text-pp-fg-soft">Content</div>
-              <div className="mb-[8px]">
-                <PageTabs
-                  tabs={CONTENT_TABS}
-                  ariaLabel="Content"
-                  value={contentMode}
-                  onValueChange={(value) => setContentMode(value as 'html' | 'text')}
-                />
-              </div>
-
-              {contentMode === 'html' ? (
-                <Textarea
-                  aria-label="HTML content"
-                  value={html}
-                  onChange={(e) => setHtml(e.target.value)}
-                  placeholder="<h1>Hello</h1><p>Your email content here...</p>"
-                  rows={12}
-                  className="w-full font-mono"
-                />
-              ) : (
-                <Textarea
-                  aria-label="Plain text content"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="Plain text email content..."
-                  rows={12}
-                  className="w-full"
-                />
-              )}
+              <PageTabs
+                tabs={CONTENT_TABS}
+                ariaLabel="Content"
+                value={contentMode}
+                onValueChange={(value) => setContentMode(value as 'html' | 'text')}
+                panels={{
+                  html: (
+                    <Textarea
+                      aria-label="HTML content"
+                      value={html}
+                      onChange={(e) => setHtml(e.target.value)}
+                      placeholder="<h1>Hello</h1><p>Your email content here...</p>"
+                      rows={12}
+                      className="w-full font-mono"
+                    />
+                  ),
+                  text: (
+                    <Textarea
+                      aria-label="Plain text content"
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      placeholder="Plain text email content..."
+                      rows={12}
+                      className="w-full"
+                    />
+                  ),
+                }}
+              />
             </div>
 
             {/* Actions */}

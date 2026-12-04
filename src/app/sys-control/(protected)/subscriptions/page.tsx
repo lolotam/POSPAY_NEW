@@ -647,73 +647,79 @@ export default function SubscriptionsPage() {
               className="flex-wrap"
               value={periodMode}
               onValueChange={(value) => setPeriodMode(value as 'adjust' | 'exact')}
+              panels={{
+                adjust: (
+                  <div className="mt-1">
+                    <div>
+                      <label htmlFor="period-months" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                        Months to add/remove
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          data-variant="secondary"
+                          data-size="sm"
+                          aria-label="Decrease months"
+                          disabled={periodMonths <= -12}
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                          onClick={() => setPeriodMonths(prev => prev - 1)}
+                        >
+                          -
+                        </Button>
+                        <Input
+                          id="period-months"
+                          name="periodMonths"
+                          type="number"
+                          value={String(periodMonths)}
+                          onChange={(e) => setPeriodMonths(parseInt(e.target.value) || 0)}
+                          className="min-h-[44px] flex-1 text-center xl:min-h-0"
+                        />
+                        <Button
+                          data-variant="secondary"
+                          data-size="sm"
+                          aria-label="Increase months"
+                          disabled={periodMonths >= 36}
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0"
+                          onClick={() => setPeriodMonths(prev => prev + 1)}
+                        >
+                          +
+                        </Button>
+                      </div>
+                      <div className="mt-2 flex gap-2">
+                        {[1, 3, 6, 12].map(m => (
+                          <Button
+                            key={m}
+                            data-variant={periodMonths === m ? 'accent' : 'secondary'}
+                            data-size="sm"
+                            className="min-h-[44px] flex-1 xl:min-h-0"
+                            onClick={() => setPeriodMonths(m)}
+                          >
+                            +{m}mo
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ),
+                exact: (
+                  <div className="mt-1">
+                    <div>
+                      <label htmlFor="period-date" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                        New end date
+                      </label>
+                      <Input
+                        id="period-date"
+                        name="periodDate"
+                        type="date"
+                        value={periodDate}
+                        min={new Date().toISOString().split('T')[0]}
+                        onChange={(e) => setPeriodDate(e.target.value)}
+                        className="min-h-[44px] xl:min-h-0"
+                      />
+                    </div>
+                  </div>
+                ),
+              }}
             />
-
-            {periodMode === 'adjust' ? (
-              <div>
-                <label htmlFor="period-months" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                  Months to add/remove
-                </label>
-                <div className="flex items-center gap-2">
-                  <Button
-                    data-variant="secondary"
-                    data-size="sm"
-                    aria-label="Decrease months"
-                    disabled={periodMonths <= -12}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0"
-                    onClick={() => setPeriodMonths(prev => prev - 1)}
-                  >
-                    -
-                  </Button>
-                  <Input
-                    id="period-months"
-                    name="periodMonths"
-                    type="number"
-                    value={String(periodMonths)}
-                    onChange={(e) => setPeriodMonths(parseInt(e.target.value) || 0)}
-                    className="min-h-[44px] flex-1 text-center xl:min-h-0"
-                  />
-                  <Button
-                    data-variant="secondary"
-                    data-size="sm"
-                    aria-label="Increase months"
-                    disabled={periodMonths >= 36}
-                    className="min-h-[44px] min-w-[44px] xl:min-h-0"
-                    onClick={() => setPeriodMonths(prev => prev + 1)}
-                  >
-                    +
-                  </Button>
-                </div>
-                <div className="mt-2 flex gap-2">
-                  {[1, 3, 6, 12].map(m => (
-                    <Button
-                      key={m}
-                      data-variant={periodMonths === m ? 'accent' : 'secondary'}
-                      data-size="sm"
-                      className="min-h-[44px] flex-1 xl:min-h-0"
-                      onClick={() => setPeriodMonths(m)}
-                    >
-                      +{m}mo
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div>
-                <label htmlFor="period-date" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                  New end date
-                </label>
-                <Input
-                  id="period-date"
-                  name="periodDate"
-                  type="date"
-                  value={periodDate}
-                  min={new Date().toISOString().split('T')[0]}
-                  onChange={(e) => setPeriodDate(e.target.value)}
-                  className="min-h-[44px] xl:min-h-0"
-                />
-              </div>
-            )}
 
             <div>
               <label htmlFor="period-reason" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">

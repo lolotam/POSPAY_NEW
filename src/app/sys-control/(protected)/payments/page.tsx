@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@ui-sdk/react/button'
 import { Textarea } from '@ui-sdk/react/textarea'
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card } from '@/components/pospay/Card'
@@ -78,13 +79,6 @@ type Tab = 'bank_deposits' | 'payhere'
 const PAYMENT_TABS: PageTabItem[] = [
   { value: 'bank_deposits', label: 'Bank Deposits', icon: Building2 },
   { value: 'payhere', label: 'PayHere Transactions', icon: Zap },
-]
-
-const DEPOSIT_FILTER_TABS: PageTabItem[] = [
-  { value: 'pending', label: 'Pending', icon: Clock },
-  { value: 'approved', label: 'Approved', icon: CheckCircle },
-  { value: 'rejected', label: 'Rejected', icon: XCircle },
-  { value: 'all', label: 'All', icon: List },
 ]
 
 const PAYHERE_FILTER_TABS: PageTabItem[] = [
@@ -266,413 +260,418 @@ export default function PaymentsPage() {
         className="flex-wrap"
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as Tab)}
-      />
+        panels={{
+          bank_deposits: (
+            <div className="mt-3 space-y-6">
+              {/* Quick Stats */}
+              {filter === 'pending' && pendingCount > 0 && (
+                <Card className="flex flex-wrap items-center justify-between gap-3 bg-pp-warning-soft px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <Clock className="size-[20px] text-pp-warning" aria-hidden="true" />
+                    <span className="text-pp-sm font-medium text-pp-fg">
+                      {pendingCount} pending payment{pendingCount !== 1 ? 's' : ''} totaling{' '}
+                      <strong>{formatCurrencyWithSymbol(pendingTotal, 'USD')}</strong>
+                    </span>
+                  </div>
+                </Card>
+              )}
 
-      {activeTab === 'bank_deposits' && (
-        <>
-          {/* Quick Stats */}
-          {filter === 'pending' && pendingCount > 0 && (
-            <Card className="flex flex-wrap items-center justify-between gap-3 bg-pp-warning-soft px-4 py-3">
-              <div className="flex items-center gap-3">
-                <Clock className="size-[20px] text-pp-warning" aria-hidden="true" />
-                <span className="text-pp-sm font-medium text-pp-fg">
-                  {pendingCount} pending payment{pendingCount !== 1 ? 's' : ''} totaling{' '}
-                  <strong>{formatCurrencyWithSymbol(pendingTotal, 'USD')}</strong>
-                </span>
+              {/* Filters */}
+              <div className="max-w-full overflow-x-auto">
+                <SegmentedControl
+                  aria-label="Payment status filter"
+                  value={filter}
+                  onValueChange={(next) => { if (next !== null) setFilter(next) }}
+                >
+                  <SegmentedControlIndicator />
+                  <SegmentedControlItem value="pending" className="min-h-[44px] xl:min-h-0">Pending</SegmentedControlItem>
+                  <SegmentedControlItem value="approved" className="min-h-[44px] xl:min-h-0">Approved</SegmentedControlItem>
+                  <SegmentedControlItem value="rejected" className="min-h-[44px] xl:min-h-0">Rejected</SegmentedControlItem>
+                  <SegmentedControlItem value="all" className="min-h-[44px] xl:min-h-0">All</SegmentedControlItem>
+                </SegmentedControl>
               </div>
-            </Card>
-          )}
 
-          {/* Filters */}
-          <PageTabs
-            tabs={DEPOSIT_FILTER_TABS}
-            ariaLabel="Payment status filter"
-            className="flex-wrap"
-            value={filter}
-            onValueChange={(value) => setFilter(value as 'all' | 'pending' | 'approved' | 'rejected')}
-          />
+              {/* Bank Deposits Table */}
+              <Card className="overflow-x-auto p-0">
+                {loading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
+                  </div>
+                ) : payments.length === 0 ? (
+                  <div className="py-12 text-center text-pp-md text-pp-fg-muted">
+                    No {filter !== 'all' ? filter : ''} payments found
+                  </div>
+                ) : (
+                  <table className="w-full">
+                    <thead>
+                      <tr>
+                        <th className={tableHeadClass}>User</th>
+                        <th className={tableHeadClass}>Company</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Expected</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Period</th>
+                        <th className={tableHeadClass}>Reference</th>
+                        <th className={tableHeadClass}>Status</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-pp-border">
+                      {payments.map((payment) => {
+                        const expectedAmount = payment.subscription?.tier?.priceMonthly
+                          ? Number(payment.subscription.tier.priceMonthly) * payment.periodMonths
+                          : null
+                        const amountMatches = expectedAmount !== null && Math.abs(Number(payment.amount) - expectedAmount) < 1
 
-          {/* Bank Deposits Table */}
-          <Card className="overflow-x-auto p-0">
-            {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
-              </div>
-            ) : payments.length === 0 ? (
-              <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-                No {filter !== 'all' ? filter : ''} payments found
-              </div>
-            ) : (
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className={tableHeadClass}>User</th>
-                    <th className={tableHeadClass}>Company</th>
-                    <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
-                    <th className={cn(tableHeadClass, 'text-end')}>Expected</th>
-                    <th className={cn(tableHeadClass, 'text-end')}>Period</th>
-                    <th className={tableHeadClass}>Reference</th>
-                    <th className={tableHeadClass}>Status</th>
-                    <th className={cn(tableHeadClass, 'text-end')}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pp-border">
-                  {payments.map((payment) => {
-                    const expectedAmount = payment.subscription?.tier?.priceMonthly
-                      ? Number(payment.subscription.tier.priceMonthly) * payment.periodMonths
-                      : null
-                    const amountMatches = expectedAmount !== null && Math.abs(Number(payment.amount) - expectedAmount) < 1
-
-                    return (
-                      <tr key={payment.id} className="transition-colors hover:bg-pp-surface-2">
-                        <td className={tableCellClass}>
-                          <div>
-                            <p className="font-medium text-pp-fg">{payment.account?.fullName}</p>
-                            <p className="text-pp-xs text-pp-fg-muted">
-                              <bdi dir="ltr">{payment.account?.email}</bdi>
-                            </p>
-                          </div>
-                        </td>
-                        <td className={tableCellClass}>
-                          <div>
-                            <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
-                            <p className="text-pp-xs text-pp-fg-muted">{payment.subscription?.tier?.displayName || ''}</p>
-                          </div>
-                        </td>
-                        <td className={cn(tableCellClass, 'text-end')}>
-                          <p className="font-semibold text-pp-fg tabular-nums">
-                            {formatCurrencyWithSymbol(Number(payment.amount), payment.currency)}
-                          </p>
-                        </td>
-                        <td className={cn(tableCellClass, 'text-end')}>
-                          {expectedAmount !== null ? (
-                            <div>
-                              <p className={cn('font-medium tabular-nums', amountMatches ? 'text-pp-success' : 'text-pp-danger')}>
-                                {formatCurrencyWithSymbol(expectedAmount, payment.currency)}
+                        return (
+                          <tr key={payment.id} className="transition-colors hover:bg-pp-surface-2">
+                            <td className={tableCellClass}>
+                              <div>
+                                <p className="font-medium text-pp-fg">{payment.account?.fullName}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">
+                                  <bdi dir="ltr">{payment.account?.email}</bdi>
+                                </p>
+                              </div>
+                            </td>
+                            <td className={tableCellClass}>
+                              <div>
+                                <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{payment.subscription?.tier?.displayName || ''}</p>
+                              </div>
+                            </td>
+                            <td className={cn(tableCellClass, 'text-end')}>
+                              <p className="font-semibold text-pp-fg tabular-nums">
+                                {formatCurrencyWithSymbol(Number(payment.amount), payment.currency)}
                               </p>
-                              {!amountMatches && <p className="text-pp-xs text-pp-danger">Mismatch</p>}
-                            </div>
+                            </td>
+                            <td className={cn(tableCellClass, 'text-end')}>
+                              {expectedAmount !== null ? (
+                                <div>
+                                  <p className={cn('font-medium tabular-nums', amountMatches ? 'text-pp-success' : 'text-pp-danger')}>
+                                    {formatCurrencyWithSymbol(expectedAmount, payment.currency)}
+                                  </p>
+                                  {!amountMatches && <p className="text-pp-xs text-pp-danger">Mismatch</p>}
+                                </div>
+                              ) : (
+                                <span className="text-pp-fg-muted">N/A</span>
+                              )}
+                            </td>
+                            <td className={cn(tableCellClass, 'text-end tabular-nums')}>
+                              <p className="text-pp-fg-soft">{payment.periodMonths} month(s)</p>
+                            </td>
+                            <td className={tableCellClass}>
+                              <p className="font-mono text-pp-fg-soft">
+                                <bdi dir="ltr">{payment.bankReference || '-'}</bdi>
+                              </p>
+                            </td>
+                            <td className={tableCellClass}>{getStatusBadge(payment.status)}</td>
+                            <td className={cn(tableCellClass, 'text-end')}>
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  data-variant="ghost"
+                                  aria-label="View Details"
+                                  title="View Details"
+                                  className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
+                                  onClick={() => setViewingPayment(payment)}
+                                >
+                                  <FileText className="size-[16px]" aria-hidden="true" />
+                                </Button>
+                                {payment.receiptUrl && (
+                                  <Button
+                                    data-variant="ghost"
+                                    aria-label="View Receipt"
+                                    title="View Receipt"
+                                    className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
+                                    onClick={() => window.open(payment.receiptUrl!, '_blank')}
+                                  >
+                                    <Eye className="size-[16px]" aria-hidden="true" />
+                                  </Button>
+                                )}
+                                {payment.status === 'pending' && (
+                                  <>
+                                    <Button
+                                      data-variant="ghost"
+                                      aria-label="Approve"
+                                      title="Approve"
+                                      disabled={processing === payment.id}
+                                      className={cn(iconButtonClass, 'text-pp-success hover:bg-pp-success-soft')}
+                                      onClick={() => { void handleAction(payment.id, 'approve') }}
+                                    >
+                                      {processing === payment.id ? (
+                                        <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
+                                      ) : (
+                                        <Check className="size-[16px]" aria-hidden="true" />
+                                      )}
+                                    </Button>
+                                    <Button
+                                      data-variant="ghost"
+                                      aria-label="Reject"
+                                      title="Reject"
+                                      disabled={processing === payment.id}
+                                      className={cn(iconButtonClass, 'text-pp-danger hover:bg-pp-danger-soft')}
+                                      onClick={() => { void handleAction(payment.id, 'reject') }}
+                                    >
+                                      <X className="size-[16px]" aria-hidden="true" />
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </Card>
+
+              {/* Payment Detail Modal */}
+              {viewingPayment && (
+                <Modal
+                  isOpen
+                  onClose={() => setViewingPayment(null)}
+                  title="Payment Details"
+                  closeOnBackdrop
+                  footer={
+                    viewingPayment.status === 'pending' ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          data-variant="primary"
+                          disabled={processing === viewingPayment.id}
+                          className="min-h-[44px] flex-1 xl:min-h-0"
+                          onClick={() => { void handleAction(viewingPayment.id, 'approve') }}
+                        >
+                          {processing === viewingPayment.id ? (
+                            <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
                           ) : (
-                            <span className="text-pp-fg-muted">N/A</span>
+                            <Check className="size-[16px]" aria-hidden="true" />
                           )}
-                        </td>
-                        <td className={cn(tableCellClass, 'text-end tabular-nums')}>
-                          <p className="text-pp-fg-soft">{payment.periodMonths} month(s)</p>
-                        </td>
-                        <td className={tableCellClass}>
-                          <p className="font-mono text-pp-fg-soft">
-                            <bdi dir="ltr">{payment.bankReference || '-'}</bdi>
-                          </p>
-                        </td>
-                        <td className={tableCellClass}>{getStatusBadge(payment.status)}</td>
-                        <td className={cn(tableCellClass, 'text-end')}>
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              data-variant="ghost"
-                              aria-label="View Details"
-                              title="View Details"
-                              className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
-                              onClick={() => setViewingPayment(payment)}
-                            >
-                              <FileText className="size-[16px]" aria-hidden="true" />
-                            </Button>
-                            {payment.receiptUrl && (
-                              <Button
-                                data-variant="ghost"
-                                aria-label="View Receipt"
-                                title="View Receipt"
-                                className={cn(iconButtonClass, 'text-pp-fg-muted hover:text-pp-fg')}
-                                onClick={() => window.open(payment.receiptUrl!, '_blank')}
-                              >
-                                <Eye className="size-[16px]" aria-hidden="true" />
-                              </Button>
-                            )}
-                            {payment.status === 'pending' && (
-                              <>
-                                <Button
-                                  data-variant="ghost"
-                                  aria-label="Approve"
-                                  title="Approve"
-                                  disabled={processing === payment.id}
-                                  className={cn(iconButtonClass, 'text-pp-success hover:bg-pp-success-soft')}
-                                  onClick={() => { void handleAction(payment.id, 'approve') }}
-                                >
-                                  {processing === payment.id ? (
-                                    <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
-                                  ) : (
-                                    <Check className="size-[16px]" aria-hidden="true" />
-                                  )}
-                                </Button>
-                                <Button
-                                  data-variant="ghost"
-                                  aria-label="Reject"
-                                  title="Reject"
-                                  disabled={processing === payment.id}
-                                  className={cn(iconButtonClass, 'text-pp-danger hover:bg-pp-danger-soft')}
-                                  onClick={() => { void handleAction(payment.id, 'reject') }}
-                                >
-                                  <X className="size-[16px]" aria-hidden="true" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
+                          Approve
+                        </Button>
+                        <Button
+                          data-variant="danger"
+                          disabled={processing === viewingPayment.id}
+                          className="min-h-[44px] flex-1 xl:min-h-0"
+                          onClick={() => { void handleAction(viewingPayment.id, 'reject') }}
+                        >
+                          <X className="size-[16px]" aria-hidden="true" />
+                          Reject
+                        </Button>
+                      </div>
+                    ) : undefined
+                  }
+                >
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Customer</p>
+                        <p className="font-medium text-pp-fg">{viewingPayment.account?.fullName}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">
+                          <bdi dir="ltr">{viewingPayment.account?.email}</bdi>
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Company</p>
+                        <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.subscription?.tier?.displayName || ''}</p>
+                      </div>
+                    </div>
+
+                    <hr className="border-pp-border" />
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Amount Paid</p>
+                        <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
+                          {formatCurrencyWithSymbol(Number(viewingPayment.amount), viewingPayment.currency)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Expected Amount</p>
+                        <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
+                          {viewingPayment.subscription?.tier?.priceMonthly
+                            ? formatCurrencyWithSymbol(Number(viewingPayment.subscription.tier.priceMonthly) * viewingPayment.periodMonths, viewingPayment.currency)
+                            : 'N/A'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Period</p>
+                        <p className="font-medium text-pp-fg">{viewingPayment.periodMonths} month(s)</p>
+                      </div>
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Bank Reference</p>
+                        <p className="font-mono font-medium text-pp-fg">
+                          <bdi dir="ltr">{viewingPayment.bankReference || '-'}</bdi>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Deposit Date</p>
+                        <p className="font-medium text-pp-fg">{new Date(viewingPayment.depositDate).toLocaleDateString()}</p>
+                      </div>
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Submitted</p>
+                        <p className="font-medium text-pp-fg">{new Date(viewingPayment.createdAt).toLocaleDateString()}</p>
+                      </div>
+                    </div>
+
+                    {viewingPayment.notes && (
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Customer Notes</p>
+                        <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.notes}</p>
+                      </div>
+                    )}
+
+                    {viewingPayment.receiptUrl && (
+                      <div>
+                        <p className="mb-2 text-pp-sm text-pp-fg-muted">Receipt</p>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={viewingPayment.receiptUrl} alt="Payment Receipt" className="max-w-full rounded-pp-md border border-pp-border" />
+                      </div>
+                    )}
+
+                    {viewingPayment.reviewNotes && (
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Review Notes</p>
+                        <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.reviewNotes}</p>
+                      </div>
+                    )}
+
+                    {viewingPayment.status === 'pending' && (
+                      <div>
+                        <label htmlFor="payment-review-notes" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
+                          Review Notes (optional)
+                        </label>
+                        <Textarea
+                          id="payment-review-notes"
+                          name="reviewNotes"
+                          value={reviewNotes}
+                          onChange={(e) => setReviewNotes(e.target.value)}
+                          placeholder="Add notes about this payment..."
+                          rows={3}
+                        />
+                      </div>
+                    )}
+
+                    {viewingPayment.status !== 'pending' && (
+                      <div className="flex justify-center pt-2">{getStatusBadge(viewingPayment.status)}</div>
+                    )}
+                  </div>
+                </Modal>
+              )}
+            </div>
+          ),
+          payhere: (
+            <div className="mt-3 space-y-6">
+              {/* Filters */}
+              <PageTabs
+                tabs={PAYHERE_FILTER_TABS}
+                ariaLabel="PayHere status filter"
+                className="flex-wrap"
+                value={phFilter}
+                onValueChange={(value) => setPhFilter(value as 'all' | 'pending' | 'success' | 'failed' | 'cancelled')}
+              />
+
+              {/* PayHere Transactions Table */}
+              <Card className="overflow-x-auto p-0">
+                {loading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
+                  </div>
+                ) : payhereTransactions.length === 0 ? (
+                  <div className="py-12 text-center text-pp-md text-pp-fg-muted">
+                    No {phFilter !== 'all' ? phFilter : ''} PayHere transactions found
+                  </div>
+                ) : (
+                  <table className="w-full">
+                    <thead>
+                      <tr>
+                        <th className={tableHeadClass}>Order ID</th>
+                        <th className={tableHeadClass}>User</th>
+                        <th className={tableHeadClass}>Company</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
+                        <th className={tableHeadClass}>Method</th>
+                        <th className={tableHeadClass}>Status</th>
+                        <th className={tableHeadClass}>Date</th>
                       </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )}
-          </Card>
+                    </thead>
+                    <tbody className="divide-y divide-pp-border">
+                      {payhereTransactions.map((tx) => {
+                        const sub = Array.isArray(tx.subscription) ? tx.subscription[0] : tx.subscription
+                        const account = Array.isArray(tx.account) ? tx.account[0] : tx.account
+                        const tenant = sub?.tenant ? (Array.isArray(sub.tenant) ? sub.tenant[0] : sub.tenant) : null
+                        const tier = sub?.tier ? (Array.isArray(sub.tier) ? sub.tier[0] : sub.tier) : null
 
-          {/* Payment Detail Modal */}
-          {viewingPayment && (
-            <Modal
-              isOpen
-              onClose={() => setViewingPayment(null)}
-              title="Payment Details"
-              closeOnBackdrop
-              footer={
-                viewingPayment.status === 'pending' ? (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      data-variant="primary"
-                      disabled={processing === viewingPayment.id}
-                      className="min-h-[44px] flex-1 xl:min-h-0"
-                      onClick={() => { void handleAction(viewingPayment.id, 'approve') }}
-                    >
-                      {processing === viewingPayment.id ? (
-                        <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Check className="size-[16px]" aria-hidden="true" />
-                      )}
-                      Approve
-                    </Button>
-                    <Button
-                      data-variant="danger"
-                      disabled={processing === viewingPayment.id}
-                      className="min-h-[44px] flex-1 xl:min-h-0"
-                      onClick={() => { void handleAction(viewingPayment.id, 'reject') }}
-                    >
-                      <X className="size-[16px]" aria-hidden="true" />
-                      Reject
-                    </Button>
-                  </div>
-                ) : undefined
-              }
-            >
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Customer</p>
-                    <p className="font-medium text-pp-fg">{viewingPayment.account?.fullName}</p>
-                    <p className="text-pp-sm text-pp-fg-muted">
-                      <bdi dir="ltr">{viewingPayment.account?.email}</bdi>
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Company</p>
-                    <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
-                    <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.subscription?.tier?.displayName || ''}</p>
-                  </div>
-                </div>
-
-                <hr className="border-pp-border" />
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Amount Paid</p>
-                    <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
-                      {formatCurrencyWithSymbol(Number(viewingPayment.amount), viewingPayment.currency)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Expected Amount</p>
-                    <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
-                      {viewingPayment.subscription?.tier?.priceMonthly
-                        ? formatCurrencyWithSymbol(Number(viewingPayment.subscription.tier.priceMonthly) * viewingPayment.periodMonths, viewingPayment.currency)
-                        : 'N/A'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Period</p>
-                    <p className="font-medium text-pp-fg">{viewingPayment.periodMonths} month(s)</p>
-                  </div>
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Bank Reference</p>
-                    <p className="font-mono font-medium text-pp-fg">
-                      <bdi dir="ltr">{viewingPayment.bankReference || '-'}</bdi>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Deposit Date</p>
-                    <p className="font-medium text-pp-fg">{new Date(viewingPayment.depositDate).toLocaleDateString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Submitted</p>
-                    <p className="font-medium text-pp-fg">{new Date(viewingPayment.createdAt).toLocaleDateString()}</p>
-                  </div>
-                </div>
-
-                {viewingPayment.notes && (
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Customer Notes</p>
-                    <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.notes}</p>
-                  </div>
+                        return (
+                          <tr key={tx.id} className="transition-colors hover:bg-pp-surface-2">
+                            <td className={tableCellClass}>
+                              <p className="font-mono text-pp-fg"><bdi dir="ltr">{tx.orderId}</bdi></p>
+                              {tx.payherePaymentId && (
+                                <p className="text-pp-xs text-pp-fg-muted">
+                                  PH: <bdi dir="ltr">{tx.payherePaymentId}</bdi>
+                                </p>
+                              )}
+                            </td>
+                            <td className={tableCellClass}>
+                              <div>
+                                <p className="font-medium text-pp-fg">{account?.fullName || '-'}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">
+                                  <bdi dir="ltr">{account?.email || ''}</bdi>
+                                </p>
+                              </div>
+                            </td>
+                            <td className={tableCellClass}>
+                              <div>
+                                <p className="text-pp-fg">{tenant?.name || '-'}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{tier?.displayName || ''}</p>
+                              </div>
+                            </td>
+                            <td className={cn(tableCellClass, 'text-end')}>
+                              <p className="font-semibold text-pp-fg tabular-nums">
+                                {formatCurrencyWithSymbol(Number(tx.amount), tx.currency)}
+                              </p>
+                              {tx.billingCycle && (
+                                <p className="text-pp-xs text-pp-fg-muted">{tx.billingCycle}</p>
+                              )}
+                            </td>
+                            <td className={tableCellClass}>
+                              <p className="text-pp-fg-soft">{tx.paymentMethod || '-'}</p>
+                            </td>
+                            <td className={tableCellClass}>
+                              {getPhStatusBadge(tx.status)}
+                              {tx.statusMessage && (
+                                <p className="mt-1 text-pp-xs text-pp-fg-muted">{tx.statusMessage}</p>
+                              )}
+                            </td>
+                            <td className={tableCellClass}>
+                              <p className="text-pp-fg-soft">
+                                {tx.paidAt
+                                  ? new Date(tx.paidAt).toLocaleDateString()
+                                  : new Date(tx.createdAt).toLocaleDateString()
+                                }
+                              </p>
+                              <p className="text-pp-xs text-pp-fg-muted">
+                                {tx.paidAt
+                                  ? new Date(tx.paidAt).toLocaleTimeString()
+                                  : new Date(tx.createdAt).toLocaleTimeString()
+                                }
+                              </p>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
                 )}
-
-                {viewingPayment.receiptUrl && (
-                  <div>
-                    <p className="mb-2 text-pp-sm text-pp-fg-muted">Receipt</p>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={viewingPayment.receiptUrl} alt="Payment Receipt" className="max-w-full rounded-pp-md border border-pp-border" />
-                  </div>
-                )}
-
-                {viewingPayment.reviewNotes && (
-                  <div>
-                    <p className="text-pp-sm text-pp-fg-muted">Review Notes</p>
-                    <p className="rounded-pp-md bg-pp-surface-2 p-3 text-pp-sm text-pp-fg">{viewingPayment.reviewNotes}</p>
-                  </div>
-                )}
-
-                {viewingPayment.status === 'pending' && (
-                  <div>
-                    <label htmlFor="payment-review-notes" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                      Review Notes (optional)
-                    </label>
-                    <Textarea
-                      id="payment-review-notes"
-                      name="reviewNotes"
-                      value={reviewNotes}
-                      onChange={(e) => setReviewNotes(e.target.value)}
-                      placeholder="Add notes about this payment..."
-                      rows={3}
-                    />
-                  </div>
-                )}
-
-                {viewingPayment.status !== 'pending' && (
-                  <div className="flex justify-center pt-2">{getStatusBadge(viewingPayment.status)}</div>
-                )}
-              </div>
-            </Modal>
-          )}
-        </>
-      )}
-
-      {/* PayHere Transactions Tab */}
-      {activeTab === 'payhere' && (
-        <>
-          {/* Filters */}
-          <PageTabs
-            tabs={PAYHERE_FILTER_TABS}
-            ariaLabel="PayHere status filter"
-            className="flex-wrap"
-            value={phFilter}
-            onValueChange={(value) => setPhFilter(value as 'all' | 'pending' | 'success' | 'failed' | 'cancelled')}
-          />
-
-          {/* PayHere Transactions Table */}
-          <Card className="overflow-x-auto p-0">
-            {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="size-[32px] animate-spin text-pp-fg-muted" aria-hidden="true" />
-              </div>
-            ) : payhereTransactions.length === 0 ? (
-              <div className="py-12 text-center text-pp-md text-pp-fg-muted">
-                No {phFilter !== 'all' ? phFilter : ''} PayHere transactions found
-              </div>
-            ) : (
-              <table className="w-full">
-                <thead>
-                  <tr>
-                    <th className={tableHeadClass}>Order ID</th>
-                    <th className={tableHeadClass}>User</th>
-                    <th className={tableHeadClass}>Company</th>
-                    <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
-                    <th className={tableHeadClass}>Method</th>
-                    <th className={tableHeadClass}>Status</th>
-                    <th className={tableHeadClass}>Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pp-border">
-                  {payhereTransactions.map((tx) => {
-                    const sub = Array.isArray(tx.subscription) ? tx.subscription[0] : tx.subscription
-                    const account = Array.isArray(tx.account) ? tx.account[0] : tx.account
-                    const tenant = sub?.tenant ? (Array.isArray(sub.tenant) ? sub.tenant[0] : sub.tenant) : null
-                    const tier = sub?.tier ? (Array.isArray(sub.tier) ? sub.tier[0] : sub.tier) : null
-
-                    return (
-                      <tr key={tx.id} className="transition-colors hover:bg-pp-surface-2">
-                        <td className={tableCellClass}>
-                          <p className="font-mono text-pp-fg"><bdi dir="ltr">{tx.orderId}</bdi></p>
-                          {tx.payherePaymentId && (
-                            <p className="text-pp-xs text-pp-fg-muted">
-                              PH: <bdi dir="ltr">{tx.payherePaymentId}</bdi>
-                            </p>
-                          )}
-                        </td>
-                        <td className={tableCellClass}>
-                          <div>
-                            <p className="font-medium text-pp-fg">{account?.fullName || '-'}</p>
-                            <p className="text-pp-xs text-pp-fg-muted">
-                              <bdi dir="ltr">{account?.email || ''}</bdi>
-                            </p>
-                          </div>
-                        </td>
-                        <td className={tableCellClass}>
-                          <div>
-                            <p className="text-pp-fg">{tenant?.name || '-'}</p>
-                            <p className="text-pp-xs text-pp-fg-muted">{tier?.displayName || ''}</p>
-                          </div>
-                        </td>
-                        <td className={cn(tableCellClass, 'text-end')}>
-                          <p className="font-semibold text-pp-fg tabular-nums">
-                            {formatCurrencyWithSymbol(Number(tx.amount), tx.currency)}
-                          </p>
-                          {tx.billingCycle && (
-                            <p className="text-pp-xs text-pp-fg-muted">{tx.billingCycle}</p>
-                          )}
-                        </td>
-                        <td className={tableCellClass}>
-                          <p className="text-pp-fg-soft">{tx.paymentMethod || '-'}</p>
-                        </td>
-                        <td className={tableCellClass}>
-                          {getPhStatusBadge(tx.status)}
-                          {tx.statusMessage && (
-                            <p className="mt-1 text-pp-xs text-pp-fg-muted">{tx.statusMessage}</p>
-                          )}
-                        </td>
-                        <td className={tableCellClass}>
-                          <p className="text-pp-fg-soft">
-                            {tx.paidAt
-                              ? new Date(tx.paidAt).toLocaleDateString()
-                              : new Date(tx.createdAt).toLocaleDateString()
-                            }
-                          </p>
-                          <p className="text-pp-xs text-pp-fg-muted">
-                            {tx.paidAt
-                              ? new Date(tx.paidAt).toLocaleTimeString()
-                              : new Date(tx.createdAt).toLocaleTimeString()
-                            }
-                          </p>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            )}
-          </Card>
-        </>
-      )}
+              </Card>
+            </div>
+          ),
+        }}
+      />
     </div>
   )
 }
