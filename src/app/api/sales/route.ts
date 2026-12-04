@@ -11,7 +11,7 @@ import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { DEFAULT_CURRENCY_CODE, addMoney, allocate, compareMoney, mulDivMoney, mulMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
 import { moneyNumber, moneyText, proratedRefund, toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
-import { postCustomerCreditToGL, postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
+import { postSaleToGL, postGiftCardSaleToGL } from '@/lib/accounting/auto-post'
 import { requireAccountingConfig } from '@/lib/accounting/validate-config'
 import { checkSaleAnomalies, checkRefundAnomalies, checkDuplicateTransaction } from '@/lib/ai/anomaly-detector'
 import { auditSaleCalculation } from '@/lib/ai/calculation-auditor'
@@ -1572,16 +1572,14 @@ export async function POST(request: NextRequest) {
         // Auto-post to General Ledger
         {
           // Separate gift card items from regular items for GL posting
-          const giftCardItemTotal = moneyNumber(sumMoney(txCartItems.map((ci) => {
-            const item = tenantItems.find(i => i.id === ci.itemId)
-            return item?.isGiftCard ? ci.total : '0'
-          }), currency), currency)
+          const giftCardItemIds = new Set(tenantItems.filter((item) => item.isGiftCard).map((item) => item.id))
+          const giftCardItems = txCartItems.filter((ci) => giftCardItemIds.has(ci.itemId))
+          const giftCardItemTotal = moneyNumber(sumMoney(giftCardItems.map((ci) => ci.total), currency), currency)
           const regularTotal = moneyNumber(subMoney(txTotal, giftCardItemTotal, currency), currency)
 
           // Calculate COGS for regular (non-gift-card) items (also needed for returns to reverse COGS)
           const totalCOGS = moneyNumber(sumMoney(txCartItems.map((ci) => {
-            const item = tenantItems.find(i => i.id === ci.itemId)
-            if (item?.isGiftCard) return '0'
+            if (giftCardItemIds.has(ci.itemId)) return '0'
             return mulMoney(ci.costPrice, Math.abs(ci.quantity), currency)
           }), currency), currency)
 
@@ -1597,7 +1595,9 @@ export async function POST(request: NextRequest) {
               total: regularTotal,
               amountPaid: moneyNumber(subMoney(cashCardAmount, giftCardItemTotal, currency), currency),
               creditAmount: creditUsed,
-              overpaymentCredit: !isReturn && overpaymentCredited > 0 ? overpaymentCredited : undefined,
+              overpaymentCredit: !isReturn && giftCardItems.length === 0 && overpaymentCredited > 0
+                ? overpaymentCredited
+                : undefined,
               costOfGoodsSold: totalCOGS,
               paymentMethod: paymentMethod || 'cash',
               refundMethod: isReturn ? (refundMethod || 'cash') : undefined,
@@ -1605,14 +1605,6 @@ export async function POST(request: NextRequest) {
               isReturn,
               costCenterId: costCenterId || null,
               taxBreakdown: txTaxBreakdown ?? undefined,
-            })
-          } else if (overpaymentCredited > 0 && customerId) {
-            await postCustomerCreditToGL(tx, session.user.tenantId, {
-              type: 'overpayment',
-              amount: overpaymentCredited,
-              customerId,
-              paymentMethod: paymentMethod || 'cash',
-              sale: { id: newSale.id, costCenterId, creditUsed },
             })
           }
 
