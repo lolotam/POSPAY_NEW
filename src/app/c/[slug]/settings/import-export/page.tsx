@@ -61,7 +61,7 @@ export default function ImportExportSettingsPage() {
       const res = await fetch('/api/activity-logs?action=import,export&limit=20')
       if (res.ok) {
         const data = await res.json()
-        setRecentActivity(data.data || data || [])
+        setRecentActivity(Array.isArray(data?.logs) ? data.logs : [])
       }
     } catch {
       // Silent fail

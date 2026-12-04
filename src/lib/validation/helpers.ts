@@ -16,6 +16,10 @@ type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
  * because API routes already use `value || null` / `value ?? null` when
  * writing to the database, so the distinction is not relied upon.
  *
+ * Pass `{ keepNulls: true }` on an update route that writes only the fields it
+ * receives and must be able to clear a column: an explicit `null` then reaches
+ * the schema (its fields must be `.nullish()`), and `""` is still removed.
+ *
  * A non-JSON Content-Type is refused with 415 so a cross-site "simple" request
  * (text/plain, form) cannot reach a JSON route without a CORS preflight (SC5).
  *
@@ -26,7 +30,8 @@ type ValidationResult<T> = ValidationSuccess<T> | ValidationFailure
  */
 export async function validateBody<T>(
   request: Request,
-  schema: ZodType<T>
+  schema: ZodType<T>,
+  options?: { keepNulls?: boolean }
 ): Promise<ValidationResult<T>> {
   if (!isJsonContentType(request.headers.get('content-type'))) {
     return {
@@ -51,8 +56,8 @@ export async function validateBody<T>(
     }
   }
 
-  // Convert null → undefined so Zod `.optional()` fields accept JSON nulls
-  const preprocessed = stripNullValues(rawBody)
+  // Strip empty strings and (unless keepNulls is true) null values before Zod parses
+  const preprocessed = stripNullValues(rawBody, options)
 
   const result = schema.safeParse(preprocessed)
   if (!result.success) {
@@ -163,17 +168,24 @@ function formatZodErrors(error: ZodError): Array<{ field: string; message: strin
  * Both are safe to strip because API routes use `value || null` when writing
  * to the database, treating undefined and null/empty identically.
  *
+ * With `{ keepNulls: true }` explicit `null` values are kept and only `""` is
+ * removed, for update routes where `null` means "clear this column".
+ *
  * Array elements are NOT stripped — only object properties.
  */
-export function stripNullValues(value: unknown): unknown {
+export function stripNullValues(
+  value: unknown,
+  options?: { keepNulls?: boolean }
+): unknown {
+  const keepNulls = options?.keepNulls ?? false
   if (Array.isArray(value)) {
-    return value.map(stripNullValues)
+    return value.map((item) => stripNullValues(item, options))
   }
   if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (v === null || v === '') continue  // skip → key absent → Zod sees undefined
-      out[k] = stripNullValues(v)           // recurse into nested objects/arrays
+      if (v === '' || (!keepNulls && v === null)) continue
+      out[k] = stripNullValues(v, options)
     }
     return out
   }

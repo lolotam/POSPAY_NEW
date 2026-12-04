@@ -50,7 +50,7 @@ export async function PUT(
     const paramsParsed = validateParams(await params, idParamSchema)
     if (!paramsParsed.success) return paramsParsed.response
     const { id } = paramsParsed.data
-    const parsed = await validateBody(request, updateVehicleImportSchema)
+    const parsed = await validateBody(request, updateVehicleImportSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
     const body = parsed.data
 

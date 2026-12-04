@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -93,6 +93,7 @@ export default function NewImportPage() {
   // UI state
   const [saving, setSaving] = useState(false)
   const [createdImportId, setCreatedImportId] = useState<string | null>(null)
+  const inFlightRef = useRef(false)
 
   // Auto-calculate CIF value
   const cifValue = useMemo(() => fobValue + freightCost + insuranceCost, [fobValue, freightCost, insuranceCost])
@@ -153,11 +154,14 @@ export default function NewImportPage() {
 
   // Save import record
   async function handleSave() {
+    if (inFlightRef.current) return
     if (!fobValue || !exchangeRate) {
       toast.error('FOB Value and Exchange Rate are required')
       return
     }
 
+    const isUpdate = Boolean(createdImportId)
+    inFlightRef.current = true
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
@@ -177,8 +181,9 @@ export default function NewImportPage() {
         customsDeclarationNo: customsDeclarationNo || null,
         portOfEntry: portOfEntry || null,
         supplierId: supplierId || null,
-        status: 'pending',
       }
+      // An existing record keeps its status; only a new one starts as pending.
+      if (!isUpdate) payload.status = 'pending'
 
       // Include tax data if calculated
       if (taxBreakdown) {
@@ -198,37 +203,50 @@ export default function NewImportPage() {
         payload.totalLandedCost = taxBreakdown.totalLandedCost
       }
 
-      const res = await fetch('/api/vehicle-imports', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
+      const res = await fetch(
+        isUpdate ? `/api/vehicle-imports/${createdImportId}` : '/api/vehicle-imports',
+        {
+          method: isUpdate ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      )
 
       if (!res.ok) {
         const err = await res.json()
-        toast.error(err.error || 'Failed to create import')
+        toast.error(err.error || (isUpdate ? 'Failed to save import' : 'Failed to create import'))
         return
       }
 
-      const newImport = await res.json()
-      setCreatedImportId(newImport.id)
-      toast.success(`Import ${newImport.importNo} created successfully`)
-      router.push(`/c/${tenantSlug}/dealership/imports/${newImport.id}`)
+      const savedImport = await res.json()
+      const targetId = isUpdate ? createdImportId : savedImport.id
+      if (!isUpdate) {
+        setCreatedImportId(savedImport.id)
+      }
+      toast.success(
+        isUpdate
+          ? `Import ${savedImport.importNo} saved successfully`
+          : `Import ${savedImport.importNo} created successfully`,
+      )
+      router.push(`/c/${tenantSlug}/dealership/imports/${targetId}`)
     } catch (error) {
       console.error('Failed to create import:', error)
-      toast.error('Failed to create import')
+      toast.error(isUpdate ? 'Failed to save import' : 'Failed to create import')
     } finally {
+      inFlightRef.current = false
       setSaving(false)
     }
   }
 
   // Calculate taxes (requires saved record)
   async function handleCalculateTaxes() {
+    if (inFlightRef.current) return
     if (!fobValue || !exchangeRate) {
       toast.error('FOB Value and Exchange Rate are required to calculate taxes')
       return
     }
 
+    inFlightRef.current = true
     setCalculating(true)
     try {
       // If we already have a created import, use the calculate-tax endpoint
@@ -328,6 +346,7 @@ export default function NewImportPage() {
       console.error('Failed to calculate taxes:', error)
       toast.error('Failed to calculate taxes')
     } finally {
+      inFlightRef.current = false
       setCalculating(false)
     }
   }
@@ -369,7 +388,7 @@ export default function NewImportPage() {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleCalculateTaxes}
-            disabled={calculating || !fobValue || !exchangeRate}
+            disabled={calculating || saving || !fobValue || !exchangeRate}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm text-pp-warning bg-pp-warning-soft border border-pp-warning rounded hover:bg-pp-warning-soft/80 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {calculating ? <Loader2 size={16} className="animate-spin" /> : <Calculator size={16} />}
@@ -377,7 +396,7 @@ export default function NewImportPage() {
           </button>
           <button
             onClick={handleSave}
-            disabled={saving || !fobValue || !exchangeRate}
+            disabled={saving || calculating || !fobValue || !exchangeRate}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
