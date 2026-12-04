@@ -76,7 +76,18 @@ pagination. The page checks the admin session itself as well as relying on the l
   chrome passes `inverse` to keep the chip readable on its dark header.
 - **The session warning is a ui-sdk `Dialog`.** It used to be a hand-made overlay that would sit
   under the shell's overlays. Closing it by the button, Escape or the backdrop resets the client
-  timer, as the button did before. The server still expires the session on its own clock.
+  timer, as the button did before. The server still expires the session on its own clock. The
+  dialog renders into `<body>`, because the shell marks its content `inert` while the tablet
+  overlay is open and a dialog rendered in place would inherit that.
+- **`pointerdown` counts as activity** for the session timer, next to `mousedown`, `keydown`,
+  `scroll` and `touchstart`. A ui-sdk modal layer cancels an outside press before it becomes
+  `mousedown`, so dismissing a dialog would otherwise stop counting.
+- **Tabs own their panels.** Payments, Settings, Send Email and the subscription period dialog pass
+  `panels` to `PageTabs`; an inactive panel is unmounted, as the old conditional rendering did.
+- **Filters.** The bank-deposit status filter (four choices) is a ui-sdk segmented control. The
+  PayHere filter (five) and the subscription filter (six) stay on `PageTabs`, since the segmented
+  control is for two to four choices.
+- **Main actions are ink.** Each view's main button uses `data-variant="primary"`.
 - **Hand-made modals became `Modal` from `@/components/ui/modal`** (payment review, subscription
   override, subscription period and the other admin dialogs). Escape now closes them.
 - **Active Coupons tile.** The count stays; the link to the non-existent `/sys-control/coupons` is
@@ -95,4 +106,10 @@ and form wrappers of P2.4 are available.
 
 - Pending bank deposits and newest accounts on the dashboard remain lists, not tables.
 - The Companies list is not paginated.
-- `src/components/ui/modal.tsx` still carries raw palette classes; it belongs to P2.3.
+- `src/components/ui/modal.tsx` still carries raw palette classes, `vh` and a physically placed
+  close button; it belongs to P2.3.
+- Tabs are under 44px tall on touch devices; the height lives in the shared `PageTabs` and theme.
+- The coupon activate toggle can be pressed twice before the list refreshes. It could before this
+  slice too.
+- A ui-sdk tab panel sets its own font size and 12px top padding, so text that inherits its size
+  inside a panel follows the panel. Not yet checked in a browser.
