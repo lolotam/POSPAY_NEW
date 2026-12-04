@@ -25,6 +25,12 @@ describe('stripNullValues and validateBody keepNulls option', () => {
     })
   })
 
+  it('passes keepNulls down into objects inside arrays', () => {
+    const input = { rows: [{ a: null, b: '', c: 1 }] }
+    expect(stripNullValues(input, { keepNulls: true })).toEqual({ rows: [{ a: null, c: 1 }] })
+    expect(stripNullValues(input)).toEqual({ rows: [{ c: 1 }] })
+  })
+
   it('preserves explicit null fields in validateBody when keepNulls is true and drops them by default (K3)', async () => {
     const payload = {
       supplierId: null,
