@@ -86,7 +86,7 @@ export default function NotificationsPage() {
   const getUsageColor = (percentage: number) => {
     if (percentage >= 90) return 'bg-pp-danger'
     if (percentage >= 70) return 'bg-pp-warning'
-    return 'bg-pp-accent'
+    return 'bg-pp-info'
   }
 
   return (
