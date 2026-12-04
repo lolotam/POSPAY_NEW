@@ -175,7 +175,7 @@ export default function AuditLogsPage() {
             No audit logs found for the selected filters
           </p>
         ) : (
-          <div role="region" aria-label="Audit log entries" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label="Audit log entries" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
             <thead>
               <tr className="bg-pp-surface-2">

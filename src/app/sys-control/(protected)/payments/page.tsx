@@ -302,7 +302,7 @@ export default function PaymentsPage() {
                     No {filter !== 'all' ? filter : ''} payments found
                   </div>
                 ) : (
-                  <div role="region" aria-label="Bank deposit payments" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+                  <div role="region" aria-label="Bank deposit payments" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>
@@ -589,7 +589,7 @@ export default function PaymentsPage() {
                     No {phFilter !== 'all' ? phFilter : ''} PayHere transactions found
                   </div>
                 ) : (
-                  <div role="region" aria-label="PayHere transactions" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+                  <div role="region" aria-label="PayHere transactions" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
                   <table className="w-full">
                     <thead>
                       <tr>

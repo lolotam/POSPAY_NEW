@@ -99,7 +99,7 @@ export default async function AdminCompaniesPage() {
             No companies yet.
           </p>
         ) : (
-          <div role="region" aria-label="Companies" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
+          <div role="region" aria-label="Companies" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-pp-accent">
             <table className="w-full">
             <thead>
               <tr>
