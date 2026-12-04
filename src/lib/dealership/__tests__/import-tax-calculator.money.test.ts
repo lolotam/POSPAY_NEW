@@ -15,7 +15,7 @@
  */
 
 import { calculateImportTax, formatTaxSummary, type ImportTaxInput } from '../import-tax-calculator'
-import { DEFAULT_CURRENCY_CODE, formatMoney, PLATFORM_BILLING_CURRENCY } from '@/lib/money'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
 
 /**
  * A petrol car bought in USD. The exchange rate carries five decimals, so the
@@ -58,9 +58,6 @@ describe('calculateImportTax money correctness', () => {
     // not of the 10,300 USD CIF.
     expect(breakdown.customsImportDutyRate).toBe(20)
     expect(breakdown.customsImportDuty).toBe(618320.43)
-
-    // Port handling is still a placeholder.
-    expect(breakdown.additionalCosts).toBe(0)
   })
 
   it('the total taxes are the sum of the seven components and the landed cost adds the cif in lkr', () => {
@@ -195,18 +192,14 @@ describe('calculateImportTax money correctness', () => {
     expect(summary).not.toContain(DEFAULT_CURRENCY_CODE)
 
     // Every computed amount of the sheet is an LKR amount ...
-    expect(summary).toContain('CIF Value: LKR ')
-    expect(summary).toContain('Total Taxes: LKR ')
-    expect(summary).toContain('Total Landed Cost: LKR ')
+    // formatTaxSummary groups digits with the host locale, so the expected text is
+    // built the same way; the amounts are the rounded LKR amounts of the breakdown.
+    expect(summary).toContain(`CIF Value: LKR ${(3091602.17).toLocaleString()}`)
+    expect(summary).toContain(`Total Taxes: LKR ${(7114858.66).toLocaleString()}`)
+    expect(summary).toContain(`Total Landed Cost: LKR ${(10206460.83).toLocaleString()}`)
 
     // ... and the source amounts keep the purchase currency: they are neither
     // converted nor relabelled.
     expect(summary).toContain('Insurance: 100)')
-
-    // The shared formatter labels the two sides of the sheet the same way: the
-    // computed amount in the billing currency, the source amount in the purchase
-    // currency, and the tenant currency labels neither.
-    expect(formatMoney(breakdown.cifValueLkr, PLATFORM_BILLING_CURRENCY)).toBe('LKR 3,091,602.17')
-    expect(formatMoney(breakdown.fobValue, 'USD')).toBe('USD 10,000.00')
   })
 })

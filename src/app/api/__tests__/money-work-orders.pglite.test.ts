@@ -81,10 +81,6 @@ jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))

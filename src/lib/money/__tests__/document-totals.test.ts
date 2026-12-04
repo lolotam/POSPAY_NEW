@@ -37,6 +37,15 @@ const INCLUSIVE_VAT: RawTaxTemplate = {
   items: [{ taxName: 'VAT', rate: '5', accountId: 'account-vat', includedInPrice: true }],
 }
 
+const MIXED_TEMPLATE: RawTaxTemplate = {
+  id: 'template-mixed',
+  name: 'VAT 5% included and 5% added',
+  items: [
+    { taxName: 'VAT', rate: '5', accountId: 'account-vat', includedInPrice: true },
+    { taxName: 'Surcharge', rate: '5', accountId: 'account-surcharge', includedInPrice: false },
+  ],
+}
+
 const TWO_EXCLUSIVE_TAXES: RawTaxTemplate = {
   id: 'template-two-exclusive',
   name: 'VAT 5% and municipal 2%',
@@ -184,6 +193,23 @@ describe('the taxes of a document', () => {
     expect(result.totalTax).toBe(0.524)
     expect(result.exclusiveTax).toBe(0)
     expect(result.total).toBe(10.999)
+  })
+
+  // The only document-level case where the exclusive tax is part of the total tax:
+  // only the exclusive part is added on top of the subtotal.
+  it('adds only the exclusive tax of a mixed template to the total', async () => {
+    const result = await recalculateDocumentTax(
+      documentDb('KWD', MIXED_TEMPLATE),
+      'tenant-1',
+      [{ itemId: null, lineTotal: '10.999' }],
+      { type: 'sales' },
+    )
+
+    // The inclusive 5 % is taken out of the price; the exclusive 5 % is added on top.
+    expect(result.perItemTax[0].baseAmount).toBe(10.475)
+    expect(result.totalTax).toBe(1.048)
+    expect(result.exclusiveTax).toBe(0.524)
+    expect(result.total).toBe(11.523)
   })
 
   it('rounds each of several exclusive taxes on its own, not their sum', async () => {

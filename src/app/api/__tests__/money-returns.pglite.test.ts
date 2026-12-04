@@ -147,10 +147,6 @@ jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/ai/anomaly-detector', () => ({
   checkSaleAnomalies: jest.fn(),
   checkRefundAnomalies: jest.fn(),
@@ -311,11 +307,14 @@ async function seedLedger(ledger: LedgerFixture) {
   })
 
   const { receivable, income, cash } = ledger.accounts
-  await testDb.insert(schema.chartOfAccounts).values([
+  const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
     { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
     { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
     { id: cash, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
-  ].map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
+  ]
+  await testDb
+    .insert(schema.chartOfAccounts)
+    .values(accounts.map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
 
   await testDb.insert(schema.accountingSettings).values({
     id: ledger.settingsId,

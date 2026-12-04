@@ -92,8 +92,6 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-// The commission calculation posts nothing to the ledger; this mock only keeps the
-// accounting module out of the test if this path ever calls it.
 import { sumMoney } from '@/lib/money'
 import { authWithCompany } from '@/lib/auth'
 import { POST as calculateCommission } from '@/app/api/commissions/calculate/route'
@@ -458,7 +456,10 @@ describe('a commission keeps every fil of the line it is calculated on (PGlite)'
       .from(schema.commissions)
       .where(eq(schema.commissions.saleId, sale.id))
 
-    expect(stored.map((row) => row.commissionAmount).sort()).toEqual(['0.062', '0.550'])
+    const byItem = stored
+      .map((row) => `${row.itemName} ${row.commissionAmount}`)
+      .sort()
+    expect(byItem).toEqual(['KWD Item 1 0.550', 'KWD Item 2 0.062'])
     expect(sumMoney(stored.map((row) => row.commissionAmount), 'KWD')).toBe('0.612')
     expect(body.totalCommission).toBe(0.612)
   })

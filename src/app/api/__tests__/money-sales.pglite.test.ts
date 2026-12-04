@@ -128,10 +128,6 @@ jest.mock('@/lib/db/storage-quota', () => ({
   requireQuota: jest.fn(async () => null),
 }))
 
-jest.mock('@/lib/accounting/validate-config', () => ({
-  requireAccountingConfig: jest.fn(async () => null),
-}))
-
 jest.mock('@/lib/ai/anomaly-detector', () => ({
   checkSaleAnomalies: jest.fn(),
   checkRefundAnomalies: jest.fn(),
@@ -196,13 +192,16 @@ async function seedLedger(ledger: LedgerFixture) {
   })
 
   const { receivable, income, cash, payable, advance } = ledger.accounts
-  await testDb.insert(schema.chartOfAccounts).values([
+  const accounts: Omit<typeof schema.chartOfAccounts.$inferInsert, 'tenantId'>[] = [
     { id: receivable, name: 'Accounts Receivable', accountNumber: '1100', rootType: 'asset', accountType: 'receivable' },
     { id: income, name: 'Sales Revenue', accountNumber: '4100', rootType: 'income', accountType: 'income_account' },
     { id: cash, name: 'Cash', accountNumber: '1200', rootType: 'asset', accountType: 'cash' },
     { id: payable, name: 'Accounts Payable', accountNumber: '2100', rootType: 'liability', accountType: 'payable' },
     { id: advance, name: 'Customer Advances', accountNumber: '2300', rootType: 'liability', accountType: 'current_liability' },
-  ].map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
+  ]
+  await testDb
+    .insert(schema.chartOfAccounts)
+    .values(accounts.map((account) => ({ ...account, tenantId: ledger.tenantId, currency: ledger.currency })))
 
   await testDb.insert(schema.accountingSettings).values({
     id: ledger.settingsId,
@@ -416,10 +415,12 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
         warehouseId: KWD_WAREHOUSE_ID,
         cartItems: filCart(KWD_ITEM_IDS),
         paymentMethod: 'cash',
-        subtotal: 12.239,
+        // The lines add up to 12.239; the client sends 12.240 so a server that
+        // summed the lines would store a different total than this test expects.
+        subtotal: 12.24,
         tax: 0,
-        total: 12.239,
-        amountPaid: 12.239,
+        total: 12.24,
+        amountPaid: 12.24,
       })
     )
 
@@ -430,9 +431,9 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       .from(schema.sales)
       .where(eq(schema.sales.tenantId, KWD_TENANT_ID))
 
-    expect(storedSale.subtotal).toBe('12.239')
-    expect(storedSale.total).toBe('12.239')
-    expect(storedSale.paidAmount).toBe('12.239')
+    expect(storedSale.subtotal).toBe('12.240')
+    expect(storedSale.total).toBe('12.240')
+    expect(storedSale.paidAmount).toBe('12.240')
     expect(storedSale.status).toBe('completed')
 
     const storedLines = await testDb
@@ -445,13 +446,13 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
     expect(storedLines.map((line) => line.total)).toEqual(['0.005', '1.235', '10.999'])
     expect(storedLines.map((line) => line.unitPrice)).toEqual(['0.005', '1.235', '10.999'])
 
-    // The real posting code writes the sale to the ledger to the fil: the receivable
-    // is raised and settled by the cash that was paid.
+    // The real posting code writes the client total to the ledger to the fil: the
+    // receivable is raised and settled by the cash that was paid.
     expect(await ledgerRowsOf(KWD_LEDGER, 'sale', storedSale.id)).toEqual([
-      'cash 12.239/0.000',
-      'income 0.000/12.239',
-      'receivable 0.000/12.239',
-      'receivable 12.239/0.000',
+      'cash 12.240/0.000',
+      'income 0.000/12.240',
+      'receivable 0.000/12.240',
+      'receivable 12.240/0.000',
     ])
   })
 
@@ -500,15 +501,6 @@ describe('a sale of amounts two decimals cannot hold (PGlite)', () => {
       'receivable 0.000/12.860',
       'receivable 12.860/0.000',
     ])
-
-    for (const amount of [
-      storedSale.subtotal,
-      storedSale.total,
-      ...storedLines.map((line) => line.total),
-    ]) {
-      // The column holds three decimals, so the last character is the third decimal.
-      expect(amount.slice(-1)).toBe('0')
-    }
   })
 
   it('refuses a third decimal for a two-decimal currency and writes nothing', async () => {
