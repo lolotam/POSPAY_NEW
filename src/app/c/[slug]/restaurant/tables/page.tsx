@@ -7,6 +7,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 
@@ -46,10 +47,10 @@ interface TableGroup {
 }
 
 const statusColors: Record<string, string> = {
-  available: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  occupied: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  reserved: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  unavailable: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
+  available: 'bg-pp-success-soft text-pp-success',
+  occupied: 'bg-pp-danger-soft text-pp-danger',
+  reserved: 'bg-pp-warning-soft text-pp-warning',
+  unavailable: 'bg-pp-surface-2 text-pp-fg-soft',
 }
 
 const statusLabels: Record<string, string> = {
@@ -341,10 +342,10 @@ export default function RestaurantTablesPage() {
         moduleHref="/restaurant"
         title="Tables"
         actionContent={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {mergeMode ? (
               <>
-                <span className="text-sm text-gray-600 dark:text-gray-400">
+                <span className="text-sm text-pp-fg-soft">
                   {selectedTableIds.length} selected
                 </span>
                 <button
@@ -356,7 +357,7 @@ export default function RestaurantTablesPage() {
                     setShowMergeModal(true)
                   }}
                   disabled={selectedTableIds.length < 2}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Link2 size={16} />
                   Merge ({selectedTableIds.length})
@@ -366,7 +367,7 @@ export default function RestaurantTablesPage() {
                     setMergeMode(false)
                     setSelectedTableIds([])
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface-2 hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <X size={16} />
                   Cancel
@@ -376,7 +377,7 @@ export default function RestaurantTablesPage() {
               <>
                 <button
                   onClick={() => setMergeMode(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 hover:bg-purple-100 dark:hover:bg-purple-900/50 rounded transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-pp-info bg-pp-info-soft hover:bg-pp-surface-3 rounded transition-colors"
                 >
                   <Link2 size={16} />
                   Merge Tables
@@ -386,7 +387,7 @@ export default function RestaurantTablesPage() {
                     setEditingTable(null)
                     setShowFormModal(true)
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
+                  className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover rounded transition-colors"
                 >
                   New Table
                 </button>
@@ -407,7 +408,7 @@ export default function RestaurantTablesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface text-pp-fg"
             >
               <option value="">All Statuses</option>
               {Object.entries(statusLabels).map(([value, label]) => (
@@ -415,7 +416,7 @@ export default function RestaurantTablesPage() {
               ))}
             </select>
             {statusFilter && (
-              <button onClick={() => setStatusFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+              <button onClick={() => setStatusFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
                 <X size={14} />
               </button>
             )}
@@ -426,31 +427,31 @@ export default function RestaurantTablesPage() {
         {tableGroups.length > 0 && !mergeMode && (
           <div className="px-4 pt-4">
             <div className="mb-4">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2 flex items-center gap-1.5">
-                <Link2 size={14} className="text-purple-500" />
+              <h3 className="text-sm font-semibold text-pp-fg-soft mb-2 flex items-center gap-1.5">
+                <Link2 size={14} className="text-pp-info" />
                 Merged Table Groups
               </h3>
               <div className="space-y-2">
                 {tableGroups.map((group) => (
                   <div
                     key={group.id}
-                    className="flex items-center justify-between bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 bg-pp-info-soft border border-pp-info/30 rounded px-3 py-2"
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-purple-900 dark:text-purple-200 truncate">
+                        <span className="text-sm font-medium text-pp-fg truncate">
                           {group.name}
                         </span>
-                        <span className="text-xs text-purple-600 dark:text-purple-400">
+                        <span className="text-xs text-pp-info">
                           ({group.combinedCapacity} seats)
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-purple-500 dark:text-purple-400">
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                        <span className="text-xs text-pp-fg-soft">
                           Tables: {group.members.map((m) => m.table.name).join(', ')}
                         </span>
                         {group.server && (
-                          <span className="text-xs text-purple-600 dark:text-purple-300 flex items-center gap-1">
+                          <span className="text-xs text-pp-info flex items-center gap-1">
                             <UserCheck size={12} />
                             {group.server.fullName}
                           </span>
@@ -460,7 +461,7 @@ export default function RestaurantTablesPage() {
                     <button
                       onClick={() => handleSplit(group.id)}
                       disabled={splitting === group.id}
-                      className="ml-2 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 hover:bg-red-100 dark:hover:bg-red-900/50 rounded-md transition-colors disabled:opacity-50"
+                      className="ms-2 min-h-[44px] xl:min-h-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-pp-danger bg-pp-danger-soft hover:bg-pp-danger/20 rounded-md transition-colors disabled:opacity-50"
                     >
                       {splitting === group.id ? (
                         <Loader2 size={12} className="animate-spin" />
@@ -478,8 +479,8 @@ export default function RestaurantTablesPage() {
 
         {/* Merge mode instructions */}
         {mergeMode && (
-          <div className="mx-4 mt-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded px-3 py-2">
-            <p className="text-sm text-purple-800 dark:text-purple-200">
+          <div className="mx-4 mt-4 bg-pp-info-soft border border-pp-info/30 rounded px-3 py-2">
+            <p className="text-sm text-pp-info">
               Select 2 or more tables to merge into a group. Tables already in a group or marked as unavailable cannot be selected.
             </p>
           </div>
@@ -487,7 +488,7 @@ export default function RestaurantTablesPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 p-4">
           {tables.length === 0 ? (
-            <div className="col-span-full text-center py-8 text-gray-500 dark:text-gray-400">
+            <div className="col-span-full text-center py-8 text-pp-fg-muted">
               {search || statusFilter
                 ? 'No tables match your filters'
                 : 'No tables yet. Create your first table!'}
@@ -508,21 +509,21 @@ export default function RestaurantTablesPage() {
                     }
                   }}
                   className={`
-                    bg-white dark:bg-gray-800 rounded border p-4 transition-all relative
-                    ${mergeMode && canSelect ? 'cursor-pointer hover:shadow-md' : 'hover:shadow-md'}
+                    bg-pp-surface rounded border p-4 transition-all relative
+                    ${mergeMode && canSelect ? 'cursor-pointer hover:shadow-pp-md' : 'hover:shadow-pp-md'}
                     ${mergeMode && !canSelect ? 'opacity-50 cursor-not-allowed' : ''}
-                    ${isSelected ? 'ring-2 ring-purple-500 border-purple-400 dark:border-purple-600' : 'dark:border-gray-700'}
-                    ${table.tableGroupId ? 'border-l-4 border-l-purple-500' : ''}
+                    ${isSelected ? 'ring-2 ring-pp-ring border-pp-accent' : 'border-pp-border'}
+                    ${table.tableGroupId ? 'border-s-4 border-s-pp-info' : ''}
                   `}
                 >
                   {/* Selection checkbox in merge mode */}
                   {mergeMode && canSelect && (
-                    <div className="absolute top-2 right-2">
+                    <div className="absolute top-2 end-2">
                       <div
                         className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors ${
                           isSelected
-                            ? 'bg-purple-500 border-purple-500 text-white'
-                            : 'border-gray-300 dark:border-gray-600'
+                            ? 'bg-pp-accent border-pp-accent text-pp-accent-fg'
+                            : 'border-pp-border-strong'
                         }`}
                       >
                         {isSelected && <Check size={12} />}
@@ -532,15 +533,15 @@ export default function RestaurantTablesPage() {
 
                   <div className="flex items-start justify-between mb-2">
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-semibold text-gray-900 dark:text-white truncate">{table.name}</h3>
+                      <h3 className="font-semibold text-pp-fg truncate">{table.name}</h3>
                       {table.area && (
-                        <p className="text-sm text-gray-500 dark:text-gray-400">{table.area}</p>
+                        <p className="text-sm text-pp-fg-muted">{table.area}</p>
                       )}
                     </div>
                     {!mergeMode && (
                       <button
                         onClick={(e) => handleEditClick(table, e)}
-                        className="p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                        className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
                       >
                         <Edit size={16} />
                       </button>
@@ -549,7 +550,7 @@ export default function RestaurantTablesPage() {
 
                   {/* Merged badge */}
                   {groupMateNames.length > 0 && (
-                    <div className="mb-2 flex items-center gap-1 text-xs text-purple-600 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/20 rounded px-2 py-1">
+                    <div className="mb-2 flex items-center gap-1 text-xs text-pp-info bg-pp-info-soft rounded px-2 py-1">
                       <Link2 size={12} />
                       <span className="truncate">Merged with: {groupMateNames.join(', ')}</span>
                     </div>
@@ -567,10 +568,10 @@ export default function RestaurantTablesPage() {
                         }}
                         disabled={assigningServer === table.id}
                         className={`
-                          w-full text-left flex items-center gap-1.5 px-2 py-1 text-xs rounded border transition-colors
+                          min-h-[44px] xl:min-h-0 w-full text-start flex items-center gap-1.5 px-2 py-1 text-xs rounded border transition-colors
                           ${serverName
-                            ? 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                            : 'bg-gray-50 dark:bg-gray-700/50 border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-blue-300 dark:hover:border-blue-700'
+                            ? 'bg-pp-accent-soft border-pp-accent/30 text-pp-accent-soft-fg'
+                            : 'bg-pp-surface-2 border-pp-border text-pp-fg-muted hover:border-pp-accent'
                           }
                         `}
                       >
@@ -595,20 +596,20 @@ export default function RestaurantTablesPage() {
                               setServerDropdownOpen(null)
                             }}
                           />
-                          <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border dark:border-gray-700 rounded shadow-lg z-20 max-h-48 overflow-y-auto">
+                          <div className="absolute top-full start-0 end-0 mt-1 bg-pp-surface border border-pp-border rounded shadow-pp-md z-20 max-h-48 overflow-y-auto">
                             {table.serverId && (
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation()
                                   handleAssignServer(table.id, null)
                                 }}
-                                className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 border-b dark:border-gray-700"
+                                className="min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs text-pp-danger hover:bg-pp-danger-soft border-b border-pp-border"
                               >
                                 Unassign server
                               </button>
                             )}
                             {servers.length === 0 ? (
-                              <div className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                              <div className="px-3 py-2 text-xs text-pp-fg-muted">
                                 No eligible servers found
                               </div>
                             ) : (
@@ -620,12 +621,12 @@ export default function RestaurantTablesPage() {
                                     handleAssignServer(table.id, server.id)
                                   }}
                                   className={`
-                                    w-full text-left px-3 py-2 text-xs hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center justify-between
-                                    ${table.serverId === server.id ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300' : 'text-gray-700 dark:text-gray-300'}
+                                    min-h-[44px] xl:min-h-0 w-full text-start px-3 py-2 text-xs hover:bg-pp-surface-2 flex items-center justify-between
+                                    ${table.serverId === server.id ? 'bg-pp-accent-soft text-pp-accent-soft-fg' : 'text-pp-fg-soft'}
                                   `}
                                 >
                                   <span>{server.fullName}</span>
-                                  <span className="text-gray-400 dark:text-gray-500 capitalize">{server.role}</span>
+                                  <span className="text-pp-fg-muted capitalize">{server.role}</span>
                                 </button>
                               ))
                             )}
@@ -636,7 +637,7 @@ export default function RestaurantTablesPage() {
                   )}
 
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1 text-gray-600 dark:text-gray-300">
+                    <div className="flex items-center gap-1 text-pp-fg-soft">
                       <Users size={16} />
                       <span className="text-sm">{table.capacity} seats</span>
                     </div>
@@ -657,7 +658,7 @@ export default function RestaurantTablesPage() {
           totalPages={pagination.totalPages}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          className="border-t dark:border-gray-700 px-4 bg-white dark:bg-gray-800"
+          className="border-t border-pp-border px-4 bg-pp-surface"
         />
       </ListPageLayout>
 
@@ -672,19 +673,23 @@ export default function RestaurantTablesPage() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => {
                 setShowFormModal(false)
                 setEditingTable(null)
               }}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none rounded transition-colors"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleSubmit}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded transition-colors disabled:opacity-50"
             >
               {saving ? (
                 <span className="flex items-center gap-2">
@@ -692,7 +697,7 @@ export default function RestaurantTablesPage() {
                   Saving...
                 </span>
               ) : editingTable ? 'Update Table' : 'Create Table'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -741,19 +746,23 @@ export default function RestaurantTablesPage() {
         size="md"
         footer={
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={() => {
                 setShowMergeModal(false)
                 setMergeFormData({ name: '', serverId: '', notes: '' })
               }}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none rounded transition-colors"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleMerge}
               disabled={merging}
-              className="px-4 py-2 text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 rounded transition-colors disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover rounded transition-colors disabled:opacity-50"
             >
               {merging ? (
                 <span className="flex items-center gap-2">
@@ -766,7 +775,7 @@ export default function RestaurantTablesPage() {
                   Merge Tables
                 </span>
               )}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -780,15 +789,15 @@ export default function RestaurantTablesPage() {
                 return table ? (
                   <span
                     key={id}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-sm bg-purple-100 dark:bg-purple-900/30 text-purple-800 dark:text-purple-200 rounded-md"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-sm bg-pp-info-soft text-pp-info rounded-md"
                   >
                     {table.name}
-                    <span className="text-purple-500 text-xs">({table.capacity} seats)</span>
+                    <span className="text-pp-fg-muted text-xs">({table.capacity} seats)</span>
                   </span>
                 ) : null
               })}
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-xs text-pp-fg-muted mt-1">
               Combined capacity:{' '}
               {tables
                 .filter((t) => selectedTableIds.includes(t.id))
@@ -816,7 +825,7 @@ export default function RestaurantTablesPage() {
               onChange={(e) =>
                 setMergeFormData({ ...mergeFormData, serverId: e.target.value })
               }
-              className="w-full h-9 px-2.5 py-1.5 text-sm rounded-md border bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="min-h-[44px] xl:min-h-0 w-full h-9 px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
             >
               <option value="">No server assigned</option>
               {servers.map((server) => (
@@ -836,7 +845,7 @@ export default function RestaurantTablesPage() {
               }
               placeholder="e.g., Large party, VIP event"
               rows={2}
-              className="w-full px-2.5 py-1.5 text-sm rounded-md border bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full px-2.5 py-1.5 text-sm rounded-md border bg-pp-surface border-pp-border-strong text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
             />
           </div>
         </div>

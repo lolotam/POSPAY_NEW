@@ -172,32 +172,32 @@ export default function RecipesPage() {
       searchPlaceholder="Search recipes..."
     >
       <div className="flex-1 overflow-auto p-4">
-        <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 list-container-xl">
-          <table className="w-full">
+        <div className="bg-pp-surface rounded border border-pp-border list-container-xl overflow-x-auto">
+          <table className="w-full text-xs sm:text-sm">
             <caption className="sr-only">List of recipes</caption>
-            <thead className="bg-gray-50 dark:bg-gray-900 table-sticky-header">
+            <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Recipe Name
                 </th>
-                <th scope="col" className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Menu Item
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Ingredients
                 </th>
-                <th scope="col" className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-end text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Food Cost
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Food Cost %
                 </th>
-                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                <th scope="col" className="px-4 py-3 text-center text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                   Prep Time
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-pp-border">
               {recipes.length === 0 ? (
                 <tr>
                   <td colSpan={6}>
@@ -207,8 +207,12 @@ export default function RecipesPage() {
                       description={search ? 'Try adjusting your search terms' : 'Create your first recipe to track food costs'}
                       action={
                         !search && (
-                          <Button onClick={handleOpenCreate} size="sm">
-                            <Plus size={16} className="mr-1" />
+                          <Button
+                            onClick={handleOpenCreate}
+                            size="sm"
+                            className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+                          >
+                            <Plus size={16} className="me-1" />
                             New Recipe
                           </Button>
                         )
@@ -220,58 +224,58 @@ export default function RecipesPage() {
                 recipes.map((recipe) => (
                   <tr
                     key={recipe.id}
-                    className="hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer transition-colors"
+                    className="hover:bg-pp-surface-2 cursor-pointer transition-colors"
                     onClick={() => handleRowClick(recipe)}
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 bg-orange-100 dark:bg-orange-900/30 rounded-full flex items-center justify-center flex-shrink-0">
-                          <ChefHat className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                        <div className="w-9 h-9 bg-pp-accent-soft rounded-full flex items-center justify-center flex-shrink-0">
+                          <ChefHat className="w-4 h-4 text-pp-accent" />
                         </div>
                         <div>
-                          <div className="font-medium text-gray-900 dark:text-white">{recipe.name}</div>
+                          <div className="font-medium text-pp-fg">{recipe.name}</div>
                           {recipe.description && (
-                            <div className="text-xs text-gray-500 dark:text-gray-400 truncate max-w-xs">
+                            <div className="text-xs text-pp-fg-muted truncate max-w-xs">
                               {recipe.description}
                             </div>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                      {recipe.menuItemName || <span className="text-gray-400 dark:text-gray-500">Not linked</span>}
+                    <td className="px-4 py-3 text-sm text-pp-fg-soft">
+                      {recipe.menuItemName || <span className="text-pp-fg-muted">Not linked</span>}
                     </td>
-                    <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-3 text-center text-sm text-pp-fg-soft tabular-nums">
                       {recipe.ingredientCount}
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white">
+                    <td className="px-4 py-3 text-end">
+                      <span className="text-sm font-medium text-pp-fg tabular-nums">
                         {displayMoney(recipe.totalCost, currency, { symbol: true })}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       {recipe.foodCostPercent ? (
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium tabular-nums ${
                           parseFloat(recipe.foodCostPercent) <= 30
-                            ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
+                            ? 'bg-pp-success-soft text-pp-success'
                             : parseFloat(recipe.foodCostPercent) <= 35
-                            ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
-                            : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                            ? 'bg-pp-warning-soft text-pp-warning'
+                            : 'bg-pp-danger-soft text-pp-danger'
                         }`}>
                           {parseFloat(recipe.foodCostPercent).toFixed(1)}%
                         </span>
                       ) : (
-                        <span className="text-xs text-gray-400 dark:text-gray-500">--</span>
+                        <span className="text-xs text-pp-fg-muted">--</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-center text-sm text-gray-600 dark:text-gray-400">
+                    <td className="px-4 py-3 text-center text-sm text-pp-fg-soft">
                       {recipe.preparationTime ? (
                         <span className="inline-flex items-center gap-1">
-                          <Clock size={14} className="text-gray-400" />
+                          <Clock size={14} className="text-pp-fg-muted" />
                           {recipe.preparationTime} min
                         </span>
                       ) : (
-                        <span className="text-gray-400 dark:text-gray-500">--</span>
+                        <span className="text-pp-fg-muted">--</span>
                       )}
                     </td>
                   </tr>
@@ -287,7 +291,7 @@ export default function RecipesPage() {
             totalPages={pagination.totalPages}
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
-            className="border-t dark:border-gray-700 px-4"
+            className="border-t border-pp-border px-4"
           />
         </div>
       </div>
@@ -300,25 +304,27 @@ export default function RecipesPage() {
         size="lg"
         footer={
           <ModalFooter>
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={handleCloseCreate}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border-strong rounded-md hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none transition-colors"
             >
               Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleCreateRecipe}
+            </Button>
+            <Button
+              type="submit"
+              form="create-recipe-form"
+              variant="default"
               disabled={saving || !formData.name.trim()}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? 'Creating...' : 'Create Recipe'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
-        <form onSubmit={handleCreateRecipe} className="space-y-4">
+        <form id="create-recipe-form" onSubmit={handleCreateRecipe} className="space-y-4">
           <div>
             <FormLabel required>Recipe Name</FormLabel>
             <FormInput
@@ -339,7 +345,7 @@ export default function RecipesPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <FormLabel required>Yield Quantity</FormLabel>
               <FormInput

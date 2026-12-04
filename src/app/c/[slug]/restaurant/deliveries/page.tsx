@@ -10,7 +10,9 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { Pagination } from '@/components/ui/pagination'
 import { DeliveryStatusTracker } from '@/components/restaurant/DeliveryStatusTracker'
-import { Modal } from '@/components/ui/modal'
+import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 import { toast } from '@/components/ui/toast'
 
@@ -33,11 +35,11 @@ interface DeliveryOrder {
 }
 
 const deliveryStatusColors: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  dispatched: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  in_transit: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200',
-  delivered: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  failed: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  dispatched: 'bg-pp-info-soft text-pp-info',
+  in_transit: 'bg-pp-info-soft text-pp-info',
+  delivered: 'bg-pp-success-soft text-pp-success',
+  failed: 'bg-pp-danger-soft text-pp-danger',
 }
 
 const deliveryStatusLabels: Record<string, string> = {
@@ -135,7 +137,7 @@ export default function DeliveriesPage() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">All Statuses</option>
               {Object.entries(deliveryStatusLabels).map(([value, label]) => (
@@ -143,7 +145,7 @@ export default function DeliveriesPage() {
               ))}
             </select>
             {statusFilter && (
-              <button onClick={() => setStatusFilter('')} className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5">
+              <button onClick={() => setStatusFilter('')} className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5">
                 <X size={14} />
               </button>
             )}
@@ -152,52 +154,52 @@ export default function DeliveriesPage() {
       >
         <div className="space-y-3">
           {orders.length === 0 ? (
-            <div className="bg-white dark:bg-gray-800 border rounded p-12 text-center">
-              <Truck size={48} className="mx-auto text-gray-300 mb-4" />
-              <h3 className="text-lg font-medium text-gray-500">No delivery orders</h3>
-              <p className="text-sm text-gray-400 mt-1">Delivery orders will appear here</p>
+            <div className="bg-pp-surface border border-pp-border rounded p-12 text-center">
+              <Truck size={48} className="mx-auto text-pp-fg-muted mb-4" />
+              <h3 className="text-lg font-medium text-pp-fg-muted">No delivery orders</h3>
+              <p className="text-sm text-pp-fg-muted mt-1">Delivery orders will appear here</p>
             </div>
           ) : (
             orders.map(order => (
-              <div key={order.id} className="bg-white dark:bg-gray-800 border rounded p-4">
-                <div className="flex items-start justify-between mb-3">
+              <div key={order.id} className="bg-pp-surface border border-pp-border rounded p-4">
+                <div className="flex items-start justify-between gap-2 mb-3">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-900 dark:text-white">#{order.orderNo}</span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-pp-fg">#<bdi dir="ltr">{order.orderNo}</bdi></span>
                       <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${deliveryStatusColors[order.deliveryStatus] || deliveryStatusColors.pending}`}>
                         {deliveryStatusLabels[order.deliveryStatus] || 'Pending'}
                       </span>
                     </div>
                     {order.customer && (
-                      <p className="text-sm text-gray-500 mt-1">{order.customer.name}</p>
+                      <p className="text-sm text-pp-fg-muted mt-1">{order.customer.name}</p>
                     )}
                   </div>
-                  <div className="text-right">
-                    <div className="text-lg font-bold text-gray-900 dark:text-white">
-                      {displayMoney(parseFloat(order.total), currency)}
+                  <div className="text-end">
+                    <div className="text-lg font-bold text-pp-fg tabular-nums">
+                      <bdi dir="ltr">{displayMoney(parseFloat(order.total), currency)}</bdi>
                     </div>
-                    <div className="text-xs text-gray-400">
+                    <div className="text-xs text-pp-fg-muted">
                       {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </div>
                   </div>
                 </div>
 
                 {order.deliveryAddress && (
-                  <div className="flex items-start gap-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+                  <div className="flex items-start gap-2 text-sm text-pp-fg-soft mb-2">
                     <MapPin size={14} className="mt-0.5 shrink-0" />
                     <span>{order.deliveryAddress}</span>
                   </div>
                 )}
                 {order.deliveryPhone && (
-                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+                  <div className="flex items-center gap-2 text-sm text-pp-fg-soft mb-2">
                     <Phone size={14} className="shrink-0" />
-                    <span>{order.deliveryPhone}</span>
+                    <bdi dir="ltr">{order.deliveryPhone}</bdi>
                   </div>
                 )}
                 {order.driverName && (
-                  <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400 mb-2">
+                  <div className="flex items-center gap-2 text-sm text-pp-fg-soft mb-2">
                     <Truck size={14} className="shrink-0" />
-                    <span>{order.driverName} {order.driverPhone && `(${order.driverPhone})`}</span>
+                    <span>{order.driverName} {order.driverPhone && (<>(<bdi dir="ltr">{order.driverPhone}</bdi>)</>)}</span>
                   </div>
                 )}
 
@@ -207,12 +209,12 @@ export default function DeliveriesPage() {
                   actualTime={order.actualDeliveryTime}
                 />
 
-                <div className="flex gap-2 mt-3 border-t pt-3">
+                <div className="flex flex-wrap gap-2 mt-3 border-t border-pp-border pt-3">
                   {(!order.deliveryStatus || order.deliveryStatus === 'pending') && (
                     <button
                       onClick={() => handleDispatch(order)}
                       disabled={updating}
-                      className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50"
                     >
                       Dispatch
                     </button>
@@ -221,7 +223,7 @@ export default function DeliveriesPage() {
                     <button
                       onClick={() => updateDeliveryStatus(order.id, 'in_transit')}
                       disabled={updating}
-                      className="px-3 py-1.5 text-sm bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-info text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                     >
                       Mark In Transit
                     </button>
@@ -231,14 +233,14 @@ export default function DeliveriesPage() {
                       <button
                         onClick={() => updateDeliveryStatus(order.id, 'delivered')}
                         disabled={updating}
-                        className="px-3 py-1.5 text-sm bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-50"
+                        className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-success text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                       >
                         Mark Delivered
                       </button>
                       <button
                         onClick={() => updateDeliveryStatus(order.id, 'failed')}
                         disabled={updating}
-                        className="px-3 py-1.5 text-sm bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                        className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-danger text-pp-primary-fg rounded hover:opacity-90 disabled:opacity-50"
                       >
                         Mark Failed
                       </button>
@@ -269,59 +271,65 @@ export default function DeliveriesPage() {
         onClose={() => setShowDispatchModal(false)}
         title="Dispatch Delivery"
         size="sm"
+        footer={
+          <ModalFooter>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowDispatchModal(false)}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => {
+                if (selectedOrder) {
+                  updateDeliveryStatus(selectedOrder.id, 'dispatched', {
+                    driverName: dispatchForm.driverName,
+                    driverPhone: dispatchForm.driverPhone,
+                    ...(dispatchForm.estimatedDeliveryTime && { estimatedDeliveryTime: new Date(dispatchForm.estimatedDeliveryTime).toISOString() }),
+                  })
+                }
+              }}
+              disabled={!dispatchForm.driverName || updating}
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
+            >
+              {updating ? 'Dispatching...' : 'Dispatch'}
+            </Button>
+          </ModalFooter>
+        }
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Driver Name *</label>
-            <input
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Name *</label>
+            <Input
               value={dispatchForm.driverName}
               onChange={e => setDispatchForm(f => ({ ...f, driverName: e.target.value }))}
               placeholder="Enter driver name"
               required
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Driver Phone</label>
-            <input
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Driver Phone</label>
+            <Input
               value={dispatchForm.driverPhone}
               onChange={e => setDispatchForm(f => ({ ...f, driverPhone: e.target.value }))}
               placeholder="Enter driver phone"
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Estimated Delivery Time</label>
-            <input
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1">Estimated Delivery Time</label>
+            <Input
               type="datetime-local"
               value={dispatchForm.estimatedDeliveryTime}
               onChange={e => setDispatchForm(f => ({ ...f, estimatedDeliveryTime: e.target.value }))}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring placeholder:text-pp-fg-muted"
             />
           </div>
-        </div>
-        <div className="flex justify-end gap-2 mt-6 pt-4 border-t">
-          <button
-            onClick={() => setShowDispatchModal(false)}
-            className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => {
-              if (selectedOrder) {
-                updateDeliveryStatus(selectedOrder.id, 'dispatched', {
-                  driverName: dispatchForm.driverName,
-                  driverPhone: dispatchForm.driverPhone,
-                  ...(dispatchForm.estimatedDeliveryTime && { estimatedDeliveryTime: new Date(dispatchForm.estimatedDeliveryTime).toISOString() }),
-                })
-              }
-            }}
-            disabled={!dispatchForm.driverName || updating}
-            className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
-          >
-            {updating ? 'Dispatching...' : 'Dispatch'}
-          </button>
         </div>
       </Modal>
     </>

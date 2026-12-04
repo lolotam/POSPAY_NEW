@@ -11,6 +11,7 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { Pagination } from '@/components/ui/pagination'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { Modal, ModalFooter } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { FormInput, FormSelect, FormLabel, FormTextarea } from '@/components/ui/form-elements'
 import { CancellationReasonModal } from '@/components/modals'
 import { toast } from '@/components/ui/toast'
@@ -75,12 +76,12 @@ interface CreateReservationForm {
 // ==================== Constants ====================
 
 const statusColors: Record<ReservationStatus, string> = {
-  pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200',
-  confirmed: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200',
-  seated: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-  completed: 'bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-300',
-  cancelled: 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200',
-  no_show: 'bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200',
+  pending: 'bg-pp-warning-soft text-pp-warning',
+  confirmed: 'bg-pp-info-soft text-pp-info',
+  seated: 'bg-pp-success-soft text-pp-success',
+  completed: 'bg-pp-surface-2 text-pp-fg-soft',
+  cancelled: 'bg-pp-danger-soft text-pp-danger',
+  no_show: 'bg-pp-warning-soft text-pp-warning',
 }
 
 const statusLabels: Record<ReservationStatus, string> = {
@@ -100,12 +101,12 @@ const sourceLabels: Record<string, string> = {
 }
 
 const calendarStatusColors: Record<ReservationStatus, string> = {
-  pending: 'bg-yellow-200 border-yellow-400 text-yellow-900',
-  confirmed: 'bg-blue-200 border-blue-400 text-blue-900',
-  seated: 'bg-green-200 border-green-400 text-green-900',
-  completed: 'bg-gray-200 border-gray-400 text-gray-700',
-  cancelled: 'bg-red-200 border-red-400 text-red-900',
-  no_show: 'bg-orange-200 border-orange-400 text-orange-900',
+  pending: 'bg-pp-warning-soft border-pp-warning text-pp-warning',
+  confirmed: 'bg-pp-info-soft border-pp-info text-pp-info',
+  seated: 'bg-pp-success-soft border-pp-success text-pp-success',
+  completed: 'bg-pp-surface-2 border-pp-border-strong text-pp-fg-soft',
+  cancelled: 'bg-pp-danger-soft border-pp-danger text-pp-danger',
+  no_show: 'bg-pp-warning-soft border-pp-warning text-pp-warning',
 }
 
 const defaultFormState: CreateReservationForm = {
@@ -506,15 +507,15 @@ export default function ReservationsPage() {
         moduleHref="/restaurant"
         title="Reservations"
         actionContent={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* View mode toggle */}
-            <div className="flex bg-gray-100 dark:bg-gray-700 rounded p-0.5">
+            <div className="flex bg-pp-surface-2 rounded p-0.5">
               <button
                 onClick={() => setViewMode('list')}
-                className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                   viewMode === 'list'
-                    ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                    ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
+                    : 'text-pp-fg-muted hover:text-pp-fg-soft'
                 }`}
               >
                 <List size={14} />
@@ -522,10 +523,10 @@ export default function ReservationsPage() {
               </button>
               <button
                 onClick={() => setViewMode('calendar')}
-                className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                   viewMode === 'calendar'
-                    ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm'
-                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'
+                    ? 'bg-pp-surface text-pp-fg shadow-pp-xs'
+                    : 'text-pp-fg-muted hover:text-pp-fg-soft'
                 }`}
               >
                 <CalendarDays size={14} />
@@ -535,7 +536,7 @@ export default function ReservationsPage() {
 
             <button
               onClick={handleOpenCreate}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={16} />
               New Reservation
@@ -553,13 +554,13 @@ export default function ReservationsPage() {
                 type="date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
-                className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+                className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
               />
             )}
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-blue-500 dark:bg-gray-700 dark:text-white"
+              className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="">All Statuses</option>
               {(Object.entries(statusLabels) as [ReservationStatus, string][]).map(([value, label]) => (
@@ -569,7 +570,7 @@ export default function ReservationsPage() {
             {(statusFilter || dateFilter) && (
               <button
                 onClick={() => { setStatusFilter(''); setDateFilter('') }}
-                className="text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1.5"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-xs text-pp-fg-muted hover:text-pp-danger px-2 py-1.5"
               >
                 <X size={14} />
               </button>
@@ -579,25 +580,25 @@ export default function ReservationsPage() {
       >
         {viewMode === 'list' ? (
           /* ==================== LIST VIEW ==================== */
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700 overflow-x-auto">
-            <table className="w-full">
+          <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
+            <table className="w-full text-xs sm:text-sm">
               <caption className="sr-only">List of reservations</caption>
-              <thead className="bg-gray-50 dark:bg-gray-700">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Date & Time</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Customer</th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-300">Party</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Table</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Source</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Code</th>
-                  <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600 dark:text-gray-300">Status</th>
-                  <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600 dark:text-gray-300">Actions</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Date & Time</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Customer</th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Party</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Table</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Source</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Code</th>
+                  <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
+                  <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {reservations.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-gray-500 dark:text-gray-400">
+                    <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                       {search || statusFilter || dateFilter
                         ? 'No reservations match your filters'
                         : 'No reservations yet. Create your first reservation!'}
@@ -607,17 +608,17 @@ export default function ReservationsPage() {
                   reservations.map((reservation) => (
                     <tr
                       key={reservation.id}
-                      className="border-t dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                      className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                       onClick={() => handleOpenDetail(reservation)}
                     >
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <Calendar size={14} className="text-gray-400 shrink-0" />
+                          <Calendar size={14} className="text-pp-fg-muted shrink-0" />
                           <div>
-                            <p className="font-medium text-gray-900 dark:text-white text-sm">
+                            <p className="font-medium text-pp-fg text-xs sm:text-sm">
                               {formatDate(reservation.reservationDate)}
                             </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            <p className="text-xs text-pp-fg-muted flex items-center gap-1">
                               <Clock size={12} />
                               {formatTime(reservation.reservationTime)}
                             </p>
@@ -626,41 +627,41 @@ export default function ReservationsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <div>
-                          <p className="font-medium text-gray-900 dark:text-white text-sm">
+                          <p className="font-medium text-pp-fg text-xs sm:text-sm">
                             {reservation.customerName || reservation.customer?.name || 'Unknown'}
                           </p>
                           {(reservation.customerPhone || reservation.customer?.phone) && (
-                            <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                            <p className="text-xs text-pp-fg-muted flex items-center gap-1">
                               <Phone size={12} />
-                              {reservation.customerPhone || reservation.customer?.phone}
+                              <bdi dir="ltr">{reservation.customerPhone || reservation.customer?.phone}</bdi>
                             </p>
                           )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-center">
-                        <div className="flex items-center justify-center gap-1 text-gray-600 dark:text-gray-300">
+                        <div className="flex items-center justify-center gap-1 text-pp-fg-soft">
                           <Users size={14} />
-                          <span className="text-sm">{reservation.partySize}</span>
+                          <span className="text-xs sm:text-sm">{reservation.partySize}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+                      <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
                         {reservation.table ? (
                           <span>
                             {reservation.table.name}
                             {reservation.table.area && (
-                              <span className="text-gray-400 text-xs ml-1">({reservation.table.area})</span>
+                              <span className="text-pp-fg-muted text-xs ms-1">({reservation.table.area})</span>
                             )}
                           </span>
                         ) : (
-                          <span className="text-gray-400">-</span>
+                          <span className="text-pp-fg-muted">-</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+                      <td className="px-4 py-3 text-xs sm:text-sm text-pp-fg-soft">
                         {sourceLabels[reservation.source || ''] || reservation.source || '-'}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-mono text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 px-1.5 py-0.5 rounded">
-                          {reservation.confirmationCode || '-'}
+                        <span className="font-mono text-xs text-pp-accent bg-pp-accent-soft px-1.5 py-0.5 rounded">
+                          <bdi dir="ltr">{reservation.confirmationCode || '-'}</bdi>
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -668,7 +669,7 @@ export default function ReservationsPage() {
                           {statusLabels[reservation.status]}
                         </span>
                         {reservation.status === 'cancelled' && reservation.cancellationReason && (
-                          <p className="text-xs text-red-600 dark:text-red-400 mt-1" title={reservation.cancellationReason}>
+                          <p className="text-xs text-pp-danger mt-1" title={reservation.cancellationReason}>
                             {reservation.cancellationReason.length > 20
                               ? `${reservation.cancellationReason.slice(0, 20)}...`
                               : reservation.cancellationReason}
@@ -679,7 +680,7 @@ export default function ReservationsPage() {
                         <div className="flex items-center justify-center gap-1" onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => handleOpenDetail(reservation)}
-                            className="p-1.5 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-accent hover:bg-pp-surface-2 rounded transition-colors"
                             title="View details"
                           >
                             <Eye size={16} />
@@ -688,14 +689,14 @@ export default function ReservationsPage() {
                             <>
                               <button
                                 onClick={() => handleOpenEdit(reservation)}
-                                className="p-1.5 text-gray-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-warning hover:bg-pp-surface-2 rounded transition-colors"
                                 title="Edit"
                               >
                                 <Edit size={16} />
                               </button>
                               <button
                                 onClick={() => handleCancelClick(reservation)}
-                                className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-surface-2 rounded transition-colors"
                                 title="Cancel"
                               >
                                 <Ban size={16} />
@@ -717,41 +718,41 @@ export default function ReservationsPage() {
               totalPages={pagination.totalPages}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
-              className="border-t dark:border-gray-700 px-4"
+              className="border-t border-pp-border px-4"
             />
           </div>
         ) : (
           /* ==================== CALENDAR VIEW ==================== */
-          <div className="bg-white dark:bg-gray-800 rounded border dark:border-gray-700">
+          <div className="bg-pp-surface rounded border border-pp-border">
             {/* Calendar Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-pp-border">
               <div className="flex items-center gap-2">
                 <button
                   onClick={goToPreviousWeek}
-                  className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-2 rounded transition-colors"
                 >
-                  <ChevronLeft size={18} />
+                  <ChevronLeft size={18} className="rtl:-scale-x-100" />
                 </button>
                 <button
                   onClick={goToNextWeek}
-                  className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1.5 hover:bg-pp-surface-2 rounded transition-colors"
                 >
-                  <ChevronRight size={18} />
+                  <ChevronRight size={18} className="rtl:-scale-x-100" />
                 </button>
                 <button
                   onClick={goToToday}
-                  className="px-2.5 py-1 text-xs font-medium border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors"
                 >
                   Today
                 </button>
               </div>
-              <h3 className="font-semibold text-gray-900 dark:text-white">
+              <h3 className="font-semibold text-pp-fg">
                 {weekDays[0].toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
                 {weekDays[0].getMonth() !== weekDays[6].getMonth() && (
                   <> - {weekDays[6].toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</>
                 )}
               </h3>
-              <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+              <div className="flex items-center gap-2 text-xs text-pp-fg-muted">
                 {loadingCalendar && <Loader2 size={14} className="animate-spin" />}
                 <span>{calendarReservations.length} reservations</span>
               </div>
@@ -761,8 +762,8 @@ export default function ReservationsPage() {
             <div className="overflow-x-auto">
               <div className="min-w-[900px]">
                 {/* Day Headers */}
-                <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b dark:border-gray-700">
-                  <div className="px-2 py-2 text-xs font-medium text-gray-500 dark:text-gray-400 border-r dark:border-gray-700">
+                <div className="grid grid-cols-[80px_repeat(7,1fr)] border-b border-pp-border">
+                  <div className="px-2 py-2 text-xs font-medium text-pp-fg-muted border-e border-pp-border">
                     Time
                   </div>
                   {weekDays.map((day) => {
@@ -770,15 +771,15 @@ export default function ReservationsPage() {
                     return (
                       <div
                         key={dateToString(day)}
-                        className={`px-2 py-2 text-center border-r dark:border-gray-700 last:border-r-0 ${
-                          isToday ? 'bg-blue-50 dark:bg-blue-900/20' : ''
+                        className={`px-2 py-2 text-center border-e border-pp-border last:border-e-0 ${
+                          isToday ? 'bg-pp-accent-soft/50' : ''
                         }`}
                       >
-                        <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                        <p className="text-xs font-medium text-pp-fg-muted">
                           {day.toLocaleDateString('en-US', { weekday: 'short' })}
                         </p>
                         <p className={`text-sm font-semibold ${
-                          isToday ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-white'
+                          isToday ? 'text-pp-accent' : 'text-pp-fg'
                         }`}>
                           {day.getDate()}
                         </p>
@@ -790,8 +791,8 @@ export default function ReservationsPage() {
                 {/* Time Rows */}
                 <div className="max-h-[600px] overflow-y-auto">
                   {timeSlots.map((slot) => (
-                    <div key={slot} className="grid grid-cols-[80px_repeat(7,1fr)] border-b dark:border-gray-700 last:border-b-0 min-h-[60px]">
-                      <div className="px-2 py-1 text-xs font-medium text-gray-500 dark:text-gray-400 border-r dark:border-gray-700 flex items-start pt-2">
+                    <div key={slot} className="grid grid-cols-[80px_repeat(7,1fr)] border-b border-pp-border last:border-b-0 min-h-[60px]">
+                      <div className="px-2 py-1 text-xs font-medium text-pp-fg-muted border-e border-pp-border flex items-start pt-2">
                         {formatTime(slot)}
                       </div>
                       {weekDays.map((day) => {
@@ -803,21 +804,21 @@ export default function ReservationsPage() {
                         return (
                           <div
                             key={cellKey}
-                            className={`px-1 py-1 border-r dark:border-gray-700 last:border-r-0 ${
-                              isToday ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''
+                            className={`px-1 py-1 border-e border-pp-border last:border-e-0 ${
+                              isToday ? 'bg-pp-accent-soft/30' : ''
                             }`}
                           >
                             {cellReservations.map((res) => (
                               <button
                                 key={res.id}
                                 onClick={() => handleOpenDetail(res)}
-                                className={`w-full text-left px-1.5 py-1 mb-0.5 rounded text-xs border truncate ${
+                                className={`min-h-[44px] xl:min-h-0 w-full text-start px-1.5 py-1 mb-0.5 rounded text-xs border truncate ${
                                   calendarStatusColors[res.status]
                                 } hover:opacity-80 transition-opacity`}
                                 title={`${res.customerName || 'Unknown'} - ${res.partySize} guests - ${formatTime(res.reservationTime)}`}
                               >
                                 <span className="font-medium">{res.customerName || 'Unknown'}</span>
-                                <span className="ml-1 opacity-75">({res.partySize})</span>
+                                <span className="ms-1 opacity-75">({res.partySize})</span>
                               </button>
                             ))}
                           </div>
@@ -830,11 +831,11 @@ export default function ReservationsPage() {
             </div>
 
             {/* Calendar Legend */}
-            <div className="flex items-center gap-3 px-4 py-2 border-t dark:border-gray-700 flex-wrap">
+            <div className="flex items-center gap-3 px-4 py-2 border-t border-pp-border flex-wrap">
               {(Object.entries(statusLabels) as [ReservationStatus, string][]).map(([status, label]) => (
                 <div key={status} className="flex items-center gap-1.5">
                   <div className={`w-3 h-3 rounded ${calendarStatusColors[status].split(' ')[0]}`} />
-                  <span className="text-xs text-gray-600 dark:text-gray-400">{label}</span>
+                  <span className="text-xs text-pp-fg-muted">{label}</span>
                 </div>
               ))}
             </div>
@@ -853,19 +854,23 @@ export default function ReservationsPage() {
         size="lg"
         footer={
           <ModalFooter>
-            <button
+            <Button
+              type="button"
+              variant="secondary"
               onClick={() => {
                 setShowCreateModal(false)
                 setEditingReservation(null)
               }}
-              className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              type="button"
+              variant="default"
               onClick={handleSubmit}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors disabled:opacity-50"
+              className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {saving ? (
                 <span className="flex items-center gap-2">
@@ -873,7 +878,7 @@ export default function ReservationsPage() {
                   Saving...
                 </span>
               ) : editingReservation ? 'Update Reservation' : 'Create Reservation'}
-            </button>
+            </Button>
           </ModalFooter>
         }
       >
@@ -1023,38 +1028,38 @@ export default function ReservationsPage() {
                 {statusLabels[detailReservation.status]}
               </span>
               {detailReservation.confirmationCode && (
-                <div className="text-right">
-                  <p className="text-xs text-gray-500 dark:text-gray-400">Confirmation Code</p>
-                  <p className="font-mono text-lg font-bold text-blue-600 dark:text-blue-400">
-                    {detailReservation.confirmationCode}
+                <div className="text-end">
+                  <p className="text-xs text-pp-fg-muted">Confirmation Code</p>
+                  <p className="font-mono text-lg font-bold text-pp-accent">
+                    <bdi dir="ltr">{detailReservation.confirmationCode}</bdi>
                   </p>
                 </div>
               )}
             </div>
 
             {/* Customer Info */}
-            <div className="bg-gray-50 dark:bg-gray-700/50 rounded p-4">
-              <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-3">Customer Information</h4>
+            <div className="bg-pp-surface-2 rounded p-4">
+              <h4 className="text-sm font-semibold text-pp-fg mb-3">Customer Information</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex items-center gap-2 text-sm">
-                  <Users size={16} className="text-gray-400" />
-                  <span className="text-gray-900 dark:text-white font-medium">
+                  <Users size={16} className="text-pp-fg-muted" />
+                  <span className="text-pp-fg font-medium">
                     {detailReservation.customerName || detailReservation.customer?.name || 'Unknown'}
                   </span>
                 </div>
                 {(detailReservation.customerPhone || detailReservation.customer?.phone) && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Phone size={16} className="text-gray-400" />
-                    <span className="text-gray-600 dark:text-gray-300">
-                      {detailReservation.customerPhone || detailReservation.customer?.phone}
+                    <Phone size={16} className="text-pp-fg-muted" />
+                    <span className="text-pp-fg-soft">
+                      <bdi dir="ltr">{detailReservation.customerPhone || detailReservation.customer?.phone}</bdi>
                     </span>
                   </div>
                 )}
                 {(detailReservation.customerEmail || detailReservation.customer?.email) && (
                   <div className="flex items-center gap-2 text-sm">
-                    <Mail size={16} className="text-gray-400" />
-                    <span className="text-gray-600 dark:text-gray-300">
-                      {detailReservation.customerEmail || detailReservation.customer?.email}
+                    <Mail size={16} className="text-pp-fg-muted" />
+                    <span className="text-pp-fg-soft">
+                      <bdi dir="ltr">{detailReservation.customerEmail || detailReservation.customer?.email}</bdi>
                     </span>
                   </div>
                 )}
@@ -1064,47 +1069,47 @@ export default function ReservationsPage() {
             {/* Reservation Details */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Date</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Calendar size={14} className="text-gray-400" />
+                <p className="text-xs text-pp-fg-muted mb-1">Date</p>
+                <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
+                  <Calendar size={14} className="text-pp-fg-muted" />
                   {formatDate(detailReservation.reservationDate)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Time</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Clock size={14} className="text-gray-400" />
+                <p className="text-xs text-pp-fg-muted mb-1">Time</p>
+                <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
+                  <Clock size={14} className="text-pp-fg-muted" />
                   {formatTime(detailReservation.reservationTime)}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Party Size</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white flex items-center gap-1.5">
-                  <Users size={14} className="text-gray-400" />
+                <p className="text-xs text-pp-fg-muted mb-1">Party Size</p>
+                <p className="text-sm font-medium text-pp-fg flex items-center gap-1.5">
+                  <Users size={14} className="text-pp-fg-muted" />
                   {detailReservation.partySize} guests
                 </p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Duration</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
+                <p className="text-xs text-pp-fg-muted mb-1">Duration</p>
+                <p className="text-sm font-medium text-pp-fg">
                   {detailReservation.estimatedDuration || 60} min
                 </p>
               </div>
             </div>
 
             {/* Table & Source */}
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Table</p>
-                <p className="text-sm text-gray-900 dark:text-white">
+                <p className="text-xs text-pp-fg-muted mb-1">Table</p>
+                <p className="text-sm text-pp-fg">
                   {detailReservation.table
                     ? `${detailReservation.table.name}${detailReservation.table.area ? ` (${detailReservation.table.area})` : ''}`
                     : 'Not assigned'}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Source</p>
-                <p className="text-sm text-gray-900 dark:text-white">
+                <p className="text-xs text-pp-fg-muted mb-1">Source</p>
+                <p className="text-sm text-pp-fg">
                   {sourceLabels[detailReservation.source || ''] || detailReservation.source || '-'}
                 </p>
               </div>
@@ -1113,8 +1118,8 @@ export default function ReservationsPage() {
             {/* Notes & Special Requests */}
             {detailReservation.notes && (
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Notes</p>
-                <p className="text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-700/50 rounded p-2">
+                <p className="text-xs text-pp-fg-muted mb-1">Notes</p>
+                <p className="text-sm text-pp-fg-soft bg-pp-surface-2 rounded p-2">
                   {detailReservation.notes}
                 </p>
               </div>
@@ -1122,8 +1127,8 @@ export default function ReservationsPage() {
 
             {detailReservation.specialRequests && (
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Special Requests</p>
-                <p className="text-sm text-gray-700 dark:text-gray-300 bg-amber-50 dark:bg-amber-900/20 rounded p-2 border border-amber-200 dark:border-amber-800">
+                <p className="text-xs text-pp-fg-muted mb-1">Special Requests</p>
+                <p className="text-sm text-pp-fg-soft bg-pp-warning-soft rounded p-2 border border-pp-warning">
                   {detailReservation.specialRequests}
                 </p>
               </div>
@@ -1131,11 +1136,11 @@ export default function ReservationsPage() {
 
             {/* Cancellation info */}
             {detailReservation.status === 'cancelled' && detailReservation.cancellationReason && (
-              <div className="bg-red-50 dark:bg-red-900/20 rounded p-3 border border-red-200 dark:border-red-800">
-                <p className="text-xs text-red-500 dark:text-red-400 mb-1">Cancellation Reason</p>
-                <p className="text-sm text-red-700 dark:text-red-300">{detailReservation.cancellationReason}</p>
+              <div className="bg-pp-danger-soft rounded p-3 border border-pp-danger">
+                <p className="text-xs text-pp-danger mb-1">Cancellation Reason</p>
+                <p className="text-sm text-pp-danger">{detailReservation.cancellationReason}</p>
                 {detailReservation.cancelledAt && (
-                  <p className="text-xs text-red-400 mt-1">
+                  <p className="text-xs text-pp-danger mt-1">
                     Cancelled at: {new Date(detailReservation.cancelledAt).toLocaleString()}
                   </p>
                 )}
@@ -1144,14 +1149,14 @@ export default function ReservationsPage() {
 
             {/* Status Actions */}
             {!['completed', 'cancelled', 'no_show'].includes(detailReservation.status) && (
-              <div className="border-t dark:border-gray-700 pt-4">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">Quick Actions</p>
+              <div className="border-t border-pp-border pt-4">
+                <p className="text-xs text-pp-fg-muted mb-2">Quick Actions</p>
                 <div className="flex flex-wrap gap-2">
                   {detailReservation.status === 'pending' && (
                     <button
                       onClick={() => handleStatusChange(detailReservation.id, 'confirmed')}
                       disabled={updatingStatus}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-info text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <Check size={14} />
                       Confirm
@@ -1161,7 +1166,7 @@ export default function ReservationsPage() {
                     <button
                       onClick={() => handleStatusChange(detailReservation.id, 'seated')}
                       disabled={updatingStatus}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-green-600 text-white rounded hover:bg-green-700 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-success text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <Users size={14} />
                       Seat
@@ -1171,7 +1176,7 @@ export default function ReservationsPage() {
                     <button
                       onClick={() => handleStatusChange(detailReservation.id, 'completed')}
                       disabled={updatingStatus}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-gray-600 text-white rounded hover:bg-gray-700 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
                     >
                       <Check size={14} />
                       Complete
@@ -1181,7 +1186,7 @@ export default function ReservationsPage() {
                     <button
                       onClick={() => handleStatusChange(detailReservation.id, 'no_show')}
                       disabled={updatingStatus}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-orange-600 text-white rounded hover:bg-orange-700 transition-colors disabled:opacity-50"
+                      className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium bg-pp-warning text-pp-primary-fg rounded hover:opacity-90 transition-colors disabled:opacity-50"
                     >
                       <UserX size={14} />
                       No Show
@@ -1193,7 +1198,7 @@ export default function ReservationsPage() {
                       handleOpenEdit(detailReservation)
                     }}
                     disabled={updatingStatus}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border border-pp-border-strong rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
                   >
                     <Edit size={14} />
                     Edit
@@ -1204,7 +1209,7 @@ export default function ReservationsPage() {
                       handleCancelClick(detailReservation)
                     }}
                     disabled={updatingStatus}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-600 border border-red-300 dark:border-red-700 rounded hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors disabled:opacity-50"
+                    className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-pp-danger border border-pp-danger rounded hover:bg-pp-danger-soft transition-colors disabled:opacity-50"
                   >
                     <Ban size={14} />
                     Cancel
@@ -1214,7 +1219,7 @@ export default function ReservationsPage() {
             )}
 
             {/* Created At */}
-            <div className="text-xs text-gray-400 dark:text-gray-500 border-t dark:border-gray-700 pt-3">
+            <div className="text-xs text-pp-fg-muted border-t border-pp-border pt-3">
               Created: {new Date(detailReservation.createdAt).toLocaleString()}
               {detailReservation.updatedAt && (
                 <> | Last updated: {new Date(detailReservation.updatedAt).toLocaleString()}</>
