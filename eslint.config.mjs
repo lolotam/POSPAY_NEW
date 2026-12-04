@@ -2,6 +2,22 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import noDirectRequestJson from "./eslint-rules/no-direct-request-json.js";
+import noRawPalette from "./eslint-rules/no-raw-palette.js";
+import sweptGroupA from "./eslint-rules/swept-paths/group-a.mjs";
+import sweptGroupB from "./eslint-rules/swept-paths/group-b.mjs";
+import sweptGroupC from "./eslint-rules/swept-paths/group-c.mjs";
+
+// One plugin object for every block that uses a local rule: flat config refuses two different
+// objects under the same plugin name.
+const customRules = {
+  rules: {
+    "no-direct-request-json": noDirectRequestJson,
+    "no-raw-palette": noRawPalette,
+  },
+};
+
+// Paths each module-sweep group has finished (docs/pospay/specs/module-sweeps.md).
+const sweptPaths = [...sweptGroupA, ...sweptGroupB, ...sweptGroupC];
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -20,19 +36,29 @@ const eslintConfig = defineConfig([
   {
     files: ["src/app/api/**/*.ts"],
     plugins: {
-      "custom-rules": {
-        rules: {
-          "no-direct-request-json": noDirectRequestJson,
-        },
-      },
+      "custom-rules": customRules,
     },
     rules: {
       "custom-rules/no-direct-request-json": "warn",
     },
   },
+  // Module sweeps: swept paths may not use raw palette colours or physical directions.
+  ...(sweptPaths.length > 0
+    ? [
+        {
+          files: sweptPaths,
+          plugins: {
+            "custom-rules": customRules,
+          },
+          rules: {
+            "custom-rules/no-raw-palette": "error",
+          },
+        },
+      ]
+    : []),
   // Node scripts and Jest setup are CommonJS and run with plain `node`, so `require()` is correct there.
   {
-    files: ["*.js", "scripts/**/*.js", "stress-tests/**/*.js"],
+    files: ["*.js", "scripts/**/*.js", "stress-tests/**/*.js", "eslint-rules/**/*.js"],
     rules: {
       "@typescript-eslint/no-require-imports": "off",
     },
