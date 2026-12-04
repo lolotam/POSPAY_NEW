@@ -5,25 +5,25 @@ import { motion } from 'framer-motion'
 const categories = ['All', 'Food', 'Drinks', 'Desserts', 'Snacks']
 
 const products = [
-  { name: 'Chicken Burger', price: '$12.99', bg: 'bg-orange-100', icon: 'bg-orange-400' },
-  { name: 'French Fries', price: '$4.99', bg: 'bg-yellow-100', icon: 'bg-yellow-400' },
-  { name: 'Cola', price: '$2.99', bg: 'bg-red-100', icon: 'bg-red-400' },
-  { name: 'Caesar Salad', price: '$8.99', bg: 'bg-green-100', icon: 'bg-green-400' },
-  { name: 'Margherita Pizza', price: '$14.99', bg: 'bg-rose-100', icon: 'bg-rose-400' },
-  { name: 'Fish & Chips', price: '$11.99', bg: 'bg-blue-100', icon: 'bg-blue-400' },
-  { name: 'Latte', price: '$5.49', bg: 'bg-amber-100', icon: 'bg-amber-400' },
-  { name: 'Brownie', price: '$6.99', bg: 'bg-purple-100', icon: 'bg-purple-400' },
-  { name: 'Iced Tea', price: '$3.49', bg: 'bg-teal-100', icon: 'bg-teal-400' },
-  { name: 'Pasta Carbonara', price: '$13.49', bg: 'bg-pink-100', icon: 'bg-pink-400' },
-  { name: 'Chicken Wrap', price: '$9.99', bg: 'bg-indigo-100', icon: 'bg-indigo-400' },
-  { name: 'Berry Smoothie', price: '$7.49', bg: 'bg-emerald-100', icon: 'bg-emerald-400' },
+  { name: 'Chicken Burger', price: '3.250 KWD', bg: 'bg-orange-100', icon: 'bg-orange-400' },
+  { name: 'French Fries', price: '1.250 KWD', bg: 'bg-yellow-100', icon: 'bg-yellow-400' },
+  { name: 'Cola', price: '0.750 KWD', bg: 'bg-red-100', icon: 'bg-red-400' },
+  { name: 'Caesar Salad', price: '2.500 KWD', bg: 'bg-green-100', icon: 'bg-green-400' },
+  { name: 'Margherita Pizza', price: '4.500 KWD', bg: 'bg-rose-100', icon: 'bg-rose-400' },
+  { name: 'Fish & Chips', price: '3.750 KWD', bg: 'bg-blue-100', icon: 'bg-blue-400' },
+  { name: 'Latte', price: '1.500 KWD', bg: 'bg-amber-100', icon: 'bg-amber-400' },
+  { name: 'Brownie', price: '1.750 KWD', bg: 'bg-purple-100', icon: 'bg-purple-400' },
+  { name: 'Iced Tea', price: '0.950 KWD', bg: 'bg-teal-100', icon: 'bg-teal-400' },
+  { name: 'Pasta Carbonara', price: '4.250 KWD', bg: 'bg-pink-100', icon: 'bg-pink-400' },
+  { name: 'Chicken Wrap', price: '2.950 KWD', bg: 'bg-indigo-100', icon: 'bg-indigo-400' },
+  { name: 'Berry Smoothie', price: '2.250 KWD', bg: 'bg-emerald-100', icon: 'bg-emerald-400' },
 ]
 
 const cartItems = [
-  { name: 'Chicken Burger', qty: 2, price: '$25.98' },
-  { name: 'Cola', qty: 1, price: '$2.99' },
-  { name: 'French Fries', qty: 1, price: '$4.99' },
-  { name: 'Margherita Pizza', qty: 1, price: '$14.99' },
+  { name: 'Chicken Burger', qty: 2, price: '6.500 KWD' },
+  { name: 'Cola', qty: 1, price: '0.750 KWD' },
+  { name: 'French Fries', qty: 1, price: '1.250 KWD' },
+  { name: 'Margherita Pizza', qty: 1, price: '4.500 KWD' },
 ]
 
 export function MockPOS() {
@@ -116,19 +116,19 @@ export function MockPOS() {
         <div className="border-t border-gray-200 px-2.5 py-1.5 space-y-0.5">
           <div className="flex justify-between text-gray-500">
             <span>Subtotal</span>
-            <span>$48.95</span>
+            <span>13.000 KWD</span>
           </div>
           <div className="flex justify-between text-gray-500">
             <span>Discount (10%)</span>
-            <span className="text-red-500">-$4.90</span>
+            <span className="text-red-500">-1.300 KWD</span>
           </div>
           <div className="flex justify-between text-gray-500">
             <span>Tax (8%)</span>
-            <span>$3.52</span>
+            <span>0.936 KWD</span>
           </div>
           <div className="flex justify-between font-bold text-gray-900 text-[11px] pt-0.5 border-t border-dashed border-gray-200">
             <span>Total</span>
-            <span>$47.57</span>
+            <span>12.636 KWD</span>
           </div>
         </div>
 

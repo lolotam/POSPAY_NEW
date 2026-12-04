@@ -1,0 +1,344 @@
+/**
+ * The shape of the landing dictionaries.
+ *
+ * Arabic is the default language of the landing site (owner decision L1), so
+ * every route is served in Arabic and the English routes add the `/en` prefix.
+ * The two dictionaries hold the same keys, and a unit test keeps them in step.
+ */
+
+/** The languages the landing site is written in. */
+export type LandingLocale = 'ar' | 'en'
+
+/** The language a path without an `/en` prefix is served in. */
+export const DEFAULT_LOCALE: LandingLocale = 'ar'
+
+/** The five kinds of business the product covers. */
+export type BusinessTypeId =
+  | 'retail'
+  | 'restaurant'
+  | 'supermarket'
+  | 'auto-service'
+  | 'dealership'
+
+/** The pages of the landing site, each with its own metadata. */
+export type PageKey =
+  | 'home'
+  | 'features'
+  | 'pricing'
+  | 'about'
+  | 'contact'
+  | 'privacy'
+  | 'terms'
+  | BusinessTypeId
+
+/** The mock screens a business type page can show. */
+export type BusinessTypeMockId =
+  | 'pos'
+  | 'kitchen'
+  | 'inventory'
+  | 'work-orders'
+  | 'deal-pipeline'
+
+/** A group of feature bullets, with the sentence that introduces it. */
+export interface FeatureGroup {
+  title: string
+  text?: string
+  features: string[]
+}
+
+/** What a page of one kind of business is made of. */
+export interface BusinessTypeContent {
+  hero: { eyebrow: string; title: string; lead: string }
+  /** The picture of `public/landing` and what it shows. */
+  image: { name: string; alt: string }
+  mock: BusinessTypeMockId
+  featuresTitle: string
+  featuresLead: string
+  featureGroups: FeatureGroup[]
+  highlightsTitle: string
+  /** The three things the page of today puts in front of the feature list. */
+  highlights: { title: string; text: string }[]
+}
+
+export interface LandingDictionary {
+  nav: {
+    /** The name of the platform, as the wordmark writes it. */
+    wordmark: string
+    /** The label of the menu that holds the five business types. */
+    solutions: string
+    /** The accessible name of the solutions menu. */
+    solutionsLabel: string
+    /** The accessible name of the navigation of the page. */
+    mainLabel: string
+    features: string
+    pricing: string
+    contact: string
+    signIn: string
+    startFreeMonth: string
+    /** The label of the button that opens the menu on a phone. */
+    openMenu: string
+    /** The title of the menu sheet on a phone. */
+    menuTitle: string
+    /** The accessible name of the button that closes the menu sheet. */
+    closeMenu: string
+    /** The accessible name of the language switch. */
+    languageLabel: string
+    /** The name of the other language: what the switch leads to. */
+    otherLanguage: string
+    solutions_items: { id: BusinessTypeId; label: string; description: string }[]
+  }
+
+  hero: {
+    eyebrow: string
+    headline: string
+    lead: string
+    primaryCta: string
+    secondaryCta: string
+    trustLine: string
+    /** The title of the receipt card that overlaps the picture. */
+    receiptTitle: string
+    /** The label of the receipt's total line. */
+    receiptTotalLabel: string
+    /** The label of the company switch chip. */
+    companySwitchLabel: string
+    /** The accessible name of the button that pauses the scrolling facts. */
+    marqueePause: string
+    /** The accessible name of the button that resumes them. */
+    marqueePlay: string
+    /** The facts the marquee under the picture repeats. */
+    marquee: string[]
+  }
+
+  companies: {
+    title: string
+    lead: string
+    /** The title of the card that holds the single login. */
+    accountTitle: string
+    /** The body of the account card. */
+    accountBody: string
+    /** The label of the address row on a company card. */
+    addressLabel: string
+    /** The note on the lock icon of a company card. */
+    ownData: string
+    /** The accessible name of the lock icon. */
+    lockLabel: string
+    /** The label of the business type row on a company card. */
+    typeLabel: string
+    /** The label of the currency row on a company card. */
+    currencyLabel: string
+    companies: {
+      name: string
+      type: string
+      currency: string
+      address: string
+    }[]
+  }
+
+  types: {
+    title: string
+    lead: string
+    /** The accessible name of the list of the five types. */
+    stepsLabel: string
+    items: {
+      id: BusinessTypeId
+      label: string
+      tagline: string
+      /** Three claims of this type, taken from its own page. */
+      claims: string[]
+      /** The link to the page of this type. */
+      linkLabel: string
+    }[]
+  }
+
+  money: {
+    title: string
+    lead: string
+    /** The label of the amount that counts up. */
+    amountLabel: string
+    /** The title of the receipt. */
+    receiptTitle: string
+    /** The label of the receipt's total line. */
+    totalLabel: string
+    /** The currency of the amount: the code in English, the symbol in Arabic. */
+    currencyLabel: string
+    /** The title of the list of supported currencies. */
+    currenciesTitle: string
+    /** The word behind the number of decimals of a currency. */
+    decimalsWord: string
+    /** The example sale of the hero receipt, in the smallest unit. */
+    exampleFils: number
+    /** The lines of the receipt; the amounts are computed from them. */
+    receipt: { label: string; qty: number; unitFils: number }[]
+    /** The currencies a company can be set up in. */
+    currencies: { code: string; name: string }[]
+  }
+
+  arabic: {
+    title: string
+    lead: string
+    /** The honest note about the state of the Arabic interface. */
+    honestNote: string
+    /** The title of the card shown in both directions. */
+    cardTitle: string
+    /** The line of the card that names the sale. */
+    cardItem: string
+    /** The label of the card's total line. */
+    cardTotalLabel: string
+    /** The name of the right-to-left card. */
+    rtlLabel: string
+    /** The name of the left-to-right card. */
+    ltrLabel: string
+    /** The accessible name of the direction switch. */
+    switchLabel: string
+  }
+
+  modules: {
+    title: string
+    lead: string
+    /** The accessible name of the tab list. */
+    tabsLabel: string
+    tabs: {
+      id: string
+      label: string
+      description: string
+      features: string[]
+    }[]
+  }
+
+  start: {
+    title: string
+    lead: string
+    steps: { title: string; body: string }[]
+  }
+
+  offer: {
+    first: string
+    second: string
+    primaryCta: string
+    secondaryCta: string
+    /** The label of the button that calls the sales number. */
+    call: string
+    /** The label of the button that opens WhatsApp. */
+    whatsapp: string
+  }
+
+  faq: {
+    title: string
+    lead: string
+    items: { question: string; answer: string }[]
+  }
+
+  final: {
+    title: string
+    lead: string
+    primaryCta: string
+    secondaryCta: string
+  }
+
+  footer: {
+    tagline: string
+    productTitle: string
+    solutionsTitle: string
+    companyTitle: string
+    contactTitle: string
+    legalTitle: string
+    /** The links of the footer, as paths; the shell adds the language prefix. */
+    productLinks: { label: string; path: string }[]
+    companyLinks: { label: string; path: string }[]
+    legalLinks: { label: string; path: string }[]
+    /** The copyright line, without the year. */
+    copyright: string
+  }
+
+  /** The title and the description of every page, for the metadata of its route. */
+  pages: Record<PageKey, { title: string; description: string }>
+
+  features: {
+    eyebrow: string
+    title: string
+    lead: string
+    groupsTitle: string
+    groups: FeatureGroup[]
+  }
+
+  pricing: {
+    eyebrow: string
+    title: string
+    lead: string
+    includedTitle: string
+    includedLead: string
+    included: { title: string; text: string }[]
+    faqTitle: string
+    faqLead: string
+    faq: { question: string; answer: string }[]
+  }
+
+  about: {
+    eyebrow: string
+    title: string
+    lead: string
+    storyTitle: string
+    story: string[]
+    factsTitle: string
+    facts: { title: string; text: string }[]
+    valuesTitle: string
+    values: { title: string; text: string }[]
+  }
+
+  contact: {
+    eyebrow: string
+    title: string
+    lead: string
+    formTitle: string
+    fields: {
+      name: string
+      email: string
+      company: string
+      businessType: string
+      message: string
+    }
+    placeholders: { name: string; email: string; company: string; message: string }
+    businessTypePlaceholder: string
+    /** The values the form sends; the labels are what the visitor reads. */
+    businessTypes: { value: string; label: string }[]
+    submit: string
+    submitting: string
+    successTitle: string
+    successBody: string
+    error: string
+    emailsTitle: string
+  }
+
+  businessTypes: Record<BusinessTypeId, BusinessTypeContent>
+
+  /** The cookie notice, in the language of the page. */
+  cookieBanner: {
+    title: string
+    body: string
+    /** The label of the link to the privacy page. */
+    privacyLabel: string
+    /** The label of the button that acknowledges the notice. */
+    accept: string
+  }
+
+  /** The words the legal pages add around their own content. */
+  legal: {
+    tocLabel: string
+    lastUpdatedLabel: string
+    entityTitle: string
+    addressLabel: string
+    phoneLabel: string
+    emailLabel: string
+  }
+
+  images: {
+    hero: string
+  }
+
+  common: {
+    /** The name of the product, for titles and labels. */
+    productName: string
+    /** The label of the bullet in front of a claim. */
+    claimLabel: string
+  }
+}

@@ -1,0 +1,35 @@
+import type { LandingLocale } from '@/components/landing/i18n/types'
+import { FinalBand } from '@/components/landing/page/FinalBand'
+import { ArabicFirst } from './ArabicFirst'
+import { BusinessTypes } from './BusinessTypes'
+import { Companies } from './Companies'
+import { Faq } from './Faq'
+import { Hero } from './Hero'
+import { Modules } from './Modules'
+import { Money } from './Money'
+import { Start } from './Start'
+
+/**
+ * The home page of the landing site.
+ *
+ * The bands run from the promise to the first sale: the hero, the account and
+ * its companies, the five kinds of business, the money, the Arabic interface,
+ * the modules, the steps, the questions and the closing band.
+ */
+export function HomePage({ locale }: { locale: LandingLocale }) {
+  return (
+    <>
+      <Hero locale={locale} />
+      <Companies locale={locale} />
+      <BusinessTypes locale={locale} />
+      <Money locale={locale} />
+      <ArabicFirst locale={locale} />
+      <Modules locale={locale} />
+      <Start locale={locale} />
+      <Faq locale={locale} />
+      <FinalBand locale={locale} />
+    </>
+  )
+}
+
+export default HomePage
