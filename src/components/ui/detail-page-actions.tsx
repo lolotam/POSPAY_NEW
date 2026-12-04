@@ -102,7 +102,7 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
               disabled={action.disabled || action.loading}
               loading={action.loading}
               leftIcon={action.loading ? undefined : action.icon}
-              className={cn('min-h-11 xl:min-h-0', action.className)}
+              className={cn('min-h-[44px] xl:min-h-0', action.className)}
             >
               {action.label}
             </Button>
@@ -120,7 +120,7 @@ export function DetailPageActions({ actions, className }: DetailPageActionsProps
               disabled={action.disabled || action.loading}
               loading={action.loading}
               leftIcon={action.loading ? undefined : action.icon}
-              className={cn('min-h-11 xl:min-h-0', action.className)}
+              className={cn('min-h-[44px] xl:min-h-0', action.className)}
             >
               {action.label}
             </Button>

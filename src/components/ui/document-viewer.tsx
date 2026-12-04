@@ -242,7 +242,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   onClick={handleZoomOut}
                   aria-label="Zoom out"
                   title="Zoom out (-)"
-                  className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <ZoomOut size={20} aria-hidden="true" />
                 </Button>
@@ -254,7 +254,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   onClick={handleZoomIn}
                   aria-label="Zoom in"
                   title="Zoom in (+)"
-                  className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <ZoomIn size={20} aria-hidden="true" />
                 </Button>
@@ -265,7 +265,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
                   onClick={handleRotate}
                   aria-label="Rotate"
                   title="Rotate"
-                  className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
                 >
                   <RotateCw size={20} aria-hidden="true" />
                 </Button>
@@ -280,7 +280,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               onClick={handleDownload}
               aria-label="Download"
               title="Download"
-              className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg hover:bg-pp-surface-3"
             >
               <Download size={20} aria-hidden="true" />
             </Button>
@@ -292,7 +292,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               onClick={onClose}
               aria-label="Close"
               title="Close (Esc)"
-              className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 ms-2 text-pp-fg hover:bg-pp-surface-3"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 ms-2 text-pp-fg hover:bg-pp-surface-3"
             >
               <X size={24} aria-hidden="true" />
             </Button>
@@ -436,7 +436,7 @@ export function DocumentViewer({ isOpen, onClose, attachments, initialIndex = 0 
               <Button
                 type="button"
                 onClick={handleDownload}
-                className="min-h-11 xl:min-h-0 px-4 py-2"
+                className="min-h-[44px] xl:min-h-0 px-4 py-2"
               >
                 Download File
               </Button>

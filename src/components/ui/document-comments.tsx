@@ -165,7 +165,7 @@ export function DocumentCommentsAndActivity({
           variant="ghost"
           aria-pressed={activeTab === 'comments'}
           onClick={() => setActiveTab('comments')}
-          className={`min-h-11 xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
             activeTab === 'comments'
               ? 'border-pp-accent text-pp-accent hover:bg-pp-surface-2 hover:text-pp-accent'
               : 'border-transparent text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg'
@@ -184,7 +184,7 @@ export function DocumentCommentsAndActivity({
           variant="ghost"
           aria-pressed={activeTab === 'activity'}
           onClick={() => setActiveTab('activity')}
-          className={`min-h-11 xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
+          className={`min-h-[44px] xl:min-h-0 px-4 py-2.5 text-sm font-medium rounded-none border-b-2 transition-colors ${
             activeTab === 'activity'
               ? 'border-pp-accent text-pp-accent hover:bg-pp-surface-2 hover:text-pp-accent'
               : 'border-transparent text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg'
@@ -213,7 +213,7 @@ export function DocumentCommentsAndActivity({
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment() } }}
                 placeholder="Add a comment..."
                 aria-label="Add a comment"
-                className="flex-1 min-h-11 xl:min-h-0 border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-pp-ring"
+                className="flex-1 min-h-[44px] xl:min-h-0 border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-pp-ring"
                 disabled={posting}
               />
               <Button
@@ -222,7 +222,7 @@ export function DocumentCommentsAndActivity({
                 disabled={posting || !newComment.trim()}
                 aria-label="Send comment"
                 title="Send comment"
-                className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 px-3"
+                className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3"
               >
                 {posting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
               </Button>
@@ -260,7 +260,7 @@ export function DocumentCommentsAndActivity({
                             onClick={() => handleDeleteComment(comment.id)}
                             aria-label="Delete comment"
                             title="Delete comment"
-                            className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100"
+                            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Trash2 size={12} aria-hidden="true" />
                           </Button>

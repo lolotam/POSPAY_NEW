@@ -272,7 +272,7 @@ export function Modal({
           {showCloseButton && (
             <SdkDialogClose
               ref={closeButtonRef}
-              className="absolute top-2 end-2 inline-flex items-center justify-center min-h-11 min-w-11 xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
+              className="absolute top-2 end-2 inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
               aria-label="Close dialog"
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />
@@ -417,7 +417,7 @@ export function Drawer({
           {showCloseButton && (
             <SdkDrawerClose
               ref={closeButtonRef}
-              className="inline-flex items-center justify-center min-h-11 min-w-11 xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
+              className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-8 xl:min-w-8 border-0 bg-transparent p-1 text-pp-fg-muted hover:text-pp-fg hover:bg-pp-surface-2 rounded-pp-sm transition-colors"
               aria-label="Close drawer"
             >
               <X size={18} className="size-[18px]" aria-hidden="true" />

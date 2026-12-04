@@ -172,7 +172,7 @@ function EditableCell<T extends Record<string, unknown>>({
     return (
       <div
         className={cn(
-          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-[44px] xl:min-h-0',
           column.align === 'right' && 'text-end',
           column.align === 'center' && 'text-center',
         )}
@@ -187,7 +187,7 @@ function EditableCell<T extends Record<string, unknown>>({
   // renders a native checkbox so the grid keeps a real form control.
   if (column.type === 'checkbox') {
     return (
-      <div className="flex justify-center items-center min-h-11 xl:min-h-0">
+      <div className="flex justify-center items-center min-h-[44px] xl:min-h-0">
         <Checkbox
           checked={Boolean(value)}
           disabled={disabled || column.editable === false}
@@ -221,7 +221,7 @@ function EditableCell<T extends Record<string, unknown>>({
         onKeyDown={handleKeyDownLocal}
         disabled={disabled || column.editable === false}
         className={cn(
-          'w-full min-h-11 xl:min-h-0 px-2 py-1.5 text-sm bg-transparent text-pp-fg border-0 rounded',
+          'w-full min-h-[44px] xl:min-h-0 px-2 py-1.5 text-sm bg-transparent text-pp-fg border-0 rounded',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
@@ -266,7 +266,7 @@ function EditableCell<T extends Record<string, unknown>>({
       return (
         <div
           className={cn(
-            'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+            'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-[44px] xl:min-h-0',
             column.align === 'right' ? 'text-end' : column.align === 'center' ? 'text-center' : 'text-start',
             'text-pp-fg'
           )}
@@ -294,7 +294,7 @@ function EditableCell<T extends Record<string, unknown>>({
         disabled={disabled || column.editable === false}
         placeholder={column.placeholder}
         className={cn(
-          'min-h-11 xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
+          'min-h-[44px] xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
           column.align === 'right' && 'text-end',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
@@ -308,7 +308,7 @@ function EditableCell<T extends Record<string, unknown>>({
     return (
       <div
         className={cn(
-          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-11 xl:min-h-0',
+          'px-2 py-1.5 text-sm cursor-pointer hover:bg-pp-surface-2 rounded min-h-[44px] xl:min-h-0',
           column.align === 'right' ? 'text-end' : column.align === 'center' ? 'text-center' : 'text-start',
           'text-pp-fg'
         )}
@@ -330,7 +330,7 @@ function EditableCell<T extends Record<string, unknown>>({
       disabled={disabled || column.editable === false}
       placeholder={column.placeholder}
       className={cn(
-        'min-h-11 xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
+        'min-h-[44px] xl:min-h-0 border-pp-ring bg-pp-surface text-pp-fg focus-visible:ring-pp-ring',
         column.align === 'right' && 'text-end',
         disabled && 'opacity-50 cursor-not-allowed'
       )}
@@ -703,7 +703,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                             type="button"
                             variant="ghost"
                             onClick={() => isGroupCollapsible && toggleGroup(groupValue)}
-                            className="min-h-11 xl:min-h-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
+                            className="min-h-[44px] xl:min-h-0 px-2 text-sm font-medium text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
                           >
                             {isGroupCollapsible && (
                               isCollapsed ? <ChevronRight size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />
@@ -763,7 +763,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                               disabled={disabled || loading}
                               aria-label="Delete row"
                               title="Delete row"
-                              className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
+                              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                             >
                               <Trash2 size={14} aria-hidden="true" />
                             </Button>
@@ -833,7 +833,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                           disabled={disabled || loading}
                           aria-label="Delete row"
                           title="Delete row"
-                          className="min-h-11 min-w-11 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
+                          className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                         >
                           <Trash2 size={14} aria-hidden="true" />
                         </Button>
@@ -888,7 +888,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 variant="ghost"
                 onClick={handleAddRow}
                 disabled={disabled || loading}
-                className="min-h-11 xl:min-h-0 px-3 text-sm text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
+                className="min-h-[44px] xl:min-h-0 px-3 text-sm text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
               >
                 <Plus size={16} aria-hidden="true" />
                 {addButtonLabel}
@@ -909,7 +909,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 variant="ghost"
                 onClick={handleDiscardChanges}
                 disabled={disabled || loading}
-                className="min-h-11 xl:min-h-0 px-3 text-sm text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg"
+                className="min-h-[44px] xl:min-h-0 px-3 text-sm text-pp-fg-soft hover:bg-pp-surface-3 hover:text-pp-fg"
               >
                 <RotateCcw size={14} aria-hidden="true" />
                 Discard
@@ -919,7 +919,7 @@ export function EditableGrid<T extends Record<string, unknown>>({
                 variant="success"
                 onClick={handleSaveChanges}
                 disabled={disabled || loading}
-                className="min-h-11 xl:min-h-0 px-3 text-sm"
+                className="min-h-[44px] xl:min-h-0 px-3 text-sm"
               >
                 <Save size={14} aria-hidden="true" />
                 Save Changes
