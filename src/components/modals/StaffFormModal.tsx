@@ -209,53 +209,53 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-red-50 text-red-600 rounded text-sm dark:bg-red-900/20 dark:text-red-400">
+          <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
             {error}
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Full Name *</label>
+            <label className="block text-sm font-medium mb-1">Full Name *</label>
             <input
               type="text"
               value={formData.fullName}
               onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Email *</label>
+            <label className="block text-sm font-medium mb-1">Email *</label>
             <input
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">
+            <label className="block text-sm font-medium mb-1">
               Password {editUser ? '(leave blank to keep current)' : '*'}
             </label>
             <input
               type="password"
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               minLength={8}
               required={!editUser}
               placeholder={editUser ? 'Leave blank to keep current' : ''}
             />
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Minimum 8 characters</p>
+            <p className="text-xs text-pp-fg-muted mt-1">Minimum 8 characters</p>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">Role *</label>
+            <label className="block text-sm font-medium mb-1">Role *</label>
             <select
               value={formData.role}
               onChange={(e) => setFormData({ ...formData, role: e.target.value as typeof formData.role })}
-              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+              className="w-full px-3 py-2 border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               disabled={isOwnAccount}
             >
               <option value="owner">Owner</option>
@@ -276,7 +276,7 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
               <option value="dealer_sales">Dealer Sales</option>
             </select>
             {isOwnAccount && (
-              <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">You cannot change your own role</p>
+              <p className="text-xs text-pp-warning mt-1">You cannot change your own role</p>
             )}
           </div>
         </div>
@@ -284,50 +284,50 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
         {/* Warehouse Assignments */}
         {warehouses.length > 0 && (
           <div>
-            <label className="block text-sm font-medium mb-1 dark:text-gray-300">
-              <Warehouse size={14} className="inline mr-1" />
+            <label className="block text-sm font-medium mb-1">
+              <Warehouse size={14} className="inline me-1" />
               Warehouse Access
             </label>
             {formData.role === 'owner' ? (
-              <div className="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded p-3">
-                <div className="flex items-center gap-2 text-purple-700 dark:text-purple-300">
+              <div className="bg-pp-accent-soft border border-pp-accent rounded p-3">
+                <div className="flex items-center gap-2 text-pp-accent-soft-fg">
                   <Check size={16} />
                   <span className="font-medium">Full Access</span>
                 </div>
-                <p className="text-xs text-purple-600 dark:text-purple-400 mt-1">
+                <p className="text-xs text-pp-accent-soft-fg mt-1">
                   Owners automatically have access to all warehouses
                 </p>
               </div>
             ) : loadingWarehouses ? (
               <div className="flex items-center justify-center py-4">
-                <Loader2 size={20} className="animate-spin text-gray-400" />
+                <Loader2 size={20} className="animate-spin text-pp-fg-muted" />
               </div>
             ) : (
               <>
-                <div className="border dark:border-gray-700 rounded divide-y dark:divide-gray-700 max-h-48 overflow-y-auto">
+                <div className="border border-pp-border rounded divide-y divide-pp-border max-h-48 overflow-y-auto">
                   {warehouses.map((warehouse) => (
                     <label
                       key={warehouse.id}
-                      className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer"
+                      className="flex items-center gap-3 px-3 py-2 hover:bg-pp-surface-2 cursor-pointer"
                     >
                       <input
                         type="checkbox"
                         checked={selectedWarehouseIds.includes(warehouse.id)}
                         onChange={() => toggleWarehouse(warehouse.id)}
-                        className="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                        className="rounded border-pp-border-strong text-pp-primary focus:ring-pp-ring"
                       />
-                      <Warehouse size={16} className="text-gray-400" />
-                      <span className="flex-1 dark:text-gray-300">{warehouse.name}</span>
-                      <span className="text-xs text-gray-400">{warehouse.code}</span>
+                      <Warehouse size={16} className="text-pp-fg-muted" />
+                      <span className="flex-1">{warehouse.name}</span>
+                      <span className="text-xs text-pp-fg-muted">{warehouse.code}</span>
                       {warehouse.isDefault && (
-                        <span className="text-xs bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded">
+                        <span className="text-xs bg-pp-info-soft text-pp-info px-1.5 py-0.5 rounded">
                           Default
                         </span>
                       )}
                     </label>
                   ))}
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   Select which warehouses this user can access
                 </p>
               </>
@@ -335,18 +335,18 @@ export function StaffFormModal({ isOpen, onClose, onSaved, editUser, currentUser
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 border-t border-pp-border">
           <button
             type="button"
             onClick={handleClose}
-            className="px-4 py-2 border rounded hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 dark:text-gray-300"
+            className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             {saving && <Loader2 size={16} className="animate-spin" />}
             {editUser ? 'Update' : 'Create'}

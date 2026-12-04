@@ -172,39 +172,39 @@ export default function SalaryStructuresPage() {
 
         <div className="flex items-center justify-between gap-4">
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-pp-fg-muted" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search structures..."
-              className="w-full pl-10 pr-4 py-2 border rounded text-sm"
+              className="w-full ps-10 pe-4 py-2 border border-pp-border-strong rounded text-sm"
             />
           </div>
           <button
             onClick={openCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-700"
+            className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded text-sm font-medium hover:bg-pp-primary-hover"
           >
             <Plus className="w-4 h-4" />
             Add Structure
           </button>
         </div>
 
-        <div className="bg-white rounded border">
+        <div className="bg-pp-surface rounded border border-pp-border">
           {loading ? (
             <div className="flex items-center justify-center py-12">
-              <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+              <Loader2 className="w-6 h-6 animate-spin text-pp-fg-muted" />
             </div>
           ) : structures.length === 0 ? (
-            <div className="text-center py-12 text-gray-500">
-              <Layers className="w-12 h-12 mx-auto mb-3 text-gray-300" />
+            <div className="text-center py-12 text-pp-fg-muted">
+              <Layers className="w-12 h-12 mx-auto mb-3 text-pp-fg-muted" />
               <p>No salary structures found</p>
             </div>
           ) : (
             <>
               <table className="w-full">
                 <thead className="table-sticky-header">
-                  <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase tracking-wider">
                     <th className="px-4 py-3">Name</th>
                     <th className="px-4 py-3">Description</th>
                     <th className="px-4 py-3">Components</th>
@@ -212,23 +212,23 @@ export default function SalaryStructuresPage() {
                     <th className="px-4 py-3 w-20">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-pp-border">
                   {structures.map((s) => (
-                    <tr key={s.id} className="hover:bg-gray-50">
+                    <tr key={s.id} className="hover:bg-pp-surface-2">
                       <td className="px-4 py-3 text-sm font-medium">{s.name}</td>
-                      <td className="px-4 py-3 text-sm text-gray-500">{s.description || '—'}</td>
+                      <td className="px-4 py-3 text-sm text-pp-fg-muted">{s.description || '—'}</td>
                       <td className="px-4 py-3 text-sm">
-                        <span className="text-gray-600">{s.components?.length || 0} components</span>
+                        <span className="text-pp-fg-soft">{s.components?.length || 0} components</span>
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${
-                          s.isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'
+                          s.isActive ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-surface-2 text-pp-fg-soft'
                         }`}>
                           {s.isActive ? 'Active' : 'Inactive'}
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <button onClick={() => openEdit(s)} className="p-1 text-gray-400 hover:text-blue-600">
+                        <button onClick={() => openEdit(s)} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-primary">
                           <Edit2 className="w-4 h-4" />
                         </button>
                       </td>
@@ -243,7 +243,7 @@ export default function SalaryStructuresPage() {
                 totalPages={pagination.totalPages}
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
-                className="border-t px-4"
+                className="border-t border-pp-border px-4"
               />
             </>
           )}
@@ -270,7 +270,7 @@ export default function SalaryStructuresPage() {
               <textarea
                 value={form.description}
                 onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                className="w-full px-3 py-2 border rounded text-sm"
+                className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm"
                 rows={2}
                 placeholder="Optional description"
               />
@@ -280,15 +280,15 @@ export default function SalaryStructuresPage() {
               <FormLabel>Components</FormLabel>
               <div className="mt-2 space-y-2">
                 {form.components.map((c, idx) => (
-                  <div key={idx} className="flex items-center gap-2 p-2 border rounded bg-gray-50">
-                    <GripVertical className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                  <div key={idx} className="flex items-center gap-2 p-2 border border-pp-border rounded bg-pp-surface-2">
+                    <GripVertical className="w-4 h-4 text-pp-fg-muted flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium truncate">{getComponentName(c.componentId)}</span>
                         <span className={`text-xs px-1.5 py-0.5 rounded ${
                           getComponentType(c.componentId) === 'earning'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'bg-red-100 text-red-700'
+                            ? 'bg-pp-info-soft text-pp-info'
+                            : 'bg-pp-danger-soft text-pp-danger'
                         }`}>
                           {getComponentType(c.componentId)}
                         </span>
@@ -302,12 +302,12 @@ export default function SalaryStructuresPage() {
                           setForm((p) => ({ ...p, components: updated }))
                         }}
                         placeholder="Override formula (optional)"
-                        className="mt-1 w-full px-2 py-1 border rounded text-xs"
+                        className="mt-1 w-full px-2 py-1 border border-pp-border-strong rounded text-xs"
                       />
                     </div>
                     <button
                       onClick={() => removeComponent(idx)}
-                      className="p-1 text-gray-400 hover:text-red-500"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center p-1 text-pp-fg-muted hover:text-pp-danger"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -322,7 +322,7 @@ export default function SalaryStructuresPage() {
                       if (e.target.value) addComponent(e.target.value)
                       e.target.value = ''
                     }}
-                    className="w-full px-3 py-2 border rounded text-sm text-gray-500"
+                    className="w-full px-3 py-2 border border-pp-border-strong rounded text-sm text-pp-fg-muted"
                     defaultValue=""
                   >
                     <option value="">+ Add component...</option>
@@ -342,14 +342,14 @@ export default function SalaryStructuresPage() {
           <ModalFooter>
             <button
               onClick={() => setShowModal(false)}
-              className="px-4 py-2 text-sm border rounded hover:bg-gray-50"
+              className="min-h-[44px] xl:min-h-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center px-4 py-2 text-sm border border-pp-border rounded hover:bg-pp-surface-2"
             >
               Cancel
             </button>
             <button
               onClick={handleSave}
               disabled={saving}
-              className="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+              className="min-h-[44px] xl:min-h-0 px-4 py-2 text-sm bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               {editing ? 'Update' : 'Create'}

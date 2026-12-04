@@ -45,12 +45,12 @@ function fmt(val: string | number, currency: string) {
 }
 
 const statusColors: Record<string, string> = {
-  draft: 'bg-yellow-100 text-yellow-800',
-  processing: 'bg-blue-100 text-blue-800',
-  completed: 'bg-green-100 text-green-800',
-  failed: 'bg-red-100 text-red-800',
-  cancelled: 'bg-gray-100 text-gray-600',
-  submitted: 'bg-green-100 text-green-800',
+  draft: 'bg-pp-warning-soft text-pp-warning',
+  processing: 'bg-pp-info-soft text-pp-info',
+  completed: 'bg-pp-success-soft text-pp-success',
+  failed: 'bg-pp-danger-soft text-pp-danger',
+  cancelled: 'bg-pp-surface-2 text-pp-fg-soft',
+  submitted: 'bg-pp-success-soft text-pp-success',
 }
 
 export default function PayrollRunDetailPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -111,21 +111,21 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" />
       </div>
     )
   }
 
   if (!run) {
-    return <div className="p-6 text-center text-gray-500">Payroll run not found</div>
+    return <div className="p-6 text-center text-pp-fg-muted">Payroll run not found</div>
   }
 
   return (
     <PermissionGuard permission="processPayroll">
       <div className="p-6 space-y-6 max-w-5xl mx-auto">
         <div className="flex items-center gap-4">
-          <Link href={`/c/${slug}/hr/payroll-runs`} className="text-gray-400 hover:text-gray-600">
-            <ArrowLeft className="w-5 h-5" />
+          <Link href={`/c/${slug}/hr/payroll-runs`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center text-pp-fg-muted hover:text-pp-fg-soft">
+            <ArrowLeft className="w-5 h-5 rtl:-scale-x-100" />
           </Link>
           <Breadcrumb items={[
             { label: 'HR' },
@@ -135,12 +135,12 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
         </div>
 
         {/* Header */}
-        <div className="bg-white rounded border p-6">
+        <div className="bg-pp-surface rounded border border-pp-border p-6">
           <div className="flex items-start justify-between">
             <div>
               <h1 className="text-2xl font-bold">{run.runNo}</h1>
-              <p className="text-gray-600 mt-1">{MONTHS[run.payrollMonth]} {run.payrollYear}</p>
-              <p className="text-sm text-gray-500 mt-1">{run.totalEmployees} employees</p>
+              <p className="text-pp-fg-soft mt-1">{MONTHS[run.payrollMonth]} {run.payrollYear}</p>
+              <p className="text-sm text-pp-fg-muted mt-1">{run.totalEmployees} employees</p>
             </div>
             <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusColors[run.status] || ''}`}>
               {run.status}
@@ -149,7 +149,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
 
 
           {run.cancellationReason && (
-            <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded text-sm text-red-700">
+            <div className="mt-4 p-3 bg-pp-danger-soft border border-pp-danger rounded text-sm text-pp-danger">
               <strong>Cancelled:</strong> {run.cancellationReason}
             </div>
           )}
@@ -157,53 +157,53 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
 
         {/* Summary */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Total Gross</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Total Gross</p>
             <p className="text-lg font-semibold mt-1">{fmt(run.totalGrossPay, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Total Deductions</p>
-            <p className="text-lg font-semibold mt-1 text-red-600">{fmt(run.totalDeductions, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Total Deductions</p>
+            <p className="text-lg font-semibold mt-1 text-pp-danger">{fmt(run.totalDeductions, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Employer Contributions</p>
-            <p className="text-lg font-semibold mt-1 text-purple-600">{fmt(run.totalEmployerContributions, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Employer Contributions</p>
+            <p className="text-lg font-semibold mt-1 text-pp-accent-soft-fg">{fmt(run.totalEmployerContributions, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Total Net Pay</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Total Net Pay</p>
             <p className="text-lg font-bold mt-1">{fmt(run.totalNetPay, currency)}</p>
           </div>
-          <div className="bg-white rounded border p-4">
-            <p className="text-xs text-gray-500 uppercase">Commissions</p>
-            <p className="text-lg font-semibold mt-1 text-blue-600">{fmt(run.totalCommissions, currency)}</p>
+          <div className="bg-pp-surface rounded border border-pp-border p-4">
+            <p className="text-xs text-pp-fg-muted uppercase">Commissions</p>
+            <p className="text-lg font-semibold mt-1 text-pp-primary">{fmt(run.totalCommissions, currency)}</p>
           </div>
         </div>
 
         {/* Salary Slips Table */}
-        <div className="bg-white rounded border">
-          <div className="px-4 py-3 border-b">
+        <div className="bg-pp-surface rounded border border-pp-border">
+          <div className="px-4 py-3 border-b border-pp-border">
             <h3 className="text-sm font-semibold">Salary Slips</h3>
           </div>
           <table className="w-full">
             <thead className="table-sticky-header">
-              <tr className="border-b text-left text-xs font-medium text-gray-500 uppercase">
+              <tr className="border-b border-pp-border text-start text-xs font-medium text-pp-fg-muted uppercase">
                 <th className="px-4 py-3">Slip No</th>
                 <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3 text-right">Gross Pay</th>
-                <th className="px-4 py-3 text-right">Deductions</th>
-                <th className="px-4 py-3 text-right">Net Pay</th>
+                <th className="px-4 py-3 text-end">Gross Pay</th>
+                <th className="px-4 py-3 text-end">Deductions</th>
+                <th className="px-4 py-3 text-end">Net Pay</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 w-16"></th>
               </tr>
             </thead>
-            <tbody className="divide-y">
+            <tbody className="divide-y divide-pp-border">
               {(run.salarySlips || []).map((slip) => (
-                <tr key={slip.id} className="hover:bg-gray-50">
+                <tr key={slip.id} className="hover:bg-pp-surface-2">
                   <td className="px-4 py-3 text-sm font-mono">{slip.slipNo}</td>
                   <td className="px-4 py-3 text-sm font-medium">{slip.employeeName}</td>
-                  <td className="px-4 py-3 text-sm text-right">{fmt(slip.grossPay, currency)}</td>
-                  <td className="px-4 py-3 text-sm text-right text-red-600">{fmt(slip.totalDeductions, currency)}</td>
-                  <td className="px-4 py-3 text-sm text-right font-medium">{fmt(slip.netPay, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end">{fmt(slip.grossPay, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end text-pp-danger">{fmt(slip.totalDeductions, currency)}</td>
+                  <td className="px-4 py-3 text-sm text-end font-medium">{fmt(slip.netPay, currency)}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${statusColors[slip.status] || ''}`}>
                       {slip.status}
@@ -212,7 +212,7 @@ export default function PayrollRunDetailPage({ params }: { params: Promise<{ slu
                   <td className="px-4 py-3">
                     <Link
                       href={`/c/${slug}/hr/salary-slips/${slip.id}`}
-                      className="p-1 text-gray-400 hover:text-blue-600 inline-block"
+                      className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary inline-flex items-center justify-center xl:inline-block"
                     >
                       <Eye className="w-4 h-4" />
                     </Link>
