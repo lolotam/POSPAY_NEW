@@ -1,0 +1,222 @@
+{
+  "common": {
+    "cancel": "إلغاء",
+    "remove": "إزالة",
+    "apply": "تطبيق",
+    "addToCart": "إضافة إلى السلة",
+    "creating": "جارٍ الإنشاء...",
+    "kg": "كجم"
+  },
+  "business": {
+    "retail": {
+      "items": "المنتجات",
+      "searchPlaceholder": "ابحث في المنتجات...",
+      "currentSale": "البيع الحالي",
+      "walkInCustomer": "عميل عابر",
+      "payNow": "ادفع الآن"
+    },
+    "restaurant": {
+      "items": "أصناف القائمة",
+      "searchPlaceholder": "ابحث في أصناف القائمة...",
+      "currentSale": "الطلب الحالي",
+      "walkInCustomer": "ضيف عابر",
+      "payNow": "ادفع الفاتورة"
+    },
+    "supermarket": {
+      "items": "المنتجات",
+      "searchPlaceholder": "امسح الباركود أو ابحث في المنتجات...",
+      "currentSale": "البيع الحالي",
+      "walkInCustomer": "عميل عابر",
+      "payNow": "ادفع الآن"
+    },
+    "auto_service": {
+      "items": "القطع",
+      "searchPlaceholder": "ابحث في القطع...",
+      "currentSale": "الفاتورة الحالية",
+      "walkInCustomer": "عميل عابر",
+      "payNow": "ادفع الآن"
+    },
+    "dealership": {
+      "items": "المركبات",
+      "searchPlaceholder": "ابحث في المركبات...",
+      "currentSale": "الصفقة الحالية",
+      "walkInCustomer": "مشتري عابر",
+      "payNow": "ادفع الآن"
+    }
+  },
+  "register": {
+    "viewsLabel": "أقسام نقطة البيع",
+    "productsTab": "المنتجات",
+    "cartTab": "السلة ({countText})",
+    "cartStatus": "السلة: {count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}"
+  },
+  "productGrid": {
+    "scrollBack": "تمرير الفئات إلى الخلف",
+    "scrollForward": "تمرير الفئات إلى الأمام",
+    "allItems": "كل {items}",
+    "return": "استرجاع",
+    "searching": "جارٍ البحث...",
+    "weighable": "يُباع بالوزن",
+    "coreCharge": "+رسوم العبوة: {currency} {amount}",
+    "perKg": "/كجم",
+    "outOfStock": "نفد",
+    "noItemsFound": "لم يتم العثور على {items}",
+    "tryDifferentSearch": "جرّب عبارة بحث أخرى",
+    "showingFirst": "يتم عرض أول {countText} صنفاً. استخدم البحث للعثور على المزيد."
+  },
+  "cart": {
+    "returnTitle": "استرجاع",
+    "invoiceLabel": "الفاتورة:",
+    "addCustomer": "إضافة عميل",
+    "selectVehicle": "اختر المركبة",
+    "addVehicle": "إضافة مركبة",
+    "points": "{countText} نقطة",
+    "empty": "السلة فارغة",
+    "emptyHint": "أضف أصنافاً للبدء",
+    "returnItem": "صنف مسترجع",
+    "weightLine": "{weight} {unit} @ {currency} {price}/{unit}",
+    "coreCharge": "رسوم العبوة: {currency} {amount}",
+    "removeItem": "إزالة الصنف",
+    "decreaseQuantity": "تقليل الكمية",
+    "increaseQuantity": "زيادة الكمية",
+    "heldSales": "{count, plural, zero {لا توجد عمليات تعليق} one {عملية تعليق واحدة} two {عمليتا تعليق} few {{countText} عمليات تعليق} many {{countText} عملية تعليق} other {{countText} عملية تعليق}}",
+    "itemsCount": "الأصناف ({countText})",
+    "discount": "خصم",
+    "fixed": "مبلغ ثابت",
+    "tax": "الضريبة",
+    "exempt": "معفى",
+    "tip": "الإكرامية",
+    "redeemPoints": "نقاط ({countText} نقطة)",
+    "refund": "استرداد",
+    "total": "الإجمالي",
+    "sendToKitchen": "إرسال إلى المطبخ",
+    "clear": "تفريغ",
+    "hold": "تعليق",
+    "processRefund": "تنفيذ الاسترداد"
+  },
+  "orderType": {
+    "dineIn": "محلي",
+    "takeaway": "سفري",
+    "delivery": "توصيل"
+  },
+  "table": {
+    "noTables": "لا توجد طاولات مُهيأة",
+    "capacity": "{countText} أشخاص"
+  },
+  "discount": {
+    "title": "خصم على البيع",
+    "disabled": "الخصومات معطّلة في ملف نقطة البيع هذا.",
+    "type": "نوع الخصم",
+    "percentage": "نسبة مئوية",
+    "fixedAmount": "مبلغ ثابت",
+    "percentLabel": "نسبة الخصم % (الحد الأقصى {maxPercent}%)",
+    "amount": "مبلغ الخصم",
+    "percentPreview": "{value}% من {currency} {amount}",
+    "reason": "السبب (مطلوب)",
+    "reasonPlaceholder": "مثال: عميل وفي، شراء بالجملة، عرض ترويجي",
+    "errors": {
+      "valueRequired": "يجب أن تكون قيمة الخصم أكبر من 0",
+      "reasonRequired": "سبب الخصم مطلوب",
+      "maxPercent": "الحد الأقصى للخصم {maxPercent}%",
+      "percentOver100": "لا يمكن أن تتجاوز النسبة 100%",
+      "exceedsSubtotal": "لا يمكن أن يتجاوز الخصم المجموع الفرعي",
+      "exceedsMax": "الخصم يتجاوز الحد المسموح ({maxPercent}%)"
+    }
+  },
+  "held": {
+    "title": "المبيعات المعلّقة",
+    "empty": "لا توجد مبيعات معلّقة",
+    "itemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}",
+    "recall": "استرجاع",
+    "delete": "حذف عملية التعليق"
+  },
+  "returnLookup": {
+    "title": "تنفيذ الاسترجاع",
+    "manualEntry": "إدخال يدوي",
+    "manualEntryHint": "أضف أصناف الاسترجاع يدوياً",
+    "lookupInvoice": "البحث عن فاتورة",
+    "lookupInvoiceHint": "ابحث عن فاتورة موجودة",
+    "searchPlaceholder": "ابحث برقم الفاتورة أو باسم العميل...",
+    "searching": "جارٍ البحث...",
+    "noSales": "لم يتم العثور على مبيعات",
+    "enterInvoice": "أدخل رقم الفاتورة للبحث",
+    "walkIn": "عميل عابر",
+    "itemCount": "{count, plural, zero {لا توجد أصناف} one {صنف واحد} two {صنفان} few {{countText} أصناف} many {{countText} صنفاً} other {{countText} صنف}}"
+  },
+  "vehicleMismatch": {
+    "title": "ملكية المركبة",
+    "body": "هذه المركبة تخص <strong>{ownerName}</strong> وليست للعميل المحدد.",
+    "keepCustomer": "الإبقاء على العميل المحدد",
+    "useOwner": "استخدام مالك المركبة"
+  },
+  "weight": {
+    "title": "إدخال الوزن",
+    "label": "الوزن ({unit})"
+  },
+  "serial": {
+    "title": "اختيار الأرقام التسلسلية",
+    "selected": "تم اختيار {countText} من {totalText} مطلوبة",
+    "empty": "لا توجد أرقام تسلسلية متاحة",
+    "loadError": "تعذّر تحميل الأرقام التسلسلية"
+  },
+  "modifier": {
+    "title": "تخصيص",
+    "total": "إجمالي الإضافات: +{currency} {amount}",
+    "loading": "جارٍ تحميل الإضافات...",
+    "empty": "لا توجد مجموعات إضافات لهذا الصنف",
+    "required": "مطلوب",
+    "optional": "اختياري",
+    "min": "· الحد الأدنى {countText}",
+    "max": "· الحد الأقصى {countText}",
+    "selectMore": "اختر {countText} إضافية",
+    "requiresAtLeast": "\"{groupName}\" يتطلب {count, plural, one {اختياراً واحداً} two {اختيارين} few {{countText} اختيارات} many {{countText} اختياراً} other {{countText} اختيار}} على الأقل"
+  },
+  "vehicle": {
+    "title": "مركبة جديدة",
+    "create": "إنشاء مركبة",
+    "customer": "العميل",
+    "selectOrAddCustomer": "اختر عميلاً أو أضف عميلاً",
+    "addCustomer": "إضافة عميل",
+    "make": "الصنع *",
+    "selectOrAddMake": "اختر الصنع أو أضفه",
+    "addMake": "إضافة صنع",
+    "model": "الموديل *",
+    "selectOrAddModel": "اختر الموديل أو أضفه",
+    "selectMakeFirst": "اختر الصنع أولاً",
+    "addModel": "إضافة موديل",
+    "year": "السنة",
+    "licensePlate": "لوحة المركبة",
+    "licensePlatePlaceholder": "مثال: {example}",
+    "vin": "رقم الهيكل / VIN",
+    "color": "اللون",
+    "notes": "ملاحظات",
+    "errors": {
+      "requiredFields": "الصنع والموديل مطلوبان",
+      "createFailed": "تعذّر إنشاء المركبة",
+      "loadModelsFailed": "تعذّر تحميل موديلات المركبات"
+    }
+  },
+  "vehicleMake": {
+    "title": "صنع مركبة جديد",
+    "create": "إنشاء الصنع",
+    "name": "اسم الصنع *",
+    "namePlaceholder": "مثال: {example}",
+    "country": "الدولة",
+    "countryPlaceholder": "مثال: {example}",
+    "errors": {
+      "createFailed": "تعذّر إنشاء الصنع"
+    }
+  },
+  "vehicleModel": {
+    "title": "موديل مركبة جديد",
+    "create": "إنشاء الموديل",
+    "make": "الصنع *",
+    "selectMake": "اختر الصنع",
+    "modelName": "اسم الموديل *",
+    "modelPlaceholder": "مثال: {example}",
+    "errors": {
+      "selectMake": "يرجى اختيار الصنع",
+      "createFailed": "تعذّر إنشاء الموديل"
+    }
+  }
+}

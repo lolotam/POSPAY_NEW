@@ -1,6 +1,7 @@
 'use client'
 
 import { UtensilsCrossed, ShoppingBag, Truck } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 type OrderType = 'dine_in' | 'takeaway' | 'delivery'
 
@@ -10,13 +11,14 @@ interface OrderTypeSelectorProps {
   disabled?: boolean
 }
 
-const ORDER_TYPES: { value: OrderType; label: string; icon: typeof UtensilsCrossed }[] = [
-  { value: 'dine_in', label: 'Dine In', icon: UtensilsCrossed },
-  { value: 'takeaway', label: 'Takeaway', icon: ShoppingBag },
-  { value: 'delivery', label: 'Delivery', icon: Truck },
-]
-
 export function OrderTypeSelector({ value, onChange, disabled }: OrderTypeSelectorProps) {
+  const t = useTranslations('pos')
+  const ORDER_TYPES: { value: OrderType; label: string; icon: typeof UtensilsCrossed }[] = [
+    { value: 'dine_in', label: t('orderType.dineIn'), icon: UtensilsCrossed },
+    { value: 'takeaway', label: t('orderType.takeaway'), icon: ShoppingBag },
+    { value: 'delivery', label: t('orderType.delivery'), icon: Truck },
+  ]
+
   return (
     <div className="flex bg-pp-surface-2 rounded p-1 gap-1">
       {ORDER_TYPES.map(({ value: type, label, icon: Icon }) => (

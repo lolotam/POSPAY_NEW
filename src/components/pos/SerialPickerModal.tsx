@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Hash, Loader2, Check } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { useTranslations } from 'next-intl'
 import type { Item } from './types'
 
 interface SerialNumber {
@@ -22,6 +23,7 @@ interface SerialPickerModalProps {
 }
 
 export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose, onConfirm }: SerialPickerModalProps) {
+  const t = useTranslations('pos')
   const [serials, setSerials] = useState<SerialNumber[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
@@ -43,11 +45,11 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
       const params = new URLSearchParams({ status: 'available', all: 'true' })
       if (warehouseId) params.set('warehouseId', warehouseId)
       const res = await fetch(`/api/items/${item.id}/serial-numbers?${params}`)
-      if (!res.ok) throw new Error('Failed to load serial numbers')
+      if (!res.ok) throw new Error(t('serial.loadError'))
       const data = await res.json()
       setSerials(Array.isArray(data) ? data : data.data || [])
     } catch {
-      setError('Failed to load serial numbers')
+      setError(t('serial.loadError'))
       setSerials([])
     } finally {
       setLoading(false)
@@ -88,7 +90,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
       title={
         <span className="flex items-center gap-2">
           <Hash size={20} className="text-pp-primary" aria-hidden="true" />
-          <span className="font-bold text-lg">Select Serial Numbers</span>
+          <span className="font-bold text-lg">{t('serial.title')}</span>
         </span>
       }
       size="sm"
@@ -100,7 +102,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             onClick={onClose}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors border-0 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:hover:bg-pp-surface-3"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="button"
@@ -109,7 +111,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
             disabled={selected.size !== quantity}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 active:bg-pp-primary-hover"
           >
-            Add to Cart
+            {t('common.addToCart')}
           </Button>
         </div>
       }
@@ -119,7 +121,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
         <div className="bg-pp-surface-2 rounded-md p-3">
           <p className="font-semibold text-pp-fg">{shownItem.name}</p>
           <p className="text-sm text-pp-fg-muted mt-1">
-            Selected {selected.size} of {quantity} required
+            {t('serial.selected', { countText: String(selected.size), totalText: String(quantity) })}
           </p>
         </div>
 
@@ -132,7 +134,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
           ) : error ? (
             <p className="text-center text-pp-danger py-4 text-sm">{error}</p>
           ) : serials.length === 0 ? (
-            <p className="text-center text-pp-fg-muted py-4 text-sm">No available serial numbers found</p>
+            <p className="text-center text-pp-fg-muted py-4 text-sm">{t('serial.empty')}</p>
           ) : (
             <div className="space-y-1">
               {serials.map(serial => {
@@ -158,7 +160,7 @@ export function SerialPickerModal({ isOpen, item, warehouseId, quantity, onClose
                       }`}>
                         {isSelected && <Check size={14} className="text-pp-primary-fg" aria-hidden="true" />}
                       </span>
-                      <span className="font-mono text-sm">{serial.serialNumber}</span>
+                      <bdi dir="ltr" className="font-mono text-sm">{serial.serialNumber}</bdi>
                     </span>
                   </button>
                 )

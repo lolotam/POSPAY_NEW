@@ -72,7 +72,10 @@ const SAMPLE_CART: CartItem[] = [
   },
 ]
 
-function renderCartPanel(overrides: Partial<React.ComponentProps<typeof CartPanel>> = {}) {
+function renderCartPanel(
+  overrides: Partial<React.ComponentProps<typeof CartPanel>> = {},
+  locale: 'en' | 'ar' = 'en',
+) {
   const props: React.ComponentProps<typeof CartPanel> = {
     cart: SAMPLE_CART,
     isReturnMode: false,
@@ -117,12 +120,56 @@ function renderCartPanel(overrides: Partial<React.ComponentProps<typeof CartPane
       <CompanyContextProvider value={KWD_COMPANY}>
         <CartPanel {...props} />
       </CompanyContextProvider>,
+      { locale },
     ),
     props,
   }
 }
 
 describe('CartPanel', () => {
+  it('renders the Arabic cart copy, keeps the money output and drops the English labels', async () => {
+    renderCartPanel({}, 'ar')
+
+    // Tenant data and the monetary output stay untouched.
+    expect(await screen.findByText('Brake Pad')).toBeInTheDocument()
+    expect(screen.getByText('KWD 6.250')).toBeInTheDocument()
+    expect(screen.getByText('KWD 8.000')).toBeInTheDocument()
+
+    expect(screen.getByText('الأصناف (3)')).toBeInTheDocument()
+    expect(screen.getByText('الضريبة')).toBeInTheDocument()
+    expect(screen.getByText('الإجمالي')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /خصم/ })).toHaveTextContent('(10%)')
+    expect(screen.getByRole('button', { name: 'ادفع الآن' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'تعليق' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'تفريغ' })).toBeInTheDocument()
+
+    expect(screen.queryByText('Items (3)')).toBeNull()
+    expect(screen.queryByText('Discount')).toBeNull()
+    expect(screen.queryByText('Tax')).toBeNull()
+    expect(screen.queryByText('Total')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull()
+  })
+
+  it('emits the original order type enum in English and in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onOrderTypeChange = jest.fn()
+    const config = { ...DEFAULT_CONFIG, showOrderTypeSelector: true }
+
+    const { unmount } = renderCartPanel({
+      config,
+      orderType: 'dine_in',
+      onOrderTypeChange,
+    })
+    await user.click(screen.getByRole('button', { name: 'Takeaway' }))
+    expect(onOrderTypeChange).toHaveBeenCalledWith('takeaway')
+    unmount()
+
+    onOrderTypeChange.mockClear()
+    renderCartPanel({ config, orderType: 'dine_in', onOrderTypeChange }, 'ar')
+    await user.click(screen.getByRole('button', { name: 'سفري' }))
+    expect(onOrderTypeChange).toHaveBeenCalledWith('takeaway')
+  })
+
   it('displays line totals, Items total, Discount, Tax, and Total formatted in KWD (3 decimals)', async () => {
     renderCartPanel()
 

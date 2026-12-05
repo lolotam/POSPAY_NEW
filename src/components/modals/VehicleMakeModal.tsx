@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useTranslations } from 'next-intl'
 
 interface VehicleMakeModalProps {
   isOpen: boolean
@@ -13,6 +14,7 @@ interface VehicleMakeModalProps {
 }
 
 export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' }: VehicleMakeModalProps) {
+  const t = useTranslations('pos')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -45,10 +47,10 @@ export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' 
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create make')
+        setError(data.error || t('vehicleMake.errors.createFailed'))
       }
     } catch {
-      setError('Failed to create make')
+      setError(t('vehicleMake.errors.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -64,7 +66,7 @@ export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' 
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="New Vehicle Make"
+      title={t('vehicleMake.title')}
       size="sm"
       footer={
         <div className="flex justify-end gap-2">
@@ -74,7 +76,7 @@ export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="submit"
@@ -82,7 +84,7 @@ export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' 
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Creating...' : 'Create Make'}
+            {saving ? t('common.creating') : t('vehicleMake.create')}
           </Button>
         </div>
       }
@@ -95,25 +97,25 @@ export function VehicleMakeModal({ isOpen, onClose, onCreated, initialName = '' 
         )}
 
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Make Name *</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicleMake.name')}</label>
           <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-            placeholder="e.g., Honda, Yamaha, Suzuki"
+            placeholder={t('vehicleMake.namePlaceholder', { example: 'Honda, Yamaha, Suzuki' })}
             required
             autoFocus
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1">Country</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicleMake.country')}</label>
           <Input
             type="text"
             value={formData.country}
             onChange={(e) => setFormData({ ...formData, country: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent placeholder:text-pp-fg-muted"
-            placeholder="e.g., Japan, USA, India"
+            placeholder={t('vehicleMake.countryPlaceholder', { example: 'Japan, USA, India' })}
           />
         </div>
       </form>

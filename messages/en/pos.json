@@ -1,0 +1,222 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "apply": "Apply",
+    "addToCart": "Add to Cart",
+    "creating": "Creating...",
+    "kg": "kg"
+  },
+  "business": {
+    "retail": {
+      "items": "Products",
+      "searchPlaceholder": "Search products...",
+      "currentSale": "Current Sale",
+      "walkInCustomer": "Walk-in Customer",
+      "payNow": "Pay Now"
+    },
+    "restaurant": {
+      "items": "Menu Items",
+      "searchPlaceholder": "Search menu items...",
+      "currentSale": "Current Order",
+      "walkInCustomer": "Walk-in Guest",
+      "payNow": "Pay Bill"
+    },
+    "supermarket": {
+      "items": "Products",
+      "searchPlaceholder": "Scan barcode or search products...",
+      "currentSale": "Current Sale",
+      "walkInCustomer": "Walk-in Customer",
+      "payNow": "Pay Now"
+    },
+    "auto_service": {
+      "items": "Parts",
+      "searchPlaceholder": "Search parts...",
+      "currentSale": "Current Invoice",
+      "walkInCustomer": "Walk-in Customer",
+      "payNow": "Pay Now"
+    },
+    "dealership": {
+      "items": "Vehicles",
+      "searchPlaceholder": "Search vehicles...",
+      "currentSale": "Current Deal",
+      "walkInCustomer": "Walk-in Buyer",
+      "payNow": "Pay Now"
+    }
+  },
+  "register": {
+    "viewsLabel": "Register views",
+    "productsTab": "Products",
+    "cartTab": "Cart ({countText})",
+    "cartStatus": "Cart: {count, plural, one {{countText} item} other {{countText} items}}"
+  },
+  "productGrid": {
+    "scrollBack": "Scroll categories back",
+    "scrollForward": "Scroll categories forward",
+    "allItems": "All {items}",
+    "return": "Return",
+    "searching": "Searching...",
+    "weighable": "Weighable",
+    "coreCharge": "+Core: {currency} {amount}",
+    "perKg": "/kg",
+    "outOfStock": "Out",
+    "noItemsFound": "No {items} found",
+    "tryDifferentSearch": "Try a different search term",
+    "showingFirst": "Showing first {countText} items. Use search to find more."
+  },
+  "cart": {
+    "returnTitle": "Return",
+    "invoiceLabel": "Invoice:",
+    "addCustomer": "Add customer",
+    "selectVehicle": "Select Vehicle",
+    "addVehicle": "Add vehicle",
+    "points": "{countText} points",
+    "empty": "Cart is empty",
+    "emptyHint": "Add items to get started",
+    "returnItem": "Return Item",
+    "weightLine": "{weight} {unit} @ {currency} {price}/{unit}",
+    "coreCharge": "Core charge: {currency} {amount}",
+    "removeItem": "Remove item",
+    "decreaseQuantity": "Decrease quantity",
+    "increaseQuantity": "Increase quantity",
+    "heldSales": "{count, plural, one {{countText} Held Sale} other {{countText} Held Sales}}",
+    "itemsCount": "Items ({countText})",
+    "discount": "Discount",
+    "fixed": "Fixed",
+    "tax": "Tax",
+    "exempt": "Exempt",
+    "tip": "Tip",
+    "redeemPoints": "Points ({countText} pts)",
+    "refund": "Refund",
+    "total": "Total",
+    "sendToKitchen": "Send to Kitchen",
+    "clear": "Clear",
+    "hold": "Hold",
+    "processRefund": "Process Refund"
+  },
+  "orderType": {
+    "dineIn": "Dine In",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery"
+  },
+  "table": {
+    "noTables": "No tables configured",
+    "capacity": "{countText}p"
+  },
+  "discount": {
+    "title": "Sale Discount",
+    "disabled": "Discounts are disabled for this POS profile.",
+    "type": "Discount Type",
+    "percentage": "Percentage",
+    "fixedAmount": "Fixed Amount",
+    "percentLabel": "Discount % (max {maxPercent}%)",
+    "amount": "Discount Amount",
+    "percentPreview": "{value}% of {currency} {amount}",
+    "reason": "Reason (required)",
+    "reasonPlaceholder": "e.g., Loyal customer, Bulk purchase, Promotion",
+    "errors": {
+      "valueRequired": "Discount value must be greater than 0",
+      "reasonRequired": "Discount reason is required",
+      "maxPercent": "Maximum discount is {maxPercent}%",
+      "percentOver100": "Percentage cannot exceed 100%",
+      "exceedsSubtotal": "Discount cannot exceed subtotal",
+      "exceedsMax": "Discount exceeds maximum allowed ({maxPercent}%)"
+    }
+  },
+  "held": {
+    "title": "Held Sales",
+    "empty": "No held sales",
+    "itemCount": "{count, plural, other {{countText} items}}",
+    "recall": "Recall",
+    "delete": "Delete held sale"
+  },
+  "returnLookup": {
+    "title": "Process Return",
+    "manualEntry": "Manual Entry",
+    "manualEntryHint": "Add return items manually",
+    "lookupInvoice": "Lookup Invoice",
+    "lookupInvoiceHint": "Search existing invoice",
+    "searchPlaceholder": "Search by invoice number or customer...",
+    "searching": "Searching...",
+    "noSales": "No sales found",
+    "enterInvoice": "Enter invoice number to search",
+    "walkIn": "Walk-in",
+    "itemCount": "{count, plural, other {{countText} items}}"
+  },
+  "vehicleMismatch": {
+    "title": "Vehicle Ownership",
+    "body": "This vehicle belongs to <strong>{ownerName}</strong>, not the selected customer.",
+    "keepCustomer": "Keep Selected Customer",
+    "useOwner": "Use Vehicle Owner"
+  },
+  "weight": {
+    "title": "Enter Weight",
+    "label": "Weight ({unit})"
+  },
+  "serial": {
+    "title": "Select Serial Numbers",
+    "selected": "Selected {countText} of {totalText} required",
+    "empty": "No available serial numbers found",
+    "loadError": "Failed to load serial numbers"
+  },
+  "modifier": {
+    "title": "Customize",
+    "total": "Modifier total: +{currency} {amount}",
+    "loading": "Loading modifiers...",
+    "empty": "No modifier groups for this item",
+    "required": "Required",
+    "optional": "Optional",
+    "min": "· Min {countText}",
+    "max": "· Max {countText}",
+    "selectMore": "Select {countText} more",
+    "requiresAtLeast": "\"{groupName}\" requires at least {count, plural, one {1 selection} other {{countText} selections}}"
+  },
+  "vehicle": {
+    "title": "New Vehicle",
+    "create": "Create Vehicle",
+    "customer": "Customer",
+    "selectOrAddCustomer": "Select or add customer",
+    "addCustomer": "Add customer",
+    "make": "Make *",
+    "selectOrAddMake": "Select or add make",
+    "addMake": "Add make",
+    "model": "Model *",
+    "selectOrAddModel": "Select or add model",
+    "selectMakeFirst": "Select make first",
+    "addModel": "Add model",
+    "year": "Year",
+    "licensePlate": "License Plate",
+    "licensePlatePlaceholder": "e.g., {example}",
+    "vin": "VIN / Chassis Number",
+    "color": "Color",
+    "notes": "Notes",
+    "errors": {
+      "requiredFields": "Make and model are required",
+      "createFailed": "Failed to create vehicle",
+      "loadModelsFailed": "Failed to load vehicle models"
+    }
+  },
+  "vehicleMake": {
+    "title": "New Vehicle Make",
+    "create": "Create Make",
+    "name": "Make Name *",
+    "namePlaceholder": "e.g., {example}",
+    "country": "Country",
+    "countryPlaceholder": "e.g., {example}",
+    "errors": {
+      "createFailed": "Failed to create make"
+    }
+  },
+  "vehicleModel": {
+    "title": "New Vehicle Model",
+    "create": "Create Model",
+    "make": "Make *",
+    "selectMake": "Select Make",
+    "modelName": "Model Name *",
+    "modelPlaceholder": "e.g., {example}",
+    "errors": {
+      "selectMake": "Please select a make",
+      "createFailed": "Failed to create model"
+    }
+  }
+}

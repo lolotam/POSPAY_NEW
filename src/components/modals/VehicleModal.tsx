@@ -9,6 +9,7 @@ import { CreatableSelect } from '@/components/ui/creatable-select'
 import { VehicleMakeModal } from './VehicleMakeModal'
 import { VehicleModelModal } from './VehicleModelModal'
 import { CustomerFormModal } from './CustomerFormModal'
+import { useTranslations } from 'next-intl'
 
 interface Customer {
   id: string
@@ -54,6 +55,7 @@ export function VehicleModal({
   onCustomersUpdated,
   selectedCustomerId = ''
 }: VehicleModalProps) {
+  const t = useTranslations('pos')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [models, setModels] = useState<VehicleModel[]>([])
@@ -92,11 +94,11 @@ export function VehicleModal({
         const data = await res.json()
         setModels(Array.isArray(data) ? data : [])
       } else {
-        toast.error('Failed to load vehicle models')
+        toast.error(t('vehicle.errors.loadModelsFailed'))
       }
     } catch (error) {
       console.error('Error fetching models:', error)
-      toast.error('Failed to load vehicle models')
+      toast.error(t('vehicle.errors.loadModelsFailed'))
     }
   }
 
@@ -131,7 +133,7 @@ export function VehicleModal({
     setError('')
 
     if (!formData.make || !formData.model) {
-      setError('Make and model are required')
+      setError(t('vehicle.errors.requiredFields'))
       setSaving(false)
       return
     }
@@ -158,10 +160,10 @@ export function VehicleModal({
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create vehicle')
+        setError(data.error || t('vehicle.errors.createFailed'))
       }
     } catch {
-      setError('Failed to create vehicle')
+      setError(t('vehicle.errors.createFailed'))
     } finally {
       setSaving(false)
     }
@@ -216,7 +218,7 @@ export function VehicleModal({
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
-        title="New Vehicle"
+        title={t('vehicle.title')}
         size="lg"
         footer={
           <div className="flex justify-end gap-2">
@@ -226,7 +228,7 @@ export function VehicleModal({
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 border border-pp-border-strong bg-pp-surface text-pp-fg-soft shadow-none hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:bg-pp-surface dark:text-pp-fg-soft dark:border-pp-border-strong dark:hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               type="submit"
@@ -234,7 +236,7 @@ export function VehicleModal({
               disabled={saving}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {saving ? 'Creating...' : 'Create Vehicle'}
+              {saving ? t('common.creating') : t('vehicle.create')}
             </Button>
           </div>
         }
@@ -248,7 +250,7 @@ export function VehicleModal({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Customer</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.customer')}</label>
               <CreatableSelect
                 options={customers.map(c => ({ value: c.id, label: c.name }))}
                 value={formData.customerId}
@@ -257,13 +259,13 @@ export function VehicleModal({
                   setPendingCustomerName(name)
                   setShowCustomerModal(true)
                 }}
-                placeholder="Select or add customer"
-                createLabel="Add customer"
+                placeholder={t('vehicle.selectOrAddCustomer')}
+                createLabel={t('vehicle.addCustomer')}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Make *</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.make')}</label>
               <CreatableSelect
                 options={makes.map(m => ({ value: m.id, label: m.name }))}
                 value={formData.makeId}
@@ -272,13 +274,13 @@ export function VehicleModal({
                   setPendingMakeName(name)
                   setShowMakeModal(true)
                 }}
-                placeholder="Select or add make"
-                createLabel="Add make"
+                placeholder={t('vehicle.selectOrAddMake')}
+                createLabel={t('vehicle.addMake')}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Model *</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.model')}</label>
               <CreatableSelect
                 options={models.map(m => ({ value: m.id, label: m.name }))}
                 value={formData.modelId}
@@ -287,14 +289,14 @@ export function VehicleModal({
                   setPendingModelName(name)
                   setShowModelModal(true)
                 }}
-                placeholder={formData.makeId ? "Select or add model" : "Select make first"}
-                createLabel="Add model"
+                placeholder={formData.makeId ? t('vehicle.selectOrAddModel') : t('vehicle.selectMakeFirst')}
+                createLabel={t('vehicle.addModel')}
                 disabled={!formData.makeId}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Year</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.year')}</label>
               <Input
                 type="number"
                 min="1900"
@@ -306,18 +308,18 @@ export function VehicleModal({
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">License Plate</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.licensePlate')}</label>
               <Input
                 type="text"
                 value={formData.licensePlate}
                 onChange={(e) => setFormData({ ...formData, licensePlate: e.target.value.toUpperCase() })}
                 className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border-strong bg-pp-surface dark:bg-pp-surface text-pp-fg rounded placeholder:text-pp-fg-muted focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:border-pp-accent"
-                placeholder="e.g., ABC-1234"
+                placeholder={t('vehicle.licensePlatePlaceholder', { example: 'ABC-1234' })}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">VIN / Chassis Number</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.vin')}</label>
               <Input
                 type="text"
                 value={formData.vin}
@@ -328,7 +330,7 @@ export function VehicleModal({
 
 
             <div>
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Color</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.color')}</label>
               <Input
                 type="text"
                 value={formData.color}
@@ -338,7 +340,7 @@ export function VehicleModal({
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-pp-fg-soft mb-1">Notes</label>
+              <label className="block text-sm font-medium text-pp-fg-soft mb-1">{t('vehicle.notes')}</label>
               <textarea
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}

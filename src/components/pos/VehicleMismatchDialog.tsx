@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
+import { useTranslations } from 'next-intl'
 import type { Vehicle } from './types'
 
 interface VehicleMismatchDialogProps {
@@ -23,6 +24,8 @@ export function VehicleMismatchDialog({
   onUseVehicleOwner,
   onCancel,
 }: VehicleMismatchDialogProps) {
+  const t = useTranslations('pos')
+
   // Keep the last values while the parent clears them, so the Modal can play
   // its exit animation instead of unmounting abruptly.
   const [lastMismatchInfo, setLastMismatchInfo] = useState(mismatchInfo)
@@ -47,13 +50,16 @@ export function VehicleMismatchDialog({
           <span className="w-12 h-12 bg-pp-warning-soft rounded-md flex items-center justify-center">
             <AlertCircle className="text-pp-warning" size={24} aria-hidden="true" />
           </span>
-          <span className="text-lg font-bold text-pp-fg">Vehicle Ownership</span>
+          <span className="text-lg font-bold text-pp-fg">{t('vehicleMismatch.title')}</span>
         </span>
       }
       size="sm"
     >
       <p className="text-pp-fg-soft mb-6">
-        This vehicle belongs to <strong>{shownMismatchInfo.vehicleOwnerName}</strong>, not the selected customer.
+        {t.rich('vehicleMismatch.body', {
+          ownerName: shownMismatchInfo.vehicleOwnerName,
+          strong: (chunks) => <strong>{chunks}</strong>,
+        })}
       </p>
       <div className="space-y-2">
         <button
@@ -61,7 +67,7 @@ export function VehicleMismatchDialog({
           onClick={onKeepCustomer}
           className="min-h-[44px] w-full py-3 bg-pp-warning text-pp-primary-fg rounded-md font-medium hover:bg-pp-warning active:bg-pp-warning"
         >
-          Keep Selected Customer
+          {t('vehicleMismatch.keepCustomer')}
         </button>
         <Button
           type="button"
@@ -69,7 +75,7 @@ export function VehicleMismatchDialog({
           onClick={onUseVehicleOwner}
           className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-medium hover:bg-pp-primary-hover active:bg-pp-primary-hover"
         >
-          Use Vehicle Owner
+          {t('vehicleMismatch.useOwner')}
         </Button>
         <Button
           type="button"
@@ -77,7 +83,7 @@ export function VehicleMismatchDialog({
           onClick={onCancel}
           className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 border-2 border-pp-border rounded-md font-medium hover:bg-pp-surface-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
         >
-          Cancel
+          {t('common.cancel')}
         </Button>
       </div>
     </Modal>

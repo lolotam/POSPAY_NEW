@@ -7,6 +7,7 @@ import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useTranslations } from 'next-intl'
 import type { Item } from './types'
 
 interface WeightInputModalProps {
@@ -17,6 +18,7 @@ interface WeightInputModalProps {
 }
 
 export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInputModalProps) {
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
   const [weight, setWeight] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -42,7 +44,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
   const unitPrice = parseFloat(shownItem.sellingPrice)
   const weightNum = parseFloat(weight) || 0
   const total = weightNum * unitPrice
-  const unit = 'kg'
+  const unit = t('common.kg')
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -57,7 +59,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
       title={
         <span className="flex items-center gap-2">
           <Scale size={20} className="text-pp-primary" aria-hidden="true" />
-          <span className="font-bold text-lg">Enter Weight</span>
+          <span className="font-bold text-lg">{t('weight.title')}</span>
         </span>
       }
       size="sm"
@@ -74,7 +76,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
         {/* Weight input */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Weight ({unit})
+            {t('weight.label', { unit })}
           </label>
           <Input
             ref={inputRef}
@@ -110,7 +112,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
             onClick={onClose}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-surface-2 text-pp-fg-soft rounded-md font-medium hover:bg-pp-surface-3 transition-colors border-0 shadow-none active:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:hover:bg-pp-surface-3"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="submit"
@@ -118,7 +120,7 @@ export function WeightInputModal({ isOpen, item, onClose, onConfirm }: WeightInp
             disabled={weightNum <= 0}
             className="h-auto min-h-[44px] xl:min-h-0 flex-1 py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 active:bg-pp-primary-hover"
           >
-            Add to Cart
+            {t('common.addToCart')}
           </Button>
         </div>
       </form>

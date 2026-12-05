@@ -5,6 +5,7 @@ import { displayMoney } from '@/lib/utils/money-values'
 import { Modal } from '@/components/ui/modal'
 import { Input } from '@/components/ui/input'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useTranslations } from 'next-intl'
 import type { SaleForReturn } from './types'
 
 interface ReturnLookupModalProps {
@@ -28,13 +29,14 @@ export function ReturnLookupModal({
   returnSearchResults,
   searchingReturns,
 }: ReturnLookupModalProps) {
+  const t = useTranslations('pos')
   const { currency: currencyCode } = useCurrency()
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={<span className="text-lg font-bold text-pp-fg">Process Return</span>}
+      title={<span className="text-lg font-bold text-pp-fg">{t('returnLookup.title')}</span>}
       size="lg"
     >
       <div className="grid grid-cols-2 gap-4 mb-6">
@@ -45,14 +47,14 @@ export function ReturnLookupModal({
         >
           <span className="block w-full text-center">
             <Package size={40} className="mx-auto mb-3 text-pp-fg-muted" aria-hidden="true" />
-            <span className="block font-semibold text-pp-fg">Manual Entry</span>
-            <span className="block text-sm text-pp-fg-muted mt-1">Add return items manually</span>
+            <span className="block font-semibold text-pp-fg">{t('returnLookup.manualEntry')}</span>
+            <span className="block text-sm text-pp-fg-muted mt-1">{t('returnLookup.manualEntryHint')}</span>
           </span>
         </button>
         <div className="p-6 border-2 border-pp-danger bg-pp-danger-soft rounded-2xl text-center">
           <Search size={40} className="mx-auto mb-3 text-pp-danger" aria-hidden="true" />
-          <div className="font-semibold text-pp-danger">Lookup Invoice</div>
-          <div className="text-sm text-pp-fg-muted mt-1">Search existing invoice</div>
+          <div className="font-semibold text-pp-danger">{t('returnLookup.lookupInvoice')}</div>
+          <div className="text-sm text-pp-fg-muted mt-1">{t('returnLookup.lookupInvoiceHint')}</div>
         </div>
       </div>
 
@@ -63,7 +65,7 @@ export function ReturnLookupModal({
           </span>
           <Input
             type="text"
-            placeholder="Search by invoice number or customer..."
+            placeholder={t('returnLookup.searchPlaceholder')}
             value={returnSearchQuery}
             onChange={(e) => setReturnSearchQuery(e.target.value)}
             size="lg"
@@ -77,11 +79,11 @@ export function ReturnLookupModal({
         {searchingReturns ? (
           <div className="text-center py-8">
             <Loader2 className="animate-spin mx-auto text-pp-danger" size={32} aria-hidden="true" />
-            <p className="text-pp-fg-muted mt-2">Searching...</p>
+            <p className="text-pp-fg-muted mt-2">{t('returnLookup.searching')}</p>
           </div>
         ) : returnSearchResults.length === 0 ? (
           <div className="text-center py-8 text-pp-fg-muted">
-            {returnSearchQuery ? 'No sales found' : 'Enter invoice number to search'}
+            {returnSearchQuery ? t('returnLookup.noSales') : t('returnLookup.enterInvoice')}
           </div>
         ) : (
           <div className="space-y-2">
@@ -94,14 +96,14 @@ export function ReturnLookupModal({
               >
                 <span className="flex w-full justify-between items-start">
                   <span>
-                    <span className="block font-bold text-pp-fg">{sale.invoiceNo}</span>
+                    <span className="block font-bold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi></span>
                     <span className="block text-sm text-pp-fg-muted">
-                      {sale.customer?.name || 'Walk-in'} &bull; {new Date(sale.createdAt).toLocaleDateString()}
+                      {sale.customer?.name || t('returnLookup.walkIn')} &bull; {new Date(sale.createdAt).toLocaleDateString()}
                     </span>
                   </span>
                   <span className="text-end">
                     <span className="block font-bold text-lg">{currencyCode} {displayMoney(parseFloat(sale.total), currencyCode)}</span>
-                    <span className="block text-xs text-pp-fg-muted">{sale.items?.length || 0} items</span>
+                    <span className="block text-xs text-pp-fg-muted">{t('returnLookup.itemCount', { count: sale.items?.length || 0, countText: String(sale.items?.length || 0) })}</span>
                   </span>
                 </span>
               </button>

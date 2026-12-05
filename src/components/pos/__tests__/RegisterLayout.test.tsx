@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import { RegisterLayout } from '@/components/pos/RegisterLayout'
 
 function createMatchMediaController(initialMatches: boolean) {
@@ -298,6 +299,38 @@ describe('RegisterLayout', () => {
     })
 
     expect(document.activeElement).toBe(document.body)
+  })
+
+  it('renders the Arabic register copy and no English copy', () => {
+    createMatchMediaController(false)
+    const slots = renderSlots()
+
+    render(<RegisterLayout itemCount={2} products={slots.products} cart={slots.cart} />, { locale: 'ar' })
+
+    expect(screen.getByRole('tablist', { name: 'أقسام نقطة البيع' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'المنتجات' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'السلة (2)' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Products' })).toBeNull()
+    expect(screen.queryByRole('tab', { name: 'Cart (2)' })).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('السلة: صنفان')
+    expect(screen.getByRole('status')).not.toHaveTextContent('items')
+  })
+
+  it.each([
+    [0, 'السلة: لا توجد أصناف'],
+    [1, 'السلة: صنف واحد'],
+    [2, 'السلة: صنفان'],
+    [3, 'السلة: 3 أصناف'],
+    [11, 'السلة: 11 صنفاً'],
+    [100, 'السلة: 100 صنف'],
+  ])('renders the Arabic cart count for %i items', (itemCount, expected) => {
+    createMatchMediaController(false)
+    const slots = renderSlots()
+
+    render(<RegisterLayout itemCount={itemCount} products={slots.products} cart={slots.cart} />, { locale: 'ar' })
+
+    expect(screen.getByRole('status')).toHaveTextContent(expected)
+    expect(screen.getByRole('tab', { name: `السلة (${itemCount})` })).toBeInTheDocument()
   })
 
   it('focuses the pane root when the pane has no focusable control', async () => {
