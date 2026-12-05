@@ -1,0 +1,185 @@
+# نشر PosPay للإنتاج على Dokploy (سيرفر Abdelaziz)
+
+> دليل تشغيل مختصر. **لا يحتوي على أي قيمة سرية.** كل الأسرار يلصقها المالك بنفسه في واجهة Dokploy.
+
+## ١. الصورة العامة
+
+| العنصر | القيمة |
+|---|---|
+| السيرفر | Abdelaziz (IP العام `82.29.164.194`)، Dokploy v0.31.4 |
+| مشروع Dokploy | `pospay-production` (مشروع جديد ومنفصل، لا يلمس IJARY أو PosPay Staging أو lovable-pospay أو plan أو PayPos.Systems) |
+| خدمة التطبيق | `pospay-app` (Next.js مع خادم WebSocket في `server.ts`)، بناء Nixpacks من `nixpacks.toml` |
+| المصدر | GitHub `lolotam/POSPAY_NEW`، فرع `main`، نشر تلقائي عند الدفع (push) |
+| أمر التشغيل | `/bin/sh -c "npm run db:migrate && npm start"`، فالـ migrations تعمل تلقائياً قبل كل تشغيل (قرار المالك 2026-12-05) |
+| قاعدة البيانات | خدمة Postgres 16 داخل نفس المشروع، تبدأ فارغة |
+| Redis | خدمة Redis داخل نفس المشروع. **الكود الحالي لا يستخدم Redis**، فلا يوجد متغير يشير إليه بعد |
+| النسخ الاحتياطي | يومي إلى Cloudflare R2 |
+
+الدومينات:
+
+| الدومين | الوظيفة | الشهادة |
+|---|---|---|
+| `pospay.systems` | يحوّل إلى `www` (من الـ middleware) | Let's Encrypt (HTTP-01) |
+| `www.pospay.systems` | صفحة الهبوط | Let's Encrypt (HTTP-01) |
+| `app.pospay.systems` | الدخول والحساب ولوحة السوبر أدمن | Let's Encrypt (HTTP-01) |
+| `*.pospay.systems` | كل شركة على `<slug>.pospay.systems` | Let's Encrypt wildcard عبر DNS-01 مع Cloudflare |
+
+## ٢. سجلات DNS في Cloudflare
+
+كل السجلات **DNS only (السحابة رمادية)**. لا تفعّل البروكسي: Traefik لا يثق بعناوين Cloudflare، فيضيع IP العميل الحقيقي ويختلط حد المحاولات بين العملاء. لذلك `TRUSTED_PROXY_HOPS=1`.
+
+| النوع | الاسم | القيمة | Proxy |
+|---|---|---|---|
+| A | `pospay.systems` (`@`) | `82.29.164.194` | DNS only |
+| A أو CNAME | `www` | `82.29.164.194` (أو CNAME إلى `pospay.systems`) | DNS only |
+| A | `app` | `82.29.164.194` | DNS only |
+| A | `*` | `82.29.164.194` | DNS only |
+
+السجلات الصريحة الموجودة (`plan` و`ntfy` و`supabase` و`app2` و`*.staging`) تبقى كما هي، فالسجل الصريح يتقدّم على الـ wildcard في DNS.
+
+## ٣. الشهادة الـ wildcard (DNS-01)
+
+١. **المالك:** ينشئ في Cloudflare توكن API بصلاحية `Zone → DNS → Edit` على zone `pospay.systems` فقط.
+٢. **المالك:** يلصقه في Dokploy → Settings → Web Server → Traefik → Environment بالشكل `CF_DNS_API_TOKEN=<التوكن>`.
+٣. يُضاف إلى ملف Traefik الرئيسي resolver جديد اسمه `letsencrypt-dns`. هذه **إضافة فقط**: الـ resolver القديم `letsencrypt` لا يتغير، فالمشاريع الأخرى لا تتأثر.
+   ```yaml
+   certificatesResolvers:
+     letsencrypt-dns:
+       acme:
+         email: <نفس بريد الـ resolver الحالي>
+         storage: /etc/dokploy/traefik/dynamic/acme-dns.json
+         dnsChallenge:
+           provider: cloudflare
+           resolvers: ["1.1.1.1:53", "1.0.0.1:53"]
+   ```
+٤. يُعاد تشغيل Traefik، فتتوقف كل مواقع السيرفر **ثوانٍ**.
+٥. يُضاف دومين التطبيق `*.pospay.systems` بنوع شهادة `custom` و resolver `letsencrypt-dns`. بعدها نقرأ إعداد Traefik المولَّد للتأكد أن:
+   - القاعدة wildcard فعلاً؛
+   - أولويتها **أقل** من الدومينات الصريحة للمشاريع الأخرى، حتى لا تسرق `plan` أو `ntfy` أو `supabase` أو `app2`.
+
+## ٤. خدمات قاعدة البيانات (ينشئها المالك من الواجهة)
+
+السبب: الـ API يطلب كلمة المرور كمعامل، وقاعدتنا أن الأسرار لا تمر عبر الوكيل.
+
+- **Postgres:** داخل `pospay-production` ← Create Service ← Database ← PostgreSQL:
+  - الاسم `pospay-db`؛
+  - Database Name `pospay`؛
+  - User `pospay_owner`؛
+  - كلمة مرور قوية؛
+  - **Docker Image `postgres:16`** (الافتراضي 18، يجب تغييره)؛
+  - لا تفتح منفذاً خارجياً.
+
+  مستخدم الحاوية هو superuser، وهو الدخول الممتاز (privileged).
+- **Redis:** Create Service ← Database ← Redis:
+  - الاسم `pospay-redis`؛
+  - كلمة مرور قوية؛
+  - لا منفذ خارجي.
+
+## ٥. أدوار قاعدة البيانات (قبل أول نشر)
+
+المصدر: PR #89 (WSR-004، دخولان) والبند F17 (`app_user` يجب أن يوجد قبل `db:migrate`). نفّذها كـ `pospay_owner` من تبويب Terminal في خدمة `pospay-db`، بالترتيب:
+
+```sql
+CREATE ROLE app_user NOLOGIN;
+CREATE ROLE pospay_tenant LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE INHERIT;
+GRANT app_user TO pospay_tenant;
+-- المالك فقط، بكلمة يولّدها بنفسه (openssl rand -base64 32):
+ALTER ROLE pospay_tenant PASSWORD '<كلمة سرية>';
+```
+
+الـ migration الخاص بـ #89 يرى أن `pospay_tenant` موجود، فيتخطى إنشاءه ويطبّق الصلاحيات.
+
+## ٦. متغيرات البيئة لخدمة `pospay-app`
+
+يلصقها المالك في Environment للتطبيق. متغيرات `NEXT_PUBLIC_*` تُقرأ **وقت البناء**، فأي تغيير فيها يحتاج إعادة نشر.
+
+العنوان الداخلي لقاعدة البيانات يظهر في صفحة خدمة `pospay-db` باسم **Internal Host**، وهو اسم يبدأ بـ `pospay-db-`.
+
+### مطلوبة
+
+| المتغير | ما هو | من أين |
+|---|---|---|
+| `NODE_ENV` | `production` | ثابت |
+| `PORT` | `3000` | ثابت |
+| `DATABASE_URL` | دخول المستأجر `pospay_tenant` | `postgresql://pospay_tenant:<كلمة pospay_tenant>@<Internal Host>:5432/pospay` |
+| `DATABASE_PRIVILEGED_URL` | الدخول الممتاز (للـ migrations والسكربتات والمسارات النظامية) | `postgresql://pospay_owner:<كلمة pospay_owner>@<Internal Host>:5432/pospay`، ويجب أن يختلف عن `DATABASE_URL` |
+| `DATABASE_URL_ADMIN` | يستخدمه `db:migrate` (`drizzle.config.ts`)، قيمته **نفس** `DATABASE_PRIVILEGED_URL`. بدونه تعمل الـ migrations بدخول المستأجر وتفشل | نفس قيمة `DATABASE_PRIVILEGED_URL` |
+| `DATABASE_APP_ROLE` | `app_user` | ثابت |
+| `NEXTAUTH_SECRET` | سر الجلسات | `openssl rand -base64 32` |
+| `INTERNAL_API_SECRET` | سر الاتصالات الداخلية، ويجب أن يختلف عن السابق | `openssl rand -hex 32` |
+| `NEXTAUTH_URL` | `https://app.pospay.systems` | ثابت |
+| `NEXT_PUBLIC_BASE_DOMAIN` | `pospay.systems` | ثابت |
+| `NEXT_PUBLIC_APP_DOMAIN` | `app.pospay.systems` | ثابت |
+| `NEXT_PUBLIC_LANDING_DOMAIN` | `www.pospay.systems` | ثابت |
+| `NEXT_PUBLIC_APP_URL` | `https://app.pospay.systems` | ثابت |
+| `NEXT_PUBLIC_APP_NAME` | `PosPay` | ثابت |
+| `TRUSTED_PROXY_HOPS` | `1` (Traefik فقط أمام التطبيق) | ثابت |
+| `RESEND_API_KEY` | إرسال البريد (استعادة كلمة المرور، رموز التسجيل، الدعوات)؛ بدونه يفشل الإرسال في الإنتاج | resend.com، مع توثيق دومين `pospay.systems` |
+| `SYSTEM_EMAIL_FROM` | مرسل البريد، مثل `PosPay <noreply@pospay.systems>` | المالك |
+| `CRON_SECRET` | حماية مسارات `/api/cron/*` | `openssl rand -hex 32` |
+
+### اختيارية
+
+| المتغير | ما هو |
+|---|---|
+| `R2_ENDPOINT` و`R2_BUCKET_NAME` و`R2_ACCESS_KEY_ID` و`R2_SECRET_ACCESS_KEY` و`R2_PUBLIC_URL` | تخزين الملفات المرفوعة (Cloudflare R2). bucket مختلف عن bucket النسخ الاحتياطي |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` و`NEXT_PUBLIC_CONTACT_EMAIL` و`NEXT_PUBLIC_SYSTEM_EMAIL_FROM` | الافتراضي `<role>@pospay.systems` |
+| `NEXT_PUBLIC_SALES_PHONE` و`NEXT_PUBLIC_SALES_WHATSAPP` | أرقام المبيعات في صفحة الهبوط |
+| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | Google Analytics |
+| `GOOGLE_CLIENT_ID` و`GOOGLE_CLIENT_SECRET` | دخول Google |
+| `GEMINI_API_KEY` و`DEEPSEEK_API_KEY` | ميزات الذكاء الاصطناعي |
+| `ALLOWED_HOSTS` | أسماء hosts إضافية خارج `pospay.systems` (غير مطلوب) |
+
+### مؤقتة (لإنشاء السوبر أدمن فقط، تُحذف بعد التشغيل)
+
+`SUPER_ADMIN_EMAIL` و`SUPER_ADMIN_PASSWORD` و`SUPER_ADMIN_NAME`
+
+## ٧. أول نشر
+
+يتم فقط بعد دمج #89 في `main`.
+
+١. ينفَّذ القسم ٤ ثم ٥ ثم ٦.
+٢. **Deploy** من Dokploy. يُبنى التطبيق، ثم يشغّل `db:migrate` على القاعدة الفارغة، ثم `npm start`. يتحقق `server.ts` من الدخولين ويرفض التشغيل إن كانا خطأ.
+٣. من Terminal حاوية التطبيق، وبعد موافقة المالك على كل خطوة:
+   - `npm run db:seed-system-defaults`
+   - `npm run db:seed-admin` (يقرأ `SUPER_ADMIN_*`)، ثم تُحذف متغيرات `SUPER_ADMIN_*` ويُعاد النشر.
+٤. **لا يُطبَّق** `drizzle/rls_comprehensive.sql` ولا `drizzle/triggers.sql` (قرار المالك 2026-12-05). القاعدة تُبنى من `db:migrate` فقط، وبند F8c يبقى مفتوحاً.
+٥. يُفعَّل Auto Deploy.
+
+## ٨. النسخ الاحتياطي
+
+١. **المالك:** ينشئ في Cloudflare R2:
+   - bucket خاصاً، مثلاً `pospay-db-backups`؛
+   - مفتاح API بصلاحية القراءة والكتابة على هذا الـ bucket فقط.
+٢. **المالك:** Dokploy ← Settings ← S3 Destinations ← Add:
+   - Provider: Cloudflare؛
+   - Endpoint: `https://<account-id>.r2.cloudflarestorage.com`؛
+   - Region: `auto`.
+٣. يُنشأ backup على `pospay-db`:
+   - قاعدة `pospay`؛
+   - الجدول `0 3 * * *` (الساعة 3 فجراً بتوقيت UTC)؛
+   - البادئة `pospay-prod/`؛
+   - الاحتفاظ بآخر 14 نسخة.
+٤. تُختبر نسخة يدوية واحدة.
+
+## ٩. المهام المجدولة (cron)
+
+مسارات `/api/cron/*` (`cleanup-held-sales` و`enforce-subscriptions` و`calculate-storage` و`refresh-exchange-rates`) تحتاج من يستدعيها بترويسة `Authorization: Bearer $CRON_SECRET`. تُنشأ كـ Schedules في Dokploy داخل حاوية التطبيق، فيُقرأ السر من البيئة ولا يُكتب في الأمر:
+
+```sh
+curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/<name>
+```
+
+## ١٠. فحص ما بعد النشر
+
+- `https://www.pospay.systems` تفتح صفحة الهبوط.
+- `https://pospay.systems` تحوّل إلى `www`.
+- `https://app.pospay.systems/login` تفتح صفحة الدخول.
+- دخول السوبر أدمن ينجح.
+- `https://<slug-تجريبي>.pospay.systems` تعمل بشهادة صالحة.
+- `https://app.pospay.systems/api/health` ترجع 200.
+
+## ١١. الرجوع للخلف
+
+- من Dokploy ← Deployments ← نشر سابق ← Rollback.
+- الـ migrations لا ترجع تلقائياً. قبل أي نشر فيه migration خطِر خذ نسخة يدوية من القسم ٨.
