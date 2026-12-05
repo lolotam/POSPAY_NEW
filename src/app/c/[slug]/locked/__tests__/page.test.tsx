@@ -109,14 +109,15 @@ describe('LockedPage', () => {
     expect(mockRedirect).toHaveBeenCalledWith('/account?error=no_access')
   })
 
-  it('renders locked reason, deletion countdown, storage usage, and action links for a locked tenant', async () => {
+  it('renders locked reason, storage usage, and action links for a locked tenant', async () => {
     render(await LockedPage({ params: Promise.resolve({ slug: 'acme' }) }))
 
     expect(screen.getByRole('heading', { level: 1, name: 'Storage limit exceeded' })).toBeInTheDocument()
     expect(
       screen.getByText('Your company has exceeded its storage limits. Upgrade to a higher plan to get more storage.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Data will be permanently deleted in 5 days')).toBeInTheDocument()
+    // Locked companies are kept, never deleted (one-month trial billing change).
+    expect(screen.queryByText(/permanently deleted/)).not.toBeInTheDocument()
 
     expect(screen.getByText('Storage Usage')).toBeInTheDocument()
     expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '150 MB / 100 MB')).toBeInTheDocument()
@@ -124,10 +125,10 @@ describe('LockedPage', () => {
 
     expect(screen.getByRole('link', { name: 'Upgrade Now' })).toHaveAttribute('href', '/account/subscription/tenant-1')
     expect(screen.getByRole('link', { name: 'Go to Account Dashboard' })).toHaveAttribute('href', '/account')
-    expect(screen.getByText('Acme Corp (acme)')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent?.trim() === 'Acme Corp (acme)')).toBeInTheDocument()
   })
 
-  it('renders trial_expired and fallback locked messages when deletionScheduledAt and tier are absent', async () => {
+  it('renders trial_expired and fallback locked messages when tier is absent', async () => {
     mockTenantsFindFirst.mockResolvedValueOnce({
       ...LOCKED_TENANT,
       lockedReason: 'trial_expired',
@@ -137,7 +138,7 @@ describe('LockedPage', () => {
 
     const { unmount } = render(await LockedPage({ params: Promise.resolve({ slug: 'acme' }) }))
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Your subscription has expired' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Your free trial has ended' })).toBeInTheDocument()
     expect(screen.queryByText(/Data will be permanently deleted/)).not.toBeInTheDocument()
     expect(screen.queryByText('Storage Usage')).not.toBeInTheDocument()
     unmount()
