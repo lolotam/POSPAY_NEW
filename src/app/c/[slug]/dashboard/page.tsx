@@ -68,31 +68,31 @@ function ExpiringItemsWidget() {
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded border border-pp-border p-4">
         <div className="flex items-center gap-2 mb-3">
-          <AlertTriangle size={18} className="text-amber-500" />
-          <h3 className="font-semibold text-gray-900 dark:text-white">Expiring Soon</h3>
+          <AlertTriangle size={18} className="text-pp-warning" />
+          <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
         </div>
-        <div className="text-sm text-gray-400">Loading...</div>
+        <div className="text-sm text-pp-fg-muted">Loading...</div>
       </div>
     )
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+    <div className="bg-pp-surface rounded border border-pp-border p-4">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
-          <AlertTriangle size={18} className="text-amber-500" />
-          <h3 className="font-semibold text-gray-900 dark:text-white">Expiring Soon</h3>
+          <AlertTriangle size={18} className="text-pp-warning" />
+          <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
           {items.length > 0 && (
-            <span className="text-xs bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 px-1.5 py-0.5 rounded-full">
+            <span className="text-xs bg-pp-warning-soft text-pp-warning px-1.5 py-0.5 rounded-full">
               {items.length}
             </span>
           )}
         </div>
         <a
           href={`/c/${slug}/items?filter=expiring`}
-          className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+          className="text-xs text-pp-primary hover:underline"
         >
           View all
         </a>
@@ -100,8 +100,8 @@ function ExpiringItemsWidget() {
 
       {items.length === 0 ? (
         <div className="text-center py-6">
-          <Clock size={32} className="mx-auto text-gray-300 dark:text-gray-600 mb-2" />
-          <p className="text-sm text-gray-500 dark:text-gray-400">No items expiring soon</p>
+          <Clock size={32} className="mx-auto text-pp-fg-muted mb-2" />
+          <p className="text-sm text-pp-fg-muted">No items expiring soon</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -109,24 +109,24 @@ function ExpiringItemsWidget() {
             const days = getDaysRemaining(item.expiryDate)
             const isUrgent = days < 3
             const colorClass = isUrgent
-              ? 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20'
-              : 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20'
+              ? 'text-pp-danger bg-pp-danger-soft'
+              : 'text-pp-warning bg-pp-warning-soft'
 
             return (
               <div
                 key={item.id}
-                className="flex items-center justify-between py-2 px-3 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                className="flex items-center justify-between py-2 px-3 rounded hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                  <div className="text-sm font-medium text-pp-fg truncate">
                     {item.name}
                   </div>
                   {item.sku && (
-                    <div className="text-xs text-gray-400">{item.sku}</div>
+                    <div className="text-xs text-pp-fg-muted">{item.sku}</div>
                   )}
                 </div>
-                <div className="flex items-center gap-3 ml-3">
-                  <div className="text-xs text-gray-500 dark:text-gray-400">
+                <div className="flex items-center gap-3 ms-3">
+                  <div className="text-xs text-pp-fg-muted">
                     {fDate(item.expiryDate)}
                   </div>
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${colorClass}`}>
