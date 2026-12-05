@@ -9,7 +9,7 @@
 
 import { Client } from 'pg'
 
-const DATABASE_URL = process.env.DATABASE_URL
+const DATABASE_URL = process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
 if (!DATABASE_URL) {
   throw new Error('Set DATABASE_URL before running this script.')
 }

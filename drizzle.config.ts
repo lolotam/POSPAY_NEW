@@ -7,6 +7,6 @@ export default defineConfig({
   dialect: 'postgresql',
   dbCredentials: {
     // Use admin connection for migrations (superuser, bypasses RLS)
-    url: process.env.DATABASE_URL_ADMIN || process.env.DATABASE_URL!,
+    url: process.env.DATABASE_URL_ADMIN || process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL!,
   },
 })

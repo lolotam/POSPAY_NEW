@@ -1,15 +1,11 @@
 import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
-import { getSharedPool } from './pool'
+import { getSharedPool, getTenantPool } from './pool'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
 
-// Reuse the shared pool from pool.ts (single pool for the entire app)
-function getPool() {
-  return getSharedPool()
-}
 
 /**
  * Get the application role name for RLS enforcement.
@@ -51,6 +47,27 @@ export function __resetAppRoleCheckForTests(): void {
  * would still exist but silently match nothing. Lazy on purpose, `next build`
  * runs with NODE_ENV=production and no database.
  */
+// Every role the tenant login can become, itself included. In production none of them may
+// be a superuser or have BYPASSRLS, and none may own a table in public (an owner skips RLS on
+// tables without FORCE), so an injected RESET ROLE or SET ROLE cannot leave RLS (WSR-004).
+const TENANT_LOGIN_CHECK = `SELECT
+  coalesce(bool_or(r.rolsuper OR r.rolbypassrls), true) AS escalates,
+  EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(session_user, c.relowner, 'MEMBER')
+  ) AS reaches_owner
+FROM pg_catalog.pg_roles r WHERE pg_has_role(session_user, r.oid, 'MEMBER')`
+
+async function assertUnprivilegedLogin(client: PoolClient): Promise<void> {
+  const { rows } = await client.query<{ escalates: boolean; reaches_owner: boolean }>(TENANT_LOGIN_CHECK)
+  const [login] = rows
+  if (!login || login.escalates !== false || login.reaches_owner !== false) {
+    throw new Error(
+      'The DATABASE_URL login can become a superuser, a BYPASSRLS role or a table owner, so RLS would not hold. Use the pospay_tenant login (see .env.example).'
+    )
+  }
+}
+
 async function switchToAppRole(client: PoolClient, appRole: string): Promise<void> {
   if (!validateRoleName(appRole)) {
     throw new Error(`Invalid DATABASE_APP_ROLE: "${appRole}". Must be alphanumeric/underscores only.`)
@@ -73,6 +90,7 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
       `DATABASE_APP_ROLE "${appRole}" is a superuser or has BYPASSRLS, so RLS would not be enforced. Use a plain role.`
     )
   }
+  await assertUnprivilegedLogin(client)
   verifiedAppRole = appRole
 }
 
@@ -118,7 +136,7 @@ export async function withTenant<T>(
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
-  const client = await getPool().connect()
+  const client = await getTenantPool().connect()
 
   try {
     return await runInTransaction(
@@ -162,7 +180,7 @@ export async function withTenantTransaction<T>(
   callback: (db: TenantDb, client: PoolClient) => Promise<T>
 ): Promise<T> {
   const appRole = resolveAppRole()
-  const client = await getPool().connect()
+  const client = await getTenantPool().connect()
 
   try {
     return await runInTransaction(
@@ -185,7 +203,8 @@ export async function withTenantTransaction<T>(
 }
 
 /**
- * Execute database operations WITHOUT tenant context (bypasses RLS).
+ * Execute database operations WITHOUT tenant context (bypasses RLS), on the
+ * privileged login (DATABASE_PRIVILEGED_URL).
  *
  * USE ONLY FOR:
  * - Super admin operations (sys-control routes)
@@ -215,15 +234,15 @@ export async function closeAllPools(): Promise<void> {
 export async function withoutTenant<T>(
   callback: (db: TenantDb) => Promise<T>
 ): Promise<T> {
-  const client = await getPool().connect()
+  const client = await getSharedPool().connect()
 
   try {
     return await runInTransaction(
       client,
       async () => {
-        // Reset role to superuser so RLS is bypassed entirely.
-        // Pool connections may retain app_user role from leaked SET LOCAL ROLE
-        // if a previous transaction didn't clean up properly.
+        // The privileged pool (DATABASE_PRIVILEGED_URL) bypasses RLS as the owner login.
+        // RESET ROLE also undoes a role leaked by a previous transaction on this
+        // connection (outside production both pools can be the same one).
         await client.query('RESET ROLE')
         await client.query(`RESET app.tenant_id`)
       },

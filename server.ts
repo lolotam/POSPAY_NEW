@@ -42,6 +42,15 @@ if (!process.env.DATABASE_URL) {
   process.exit(1)
 }
 
+// WSR-004: tenant queries use DATABASE_URL (pospay_tenant), everything else the owner login.
+if (
+  process.env.NODE_ENV === 'production' &&
+  (!process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_PRIVILEGED_URL === process.env.DATABASE_URL)
+) {
+  console.error('[Server] FATAL: DATABASE_PRIVILEGED_URL is required in production and must be a different login from DATABASE_URL')
+  process.exit(1)
+}
+
 // Global Node handlers: log uncaught errors to AI error logger, then exit (uncaughtException) or continue (unhandledRejection)
 process.on('uncaughtException', (err: Error) => {
   logError('uncaughtException', err)

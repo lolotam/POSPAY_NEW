@@ -2,8 +2,11 @@
 
 const mockGetSharedPool = jest.fn()
 
+const mockGetTenantPool = jest.fn((): unknown => mockGetSharedPool())
+
 jest.mock('../pool', () => ({
   getSharedPool: () => mockGetSharedPool(),
+  getTenantPool: () => mockGetTenantPool(),
   closeSharedPool: jest.fn(),
 }))
 
@@ -215,9 +218,9 @@ describe('withTenant and withTenantTransaction production guard', () => {
       async (query: string | { text: string }, params?: unknown[]) => {
         const sql = typeof query === 'string' ? query : query.text
         queries.push({ sql, params })
-        return sql.includes('FROM pg_roles')
-          ? { rows: [{ rolsuper: false, rolbypassrls: false }] }
-          : { rows: [] }
+        if (sql.includes('FROM pg_roles')) return { rows: [{ rolsuper: false, rolbypassrls: false }] }
+        if (sql.includes('reaches_owner')) return { rows: [{ escalates: false, reaches_owner: false }] }
+        return { rows: [] }
       }
     )
     mockGetSharedPool.mockReturnValue(pool)
@@ -231,6 +234,7 @@ describe('withTenant and withTenantTransaction production guard', () => {
       "SELECT set_config('app.tenant_id', $1, true)",
       'SET LOCAL ROLE app_user',
       'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user',
+      expect.stringContaining('pg_has_role(session_user'),
       'commit',
     ])
     expect(release).toHaveBeenCalledTimes(1)
@@ -240,13 +244,18 @@ describe('withTenant and withTenantTransaction production guard', () => {
 describe('production DATABASE_APP_ROLE privilege check', () => {
   const ORIGINAL_ENV = process.env
 
-  function setupMockedPool(pgRolesRows: Array<{ rolsuper: boolean; rolbypassrls: boolean }>) {
+  function setupMockedPool(
+    pgRolesRows: Array<{ rolsuper: boolean; rolbypassrls: boolean }>,
+    loginRows: Array<{ escalates: boolean; reaches_owner: boolean }> = [{ escalates: false, reaches_owner: false }]
+  ) {
     const { pool, client, queries, release } = createFakePool()
     ;(client.query as jest.Mock).mockImplementation(
       async (query: string | { text: string }, params?: unknown[]) => {
         const sql = typeof query === 'string' ? query : query.text
         queries.push({ sql, params })
-        return sql.includes('FROM pg_roles') ? { rows: pgRolesRows } : { rows: [] }
+        if (sql.includes('FROM pg_roles')) return { rows: pgRolesRows }
+        if (sql.includes('reaches_owner')) return { rows: loginRows }
+        return { rows: [] }
       }
     )
     mockGetSharedPool.mockReturnValue(pool)
@@ -331,6 +340,21 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     }
   )
 
+  test.each([
+    { scenario: 'can become a superuser or BYPASSRLS role', loginRows: [{ escalates: true, reaches_owner: false }] },
+    { scenario: 'can become a table owner', loginRows: [{ escalates: false, reaches_owner: true }] },
+    { scenario: 'returns no row', loginRows: [] },
+  ])('withTenant rejects when the DATABASE_URL login $scenario (WSR-004)', async ({ loginRows }) => {
+    const { queries, release } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }], loginRows)
+    const callback = jest.fn()
+
+    await expect(withTenant('tenant-prod', callback)).rejects.toThrow(/DATABASE_URL login can become/)
+
+    expect(callback).not.toHaveBeenCalled()
+    expect(queries[queries.length - 1].sql).toBe('rollback')
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
   it('does not cache a failed pg_roles check across consecutive withTenant calls', async () => {
     const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: true }])
     const callback = jest.fn()
@@ -353,6 +377,26 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     await expect(withTenant('tenant-prod', async () => 'second')).resolves.toBe('second')
 
     expect(queries.filter((q) => q.sql.includes('FROM pg_roles'))).toHaveLength(1)
+  })
+})
+
+describe('pool per helper (WSR-004)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it('withTenant and withTenantTransaction use the tenant pool, withoutTenant the privileged pool', async () => {
+    const tenant = createFakePool()
+    const privileged = createFakePool()
+    mockGetTenantPool.mockReturnValueOnce(tenant.pool).mockReturnValueOnce(tenant.pool)
+    mockGetSharedPool.mockReturnValue(privileged.pool)
+
+    await withTenant('tenant-a', async () => 'ok')
+    await withTenantTransaction('tenant-a', async () => 'ok')
+    await withoutTenant(async () => 'ok')
+
+    expect(tenant.pool.connect).toHaveBeenCalledTimes(2)
+    expect(privileged.pool.connect).toHaveBeenCalledTimes(1)
   })
 })
 

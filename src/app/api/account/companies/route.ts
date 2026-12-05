@@ -40,7 +40,7 @@ function addCalendarMonths(from: Date, months: number): Date {
 let adminPool: Pool | null = null
 function getAdminPool(): Pool {
   if (!adminPool) {
-    const adminUrl = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_URL
+    const adminUrl = process.env.DATABASE_URL_ADMIN || process.env.DATABASE_PRIVILEGED_URL || process.env.DATABASE_URL
     if (!adminUrl) throw new Error('DATABASE_URL_ADMIN not configured')
     adminPool = new Pool({
       connectionString: adminUrl,

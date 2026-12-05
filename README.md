@@ -135,6 +135,8 @@ npm run test:e2e         # Run Playwright tests (needs the E2E_* variables)
 
 - Required environment variables, in addition to the database and auth settings:
   - `DATABASE_APP_ROLE`: tenant queries throw in production without it.
+  - `DATABASE_URL` and `DATABASE_PRIVILEGED_URL`: two different logins (WSR-004). `DATABASE_URL` logs in as `pospay_tenant` and is used only for tenant-scoped queries; `DATABASE_PRIVILEGED_URL` logs in as the table owner and is used for everything else, including migrations. `server.ts` exits in production when `DATABASE_PRIVILEGED_URL` is missing or equal to `DATABASE_URL`.
+  - One-time setup before the first deploy that contains migration 0137, as the owner login: `CREATE ROLE pospay_tenant LOGIN PASSWORD '<new secret>' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE INHERIT; GRANT app_user TO pospay_tenant;`. Then set `DATABASE_PRIVILEGED_URL` to the current owner URL and `DATABASE_URL` to the `pospay_tenant` login, and deploy. The migration skips creating a role that exists and applies the grants; it runs on `DATABASE_URL_ADMIN`, else `DATABASE_PRIVILEGED_URL`. On a new database without this step the migration creates `pospay_tenant` with `NOLOGIN`; enable it with `ALTER ROLE pospay_tenant LOGIN PASSWORD '<new secret>';`.
   - `INTERNAL_API_SECRET`: `server.ts` exits at startup without it. Use a value different from `NEXTAUTH_SECRET` (this is not checked). Generate one with `openssl rand -hex 32`.
 - Migrations run as a separate deploy step, never inside `npm start`.
   - On Railway, `railway.json` sets `deploy.preDeployCommand` to `npm run db:migrate`, and a failed migration stops the deploy.

@@ -967,6 +967,13 @@
       "when": 1796482339730,
       "tag": "0137_d6_yearly_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796482339731,
+      "tag": "0137_tenant_login_and_app_user_grants",
+      "breakpoints": true
     }
   ]
 }
