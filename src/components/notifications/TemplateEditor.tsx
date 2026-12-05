@@ -70,6 +70,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
   }, [template, isOpen])
 
   const handleSave = async () => {
+    if (!isOpen) return
     if (!formData.name) return
 
     setSaving(true)
@@ -131,7 +132,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         <div>
           <Label>Channel</Label>
           <select
-            className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+            className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
             value={formData.channel}
             onChange={(e) => setFormData({ ...formData, channel: e.target.value as NotificationChannel })}
           >
@@ -157,7 +158,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
             <div>
               <Label>Trigger Event</Label>
               <select
-                className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+                className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
                 value={formData.triggerEvent || ''}
                 onChange={(e) => setFormData({ ...formData, triggerEvent: e.target.value || null })}
               >
@@ -173,7 +174,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         </div>
 
         {/* Preview Toggle */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-medium">Message Content</span>
           <div className="flex gap-2">
             <Button
@@ -181,6 +182,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               variant="outline"
               size="sm"
               onClick={() => setShowVariables(true)}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               Insert Variable
             </Button>
@@ -189,6 +191,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               variant="outline"
               size="sm"
               onClick={() => setPreviewMode(!previewMode)}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               {previewMode ? 'Edit' : 'Preview'}
             </Button>
@@ -205,7 +208,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               </div>
             ) : (
               <textarea
-                className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+                className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
                 rows={4}
                 value={formData.smsContent || ''}
                 onChange={(e) => setFormData({ ...formData, smsContent: e.target.value })}
@@ -253,7 +256,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                 />
               ) : (
                 <textarea
-                  className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border font-mono"
+                  className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2 font-mono"
                   rows={8}
                   value={formData.emailBody || ''}
                   onChange={(e) => setFormData({ ...formData, emailBody: e.target.value })}
@@ -277,11 +280,16 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         </label>
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <Button variant="outline" onClick={onClose}>
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button type="button" variant="outline" onClick={onClose} className="h-auto min-h-[44px] xl:min-h-0">
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={saving || !formData.name}>
+          <Button
+            type="button"
+            onClick={() => { if (isOpen) handleSave() }}
+            disabled={!isOpen || saving || !formData.name}
+            className="h-auto min-h-[44px] xl:min-h-0"
+          >
             {saving ? 'Saving...' : template?.id ? 'Update' : 'Create'}
           </Button>
         </div>

@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import { Banknote, Plus, Trash2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepBankAccountsProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -96,14 +98,15 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
 
         {/* Add account button */}
         <div className="flex justify-end">
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={addBankAccount}
-            className="inline-flex items-center px-4 py-2 border border-pp-border shadow-pp-sm text-sm font-medium rounded-md text-pp-fg-soft bg-pp-surface hover:bg-pp-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 gap-2"
           >
-            <Plus size={16} className="me-2" />
+            <Plus size={16} />
             Add Bank Account
-          </button>
+          </Button>
         </div>
 
         {/* Bank accounts list */}
@@ -114,14 +117,14 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
             <p className="text-pp-fg-muted mb-4">
               Add at least one bank account to continue
             </p>
-            <button
+            <Button
               type="button"
               onClick={addBankAccount}
-              className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-pp-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+              className="h-auto min-h-[44px] xl:min-h-0 gap-2"
             >
-              <Plus size={16} className="me-2" />
+              <Plus size={16} />
               Add Your First Account
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="space-y-4">
@@ -139,14 +142,17 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                       {account.accountName || `Account ${index + 1}`}
                     </h4>
                   </div>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => removeAccount(index)}
-                    className="text-pp-danger hover:text-pp-danger"
+                    aria-label="Remove bank account"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger"
                     disabled={data.bankAccounts.length === 1}
                   >
                     <Trash2 size={18} />
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -154,11 +160,10 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                     <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                       Account Name *
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={account.accountName || ''}
                       onChange={(e) => updateAccount(index, 'accountName', e.target.value)}
-                      className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
                       placeholder="Main Business Account"
                       required
                     />
@@ -168,11 +173,10 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                     <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                       Bank Name
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={account.bankName || ''}
                       onChange={(e) => updateAccount(index, 'bankName', e.target.value)}
-                      className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
                       placeholder="Bank of America"
                     />
                   </div>
@@ -181,11 +185,10 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                     <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                       Account Number
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={account.accountNumber || ''}
                       onChange={(e) => updateAccount(index, 'accountNumber', e.target.value)}
-                      className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
                       placeholder="1234567890"
                     />
                   </div>
@@ -194,11 +197,10 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                     <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                       Branch Code
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={account.branchCode || ''}
                       onChange={(e) => updateAccount(index, 'branchCode', e.target.value)}
-                      className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
                       placeholder="1234"
                     />
                   </div>
@@ -231,20 +233,21 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
         </div>
 
         {/* Actions */}
-        <div className="flex justify-between pt-6 border-t border-pp-border">
-          <button
+        <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onBack}
-            className="px-6 py-2.5 border border-pp-border text-pp-fg-soft font-medium rounded-md hover:bg-pp-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Back
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg font-medium rounded-md hover:bg-pp-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Save & Continue
-          </button>
+          </Button>
         </div>
       </form>
     </div>

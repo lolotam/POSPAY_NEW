@@ -45,20 +45,20 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
       summary: `${companyInfo?.name || 'Company'} • ${businessType.replace('_', ' ')} • ${data.logoUrl ? 'Logo uploaded' : 'No logo'}`,
       details: (
         <div className="space-y-2 text-sm">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">Company Name:</div>
             <div className="font-medium">{companyInfo?.name}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">Business Type:</div>
             <div className="font-medium capitalize">{businessType.replace('_', ' ')}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">COA Template:</div>
             <div className="font-medium">{data.coaTemplate === 'numbered' ? 'Numbered' : 'Unnumbered'}</div>
           </div>
           {data.timezone && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
               <div className="text-pp-fg-muted">Timezone:</div>
               <div className="font-medium">{data.timezone}</div>
             </div>
@@ -92,12 +92,12 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
           {/* Restaurant-specific */}
           {businessType === 'restaurant' && (
             <>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
                 <div className="text-pp-fg-muted">Number of Tables:</div>
                 <div className="font-medium">{data.numberOfTables || 10}</div>
               </div>
               {data.tableAreas && data.tableAreas.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
                   <div className="text-pp-fg-muted">Table Areas:</div>
                   <div className="font-medium">{data.tableAreas.join(', ')}</div>
                 </div>
@@ -121,9 +121,9 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
                 </div>
               )}
               {data.defaultLaborRate !== undefined && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
                   <div className="text-pp-fg-muted">Default Labor Rate:</div>
-                  <div className="font-medium">{data.defaultLaborRate}/hr</div>
+                  <div className="font-medium"><bdi>{data.defaultLaborRate}</bdi>/hr</div>
                 </div>
               )}
             </>
@@ -138,15 +138,15 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
       summary: `${data.fiscalYearName || 'FY'} • ${data.fiscalYearStart ? new Date(data.fiscalYearStart).toLocaleDateString() : 'Not set'} to ${data.fiscalYearEnd ? new Date(data.fiscalYearEnd).toLocaleDateString() : 'Not set'}`,
       details: data.fiscalYearStart && data.fiscalYearEnd ? (
         <div className="space-y-2 text-sm">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">Fiscal Year:</div>
             <div className="font-medium">{data.fiscalYearName || `FY ${new Date(data.fiscalYearStart).getFullYear()}`}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">Start Date:</div>
             <div className="font-medium">{new Date(data.fiscalYearStart).toLocaleDateString()}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">End Date:</div>
             <div className="font-medium">{new Date(data.fiscalYearEnd).toLocaleDateString()}</div>
           </div>
@@ -167,7 +167,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               <div className="flex justify-between items-start">
                 <div>
                   <div className="font-medium">{warehouse.name}</div>
-                  <div className="text-sm text-pp-fg-muted">Code: {warehouse.code}</div>
+                  <div className="text-sm text-pp-fg-muted">Code: <bdi dir="ltr">{warehouse.code}</bdi></div>
                   {warehouse.address && <div className="text-sm text-pp-fg-muted mt-1">{warehouse.address}</div>}
                 </div>
                 {warehouse.isDefault && (
@@ -226,8 +226,8 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
                 <div>
                   <div className="font-medium">{account.accountName}</div>
                   {account.bankName && <div className="text-sm text-pp-fg-muted">{account.bankName}</div>}
-                  {account.accountNumber && <div className="text-sm text-pp-fg-muted">Account: {account.accountNumber}</div>}
-                  {account.branchCode && <div className="text-sm text-pp-fg-muted">Branch: {account.branchCode}</div>}
+                  {account.accountNumber && <div className="text-sm text-pp-fg-muted">Account: <bdi dir="ltr">{account.accountNumber}</bdi></div>}
+                  {account.branchCode && <div className="text-sm text-pp-fg-muted">Branch: <bdi dir="ltr">{account.branchCode}</bdi></div>}
                 </div>
                 {account.isDefault && (
                   <span className="px-2 py-1 bg-pp-info-soft text-pp-primary text-xs rounded-full">
@@ -285,15 +285,15 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
       summary: `${data.paymentMethods?.length || 1} POS method${(data.paymentMethods?.length || 1) !== 1 ? 's' : ''} • ${data.posProfileName || 'Default POS'}`,
       details: (
         <div className="space-y-3 text-sm">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">POS Profile:</div>
             <div className="font-medium">{data.posProfileName || 'Default POS'}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">Receipt Format:</div>
             <div className="font-medium">{data.receiptFormat || '80mm'}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
             <div className="text-pp-fg-muted">POS Payment Methods:</div>
             <div className="font-medium">
               {(data.paymentMethods || ['cash']).map(m => m.charAt(0).toUpperCase() + m.slice(1)).join(', ')}

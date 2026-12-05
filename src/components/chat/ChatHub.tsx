@@ -14,6 +14,8 @@ import { ConversationList } from './ConversationList'
 import { MessageList } from './MessageList'
 import { MessageInput } from './MessageInput'
 import { NewChatModal } from './NewChatModal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 // ─── AI Markdown Renderer ────────────────────────────────────────────
@@ -394,15 +396,22 @@ export function ChatHub() {
 
         {/* ── Staff Chat Panel ───────────────────────────────── */}
         {view === 'staff' && (
-          <div className="absolute bottom-14 end-0 w-[380px] h-[550px] bg-pp-surface rounded-2xl shadow-pp-lg border border-pp-border flex flex-col overflow-hidden animate-chat-panel">
+          <div className="absolute bottom-14 end-0 w-[min(380px,calc(100vw-2rem))] sm:w-[380px] h-[min(550px,calc(100dvh-6rem))] bg-pp-surface rounded-2xl shadow-pp-lg border border-pp-border flex flex-col overflow-hidden animate-chat-panel">
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-2.5 border-b border-pp-border bg-pp-surface-2">
               {staffView === 'chat' && activeConversation ? (
                 <>
                   <div className="flex items-center gap-2 min-w-0">
-                    <button type="button" onClick={handleStaffBack} className="p-1 hover:bg-pp-surface-3 rounded shrink-0">
-                      <ArrowLeft className="w-4 h-4 text-pp-fg-muted" />
-                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleStaffBack}
+                      aria-label="Back to conversations"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4 text-pp-fg-muted rtl:-scale-x-100" />
+                    </Button>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-pp-fg truncate">
                         {activeConversation.name}
@@ -417,20 +426,22 @@ export function ChatHub() {
                   </div>
                   <div className="flex items-center gap-1">
                     {aiEnabled && (
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => setView('ai')}
-                        className="p-1.5 hover:bg-pp-surface-3 rounded"
-                        title="Switch to AI Assistant"
+                        title="Switch to AI Assistant" aria-label="Switch to AI Assistant"
+                        className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                       >
                         <Bot size={14} className="text-pp-accent" />
-                      </button>
+                      </Button>
                     )}
                     <Link
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-pp-surface-3 rounded"
-                      title="Open full view"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-pp-surface-3 rounded"
+                      title="Open full view" aria-label="Open full view"
                     >
                       <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
@@ -444,38 +455,45 @@ export function ChatHub() {
                   </div>
                   <div className="flex items-center gap-1">
                     {aiEnabled && (
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => setView('ai')}
-                        className="p-1.5 hover:bg-pp-surface-3 rounded"
-                        title="Switch to AI Assistant"
+                        title="Switch to AI Assistant" aria-label="Switch to AI Assistant"
+                        className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                       >
                         <Bot size={14} className="text-pp-accent" />
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setShowNewChat(true)}
-                      className="p-1.5 hover:bg-pp-surface-3 rounded"
-                      title="New chat"
+                      title="New chat" aria-label="New chat"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                     >
                       <Plus className="w-4 h-4 text-pp-fg-muted" />
-                    </button>
+                    </Button>
                     <Link
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-pp-surface-3 rounded"
-                      title="Open full view"
+                      className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1.5 hover:bg-pp-surface-3 rounded"
+                      title="Open full view" aria-label="Open full view"
                     >
                       <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-pp-surface-3 rounded"
+                      aria-label="Close chat"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
                     >
                       <X className="w-4 h-4 text-pp-fg-muted" />
-                    </button>
+                    </Button>
                   </div>
                 </>
               )}
@@ -506,44 +524,51 @@ export function ChatHub() {
 
         {/* ── AI Chat Panel ──────────────────────────────────── */}
         {view === 'ai' && (
-          <div className="absolute bottom-14 end-0 w-[380px] h-[550px] bg-pp-surface border border-pp-border rounded-2xl shadow-pp-lg flex flex-col overflow-hidden animate-chat-panel">
+          <div className="absolute bottom-14 end-0 w-[min(380px,calc(100vw-2rem))] sm:w-[380px] h-[min(550px,calc(100dvh-6rem))] bg-pp-surface border border-pp-border rounded-2xl shadow-pp-lg flex flex-col overflow-hidden animate-chat-panel">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-pp-accent text-pp-primary-fg rounded-t-2xl">
+            <div className="flex items-center justify-between px-4 py-3 bg-pp-accent text-pp-accent-fg rounded-t-2xl">
               <div className="flex items-center gap-2">
                 <Bot size={18} />
                 <span className="font-medium text-sm">PosPay AI</span>
-                <span className="text-[10px] bg-pp-accent px-1.5 py-0.5 rounded-full">Beta</span>
+                <span className="text-[10px] bg-pp-accent-fg/15 px-1.5 py-0.5 rounded-full">Beta</span>
               </div>
               <div className="flex items-center gap-1">
                 {/* Switch to Team Chat */}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setView('staff')}
-                  className="relative p-1 hover:bg-pp-accent rounded transition-colors"
-                  title="Switch to Team Chat"
+                  title="Switch to Team Chat" aria-label="Switch to Team Chat"
+                  className="relative h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                 >
                   <MessageCircle size={14} />
                   {totalUnreadCount > 0 && (
                     <span className="absolute -top-0.5 -end-0.5 w-3 h-3 bg-pp-danger rounded-full border border-pp-accent" />
                   )}
-                </button>
+                </Button>
                 {aiMessages.length > 0 && (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={clearAiChat}
-                    className="p-1 hover:bg-pp-accent rounded transition-colors"
-                    title="Clear chat"
+                    title="Clear chat" aria-label="Clear chat"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setView('closed')}
-                  className="p-1 hover:bg-pp-accent rounded transition-colors"
+                  aria-label="Close AI assistant"
+                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-accent-fg hover:bg-pp-accent-hover hover:text-pp-accent-fg"
                 >
                   <X size={16} />
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -564,7 +589,7 @@ export function ChatHub() {
                         key={q}
                         type="button"
                         onClick={() => sendAiMessage(q)}
-                        className="block w-full text-start text-xs px-3 py-2 rounded bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-accent-soft hover:text-pp-accent transition-colors"
+                        className="block w-full min-h-[44px] xl:min-h-0 text-start text-xs px-3 py-2 rounded bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-accent-soft hover:text-pp-accent transition-colors"
                       >
                         {q}
                       </button>
@@ -610,25 +635,28 @@ export function ChatHub() {
             {/* Input */}
             <div className="border-t border-pp-border px-3 py-2.5">
               <div className="flex items-center gap-2">
-                <input
+                <Input
                   ref={aiInputRef}
                   type="text"
                   value={aiInput}
                   onChange={e => setAiInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiMessage() } }}
                   placeholder="Ask anything..."
-                  className="flex-1 text-sm px-3 py-2 rounded border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                  className="flex-1"
                   disabled={aiLoading}
                   maxLength={2000}
                 />
-                <button
+                <Button
                   type="button"
+                  variant="brand"
+                  size="icon"
                   onClick={() => sendAiMessage()}
                   disabled={!aiInput.trim() || aiLoading}
-                  className="p-2 rounded bg-pp-accent text-pp-primary-fg hover:bg-pp-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  aria-label="Send message"
+                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
                 >
                   <Send size={16} />
-                </button>
+                </Button>
               </div>
             </div>
           </div>
@@ -643,7 +671,7 @@ export function ChatHub() {
               'relative w-11 h-11 rounded-full shadow-pp-lg flex items-center justify-center transition-all duration-200 text-pp-primary-fg',
               view === 'closed'
                 ? 'bg-gradient-to-br from-pp-primary to-pp-accent hover:shadow-pp-lg hover:scale-105 active:scale-95'
-                : 'bg-pp-fg hover:bg-pp-fg'
+                : 'bg-pp-fg-soft hover:bg-pp-fg'
             )}
             aria-label={view === 'closed' ? 'Open chat' : 'Close chat menu'}
           >

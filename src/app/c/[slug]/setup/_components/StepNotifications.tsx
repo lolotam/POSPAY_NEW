@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { Bell, Mail, MessageSquare, CheckCircle, ChevronDown, ChevronUp } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepNotificationsProps {
   data: SetupWizardData
@@ -58,7 +60,7 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
           </p>
         </div>
 
-        <label className="flex items-center gap-3 p-4 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors">
+        <label className="min-h-[44px] xl:min-h-0 flex items-center gap-3 p-4 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors">
           <input
             type="checkbox"
             checked={enabled}
@@ -115,7 +117,7 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
                   key={opt.value}
                   type="button"
                   onClick={() => onChange({ smsProvider: opt.value })}
-                  className={`py-2.5 px-3 rounded border text-sm font-medium transition-colors ${
+                  className={`min-h-[44px] xl:min-h-0 py-2.5 px-3 rounded border text-sm font-medium transition-colors ${
                     smsProvider === opt.value
                       ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                       : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
@@ -131,7 +133,7 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
                 <button
                   type="button"
                   onClick={() => setShowSmsConfig(!showSmsConfig)}
-                  className="text-sm text-pp-primary hover:underline flex items-center gap-1"
+                  className="min-h-[44px] xl:min-h-0 text-sm text-pp-primary hover:underline flex items-center gap-1"
                 >
                   Provider Configuration {showSmsConfig ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
@@ -140,15 +142,15 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">API Key</label>
-                      <input type="password" value={smsConfig.websmsApiKey || ''} onChange={(e) => updateSmsConfig('websmsApiKey', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" />
+                      <Input type="password" value={smsConfig.websmsApiKey || ''} onChange={(e) => updateSmsConfig('websmsApiKey', e.target.value)} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">API Token</label>
-                      <input type="password" value={smsConfig.websmsApiToken || ''} onChange={(e) => updateSmsConfig('websmsApiToken', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" />
+                      <Input type="password" value={smsConfig.websmsApiToken || ''} onChange={(e) => updateSmsConfig('websmsApiToken', e.target.value)} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">Sender ID</label>
-                      <input type="text" value={smsConfig.websmsSenderId || ''} onChange={(e) => updateSmsConfig('websmsSenderId', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" />
+                      <Input type="text" value={smsConfig.websmsSenderId || ''} onChange={(e) => updateSmsConfig('websmsSenderId', e.target.value)} />
                     </div>
                   </div>
                 )}
@@ -157,15 +159,15 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">Account SID</label>
-                      <input type="password" value={smsConfig.twilioAccountSid || ''} onChange={(e) => updateSmsConfig('twilioAccountSid', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" />
+                      <Input type="password" value={smsConfig.twilioAccountSid || ''} onChange={(e) => updateSmsConfig('twilioAccountSid', e.target.value)} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">Auth Token</label>
-                      <input type="password" value={smsConfig.twilioAuthToken || ''} onChange={(e) => updateSmsConfig('twilioAuthToken', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" />
+                      <Input type="password" value={smsConfig.twilioAuthToken || ''} onChange={(e) => updateSmsConfig('twilioAuthToken', e.target.value)} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">Phone Number</label>
-                      <input type="text" value={smsConfig.twilioPhoneNumber || ''} onChange={(e) => updateSmsConfig('twilioPhoneNumber', e.target.value)} className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent" placeholder="+1234567890" />
+                      <Input type="text" value={smsConfig.twilioPhoneNumber || ''} onChange={(e) => updateSmsConfig('twilioPhoneNumber', e.target.value)} placeholder="+1234567890" />
                     </div>
                   </div>
                 )}
@@ -186,7 +188,7 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
               {availableTriggers.map(trigger => (
                 <label
                   key={trigger.key}
-                  className="flex items-center gap-3 p-3 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors"
+                  className="min-h-[44px] xl:min-h-0 flex items-center gap-3 p-3 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors"
                 >
                   <input
                     type="checkbox"
@@ -206,19 +208,22 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
       )}
 
       {/* ==================== Navigation Buttons ==================== */}
-      <div className="mt-8 flex justify-between">
-        <button
+      <div className="mt-8 flex flex-wrap justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Back
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
           onClick={onNext}
-          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Continue
-        </button>
+        </Button>
       </div>
     </div>
   )

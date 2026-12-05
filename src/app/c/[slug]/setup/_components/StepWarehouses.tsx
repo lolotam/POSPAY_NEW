@@ -7,6 +7,7 @@ import type { SetupWizardData, WarehouseInput } from '@/lib/setup/create-seed-da
 import { useStepSuggestions } from './useStepSuggestions'
 import { AISuggestionBanner } from './AISuggestionChip'
 import { FormInput, FormField, FormTextarea } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface StepWarehousesProps {
   data: SetupWizardData
@@ -140,16 +141,16 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
             transition={{ duration: 0.2 }}
             className={`rounded-xl border p-4 transition-all duration-200 ${
               warehouse.isDefault
-                ? 'border-pp-primary bg-gradient-to-r from-pp-info-soft to-pp-surface shadow-pp-sm shadow-blue-500/5'
+                ? 'border-pp-primary bg-gradient-to-r from-pp-info-soft to-pp-surface shadow-pp-sm'
                 : 'border-pp-border bg-pp-surface'
             }`}
           >
             {/* Header row */}
-            <div className="flex items-start gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-3">
               <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-pp-warning-soft flex-shrink-0 mt-0.5">
                 <Warehouse size={16} className="text-pp-warning" />
               </div>
-              <div className="flex-1 grid grid-cols-2 gap-3">
+              <div className="w-full sm:flex-1 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <FormField label="Name" required>
                   <FormInput
                     value={warehouse.name}
@@ -168,42 +169,54 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                 </FormField>
               </div>
 
-              <div className="flex items-center gap-1 pt-1">
+              <div className="flex items-center gap-1 flex-wrap sm:pt-1">
                 {warehouse.isDefault ? (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pp-info-soft text-pp-primary">
                     <Star size={10} fill="currentColor" />
                     Default
                   </span>
                 ) : (
-                  <button
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => setDefault(index)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft transition-all"
+                    aria-label="Set as default warehouse"
+                    className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft"
                     title="Set as default"
                   >
                     <Star size={10} />
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => toggleExpanded(index)}
-                  className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all"
+                  aria-label={expandedIdx === index ? 'Hide details' : 'Show details'}
+                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
                   title={expandedIdx === index ? 'Hide details' : 'Show details'}
                 >
                   {expandedIdx === index ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                </button>
-                <button
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => removeWarehouse(index)}
                   disabled={warehouses.length <= 1}
-                  className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft transition-all disabled:opacity-20 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-pp-fg-muted"
+                  aria-label="Remove warehouse"
+                  className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                   title="Remove warehouse"
                 >
                   <Trash2 size={16} />
-                </button>
+                </Button>
               </div>
             </div>
 
             {/* Collapsible details */}
             {expandedIdx === index && (
-              <div className="mt-4 pt-4 border-t border-pp-border space-y-3 ms-12">
+              <div className="mt-4 pt-4 border-t border-pp-border space-y-3 ms-0 sm:ms-12">
                 <FormField label="Address">
                   <FormTextarea
                     value={warehouse.address || ''}
@@ -213,7 +226,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                     placeholder="Street address, city, etc."
                   />
                 </FormField>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <FormField label="Phone">
                     <FormInput
                       type="tel"
@@ -238,14 +251,16 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
         </AnimatePresence>
 
         {/* Add warehouse button */}
-        <button
+        <Button
+          type="button"
+          variant="outline"
           onClick={addWarehouse}
           disabled={warehouses.length >= 5}
-          className="flex items-center gap-2 py-3 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary transition-all w-full justify-center disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:border-pp-border disabled:hover:text-pp-fg-muted"
+          className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
         >
           <Plus size={16} />
           Add Warehouse
-        </button>
+        </Button>
       </div>
 
       {/* Tip */}

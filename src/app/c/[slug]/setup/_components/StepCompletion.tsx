@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Check, Loader2, PartyPopper, RotateCcw, ArrowLeft } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { Button } from '@/components/ui/button'
 
 interface StepCompletionProps {
   completing: boolean
@@ -151,26 +152,27 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
           </p>
         </div>
 
-        <div className="flex justify-center gap-4">
+        <div className="flex flex-wrap justify-center gap-4">
           {onBack && (
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onBack}
-              className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
-              <ArrowLeft size={16} />
+              <ArrowLeft size={16} className="rtl:-scale-x-100" />
               Go Back
-            </button>
+            </Button>
           )}
           {onRetry && (
-            <button
+            <Button
               type="button"
               onClick={onRetry}
-              className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
               <RotateCcw size={16} />
               Try Again
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -240,13 +242,13 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
             ))}
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={onGoToDashboard}
-            className="px-8 py-3 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium text-lg"
+            className="h-auto min-h-[44px] xl:min-h-0 px-8 py-3 font-medium text-lg"
           >
             Go to Dashboard
-          </button>
+          </Button>
         </>
       )}
     </div>

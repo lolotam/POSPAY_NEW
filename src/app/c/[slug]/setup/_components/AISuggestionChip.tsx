@@ -41,7 +41,7 @@ export function AISuggestionChip({
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="mt-1.5"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-pp-info-soft text-pp-primary rounded-full border border-pp-primary">
           <Sparkles size={10} className="animate-sparkle" />
           AI suggests: {label}
@@ -51,7 +51,7 @@ export function AISuggestionChip({
           onClick={onApply}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          className="text-xs text-pp-primary hover:text-pp-info font-medium underline underline-offset-2 transition-colors"
+          className="min-h-[44px] xl:min-h-0 inline-flex items-center text-xs text-pp-primary hover:text-pp-info font-medium underline underline-offset-2 transition-colors"
         >
           Apply
         </motion.button>
@@ -59,7 +59,8 @@ export function AISuggestionChip({
           <button
             type="button"
             onClick={onDismiss}
-            className="text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
+            aria-label="Dismiss suggestion"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
           >
             <X size={14} />
           </button>
@@ -138,7 +139,7 @@ export function AISuggestionBanner({
             onClick={onApplyAll}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className="px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:bg-pp-info-soft rounded-md transition-colors"
+            className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:bg-pp-info-soft rounded-md transition-colors"
           >
             Apply All
           </motion.button>
@@ -146,7 +147,8 @@ export function AISuggestionBanner({
             <button
               type="button"
               onClick={onDismiss}
-              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
+              aria-label="Dismiss suggestion"
+              className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
             >
               <X size={14} />
             </button>

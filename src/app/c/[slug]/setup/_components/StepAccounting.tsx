@@ -7,6 +7,7 @@ import type { SetupWizardData, BankAccountInput } from '@/lib/setup/create-seed-
 import { useStepSuggestions } from './useStepSuggestions'
 import { AISuggestionBanner } from './AISuggestionChip'
 import { FormInput } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface StepAccountingProps {
   data: SetupWizardData
@@ -136,7 +137,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
       </div>
 
       {/* Tab Bar — Pill Style */}
-      <div className="inline-flex p-1 bg-pp-surface-2/80 rounded-xl gap-1">
+      <div className="inline-flex flex-wrap max-w-full p-1 bg-pp-surface-2/80 rounded-xl gap-1">
         {TABS.map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
@@ -146,7 +147,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
               key={tab.id}
               type="button"
               onClick={() => handleTabClick(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200 relative ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200 relative ${
                 isActive
                   ? 'bg-pp-surface text-pp-fg shadow-pp-sm'
                   : 'text-pp-fg-muted hover:text-pp-fg-soft'
@@ -213,44 +214,51 @@ export function StepAccounting({ data, companySlug, businessType, country, count
               <div className="space-y-2">
                 {costCenters.map((name, index) => (
                   <div key={index} className="flex items-center gap-2 group">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setDefaultCostCenter(name)}
-                      className={`p-1.5 rounded-lg transition-all ${
+                      aria-label={defaultCostCenter === name ? 'Default cost center' : 'Set as default cost center'}
+                      className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
                         defaultCostCenter === name && name.trim()
-                          ? 'text-pp-primary'
+                          ? 'text-pp-primary hover:text-pp-primary'
                           : 'text-pp-fg-muted hover:text-pp-primary'
                       }`}
                       title={defaultCostCenter === name ? 'Default' : 'Set as default'}
                     >
                       <Star size={14} fill={defaultCostCenter === name && name.trim() ? 'currentColor' : 'none'} />
-                    </button>
+                    </Button>
                     <FormInput
                       value={name}
                       onChange={(e) => updateCostCenter(index, e.target.value)}
                       className="flex-1"
                       placeholder="Cost center name"
                     />
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={() => removeCostCenter(index)}
                       disabled={costCenters.length <= 1}
-                      className="p-2 rounded-lg text-pp-fg-muted group-hover:text-pp-fg-muted hover:!text-pp-danger hover:bg-pp-danger-soft disabled:opacity-20 disabled:cursor-not-allowed transition-all"
+                      aria-label="Remove cost center"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                       title="Remove"
                     >
                       <X size={15} />
-                    </button>
+                    </Button>
                   </div>
                 ))}
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={addCostCenter}
                   disabled={costCenters.length >= 10}
-                  className="w-full py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
                 >
                   <Plus size={14} />
                   Add Cost Center
-                </button>
+                </Button>
               </div>
 
               {/* Reminder to check other tab */}
@@ -287,14 +295,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                         : 'border-pp-border bg-pp-surface-2/40'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start gap-3">
                       <div className="flex-1 space-y-2.5">
                         <FormInput
                           value={account.accountName}
                           onChange={(e) => updateBankAccount(index, { accountName: e.target.value })}
                           placeholder="Account name *"
                         />
-                        <div className="grid grid-cols-3 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <FormInput
                             value={account.bankName || ''}
                             onChange={(e) => updateBankAccount(index, { bankName: e.target.value })}
@@ -319,36 +327,43 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                             Default
                           </span>
                         ) : (
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => setBankAccountDefault(index)}
-                            className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft transition-all"
+                            aria-label="Set as default bank account"
+                            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft"
                             title="Set as default"
                           >
                             <Star size={12} />
-                          </button>
+                          </Button>
                         )}
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => removeBankAccount(index)}
-                          className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft transition-all"
+                          aria-label="Remove bank account"
+                          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft"
                           title="Remove"
                         >
                           <X size={15} />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
                 ))}
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={addBankAccount}
                   disabled={bankAccounts.length >= 5}
-                  className="w-full py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
                 >
                   <Plus size={14} />
                   Add Bank Account
-                </button>
+                </Button>
               </div>
             </div>
           )}

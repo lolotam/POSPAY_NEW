@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
 import { Sparkles, ExternalLink, Shield, Eye, ToggleRight } from 'lucide-react'
 import Link from 'next/link'
 
@@ -81,24 +82,26 @@ export function AIConsentModal({
         </label>
 
         {/* Actions */}
-        <div className="flex justify-end gap-3 pt-2">
-          <button
+        <div className="flex flex-wrap justify-end gap-3 pt-2">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
             disabled={processing}
-            className="px-4 py-2 text-sm font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
+            className="h-auto min-h-[44px] xl:min-h-0"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            onClick={onAgree}
-            disabled={!agreed || processing}
-            className="px-4 py-2 text-sm font-medium text-pp-primary-fg bg-pp-accent hover:bg-pp-accent disabled:opacity-50 disabled:cursor-not-allowed rounded transition-colors flex items-center gap-2"
+            variant="brand"
+            onClick={() => { if (isOpen) onAgree() }}
+            disabled={!agreed || processing || !isOpen}
+            className="h-auto min-h-[44px] xl:min-h-0 gap-2"
           >
             {processing ? (
               <>
-                <span className="w-4 h-4 border-2 border-pp-surface border-t-pp-surface rounded-full animate-spin" />
+                <span className="w-4 h-4 border-2 border-pp-accent-fg border-t-transparent rounded-full animate-spin" />
                 Enabling...
               </>
             ) : (
@@ -107,7 +110,7 @@ export function AIConsentModal({
                 I Agree &amp; Enable
               </>
             )}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

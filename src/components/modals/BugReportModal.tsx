@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { Modal } from '@/components/ui/modal'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Bug, Send, Sparkles, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 
@@ -76,7 +78,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!title.trim()) return
+    if (!isOpen || !title.trim()) return
 
     setSubmitting(true)
     try {
@@ -117,13 +119,15 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
             <label className="block text-sm font-medium">Title *</label>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={handleAIRewrite}
               disabled={aiRewriting || !title.trim()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-pp-accent-soft text-pp-accent hover:bg-pp-accent-soft disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="h-auto min-h-[44px] xl:min-h-0 gap-1.5 text-xs bg-pp-accent-soft text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
             >
               {aiRewriting ? (
                 <Loader2 size={12} className="animate-spin" />
@@ -131,13 +135,12 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
                 <Sparkles size={12} />
               )}
               {aiRewriting ? 'Improving...' : 'Improve with AI'}
-            </button>
+            </Button>
           </div>
-          <input
+          <Input
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             placeholder="Brief summary of the issue..."
             required
             autoFocus
@@ -149,7 +152,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
+            className="w-full px-3 py-2 text-[16px] md:text-sm min-h-[44px] xl:min-h-0 bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted border border-pp-border-strong rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             placeholder="What happened? What were you trying to do? Steps to reproduce..."
             rows={5}
           />
@@ -168,13 +171,13 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
 
         <div>
           <label className="block text-sm font-medium mb-2">Severity</label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {severityOptions.map((opt) => (
               <button
                 key={opt.label}
                 type="button"
                 onClick={() => setSeverity(opt.value)}
-                className={`px-3 py-2 text-sm rounded border text-start transition-colors ${
+                className={`min-h-[44px] xl:min-h-0 px-3 py-2 text-sm rounded border text-start transition-colors ${
                   severity === opt.value
                     ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                     : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2'
@@ -187,27 +190,28 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
           </div>
         </div>
 
-        <div className="text-xs text-pp-fg-muted">
-          Page: {currentUrl}
+        <div className="text-xs text-pp-fg-muted break-all">
+          Page: <bdi dir="ltr">{currentUrl}</bdi>
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <button
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onClose}
             disabled={submitting}
-            className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={!title.trim() || submitting}
-            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
+            disabled={!title.trim() || submitting || !isOpen}
+            className="h-auto min-h-[44px] xl:min-h-0 gap-2"
           >
             <Send size={14} />
             {submitting ? 'Submitting...' : 'Submit Report'}
-          </button>
+          </Button>
         </div>
       </form>
     </Modal>

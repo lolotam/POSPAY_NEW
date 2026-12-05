@@ -152,6 +152,7 @@ export function SendMessageModal({
   }
 
   const handleSend = async () => {
+    if (!isOpen) return
     if (recipients.length === 0) return
 
     setSending(true)
@@ -228,12 +229,13 @@ export function SendMessageModal({
         {/* Channel Selection */}
         <div>
           <Label>Channel</Label>
-          <div className="flex gap-2 mt-1">
+          <div className="flex flex-wrap gap-2 mt-1">
             <Button
               type="button"
               variant={channel === 'sms' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setChannel('sms')}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               SMS
             </Button>
@@ -242,6 +244,7 @@ export function SendMessageModal({
               variant={channel === 'email' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setChannel('email')}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               Email
             </Button>
@@ -250,6 +253,7 @@ export function SendMessageModal({
               variant={channel === 'both' ? 'default' : 'outline'}
               size="sm"
               onClick={() => setChannel('both')}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               Both
             </Button>
@@ -259,20 +263,22 @@ export function SendMessageModal({
         {/* Recipients */}
         <div>
           <Label>Recipients</Label>
-          <div className="mt-1 flex gap-2">
+          <div className="mt-1 flex flex-wrap gap-2">
             <Input
               value={newRecipient}
               onChange={(e) => setNewRecipient(e.target.value)}
               placeholder={channel === 'email' ? 'email@example.com' : '0771234567'}
               onKeyDown={(e) => e.key === 'Enter' && addRecipient()}
+              className="flex-1 min-w-[160px]"
             />
-            <Button type="button" onClick={addRecipient}>
+            <Button type="button" onClick={addRecipient} className="h-auto min-h-[44px] xl:min-h-0">
               Add
             </Button>
             <Button
               type="button"
               variant="outline"
               onClick={() => setShowCustomerPicker(!showCustomerPicker)}
+              className="h-auto min-h-[44px] xl:min-h-0"
             >
               {showCustomerPicker ? 'Hide' : 'From Customers'}
             </Button>
@@ -293,20 +299,21 @@ export function SendMessageModal({
                 <p className="text-sm text-pp-fg-muted mt-2">Searching...</p>
               )}
               {customers.length > 0 && (
-                <div className="mt-2 max-h-[150px] overflow-y-auto divide-y border rounded-md bg-pp-surface">
+                <div className="mt-2 max-h-[150px] overflow-y-auto divide-y divide-pp-border border border-pp-border rounded-md bg-pp-surface">
                   {customers.map((c) => {
                     const contact = channel === 'email' ? c.email : c.phone
                     const hasContact = !!contact
                     return (
                       <button
                         key={c.id}
+                        type="button"
                         onClick={() => hasContact && addCustomerAsRecipient(c)}
                         disabled={!hasContact}
-                        className={`w-full text-start px-3 py-2 text-sm hover:bg-pp-surface-2 ${!hasContact ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        className={`w-full min-h-[44px] xl:min-h-0 text-start px-3 py-2 text-sm hover:bg-pp-surface-2 ${!hasContact ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <div className="font-medium">{c.name}</div>
                         <div className="text-pp-fg-muted text-xs">
-                          {contact || `No ${channel === 'email' ? 'email' : 'phone'}`}
+                          {contact ? <bdi dir="ltr">{contact}</bdi> : `No ${channel === 'email' ? 'email' : 'phone'}`}
                         </div>
                       </button>
                     )
@@ -321,14 +328,16 @@ export function SendMessageModal({
               {recipients.map((r, i) => (
                 <span
                   key={i}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-sm ${
+                  className={`inline-flex items-center gap-1 ps-2.5 pe-1 py-0.5 rounded-full text-sm ${
                     r.type === 'customer' ? 'bg-pp-info-soft' : 'bg-pp-surface-2'
                   }`}
                 >
-                  {r.name ? `${r.name} (${r.contact})` : r.contact}
+                  {r.name ? <>{r.name} (<bdi dir="ltr">{r.contact}</bdi>)</> : <bdi dir="ltr">{r.contact}</bdi>}
                   <button
+                    type="button"
                     onClick={() => removeRecipient(i)}
-                    className="text-pp-fg-muted hover:text-pp-danger"
+                    aria-label={`Remove ${r.name || r.contact}`}
+                    className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center text-pp-fg-muted hover:text-pp-danger"
                   >
                     &times;
                   </button>
@@ -354,7 +363,7 @@ export function SendMessageModal({
           <div>
             <Label>Template</Label>
             <select
-              className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+              className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
             >
@@ -375,7 +384,7 @@ export function SendMessageModal({
               <div>
                 <Label>SMS Message</Label>
                 <textarea
-                  className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+                  className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
                   rows={3}
                   value={smsContent}
                   onChange={(e) => setSmsContent(e.target.value)}
@@ -401,7 +410,7 @@ export function SendMessageModal({
                 <div>
                   <Label>Email Body</Label>
                   <textarea
-                    className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+                    className="mt-1 block w-full min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
                     rows={6}
                     value={emailBody}
                     onChange={(e) => setEmailBody(e.target.value)}
@@ -442,11 +451,16 @@ export function SendMessageModal({
         )}
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
-          <Button variant="outline" onClick={onClose}>
+        <div className="flex flex-wrap justify-end gap-2 pt-4 border-t border-pp-border">
+          <Button type="button" variant="outline" onClick={onClose} className="h-auto min-h-[44px] xl:min-h-0">
             Cancel
           </Button>
-          <Button onClick={handleSend} disabled={sending || !isValid()}>
+          <Button
+            type="button"
+            onClick={() => { if (isOpen) handleSend() }}
+            disabled={!isOpen || sending || !isValid()}
+            className="h-auto min-h-[44px] xl:min-h-0"
+          >
             {sending ? 'Sending...' : `Send to ${recipients.length} recipient(s)`}
           </Button>
         </div>

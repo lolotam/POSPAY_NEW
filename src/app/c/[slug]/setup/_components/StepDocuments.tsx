@@ -4,6 +4,8 @@ import { FileText, Hash, Type, FileSignature, MessageSquare, ChevronDown, Chevro
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
 import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepDocumentsProps {
   data: SetupWizardData
@@ -96,7 +98,7 @@ export function StepDocuments({
       {/* AI Suggestion Banner */}
       {!dismissed.has('documents') && suggestions && (
         <div className="mb-6 p-4 bg-pp-info-soft border border-pp-primary rounded">
-          <div className="flex items-start justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div className="flex-1">
               <p className="text-sm font-medium text-pp-info mb-1">
                 AI Suggestions for Document Settings
@@ -109,30 +111,35 @@ export function StepDocuments({
               <div className="flex flex-wrap gap-2">
                 {suggestions.invoicePrefix && (
                   <span className="text-xs px-2 py-1 bg-pp-info-soft text-pp-primary rounded">
-                    Invoice: {suggestions.invoicePrefix}{suggestions.invoiceStartNumber || 'XXXX'}
+                    Invoice: <bdi dir="ltr">{suggestions.invoicePrefix}{suggestions.invoiceStartNumber || 'XXXX'}</bdi>
                   </span>
                 )}
                 {suggestions.quotationPrefix && (
                   <span className="text-xs px-2 py-1 bg-pp-info-soft text-pp-primary rounded">
-                    Quotation: {suggestions.quotationPrefix}{suggestions.quotationStartNumber || 'XXXX'}
+                    Quotation: <bdi dir="ltr">{suggestions.quotationPrefix}{suggestions.quotationStartNumber || 'XXXX'}</bdi>
                   </span>
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
                 onClick={handleApplyAllSuggestions}
                 disabled={loading}
-                className="px-3 py-1.5 text-xs bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50"
+                className="h-auto min-h-[44px] xl:min-h-0 text-xs"
               >
                 Apply All
-              </button>
-              <button
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => dismiss('documents')}
-                className="px-3 py-1.5 text-xs border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+                className="h-auto min-h-[44px] xl:min-h-0 text-xs"
               >
                 Dismiss
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -153,11 +160,11 @@ export function StepDocuments({
               </label>
               <div className="relative">
                 <Type className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                <input
+                <Input
                   type="text"
                   value={data.invoicePrefix || defaultPrefixes.invoice}
                   onChange={(e) => onChange({ invoicePrefix: e.target.value })}
-                  className="w-full ps-10 pe-4 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                  className="ps-10"
                   placeholder="e.g., INV-"
                   maxLength={10}
                 />
@@ -173,13 +180,13 @@ export function StepDocuments({
               </label>
               <div className="relative">
                 <Hash className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                <input
+                <Input
                   type="number"
                   min="1"
                   step="1"
                   value={data.invoiceStartNumber || 1001}
                   onChange={(e) => onChange({ invoiceStartNumber: parseInt(e.target.value) || 1001 })}
-                  className="w-full ps-10 pe-4 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                  className="ps-10"
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
@@ -203,11 +210,11 @@ export function StepDocuments({
               </label>
               <div className="relative">
                 <Type className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                <input
+                <Input
                   type="text"
                   value={data.quotationPrefix || defaultPrefixes.quotation}
                   onChange={(e) => onChange({ quotationPrefix: e.target.value })}
-                  className="w-full ps-10 pe-4 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                  className="ps-10"
                   placeholder="e.g., QUO-"
                   maxLength={10}
                 />
@@ -223,13 +230,13 @@ export function StepDocuments({
               </label>
               <div className="relative">
                 <Hash className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
-                <input
+                <Input
                   type="number"
                   min="1"
                   step="1"
                   value={data.quotationStartNumber || 2001}
                   onChange={(e) => onChange({ quotationStartNumber: parseInt(e.target.value) || 2001 })}
-                  className="w-full ps-10 pe-4 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                  className="ps-10"
                 />
               </div>
               <p className="text-xs text-pp-fg-muted mt-1">
@@ -243,7 +250,7 @@ export function StepDocuments({
         <button
           type="button"
           onClick={() => setShowAdvanced(!showAdvanced)}
-          className="flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors"
+          className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors"
         >
           {showAdvanced ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
           Advanced Document Settings
@@ -261,7 +268,7 @@ export function StepDocuments({
                 value={data.defaultTerms || ''}
                 onChange={(e) => onChange({ defaultTerms: e.target.value })}
                 rows={4}
-                className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent resize-none"
+                className="w-full min-h-[44px] xl:min-h-0 px-3 py-2.5 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
                 placeholder="Enter default terms and conditions that will appear on all documents..."
               />
               <p className="text-xs text-pp-fg-muted mt-1">
@@ -278,7 +285,7 @@ export function StepDocuments({
                 value={data.defaultNotes || ''}
                 onChange={(e) => onChange({ defaultNotes: e.target.value })}
                 rows={3}
-                className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent resize-none"
+                className="w-full min-h-[44px] xl:min-h-0 px-3 py-2.5 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg placeholder:text-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring resize-none"
                 placeholder="Enter default notes that will appear on all documents..."
               />
               <p className="text-xs text-pp-fg-muted mt-1">
@@ -299,19 +306,22 @@ export function StepDocuments({
         </div>
       </div>
 
-      <div className="mt-8 flex justify-between">
-        <button
+      <div className="mt-8 flex flex-wrap justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Back
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
           onClick={onNext}
-          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Continue
-        </button>
+        </Button>
       </div>
     </div>
   )

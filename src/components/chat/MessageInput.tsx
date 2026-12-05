@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { Send, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 interface MessageInputProps {
   onSend: (content: string) => Promise<void>
@@ -54,15 +55,18 @@ export function MessageInput({ onSend, disabled = false, placeholder = 'Type a m
         placeholder={placeholder}
         disabled={disabled}
         rows={1}
-        className="flex-1 px-3 py-2 text-sm border border-pp-border rounded-md focus:ring-1 focus:ring-pp-ring focus:border-transparent resize-none disabled:opacity-50"
+        className="flex-1 px-3 py-2 text-[16px] md:text-sm min-h-[44px] xl:min-h-0 bg-pp-surface text-pp-fg placeholder:text-pp-fg-muted border border-pp-border-strong rounded-md focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-ring resize-none disabled:opacity-50"
       />
-      <button
+      <Button
+        type="button"
+        size="icon"
         onClick={handleSend}
         disabled={sending || !content.trim() || disabled}
-        className="p-2 bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover disabled:opacity-50 transition-colors shrink-0"
+        aria-label="Send message"
+        className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
       >
         {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-      </button>
+      </Button>
     </div>
   )
 }

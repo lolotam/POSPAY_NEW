@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { Gift, Star, ChevronDown, ChevronUp } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepLoyaltyProps {
   data: SetupWizardData
@@ -23,8 +25,8 @@ const DEFAULT_TIERS = [
 const TIER_COLORS: Record<string, string> = {
   Bronze: 'text-pp-warning bg-pp-warning-soft border-pp-warning',
   Silver: 'text-pp-fg-soft bg-pp-surface-2 border-pp-border',
-  Gold: 'text-pp-warning bg-pp-warning-soft border-pp-warning',
-  Platinum: 'text-pp-accent bg-pp-accent-soft border-pp-accent',
+  Gold: 'text-pp-gold bg-pp-warning-soft border-pp-gold',
+  Platinum: 'text-pp-info bg-pp-info-soft border-pp-info',
 }
 
 export function StepLoyalty({ data, companyName, currency, onChange, onNext, onBack }: StepLoyaltyProps) {
@@ -52,7 +54,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
           </p>
         </div>
 
-        <label className="flex items-center gap-3 p-4 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors">
+        <label className="min-h-[44px] xl:min-h-0 flex items-center gap-3 p-4 border border-pp-border rounded cursor-pointer hover:bg-pp-surface-2 transition-colors">
           <input
             type="checkbox"
             checked={enabled}
@@ -77,11 +79,10 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
               <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                 Program Name
               </label>
-              <input
+              <Input
                 type="text"
                 value={programName}
                 onChange={(e) => onChange({ loyaltyProgramName: e.target.value })}
-                className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
                 placeholder="e.g. My Store Rewards"
               />
             </div>
@@ -92,13 +93,12 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Points per {currency} spent
                 </label>
-                <input
+                <Input
                   type="number"
                   value={collectionFactor}
                   onChange={(e) => onChange({ loyaltyCollectionFactor: parseFloat(e.target.value) || 0 })}
                   min="0.01"
                   step="0.1"
-                  className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
                 />
                 <p className="text-xs text-pp-fg-muted mt-1">e.g. 1 = one point per {currency}</p>
               </div>
@@ -107,13 +107,12 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   {currency} per point redeemed
                 </label>
-                <input
+                <Input
                   type="number"
                   value={conversionFactor}
                   onChange={(e) => onChange({ loyaltyConversionFactor: parseFloat(e.target.value) || 0 })}
                   min="0.001"
                   step="0.01"
-                  className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
                 />
                 <p className="text-xs text-pp-fg-muted mt-1">e.g. 0.01 = 100 pts = 1 {currency}</p>
               </div>
@@ -122,20 +121,19 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                 <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                   Min. points to redeem
                 </label>
-                <input
+                <Input
                   type="number"
                   value={minRedemption}
                   onChange={(e) => onChange({ loyaltyMinRedemption: parseInt(e.target.value) || 0 })}
                   min="1"
                   step="10"
-                  className="w-full px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
                 />
               </div>
             </div>
 
             {/* Points Expiry */}
-            <div className="flex items-center gap-4 p-3 border border-pp-border rounded">
-              <label className="flex items-center gap-2 cursor-pointer">
+            <div className="flex flex-wrap items-center gap-4 p-3 border border-pp-border rounded">
+              <label className="min-h-[44px] xl:min-h-0 flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pointsExpire}
@@ -146,13 +144,13 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
               </label>
               {pointsExpire && (
                 <div className="flex items-center gap-2">
-                  <input
+                  <Input
                     type="number"
                     value={expiryDays}
                     onChange={(e) => onChange({ loyaltyExpiryDays: parseInt(e.target.value) || 365 })}
                     min="30"
                     max="3650"
-                    className="w-24 px-3 py-1.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+                    className="w-24"
                   />
                   <span className="text-sm text-pp-fg-muted">days</span>
                 </div>
@@ -165,7 +163,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
             <button
               type="button"
               onClick={() => setShowTiers(!showTiers)}
-              className="flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors mb-4"
+              className="min-h-[44px] xl:min-h-0 flex items-center gap-2 text-sm font-medium text-pp-fg-soft hover:text-pp-primary transition-colors mb-4"
             >
               <Star size={18} className="text-pp-primary" />
               Loyalty Tiers (Pre-configured)
@@ -200,19 +198,22 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
       )}
 
       {/* ==================== Navigation Buttons ==================== */}
-      <div className="mt-8 flex justify-between">
-        <button
+      <div className="mt-8 flex flex-wrap justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Back
-        </button>
-        <button
+        </Button>
+        <Button
+          type="button"
           onClick={onNext}
-          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Continue
-        </button>
+        </Button>
       </div>
     </div>
   )

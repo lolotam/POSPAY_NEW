@@ -16,6 +16,7 @@ import { Confetti } from './Confetti'
 import { useSetupWizard } from './hooks/useSetupWizard'
 import { useSetupSound } from './hooks/useSetupSound'
 import { Loader2, Volume2, VolumeX, Sparkles, CheckCircle, RotateCcw, ArrowLeft, ArrowRight, Save } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 interface SetupWizardProps {
   companySlug: string
@@ -291,7 +292,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   // Full-page loading
   if (isLoading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-pp-surface-2">
+      <div className="h-dvh flex items-center justify-center bg-pp-surface-2">
         <div className="text-center">
           <Loader2 className="h-10 w-10 animate-spin text-pp-primary mx-auto mb-4" />
           <p className="text-pp-fg-soft">Loading setup wizard...</p>
@@ -303,13 +304,13 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   // Completion overlay
   if (isCompleted) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-pp-surface-2 via-pp-surface to-pp-success-soft relative overflow-hidden">
+      <div className="h-dvh flex flex-col items-center justify-center bg-gradient-to-br from-pp-surface-2 via-pp-surface to-pp-success-soft relative overflow-hidden">
         <Confetti active={true} />
         <motion.div
           initial={{ scale: 0, rotate: -180 }}
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-          className="w-24 h-24 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl flex items-center justify-center mb-8 shadow-pp-lg shadow-green-500/10"
+          className="w-24 h-24 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl flex items-center justify-center mb-8 shadow-pp-lg"
         >
           <CheckCircle size={48} className="text-pp-success" />
         </motion.div>
@@ -334,7 +335,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gradient-to-br from-pp-surface-2 via-pp-surface-2 to-pp-info-soft overflow-hidden">
+    <div className="h-dvh flex flex-col bg-gradient-to-br from-pp-surface-2 via-pp-surface-2 to-pp-info-soft overflow-hidden">
       {/* Header */}
       <header className="h-16 flex-shrink-0 border-b border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
@@ -357,32 +358,41 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
         </div>
         <div className="flex items-center gap-1">
           {companyInfo?.aiEnabled && (
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setShowAI(!showAI)}
-              className={`p-2 rounded-lg transition-all duration-200 ${
+              aria-label={showAI ? 'Close AI Assistant' : 'AI Assistant'}
+              className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
                 showAI
-                  ? 'text-pp-primary bg-pp-info-soft shadow-pp-sm'
-                  : 'text-pp-fg-muted hover:text-pp-primary hover:bg-pp-surface-2'
+                  ? 'text-pp-primary bg-pp-info-soft shadow-pp-sm hover:bg-pp-info-soft hover:text-pp-primary'
+                  : 'text-pp-fg-muted hover:text-pp-primary'
               }`}
-              title={showAI ? 'Close AI Assistant' : 'AI Assistant'}
             >
               <Sparkles size={16} />
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={toggleMute}
-            className="p-2 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all duration-200"
-            title={isMuted ? 'Unmute sounds' : 'Mute sounds'}
+            aria-label={isMuted ? 'Unmute sounds' : 'Mute sounds'}
+            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
           >
             {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={handleReset}
-            className="p-2 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all duration-200"
-            title="Reset setup"
+            title="Reset setup" aria-label="Reset setup"
+            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
           >
             <RotateCcw size={14} />
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -437,21 +447,25 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       </div>
 
       {/* Footer */}
-      <footer className="h-[72px] flex-shrink-0 border-t border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
-        <button
+      <footer className="min-h-[72px] py-2 flex-shrink-0 border-t border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex flex-wrap items-center justify-between gap-2">
+        <Button
+          type="button"
+          variant="outline"
           onClick={handleBack}
           disabled={currentStep === 0 || isCompleting}
-          className="flex items-center gap-2 px-5 py-2.5 border border-pp-border text-pp-fg-soft rounded-lg hover:bg-pp-surface-2 hover:border-pp-border transition-all duration-200 font-medium text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+          className="h-auto min-h-[44px] xl:min-h-0 px-5 py-2.5 gap-2 rounded-lg font-medium"
         >
-          <ArrowLeft size={15} />
+          <ArrowLeft size={15} className="rtl:-scale-x-100" />
           Back
-        </button>
+        </Button>
 
         {isReviewStep ? (
-          <button
+          <Button
+            type="button"
+            variant="success"
             onClick={handleCompleteSetup}
             disabled={isCompleting}
-            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-lg hover:from-pp-success hover:to-pp-success transition-all duration-200 font-semibold text-sm shadow-pp-sm shadow-green-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm"
           >
             {isCompleting ? (
               <>
@@ -464,16 +478,17 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
                 Complete Setup
               </>
             )}
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
+            type="button"
             onClick={handleNext}
             disabled={isCompleting}
-            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-pp-primary to-pp-primary text-pp-primary-fg rounded-lg hover:from-pp-primary-hover hover:to-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm shadow-blue-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 rounded-lg font-semibold shadow-pp-sm"
           >
             Continue
-            <ArrowRight size={15} />
-          </button>
+            <ArrowRight size={15} className="rtl:-scale-x-100" />
+          </Button>
         )}
       </footer>
 

@@ -47,11 +47,12 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
                 type="button"
                 onClick={() => isClickable && onStepClick(index)}
                 disabled={!isClickable}
-                className={`relative z-10 w-[38px] h-[38px] rounded-xl flex items-center justify-center text-xs font-bold transition-all duration-300 flex-shrink-0 ${
+                aria-label={`Step ${index + 1}: ${step.label}`}
+                className={`relative z-10 min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-[38px] xl:h-[38px] rounded-xl flex items-center justify-center text-xs font-bold transition-all duration-300 flex-shrink-0 ${
                   isCompleted
-                    ? 'bg-gradient-to-br from-pp-success to-pp-success text-pp-primary-fg shadow-pp-sm shadow-green-500/20 hover:shadow-pp-md hover:shadow-green-500/30'
+                    ? 'bg-gradient-to-br from-pp-success to-pp-success text-pp-primary-fg shadow-pp-sm hover:shadow-pp-md'
                     : isCurrent
-                    ? 'bg-gradient-to-br from-pp-primary to-pp-primary text-pp-primary-fg shadow-pp-md shadow-blue-500/25 ring-[3px] ring-pp-ring'
+                    ? 'bg-gradient-to-br from-pp-primary to-pp-primary text-pp-primary-fg shadow-pp-md ring-[3px] ring-pp-ring'
                     : isClickable
                     ? 'bg-pp-surface-2 text-pp-fg-muted hover:bg-pp-surface-3 cursor-pointer'
                     : 'bg-pp-surface-2/60 text-pp-fg-muted cursor-not-allowed'

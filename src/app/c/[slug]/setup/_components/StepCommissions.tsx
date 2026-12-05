@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { Percent, TrendingUp, Calculator, Target } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepCommissionsProps {
   data: SetupWizardData
@@ -164,7 +166,7 @@ export function StepCommissions({
                     value={calculation}
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     onChange={(e) => setCalculation(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
+                    className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm text-pp-fg border border-pp-border-strong rounded bg-pp-surface focus:outline-none focus:ring-1 focus:ring-pp-ring"
                   >
                     <option value="revenue">Based on Revenue (Gross Sales)</option>
                     <option value="profit">Based on Profit (Margin)</option>
@@ -184,14 +186,13 @@ export function StepCommissions({
                       <label className="block text-sm font-medium text-pp-fg-soft mb-1">
                         {structure === 'percentage' ? 'Percentage (%)' : 'Fixed Amount'}
                       </label>
-                      <input
+                      <Input
                         type="number"
                         min="0"
                         max={structure === 'percentage' ? '100' : undefined}
                         step="0.1"
                         value={rate}
                         onChange={(e) => setRate(parseFloat(e.target.value) || 0)}
-                        className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
                         placeholder={structure === 'percentage' ? 'e.g., 10' : `e.g., 50 ${currency}`}
                       />
                     </div>
@@ -230,23 +231,24 @@ export function StepCommissions({
         )}
       </div>
 
-      <div className="flex justify-between pt-6 border-t">
-        <button
+      <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+        <Button
           type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border rounded text-pp-fg-soft hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
           Back
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={handleNext}
-          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
           {['retail', 'restaurant', 'supermarket', 'dealership'].includes(businessType)
             ? 'Next: Loyalty Program'
             : 'Next: Notifications'}
-        </button>
+        </Button>
       </div>
     </div>
   )

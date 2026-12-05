@@ -1,5 +1,8 @@
 'use client'
 
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+
 interface StepFiscalYearProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any
@@ -35,12 +38,11 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
             <label htmlFor="fiscalYearStart" className="block text-sm font-medium text-pp-fg-soft mb-1">
               Fiscal Year Start Date *
             </label>
-            <input
+            <Input
               type="date"
               id="fiscalYearStart"
               value={data.fiscalYearStart || `${currentYear}-01-01`}
               onChange={(e) => onChange({ ...data, fiscalYearStart: e.target.value })}
-              className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
               required
             />
             <p className="mt-1 text-xs text-pp-fg-muted">
@@ -52,12 +54,11 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
             <label htmlFor="fiscalYearEnd" className="block text-sm font-medium text-pp-fg-soft mb-1">
               Fiscal Year End Date *
             </label>
-            <input
+            <Input
               type="date"
               id="fiscalYearEnd"
               value={data.fiscalYearEnd || `${currentYear}-12-31`}
               onChange={(e) => onChange({ ...data, fiscalYearEnd: e.target.value })}
-              className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
               required
             />
             <p className="mt-1 text-xs text-pp-fg-muted">
@@ -70,12 +71,11 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
           <label htmlFor="fiscalYearName" className="block text-sm font-medium text-pp-fg-soft mb-1">
             Fiscal Year Name
           </label>
-          <input
+          <Input
             type="text"
             id="fiscalYearName"
             value={data.fiscalYearName || `${currentYear}-${nextYear}`}
             onChange={(e) => onChange({ ...data, fiscalYearName: e.target.value })}
-            className="block w-full px-3 py-2 border border-pp-border rounded-md shadow-pp-sm focus:outline-none focus:ring-pp-ring focus:border-pp-primary"
             placeholder={`e.g., ${currentYear}-${nextYear}`}
           />
           <p className="mt-1 text-xs text-pp-fg-muted">
@@ -91,20 +91,21 @@ export function StepFiscalYear({ data, onChange, onNext, onBack }: StepFiscalYea
           </p>
         </div>
 
-        <div className="flex justify-between pt-6 border-t border-pp-border">
-          <button
+        <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onBack}
-            className="px-6 py-2.5 border border-pp-border text-pp-fg-soft font-medium rounded-md hover:bg-pp-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Back
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg font-medium rounded-md hover:bg-pp-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Save & Continue
-          </button>
+          </Button>
         </div>
       </form>
     </div>

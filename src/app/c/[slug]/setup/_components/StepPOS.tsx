@@ -103,9 +103,9 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
           {defaultPaymentMethods.map((pm) => (
             <label
               key={pm.method}
-              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                 data.paymentMethods.includes(pm.method)
-                  ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm shadow-blue-500/5'
+                  ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
                   : 'border-pp-border hover:border-pp-border text-pp-fg-soft'
               }`}
             >
@@ -151,9 +151,9 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
             {receiptFormats.map((fmt) => (
               <label
                 key={fmt.value}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                   data.receiptFormat === fmt.value
-                    ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm shadow-blue-500/5'
+                    ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
                     : 'border-pp-border hover:border-pp-border text-pp-fg-soft'
                 }`}
               >

@@ -2,6 +2,8 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Sparkles, X, Send, Loader2, Bot, User } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface AIAssistantPanelProps {
   companySlug: string
@@ -143,8 +145,9 @@ export function AIAssistantPanel({ companySlug, currentStep, context }: AIAssist
       {/* Toggle Button */}
       {!isOpen && (
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-6 end-6 z-50 flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg rounded-full shadow-pp-lg hover:bg-pp-primary-hover transition-all"
+          className="fixed bottom-6 end-6 z-50 min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2.5 bg-pp-primary text-pp-primary-fg rounded-full shadow-pp-lg hover:bg-pp-primary-hover transition-all"
         >
           <Sparkles size={18} />
           <span className="text-sm font-medium">AI</span>
@@ -161,7 +164,7 @@ export function AIAssistantPanel({ companySlug, currentStep, context }: AIAssist
 
       {/* Panel */}
       {isOpen && (
-        <div className="fixed end-0 top-0 bottom-0 w-[360px] bg-pp-surface border-s border-pp-border shadow-pp-lg z-50 flex flex-col">
+        <div className="fixed end-0 top-0 bottom-0 w-full max-w-[360px] bg-pp-surface border-s border-pp-border shadow-pp-lg z-50 flex flex-col">
           {/* Header */}
           <div className="px-4 py-3 border-b border-pp-border flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -170,12 +173,16 @@ export function AIAssistantPanel({ companySlug, currentStep, context }: AIAssist
                 AI Setup Assistant
               </h3>
             </div>
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => setIsOpen(false)}
-              className="p-1.5 text-pp-fg-muted hover:text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors"
+              aria-label="Close AI assistant"
+              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted"
             >
               <X size={18} />
-            </button>
+            </Button>
           </div>
 
           {/* Messages */}
@@ -235,9 +242,10 @@ export function AIAssistantPanel({ companySlug, currentStep, context }: AIAssist
               {suggestions.map((suggestion) => (
                 <button
                   key={suggestion}
+                  type="button"
                   onClick={() => handleSuggestionClick(suggestion)}
                   disabled={loading}
-                  className="px-3 py-1.5 text-xs font-medium text-pp-primary border border-pp-primary rounded-full hover:bg-pp-info-soft transition-colors disabled:opacity-50"
+                  className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs font-medium text-pp-primary border border-pp-primary rounded-full hover:bg-pp-info-soft transition-colors disabled:opacity-50"
                 >
                   {suggestion}
                 </button>
@@ -250,22 +258,24 @@ export function AIAssistantPanel({ companySlug, currentStep, context }: AIAssist
             onSubmit={handleSubmit}
             className="px-4 py-3 border-t border-pp-border flex gap-2"
           >
-            <input
+            <Input
               ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask a question..."
               disabled={loading}
-              className="flex-1 px-3 py-2 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg placeholder-pp-fg-muted focus:ring-2 focus:ring-pp-ring focus:border-transparent disabled:opacity-50"
+              className="flex-1"
             />
-            <button
+            <Button
               type="submit"
+              size="icon"
               disabled={!input.trim() || loading}
-              className="p-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              aria-label="Send message"
+              className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 shrink-0"
             >
               <Send size={18} />
-            </button>
+            </Button>
           </form>
         </div>
       )}

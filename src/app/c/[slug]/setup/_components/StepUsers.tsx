@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Users, Plus, Trash2, User, Mail, Shield, CheckCircle, XCircle } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { FormInput, FormSelect } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface StepUsersProps {
   data: SetupWizardData
@@ -96,7 +97,7 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
 
       {/* Owner Card */}
       <div className="rounded-xl border border-pp-success bg-gradient-to-r from-pp-success-soft to-pp-surface p-4 flex items-center gap-3">
-        <div className="w-10 h-10 bg-gradient-to-br from-pp-success to-pp-success rounded-xl flex items-center justify-center flex-shrink-0 shadow-pp-sm shadow-emerald-500/20">
+        <div className="w-10 h-10 bg-gradient-to-br from-pp-success to-pp-success rounded-xl flex items-center justify-center flex-shrink-0 shadow-pp-sm">
           <User size={18} className="text-pp-primary-fg" />
         </div>
         <div className="min-w-0 flex-1">
@@ -137,9 +138,9 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                 transition={{ duration: 0.2 }}
                 className="border border-pp-border rounded-xl p-3.5 bg-pp-surface-2/40"
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
                   {/* Email */}
-                  <div className="flex-1 min-w-0">
+                  <div className="w-full sm:flex-1 min-w-0">
                     <FormInput
                       type="email"
                       value={user.email}
@@ -160,39 +161,45 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                     )}
                   </div>
 
-                  {/* Role Select */}
-                  <div className="w-40 flex-shrink-0">
-                    <FormSelect
-                      value={user.role}
-                      onChange={(e) => updateUser(index, 'role', e.target.value)}
+                  <div className="flex items-center gap-2 sm:contents">
+                    {/* Role Select */}
+                    <div className="flex-1 sm:w-40 sm:flex-none">
+                      <FormSelect
+                        value={user.role}
+                        onChange={(e) => updateUser(index, 'role', e.target.value)}
+                      >
+                        {ROLES.map((role) => (
+                          <option key={role.value} value={role.value}>
+                            {role.label}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    </div>
+
+                    {/* Invite Toggle */}
+                    <label className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 sm:pt-2.5 flex-shrink-0 cursor-pointer" title="Send invite email">
+                      <input
+                        type="checkbox"
+                        checked={user.sendInvite}
+                        onChange={(e) => updateUser(index, 'sendInvite', e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                      />
+                      <span className="text-xs text-pp-fg-muted hidden sm:inline">Invite</span>
+                    </label>
+
+                    {/* Remove */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeUser(index)}
+                      aria-label="Remove team member"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft flex-shrink-0"
+                      title="Remove"
                     >
-                      {ROLES.map((role) => (
-                        <option key={role.value} value={role.value}>
-                          {role.label}
-                        </option>
-                      ))}
-                    </FormSelect>
+                      <Trash2 size={14} />
+                    </Button>
                   </div>
-
-                  {/* Invite Toggle */}
-                  <label className="flex items-center gap-1.5 pt-2.5 flex-shrink-0 cursor-pointer" title="Send invite email">
-                    <input
-                      type="checkbox"
-                      checked={user.sendInvite}
-                      onChange={(e) => updateUser(index, 'sendInvite', e.target.checked)}
-                      className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
-                    />
-                    <span className="text-xs text-pp-fg-muted hidden sm:inline">Invite</span>
-                  </label>
-
-                  {/* Remove */}
-                  <button
-                    onClick={() => removeUser(index)}
-                    className="p-2 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft transition-all flex-shrink-0"
-                    title="Remove"
-                  >
-                    <Trash2 size={14} />
-                  </button>
                 </div>
               </motion.div>
             ))}
@@ -201,13 +208,15 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
 
         {/* Add User */}
         {invitedUsers.length < 10 && (
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={addUser}
-            className="mt-3 flex items-center gap-2 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary transition-all w-full justify-center"
+            className="mt-3 w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
           >
             <Plus size={15} />
             Add Team Member
-          </button>
+          </Button>
         )}
       </div>
 

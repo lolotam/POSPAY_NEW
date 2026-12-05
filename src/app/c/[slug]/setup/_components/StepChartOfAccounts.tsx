@@ -1,5 +1,7 @@
 'use client'
 
+import { Button } from '@/components/ui/button'
+
 interface StepChartOfAccountsProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any
@@ -36,7 +38,7 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
           {coaTemplates.map((template) => (
             <label
               key={template.id}
-              className={`relative flex cursor-pointer rounded border p-4 focus:outline-none ${
+              className={`relative min-h-[44px] xl:min-h-0 flex cursor-pointer rounded border p-4 focus:outline-none ${
                 data.coaTemplate === template.id
                   ? 'border-pp-primary bg-pp-info-soft ring-2 ring-pp-ring'
                   : 'border-pp-border bg-pp-surface hover:bg-pp-surface-2'
@@ -68,20 +70,21 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
           ))}
         </div>
 
-        <div className="flex justify-between pt-6 border-t border-pp-border">
-          <button
+        <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onBack}
-            className="px-6 py-2.5 border border-pp-border text-pp-fg-soft font-medium rounded-md hover:bg-pp-surface-2 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Back
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg font-medium rounded-md hover:bg-pp-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-pp-ring"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Save & Continue
-          </button>
+          </Button>
         </div>
       </form>
     </div>

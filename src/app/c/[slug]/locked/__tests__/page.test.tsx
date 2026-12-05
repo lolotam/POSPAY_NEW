@@ -119,8 +119,8 @@ describe('LockedPage', () => {
     expect(screen.getByText('Data will be permanently deleted in 5 days')).toBeInTheDocument()
 
     expect(screen.getByText('Storage Usage')).toBeInTheDocument()
-    expect(screen.getByText('150 MB / 100 MB')).toBeInTheDocument()
-    expect(screen.getByText('512 KB / 1 MB')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '150 MB / 100 MB')).toBeInTheDocument()
+    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '512 KB / 1 MB')).toBeInTheDocument()
 
     expect(screen.getByRole('link', { name: 'Upgrade Now' })).toHaveAttribute('href', '/account/subscription/tenant-1')
     expect(screen.getByRole('link', { name: 'Go to Account Dashboard' })).toHaveAttribute('href', '/account')

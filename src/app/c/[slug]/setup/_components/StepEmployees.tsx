@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Building2, Users, Calendar, Banknote } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
+import { Button } from '@/components/ui/button'
 
 interface StepEmployeesProps {
   data: SetupWizardData
@@ -143,7 +144,7 @@ export function StepEmployees({
               value={salaryStructure}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               onChange={(e) => setSalaryStructure(e.target.value as any)}
-              className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
+              className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm text-pp-fg border border-pp-border-strong rounded bg-pp-surface focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="fixed">Fixed Salary Only</option>
               <option value="commission">Commission Only</option>
@@ -187,7 +188,7 @@ export function StepEmployees({
               value={leavePolicy}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               onChange={(e) => setLeavePolicy(e.target.value as any)}
-              className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
+              className="w-full min-h-[44px] xl:min-h-0 px-3 py-2 text-[16px] md:text-sm text-pp-fg border border-pp-border-strong rounded bg-pp-surface focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
               <option value="minimal">Minimal (10 days/year)</option>
               <option value="standard">Standard (20 days/year)</option>
@@ -197,21 +198,22 @@ export function StepEmployees({
         </div>
       </div>
 
-      <div className="flex justify-between pt-6 border-t">
-        <button
+      <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+        <Button
           type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border rounded text-pp-fg-soft hover:bg-pp-surface-2"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
           Back
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           onClick={handleNext}
-          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
         >
           Next: Sales Commissions
-        </button>
+        </Button>
       </div>
     </div>
   )

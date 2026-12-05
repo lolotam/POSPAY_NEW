@@ -137,8 +137,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="flex gap-4 items-center">
-        <div className="flex-1">
+      <div className="flex flex-wrap gap-3 md:gap-4 items-center">
+        <div className="flex-1 min-w-[200px]">
           <Input
             placeholder="Search by recipient, content..."
             value={search}
@@ -147,7 +147,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
         </div>
 
         <select
-          className="block rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
+          aria-label="Filter by status"
+          className="block min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
         >
@@ -158,15 +159,21 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
           <option value="failed">Failed</option>
         </select>
 
-        <Button variant="outline" size="sm" onClick={handleExport}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleExport}
+          className="h-auto min-h-[44px] xl:min-h-0"
+        >
           Export CSV
         </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-pp-surface rounded border overflow-hidden">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
         <div className="overflow-x-auto list-container-xl">
-          <table className="min-w-full divide-y divide-pp-border">
+          <table className="min-w-full divide-y divide-pp-border text-xs md:text-sm">
             <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
                 <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Channel</th>
@@ -197,27 +204,27 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {getChannelIcon(log.channel)}
-                        <span className="text-sm capitalize">{log.channel}</span>
+                        <span className="text-xs md:text-sm capitalize">{log.channel}</span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div>
                         {log.recipientName && (
-                          <div className="text-sm font-medium text-pp-fg">
+                          <div className="text-xs md:text-sm font-medium text-pp-fg">
                             {log.recipientName}
                           </div>
                         )}
-                        <div className="text-sm text-pp-fg-muted">{log.recipientContact}</div>
+                        <div className="text-xs md:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="max-w-xs">
                         {log.subject && (
-                          <div className="text-sm font-medium text-pp-fg truncate">
+                          <div className="text-xs md:text-sm font-medium text-pp-fg truncate">
                             {log.subject}
                           </div>
                         )}
-                        <div className="text-sm text-pp-fg-muted truncate">
+                        <div className="text-xs md:text-sm text-pp-fg-muted truncate">
                           {log.content.replace(/<[^>]+>/g, '').substring(0, 50)}...
                         </div>
                         {log.templateName && (
@@ -239,16 +246,16 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.entityType && (
-                        <div className="text-sm">
+                        <div className="text-xs md:text-sm">
                           <span className="text-pp-fg-muted">{log.entityType}</span>
                           {log.entityReference && (
-                            <span className="text-pp-fg ms-1">{log.entityReference}</span>
+                            <span className="text-pp-fg ms-1"><bdi dir="ltr">{log.entityReference}</bdi></span>
                           )}
                         </div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-pp-fg-muted">
+                      <div className="text-xs md:text-sm text-pp-fg-muted">
                         {log.sentAt ? formatDate(log.sentAt) : formatDate(log.createdAt)}
                       </div>
                       {log.sentByName && (
@@ -258,11 +265,12 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.status === 'failed' && (
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => handleResend(log)}
                           disabled={resending === log.id}
-                          className="text-xs"
+                          className="h-auto min-h-[44px] xl:min-h-0 text-xs"
                         >
                           {resending === log.id ? 'Resending...' : 'Resend'}
                         </Button>

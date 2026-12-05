@@ -30,7 +30,7 @@ export default async function SetupPage({ params }: PageProps) {
     console.error('Setup page error:', error)
     // Return a basic error UI that won't crash
     return (
-      <div className="min-h-screen flex items-center justify-center bg-pp-surface-2">
+      <div className="min-h-dvh flex items-center justify-center bg-pp-surface-2">
         <div className="text-center p-8 max-w-md">
           <h1 className="text-2xl font-bold text-pp-fg mb-4">
             Setup Error

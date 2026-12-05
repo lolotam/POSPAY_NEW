@@ -31,7 +31,8 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
                   type="button"
                   onClick={() => isClickable && onStepClick(index)}
                   disabled={!isClickable}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
+                  aria-label={`Step ${index + 1}: ${step.label}`}
+                  className={`min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-10 xl:h-10 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
                     isCompleted
                       ? 'bg-pp-success text-pp-primary-fg hover:bg-pp-success'
                       : isCurrent
@@ -87,14 +88,15 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
             style={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
           />
         </div>
-        <div className="flex justify-between mt-2 text-xs text-pp-fg-muted">
+        <div className="flex flex-wrap justify-between gap-1 mt-2 text-xs text-pp-fg-muted">
           {steps.map((step, index) => (
             <button
               key={step.id}
               type="button"
               onClick={() => index <= currentStep + 1 && onStepClick(index)}
               disabled={index > currentStep + 1}
-              className={`px-1 ${index <= currentStep + 1 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+              aria-label={`Step ${index + 1}: ${step.label}`}
+              className={`min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 flex items-center justify-center px-1 ${index <= currentStep + 1 ? 'cursor-pointer' : 'cursor-not-allowed'}`}
             >
               {index + 1}
             </button>

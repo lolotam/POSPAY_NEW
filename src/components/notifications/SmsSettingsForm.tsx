@@ -210,12 +210,18 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         <div>
           <div className="flex items-center justify-between mb-2">
             <Label>Static Parameters</Label>
-            <Button type="button" variant="outline" size="sm" onClick={addStaticParam}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={addStaticParam}
+              className="h-auto min-h-[44px] xl:min-h-0"
+            >
               Add Row
             </Button>
           </div>
-          <div className="border rounded-md overflow-hidden">
-            <table className="w-full text-sm">
+          <div className="border border-pp-border rounded-md overflow-x-auto">
+            <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2">
                 <tr>
                   <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">Parameter</th>
@@ -223,7 +229,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                   <th className="px-3 py-2 w-10"></th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className="divide-y divide-pp-border">
                 {(settings.genericStaticParams?.length || 0) === 0 ? (
                   <tr>
                     <td colSpan={3} className="px-3 py-4 text-center text-pp-fg-muted">
@@ -238,7 +244,6 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                           value={param.key}
                           onChange={(e) => updateStaticParam(i, 'key', e.target.value)}
                           placeholder="apikey"
-                          className="text-sm"
                         />
                       </td>
                       <td className="px-3 py-2">
@@ -246,17 +251,19 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                           value={param.value}
                           onChange={(e) => updateStaticParam(i, 'value', e.target.value)}
                           placeholder="your_api_key"
-                          className="text-sm"
                         />
                       </td>
                       <td className="px-3 py-2">
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="icon"
                           onClick={() => removeStaticParam(i)}
-                          className="text-pp-danger hover:text-pp-danger text-lg"
+                          aria-label="Remove parameter"
+                          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-danger hover:text-pp-danger text-lg"
                         >
                           &times;
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))
@@ -307,7 +314,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
       {/* Test SMS */}
       <Card className="p-4 space-y-4">
         <h4 className="font-medium">Test SMS</h4>
-        <div className="flex gap-4 items-end">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 sm:items-end">
           <div className="flex-1">
             <Label>Test Phone Number</Label>
             <Input
@@ -316,7 +323,12 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
               placeholder="0771234567"
             />
           </div>
-          <Button onClick={handleSendTest} disabled={sendingTest || !testPhone || !settings.genericApiUrl}>
+          <Button
+            type="button"
+            onClick={handleSendTest}
+            disabled={sendingTest || !testPhone || !settings.genericApiUrl}
+            className="h-auto min-h-[44px] xl:min-h-0"
+          >
             {sendingTest ? 'Sending...' : 'Send Test SMS'}
           </Button>
         </div>
@@ -342,7 +354,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
 
       {/* Save Button */}
       <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={saving}>
+        <Button type="button" onClick={handleSave} disabled={saving} className="h-auto min-h-[44px] xl:min-h-0">
           {saving ? 'Saving...' : 'Save Settings'}
         </Button>
       </div>

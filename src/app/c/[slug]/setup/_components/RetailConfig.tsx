@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react'
 import { Plus, X } from 'lucide-react'
 import { AISuggestionBanner } from './AISuggestionChip'
 import { FormInput } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface RetailConfigProps {
   data: SetupWizardData
@@ -74,11 +75,11 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
           />
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
           {allCategories.map((name) => (
             <label
               key={name}
-              className={`flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
                 data.selectedCategories.includes(name)
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
                   : 'border-pp-border hover:border-pp-border'
@@ -105,14 +106,17 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
           placeholder="Add custom category..."
           className="flex-1"
         />
-        <button
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
           onClick={addCustom}
           aria-label="Add category"
           disabled={!customCategory.trim()}
-          className="px-3 py-2 bg-pp-surface-2 text-pp-fg-soft rounded hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
         >
           <Plus size={18} />
-        </button>
+        </Button>
       </div>
 
       {/* Custom categories tags */}
@@ -121,9 +125,14 @@ export function RetailConfig({ data, onChange, suggestions, suggestionsLoading, 
           {data.selectedCategories
             .filter(c => !retailCategories.find(r => r.name === c))
             .map(name => (
-              <span key={name} className="inline-flex items-center gap-1 px-2.5 py-1 bg-pp-info-soft text-pp-primary rounded-full text-xs">
+              <span key={name} className="inline-flex items-center gap-1 ps-2.5 pe-1 py-0.5 bg-pp-info-soft text-pp-primary rounded-full text-xs">
                 {name}
-                <button onClick={() => toggleCategory(name)} aria-label={`Remove ${name}`} className="hover:text-pp-info">
+                <button
+                  type="button"
+                  onClick={() => toggleCategory(name)}
+                  aria-label={`Remove ${name}`}
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
+                >
                   <X size={14} />
                 </button>
               </span>

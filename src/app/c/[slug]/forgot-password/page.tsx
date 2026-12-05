@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense, use } from 'react'
 import Link from 'next/link'
 import { Mail, Lock, Loader2, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
+import { Button } from '@/components/ui/button'
 
 function StaffForgotPasswordForm({ slug }: { slug: string }) {
   const searchParams = useSearchParams()
@@ -64,7 +65,7 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
   const displayName = companyName || slug
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
+    <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
       <div className="absolute -top-24 -end-24 w-64 h-64 bg-pp-primary/10 rounded-full blur-3xl" />
       <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-pp-primary/10 rounded-full blur-3xl" />
 
@@ -83,17 +84,19 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                 Didn&apos;t receive an email? Check your spam folder, or try again.
               </p>
               <div className="space-y-3">
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={() => { setSubmitted(false); setEmail('') }}
-                  className="w-full py-3 px-4 border border-pp-border hover:bg-pp-surface-2 text-pp-fg-soft font-medium rounded-md transition-colors"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 font-medium"
                 >
                   Try another email
-                </button>
+                </Button>
                 <Link
                   href={`/c/${slug}/login`}
-                  className="w-full py-3 px-4 btn-glow flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] py-3 px-4 btn-glow flex items-center justify-center gap-2"
                 >
-                  <ArrowLeft size={18} />
+                  <ArrowLeft size={18} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -134,10 +137,10 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="submit"
                   disabled={loading}
-                  className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] py-3 gap-2 font-semibold"
                 >
                   {loading ? (
                     <>
@@ -147,15 +150,15 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   ) : (
                     'Send Reset Link'
                   )}
-                </button>
+                </Button>
               </form>
 
               <div className="mt-6 text-center">
                 <Link
                   href={`/c/${slug}/login`}
-                  className="text-pp-primary hover:underline font-medium inline-flex items-center gap-1.5"
+                  className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={16} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -232,7 +235,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
   const displayName = companyName || slug
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
+    <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
       <div className="absolute -top-24 -end-24 w-64 h-64 bg-pp-primary/10 rounded-full blur-3xl" />
       <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-pp-primary/10 rounded-full blur-3xl" />
 
@@ -286,13 +289,13 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                       minLength={8}
                       autoFocus
                       className="auth-input"
-                      style={{ paddingRight: '2.75rem' }}
+                      style={{ paddingInlineEnd: '3rem' }}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
+                      className="absolute end-0.5 top-1/2 -translate-y-1/2 w-[44px] h-[44px] flex items-center justify-center rounded-pp-md text-pp-fg-muted hover:text-pp-fg-soft focus-visible:outline-2 focus-visible:outline-pp-ring transition-colors"
                     >
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
@@ -318,10 +321,10 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="submit"
                   disabled={loading}
-                  className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] py-3 gap-2 font-semibold"
                 >
                   {loading ? (
                     <>
@@ -331,15 +334,15 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   ) : (
                     'Reset Password'
                   )}
-                </button>
+                </Button>
               </form>
 
               <div className="mt-6 text-center">
                 <Link
                   href={`/c/${slug}/login`}
-                  className="text-pp-primary hover:underline font-medium inline-flex items-center gap-1.5"
+                  className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={16} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -358,7 +361,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
 
 function PageFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
+    <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
       <div className="flex items-center gap-3">
         <Loader2 size={24} className="animate-spin text-pp-primary" />
         <span className="text-pp-fg-soft">Loading...</span>

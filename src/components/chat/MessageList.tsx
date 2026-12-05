@@ -3,6 +3,7 @@
 import { useRef, useEffect } from 'react'
 import { ChatMessage } from '@/lib/stores/chat-store'
 import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 function formatTime(date: string) {
   return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -81,13 +82,16 @@ export function MessageList({
       {/* Load more button */}
       {hasMore && (
         <div className="text-center py-2">
-          <button
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
             onClick={onLoadMore}
             disabled={loading}
-            className="text-xs text-pp-primary hover:underline disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 text-xs"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Load older messages'}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -151,7 +155,7 @@ export function MessageList({
                       <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                     )}
                     <span className={`text-[10px] float-end ms-2 mt-1 ${
-                      isOwn ? 'text-pp-primary' : 'text-pp-fg-muted'
+                      isOwn ? 'text-pp-primary-fg/75' : 'text-pp-fg-muted'
                     }`}>
                       {msg.isEdited && <span className="me-1">edited</span>}
                       {formatTime(msg.createdAt)}

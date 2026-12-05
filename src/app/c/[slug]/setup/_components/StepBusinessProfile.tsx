@@ -46,7 +46,7 @@ function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplat
 
   if (!hasChildren) {
     return (
-      <div className="flex items-center gap-1.5 py-0.5" style={{ paddingLeft: `${depth * 16}px` }}>
+      <div className="flex items-center gap-1.5 py-0.5" style={{ paddingInlineStart: `${depth * 16}px` }}>
         <FileText size={12} className="text-pp-fg-muted flex-shrink-0" />
         <span className="text-xs text-pp-fg-soft truncate">{label}</span>
       </div>
@@ -58,12 +58,12 @@ function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplat
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1.5 py-0.5 w-full text-start hover:bg-pp-surface-2 rounded transition-colors"
-        style={{ paddingLeft: `${depth * 16}px` }}
+        className="flex items-center gap-1.5 py-0.5 min-h-[44px] xl:min-h-0 w-full text-start hover:bg-pp-surface-2 rounded transition-colors"
+        style={{ paddingInlineStart: `${depth * 16}px` }}
       >
         {expanded
           ? <ChevronDown size={12} className="text-pp-fg-muted flex-shrink-0" />
-          : <ChevronRight size={12} className="text-pp-fg-muted flex-shrink-0" />
+          : <ChevronRight size={12} className="text-pp-fg-muted flex-shrink-0 rtl:-scale-x-100" />
         }
         {expanded
           ? <FolderOpen size={12} className="text-pp-primary flex-shrink-0" />
@@ -260,7 +260,7 @@ export function StepBusinessProfile({
             />
           </FormField>
           {data.fiscalYearStart && fiscalYearEnd && (
-            <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="px-3 py-2.5 bg-pp-surface-2 rounded-lg">
                 <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">Period</div>
                 <div className="text-sm font-semibold text-pp-fg mt-0.5">{fiscalYearName}</div>

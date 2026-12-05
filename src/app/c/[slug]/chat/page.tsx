@@ -8,6 +8,7 @@ import { ConversationList } from '@/components/chat/ConversationList'
 import { MessageList } from '@/components/chat/MessageList'
 import { MessageInput } from '@/components/chat/MessageInput'
 import { NewChatModal } from '@/components/chat/NewChatModal'
+import { Button } from '@/components/ui/button'
 
 export default function ChatPage() {
   const { data: session } = useSession()
@@ -60,22 +61,25 @@ export default function ChatPage() {
   const activeConversation = conversations.find(c => c.id === activeConversationId)
 
   return (
-    <div className="h-[calc(100vh-5rem)] flex rounded-md overflow-hidden border border-pp-border bg-pp-surface">
+    <div className="h-[calc(100dvh-5rem)] flex flex-col md:flex-row rounded-md overflow-hidden border border-pp-border bg-pp-surface">
       {/* Left panel - Conversation list */}
-      <div className="w-80 border-e border-pp-border flex flex-col bg-pp-surface-2">
+      <div className="w-full md:w-80 max-h-[42%] md:max-h-none border-b md:border-b-0 md:border-e border-pp-border flex flex-col bg-pp-surface-2 shrink-0">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-pp-primary" />
             <h1 className="font-semibold text-pp-fg">Chat</h1>
           </div>
-          <button
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setShowNewChat(true)}
-            className="p-1.5 hover:bg-pp-surface-3 rounded transition-colors"
-            title="New chat"
+            title="New chat" aria-label="New chat"
+            className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
           >
             <Plus className="w-4 h-4 text-pp-fg-soft" />
-          </button>
+          </Button>
         </div>
 
         {/* Conversation list */}
@@ -94,8 +98,8 @@ export default function ChatPage() {
             {/* Chat header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border">
               <div className="flex items-center gap-3 min-w-0">
-                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-pp-primary-fg text-sm font-medium shrink-0 ${
-                  activeConversation.type === 'group' ? 'bg-pp-primary' : 'bg-pp-border-strong'
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium shrink-0 ${
+                  activeConversation.type === 'group' ? 'bg-pp-primary text-pp-primary-fg' : 'bg-pp-surface-3 text-pp-fg'
                 }`}>
                   {activeConversation.type === 'group'
                     ? <Users className="w-5 h-5" />
@@ -133,12 +137,13 @@ export default function ChatPage() {
             <MessageCircle className="w-12 h-12 mb-3 opacity-50" />
             <p className="text-sm font-medium">Select a conversation</p>
             <p className="text-xs mt-1">or start a new chat</p>
-            <button
+            <Button
+              type="button"
               onClick={() => setShowNewChat(true)}
-              className="mt-4 px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors flex items-center gap-2"
+              className="mt-4 h-auto min-h-[44px] xl:min-h-0 gap-2"
             >
               <Plus className="w-4 h-4" /> New Chat
-            </button>
+            </Button>
           </div>
         )}
       </div>

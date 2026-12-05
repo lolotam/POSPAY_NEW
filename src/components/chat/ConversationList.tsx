@@ -3,6 +3,7 @@
 import { ChatConversation } from '@/lib/stores/chat-store'
 import { Users, Search } from 'lucide-react'
 import { useState, useMemo } from 'react'
+import { Input } from '@/components/ui/input'
 
 function formatRelativeTime(date: string | null) {
   if (!date) return ''
@@ -21,16 +22,21 @@ function getInitials(name: string | null) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-const GROUP_COLORS: Record<string, string> = {
-  blue: 'bg-pp-primary',
-  green: 'bg-pp-success',
-  purple: 'bg-pp-accent',
-  orange: 'bg-pp-warning',
-  pink: 'bg-pp-accent',
-  teal: 'bg-pp-info',
-  red: 'bg-pp-danger',
-  indigo: 'bg-pp-primary',
-}
+// User-picked group avatar data colours, not theme tokens.
+export const GROUP_COLORS = [
+  { value: 'blue', label: 'Blue', hex: '#3b82f6' },
+  { value: 'green', label: 'Green', hex: '#22c55e' },
+  { value: 'purple', label: 'Purple', hex: '#a855f7' },
+  { value: 'orange', label: 'Orange', hex: '#f97316' },
+  { value: 'pink', label: 'Pink', hex: '#ec4899' },
+  { value: 'teal', label: 'Teal', hex: '#14b8a6' },
+  { value: 'red', label: 'Red', hex: '#ef4444' },
+  { value: 'indigo', label: 'Indigo', hex: '#6366f1' },
+] as const
+
+export const GROUP_COLOR_HEX: Record<string, string> = Object.fromEntries(
+  GROUP_COLORS.map(c => [c.value, c.hex])
+)
 
 interface ConversationListProps {
   conversations: ChatConversation[]
@@ -66,13 +72,13 @@ export function ConversationList({
       {showSearch && (
         <div className="px-3 py-2 border-b border-pp-border">
           <div className="relative">
-            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-pp-fg-muted" />
-            <input
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search chats..."
-              className="w-full ps-8 pe-3 py-1.5 text-sm border border-pp-border rounded focus:ring-1 focus:ring-pp-ring focus:border-transparent"
+              className="ps-8"
             />
           </div>
         </div>
@@ -92,19 +98,27 @@ export function ConversationList({
             return (
               <button
                 key={convo.id}
+                type="button"
                 onClick={() => onSelect(convo.id)}
-                className={`w-full flex items-start gap-3 px-3 py-2.5 text-start transition-colors ${
+                className={`w-full min-h-[44px] xl:min-h-0 flex items-start gap-3 px-3 py-2.5 text-start transition-colors ${
                   isActive
                     ? 'bg-pp-info-soft'
                     : 'hover:bg-pp-surface-2'
                 }`}
               >
                 {/* Avatar */}
-                <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-pp-primary-fg text-sm font-medium ${
-                  convo.type === 'group'
-                    ? (GROUP_COLORS[convo.avatarColor || 'blue'] || 'bg-pp-primary')
-                    : 'bg-pp-border-strong'
-                }`}>
+                <div
+                  className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium ${
+                    convo.type === 'group'
+                      ? 'dark text-pp-fg'
+                      : 'bg-pp-surface-3 text-pp-fg'
+                  }`}
+                  style={
+                    convo.type === 'group'
+                      ? { backgroundColor: GROUP_COLOR_HEX[convo.avatarColor || 'blue'] || GROUP_COLOR_HEX.blue }
+                      : undefined
+                  }
+                >
                   {convo.type === 'group'
                     ? <Users className="w-5 h-5" />
                     : getInitials(otherParticipant?.name || convo.name)

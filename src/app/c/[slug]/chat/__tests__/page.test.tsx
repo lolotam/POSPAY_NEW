@@ -156,6 +156,8 @@ function createFetchMock() {
   })
 }
 
+
+
 describe('ChatPage and ChatHub', () => {
   const originalFetch = global.fetch
 
@@ -164,6 +166,10 @@ describe('ChatPage and ChatHub', () => {
       now: new Date('2026-12-05T12:00:00'),
       doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
     })
+    // The ui-sdk Modal reads performance entries; jsdom and the fake clock do not provide them.
+    if (typeof performance.getEntriesByType !== 'function') {
+      Object.defineProperty(performance, 'getEntriesByType', { configurable: true, writable: true, value: () => [] })
+    }
     jest.clearAllMocks()
     currentPathname = '/c/acme/chat'
     useChatStore.setState({
@@ -232,7 +238,7 @@ describe('ChatPage and ChatHub', () => {
     await screen.findByText('Omar Hassan')
     await user.click(screen.getByRole('button', { name: 'New Chat' }))
 
-    expect(await screen.findByRole('heading', { level: 3, name: 'New Chat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'New Chat' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Direct Message' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Group Chat' })).toBeInTheDocument()
 
@@ -294,7 +300,7 @@ describe('ChatPage and ChatHub', () => {
     await user.click(await screen.findByRole('button', { name: /Team Chat/ }))
 
     await user.click(screen.getByTitle('New chat'))
-    expect(await screen.findByRole('heading', { level: 3, name: 'New Chat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'New Chat' })).toBeInTheDocument()
   })
 
   it('sends AI prompt to POST /api/ai/chat from ChatHub AI Assistant panel', async () => {

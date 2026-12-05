@@ -4,6 +4,8 @@ import { Users, Plus, Trash2, SkipForward } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { useStepSuggestions } from './useStepSuggestions'
 import { AISuggestionTip } from './AISuggestionChip'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 
 interface StepInviteTeamProps {
   data: SetupWizardData
@@ -83,42 +85,51 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
 
       <div className="space-y-3">
         {invites.map((invite, index) => (
-          <div key={index} className="flex items-center gap-3">
-            <input
+          <div key={index} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <Input
               type="email"
               value={invite.email}
               onChange={(e) => updateInvite(index, 'email', e.target.value)}
               placeholder="team@example.com"
-              className="flex-1 px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
+              className="flex-1"
             />
-            <select
-              value={invite.role}
-              onChange={(e) => updateInvite(index, 'role', e.target.value)}
-              className="px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
-            >
-              {roles.map((role) => (
-                <option key={role.value} value={role.value}>
-                  {role.label}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => removeInvite(index)}
-              className="p-2 text-pp-fg-muted hover:text-pp-danger transition-colors"
-            >
-              <Trash2 size={18} />
-            </button>
+            <div className="flex items-center gap-2 sm:contents">
+              <select
+                value={invite.role}
+                onChange={(e) => updateInvite(index, 'role', e.target.value)}
+                aria-label="Role"
+                className="flex-1 sm:flex-none min-h-[44px] xl:min-h-0 px-3 py-2 border border-pp-border-strong rounded bg-pp-surface text-[16px] md:text-sm text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring"
+              >
+                {roles.map((role) => (
+                  <option key={role.value} value={role.value}>
+                    {role.label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => removeInvite(index)}
+                aria-label="Remove team member"
+                className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger shrink-0"
+              >
+                <Trash2 size={18} />
+              </Button>
+            </div>
           </div>
         ))}
 
         {invites.length < 5 && (
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={addInvite}
-            className="flex items-center gap-2 px-4 py-2.5 border border-dashed border-pp-border rounded text-sm text-pp-fg-soft hover:border-pp-primary hover:text-pp-primary transition-colors w-full justify-center"
+            className="w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 gap-2 border-dashed text-pp-fg-soft hover:border-pp-primary hover:text-pp-primary"
           >
             <Plus size={18} />
             Add team member
-          </button>
+          </Button>
         )}
 
         {invites.length === 0 && (
@@ -130,29 +141,34 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
         )}
       </div>
 
-      <div className="mt-8 flex justify-between">
-        <button
+      <div className="mt-8 flex flex-wrap justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
           onClick={onBack}
-          className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
         >
           Back
-        </button>
-        <div className="flex gap-3">
+        </Button>
+        <div className="flex flex-wrap gap-3">
           {!hasValidInvites && (
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={onNext}
-              className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium flex items-center gap-2"
+              className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 gap-2 font-medium"
             >
-              <SkipForward size={18} />
+              <SkipForward size={18} className="rtl:-scale-x-100" />
               Skip
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            type="button"
             onClick={onNext}
-            className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5 font-medium"
           >
             {hasValidInvites ? 'Complete Setup' : 'Skip & Complete'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
