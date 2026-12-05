@@ -36,15 +36,15 @@ describe('Button', () => {
     })
 
     it.each([
-      ['default', ['bg-[#0d6efd]', 'text-white']],
-      ['destructive', ['bg-[#dc3545]', 'text-white']],
-      ['outline', ['border', 'border-[#dee2e6]', 'bg-white']],
-      ['secondary', ['bg-[#6c757d]', 'text-white']],
-      ['ghost', ['hover:bg-[#f8f9fa]', 'hover:text-[#212529]']],
-      ['link', ['text-[#0d6efd]', 'underline-offset-4']],
-      ['success', ['bg-[#198754]', 'text-white']],
-      ['warning', ['bg-[#ffc107]', 'text-[#212529]']],
-      ['brand', ['bg-[#875A7B]', 'text-white']],
+      ['default', ['bg-pp-primary', 'text-pp-primary-fg']],
+      ['destructive', ['bg-pp-danger', 'text-pp-primary-fg']],
+      ['outline', ['border', 'border-pp-border-strong', 'bg-pp-surface']],
+      ['secondary', ['bg-pp-fg-soft', 'text-pp-surface']],
+      ['ghost', ['hover:bg-pp-surface-2', 'hover:text-pp-fg']],
+      ['link', ['text-pp-accent-soft-fg', 'underline-offset-4']],
+      ['success', ['bg-pp-success', 'text-pp-primary-fg']],
+      ['warning', ['bg-pp-warning', 'text-pp-primary-fg']],
+      ['brand', ['bg-pp-accent', 'text-pp-accent-fg']],
     ] as const)('applies %s variant classes', (variant, expectedClasses) => {
       render(<Button variant={variant}>Action</Button>)
       const button = screen.getByRole('button', { name: 'Action' })
@@ -70,10 +70,20 @@ describe('Button', () => {
       }
     })
 
+    it.each(['default', 'destructive', 'outline', 'secondary', 'ghost', 'link', 'success', 'warning', 'brand'] as const)(
+      'the %s variant is built from theme tokens only: no hex colour and no dark: pair',
+      (variant) => {
+        const classes = buttonVariants({ variant })
+
+        expect(classes).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+        expect(classes).not.toContain('dark:')
+      },
+    )
+
     it('uses default variant, default size, and non-fullWidth when props are omitted', () => {
       render(<Button>Default</Button>)
       const button = screen.getByRole('button', { name: 'Default' })
-      expect(button).toHaveClass('bg-[#0d6efd]', 'h-8', 'px-3')
+      expect(button).toHaveClass('bg-pp-primary', 'h-8', 'px-3')
       expect(button).not.toHaveClass('w-full')
     })
 
@@ -90,7 +100,7 @@ describe('Button', () => {
       )
       const button = screen.getByRole('button', { name: 'Override' })
       expect(button).toHaveClass('bg-purple-600', 'h-14', 'custom-btn')
-      expect(button).not.toHaveClass('bg-[#0d6efd]', 'h-8')
+      expect(button).not.toHaveClass('bg-pp-primary', 'h-8')
     })
 
     it('keeps buttonVariants usable as a standalone class generator on non-Button elements', () => {
@@ -106,7 +116,7 @@ describe('Button', () => {
         </a>
       )
       const link = screen.getByRole('link', { name: 'Standalone Link' })
-      expect(link).toHaveClass('text-[#0d6efd]', 'h-9', 'w-full', 'custom-link')
+      expect(link).toHaveClass('text-pp-accent-soft-fg', 'h-9', 'w-full', 'custom-link')
       expect(link).not.toHaveAttribute('data-pospay-button')
     })
 

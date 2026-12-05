@@ -213,7 +213,7 @@ export function DocumentCommentsAndActivity({
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment() } }}
                 placeholder="Add a comment..."
                 aria-label="Add a comment"
-                className="flex-1 min-h-[44px] xl:min-h-0 border-pp-border-strong bg-pp-surface text-pp-fg focus-visible:ring-pp-ring"
+                className="flex-1 min-h-[44px] xl:min-h-0"
                 disabled={posting}
               />
               <Button

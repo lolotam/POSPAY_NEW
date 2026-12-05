@@ -5,19 +5,19 @@ import { Loader2 } from 'lucide-react'
 import { Button as UiSdkButton } from '@ui-sdk/react/button'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center whitespace-nowrap rounded text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60',
+  'inline-flex items-center justify-center whitespace-nowrap rounded text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60',
   {
     variants: {
       variant: {
-        default: 'bg-[#0d6efd] text-white shadow-sm hover:bg-[#0b5ed7] active:bg-[#0a58ca]',
-        destructive: 'bg-[#dc3545] text-white shadow-sm hover:bg-[#bb2d3b] active:bg-[#b02a37]',
-        outline: 'border border-[#dee2e6] bg-white text-[#212529] shadow-sm hover:bg-[#f8f9fa] active:bg-[#e9ecef] dark:bg-transparent dark:text-gray-300 dark:border-gray-600 dark:hover:bg-gray-700',
-        secondary: 'bg-[#6c757d] text-white shadow-sm hover:bg-[#5c636a] active:bg-[#565e64]',
-        ghost: 'hover:bg-[#f8f9fa] hover:text-[#212529] dark:hover:bg-gray-700 dark:hover:text-gray-200',
-        link: 'text-[#0d6efd] underline-offset-4 hover:underline dark:text-[#6ea8fe]',
-        success: 'bg-[#198754] text-white shadow-sm hover:bg-[#157347] active:bg-[#146c43]',
-        warning: 'bg-[#ffc107] text-[#212529] shadow-sm hover:bg-[#ffca2c] active:bg-[#ffcd39]',
-        brand: 'bg-[#875A7B] text-white shadow-sm hover:bg-[#6e4a65] active:bg-[#5d3e56]',
+        default: 'bg-pp-primary text-pp-primary-fg shadow-sm hover:bg-pp-primary-hover active:brightness-90',
+        destructive: 'bg-pp-danger text-pp-primary-fg shadow-sm hover:brightness-95 active:brightness-90',
+        outline: 'border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm hover:bg-pp-surface-2 active:bg-pp-surface-3 active:border-pp-fg-soft',
+        secondary: 'bg-pp-fg-soft text-pp-surface shadow-sm hover:bg-pp-fg active:brightness-90',
+        ghost: 'hover:bg-pp-surface-2 hover:text-pp-fg active:bg-pp-surface-3',
+        link: 'text-pp-accent-soft-fg underline-offset-4 hover:underline',
+        success: 'bg-pp-success text-pp-primary-fg shadow-sm hover:brightness-95 active:brightness-90',
+        warning: 'bg-pp-warning text-pp-primary-fg shadow-sm hover:brightness-95 active:brightness-90',
+        brand: 'bg-pp-accent text-pp-accent-fg shadow-sm hover:bg-pp-accent-hover active:brightness-90',
       },
       size: {
         xs: 'h-6 px-2 text-xs gap-1',

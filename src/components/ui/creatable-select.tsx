@@ -215,7 +215,7 @@ export function CreatableSelect({
                 handleCreateNew()
               }
             }}
-            className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
+            className="flex-1 min-w-0 min-h-[44px] xl:min-h-0 bg-transparent outline-none border-0 p-0 text-pp-sm max-md:text-[16px] text-pp-fg placeholder:text-pp-fg-muted disabled:cursor-not-allowed"
           />
 
           <div className="flex items-center gap-0.5 flex-shrink-0">

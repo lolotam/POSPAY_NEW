@@ -68,7 +68,7 @@ function getPageNumbers(page: number, totalPages: number): (number | 'ellipsis')
 }
 
 const stepButtonClass =
-  'inline-flex items-center justify-center min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:w-auto md:h-auto p-1 border-0 bg-transparent rounded hover:bg-[#f8f9fa] dark:hover:bg-gray-700 text-[#495057] dark:text-gray-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors'
+  'inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-auto xl:h-auto p-1 border-0 bg-transparent rounded hover:bg-pp-surface-2 text-pp-fg-soft disabled:opacity-30 disabled:cursor-not-allowed transition-colors'
 
 function renderDisabledStep(
   props: ComponentPropsWithoutRef<'button'>,
@@ -107,10 +107,10 @@ export function Pagination({
   const pageNumbers = getPageNumbers(page, totalPages)
 
   return (
-    <div className={cn('flex flex-col sm:flex-row items-center justify-between gap-2 py-2', className)}>
+    <div className={cn('flex flex-col sm:flex-row sm:flex-wrap items-center justify-between gap-2 py-2', className)}>
       {/* Info text */}
       {showInfo && (
-        <div className="text-xs text-[#495057] dark:text-gray-400 order-2 sm:order-1 tabular-nums">
+        <div className="text-xs text-pp-fg-soft order-2 sm:order-1 tabular-nums">
           <bdi dir="ltr">
             {startItem.toLocaleString()}-{endItem.toLocaleString()} / {total.toLocaleString()}
           </bdi>
@@ -155,7 +155,7 @@ export function Pagination({
                 key={idx === 1 ? 'ellipsis-start' : 'ellipsis-end'}
                 className="hidden sm:block"
               >
-                <PaginationEllipsis className="w-auto h-auto px-1 text-[#adb5bd] dark:text-gray-500 text-xs">
+                <PaginationEllipsis className="w-auto h-auto px-1 text-pp-fg-muted text-xs">
                   ...
                 </PaginationEllipsis>
               </PaginationItem>
@@ -166,10 +166,10 @@ export function Pagination({
                   // SDK suppresses same-page activation; preserve legacy click callback for the current page.
                   onClick={pageNum === page ? () => onPageChange(pageNum) : undefined}
                   className={cn(
-                    'inline-flex items-center justify-center min-w-[44px] min-h-[44px] md:min-w-[28px] md:min-h-0 md:h-7 px-2 border-0 rounded text-xs font-medium transition-colors',
+                    'inline-flex items-center justify-center min-w-[44px] min-h-[44px] xl:min-w-[28px] xl:min-h-0 xl:h-7 px-2 border-0 rounded text-xs font-medium transition-colors',
                     page === pageNum
-                      ? 'bg-[#0d6efd] text-white'
-                      : 'bg-transparent hover:bg-[#f8f9fa] dark:hover:bg-gray-700 text-[#495057] dark:text-gray-300',
+                      ? 'bg-pp-accent text-pp-accent-fg'
+                      : 'bg-transparent hover:bg-pp-surface-2 text-pp-fg-soft',
                   )}
                 >
                   {pageNum}
@@ -179,7 +179,7 @@ export function Pagination({
           )}
 
           {/* Page indicator - mobile */}
-          <PaginationItem className="sm:hidden px-2 text-xs text-[#495057] dark:text-gray-400 tabular-nums">
+          <PaginationItem className="sm:hidden px-2 text-xs text-pp-fg-soft tabular-nums">
             <bdi dir="ltr">
               {page} / {totalPages}
             </bdi>
@@ -212,14 +212,14 @@ export function Pagination({
       {/* Page size selector */}
       {showPageSize && onPageSizeChange && (
         <div className="flex items-center gap-1.5 order-3">
-          <label htmlFor={pageSizeId} className="text-xs text-[#495057] dark:text-gray-400">
+          <label htmlFor={pageSizeId} className="text-xs text-pp-fg-soft">
             Per page:
           </label>
           <select
             id={pageSizeId}
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-1.5 py-0.5 border border-[#ced4da] dark:border-gray-600 rounded text-xs bg-white dark:bg-gray-800 text-[#212529] dark:text-white focus:outline-none focus:ring-1 focus:ring-[#0d6efd] focus:border-[#86b7fe]"
+            className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-1.5 py-0.5 border border-pp-border-strong rounded text-xs bg-pp-surface text-pp-fg focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-ring"
           >
             {pageSizeOptions.map((size) => (
               <option key={size} value={size}>
