@@ -93,9 +93,6 @@ export async function PUT(
       auditDetails.lockReason = lockReason || 'admin_action'
       auditDetails.statusChange = { from: subscription.status, to: 'locked' }
 
-      const deletionDate = new Date()
-      deletionDate.setDate(deletionDate.getDate() + 7)
-
       await db.transaction(async (tx) => {
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
@@ -105,7 +102,7 @@ export async function PUT(
             status: 'locked',
             lockedAt: new Date(),
             lockedReason: lockReason || 'admin_action',
-            deletionScheduledAt: deletionDate,
+            deletionScheduledAt: null,
           })
           .where(eq(tenants.id, subscription.tenantId))
 

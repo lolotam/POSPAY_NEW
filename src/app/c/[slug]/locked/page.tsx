@@ -17,12 +17,6 @@ function formatBytes(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
 }
 
-function getDaysUntil(date: Date): number {
-  const now = new Date()
-  const diff = date.getTime() - now.getTime()
-  return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
-}
-
 export default async function LockedPage({ params }: LockedPageProps) {
   const session = await auth()
   const { slug } = await params
@@ -72,10 +66,6 @@ export default async function LockedPage({ params }: LockedPageProps) {
     })
   }
 
-  const daysUntilDeletion = tenant.deletionScheduledAt
-    ? getDaysUntil(new Date(tenant.deletionScheduledAt))
-    : null
-
   const dbUsage = usage?.storageBytes || 0
   const fileUsage = usage?.fileStorageBytes || 0
   const dbLimit = tier?.maxDatabaseBytes || 0
@@ -83,8 +73,8 @@ export default async function LockedPage({ params }: LockedPageProps) {
 
   const reasonMessages: Record<string, { title: string; description: string }> = {
     trial_expired: {
-      title: 'Your subscription has expired',
-      description: 'Your subscription period has ended. Upgrade to a paid plan to continue using your company.',
+      title: 'Your free trial has ended',
+      description: 'Your one-month free trial has ended and your company is locked. Your data is kept: upgrade to a paid plan or contact support to reactivate it.',
     },
     storage_full: {
       title: 'Storage limit exceeded',
@@ -120,28 +110,6 @@ export default async function LockedPage({ params }: LockedPageProps) {
         <p className="text-gray-600 text-center mb-6">
           {reason.description}
         </p>
-
-        {/* Deletion Warning */}
-        {daysUntilDeletion !== null && (
-          <div className="bg-red-50 border border-red-200 rounded p-4 mb-6">
-            <div className="flex items-start gap-3">
-              <svg className="w-5 h-5 text-red-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.232 16.5c-.77.833.192 2.5 1.732 2.5z" />
-              </svg>
-              <div>
-                <p className="font-semibold text-red-800">
-                  {daysUntilDeletion > 0
-                    ? `Data will be permanently deleted in ${daysUntilDeletion} day${daysUntilDeletion !== 1 ? 's' : ''}`
-                    : 'Data deletion is imminent'
-                  }
-                </p>
-                <p className="text-sm text-red-700 mt-1">
-                  All company data including sales, inventory, customers, and work orders will be permanently removed.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Storage Usage */}
         {(dbLimit > 0 || fileLimit > 0) && (

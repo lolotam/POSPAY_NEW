@@ -27,8 +27,9 @@ export function getSubscriptionPrice(
 
 /**
  * A subscription is "free" when it is a trial or when its current plan price is zero.
- * The free first company is stored as 'active' on the zero-price trial tier with a far-future
- * period end, so the price (not the status or the date) is what tells it apart from a paid plan.
+ * A new first company runs as a one-month 'trial' on the zero-price trial tier. A company on
+ * that tier can also be 'active' (older free companies, or one an admin reactivated), so the
+ * price, not only the status, is what tells it apart from a paid plan.
  * Free -> paid upgrades are charged in full by card with a fresh billing period (no proration).
  * A missing tier counts as free only through the trial status.
  */
