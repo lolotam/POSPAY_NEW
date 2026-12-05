@@ -70,6 +70,10 @@ const sweptPaths = [
   // P2.17 barcode and label designer
   'src/app/c/\\[slug\\]/barcode/**',
   'src/components/labels/**',
+  // P2.18 dashboard
+  'src/app/c/\\[slug\\]/page.tsx',
+  'src/app/c/\\[slug\\]/dashboard/**',
+  'src/components/dashboard/**',
 ]
 
 export default sweptPaths
