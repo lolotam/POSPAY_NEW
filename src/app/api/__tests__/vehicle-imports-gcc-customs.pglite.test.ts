@@ -767,4 +767,289 @@ describe('GCC customs vehicle imports routes (PGlite)', () => {
     const unchangedA = await readImportRow(tenantAImport.id)
     expect(unchangedA.notes).toBeNull()
   })
+
+  it('guards legacy LKR rows on PUT unless a fresh positive exchange rate is provided, and clears all 10 Sri Lankan columns on recalculation', async () => {
+    const legacyId = '66666666-6666-4666-8666-666666666666'
+    await testDb.insert(schema.vehicleImports).values({
+      id: legacyId,
+      tenantId: TENANT_A.tenantId,
+      importNo: 'IM-LEGACY-PUT',
+      cifCurrency: 'USD',
+      fobValue: '1000.000',
+      exchangeRate: '300.000000',
+      cifValueLocal: '300000.000',
+      customsImportDuty: '75000.000',
+      customsImportDutyRate: '25.00',
+      additionalCosts: '5000.000',
+      totalTaxes: '75600.000',
+      totalLandedCost: '380600.000',
+      surcharge: '100.000',
+      surchargeRate: '50.00',
+      exciseDuty: '200.000',
+      exciseDutyRate: '25.00',
+      luxuryTax: '50.000',
+      luxuryTaxRate: '10.00',
+      vatAmount: '150.000',
+      vatRate: '18.00',
+      palCharge: '75.000',
+      cessFee: '25.000',
+      createdBy: TENANT_A.userId,
+    })
+
+    // 1. PUT with exchangeRate: null -> 400, nothing written
+    const nullRateRes = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${legacyId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ exchangeRate: null }),
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(nullRateRes.status).toBe(400)
+
+    // 2. PUT changing additionalCosts with exchangeRate: null -> 400, nothing written
+    const addWithNullRateRes = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${legacyId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ additionalCosts: '100.125', exchangeRate: null }),
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(addWithNullRateRes.status).toBe(400)
+
+    // 3. PUT changing fobValue without exchangeRate -> 400, nothing written
+    const fobNoRateRes = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${legacyId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ fobValue: '1500.00' }),
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(fobNoRateRes.status).toBe(400)
+
+    const stillLegacy = await readImportRow(legacyId)
+    expect(stillLegacy.cifValueLocal).toBe('300000.000')
+    expect(stillLegacy.additionalCosts).toBe('5000.000')
+    expect(stillLegacy.surcharge).toBe('100.000')
+    expect(stillLegacy.totalLandedCost).toBe('380600.000')
+
+    // 4. Non-calculation PUT succeeds without clearing legacy columns
+    const notesRes = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${legacyId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ notes: 'inspected', status: 'cleared' }),
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(notesRes.status).toBe(200)
+    const afterNotes = await readImportRow(legacyId)
+    expect(afterNotes.notes).toBe('inspected')
+    expect(afterNotes.surcharge).toBe('100.000')
+
+    // 5. PUT with fresh positive exchangeRate recalculates and NULLs all 10 Sri Lankan columns
+    const recalcRes = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${legacyId}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ exchangeRate: '0.307', additionalCosts: '100.125' }),
+      }),
+      { params: Promise.resolve({ id: legacyId }) },
+    )
+    expect(recalcRes.status).toBe(200)
+    const recalculated = await readImportRow(legacyId)
+    // 1000 * 0.307 = 307.000; 5% = 15.350; + 100.125 = 422.475
+    expect(recalculated.cifValueLocal).toBe('307.000')
+    expect(recalculated.customsImportDuty).toBe('15.350')
+    expect(recalculated.customsImportDutyRate).toBe('5.00')
+    expect(recalculated.totalTaxes).toBe('15.350')
+    expect(recalculated.additionalCosts).toBe('100.125')
+    expect(recalculated.totalLandedCost).toBe('422.475')
+    expect(recalculated.surcharge).toBeNull()
+    expect(recalculated.surchargeRate).toBeNull()
+    expect(recalculated.exciseDuty).toBeNull()
+    expect(recalculated.exciseDutyRate).toBeNull()
+    expect(recalculated.luxuryTax).toBeNull()
+    expect(recalculated.luxuryTaxRate).toBeNull()
+    expect(recalculated.vatAmount).toBeNull()
+    expect(recalculated.vatRate).toBeNull()
+    expect(recalculated.palCharge).toBeNull()
+    expect(recalculated.cessFee).toBeNull()
+  })
+
+  it('rejects numeric(16,3) overflow with 400 (MoneyRangeError) instead of 500', async () => {
+    const overflowMulRes = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          fobValue: '9999999999999.00',
+          cifCurrency: 'USD',
+          exchangeRate: '2',
+        }),
+      }),
+    )
+    expect(overflowMulRes.status).toBe(400)
+
+    const overflowSumRes = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          fobValue: '9999999999999.00',
+          freightCost: '1.00',
+          cifCurrency: 'USD',
+          exchangeRate: '1',
+        }),
+      }),
+    )
+    expect(overflowSumRes.status).toBe(400)
+
+    const rows = await testDb.select().from(schema.vehicleImports)
+    expect(rows).toHaveLength(0)
+  })
+
+  it('enforces ISO 4217 decimals for JPY (0), JOD (3) and rejects unsupported CIF currencies', async () => {
+    const badJpy = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          cifCurrency: 'JPY',
+          fobValue: '1500000.55',
+          exchangeRate: '0.002',
+        }),
+      }),
+    )
+    expect(badJpy.status).toBe(400)
+
+    const badCurrency = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          cifCurrency: 'ZZZ',
+          fobValue: '1000.00',
+          exchangeRate: '0.307',
+        }),
+      }),
+    )
+    expect(badCurrency.status).toBe(400)
+
+    const okJpy = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          cifCurrency: 'JPY',
+          fobValue: '1500000',
+          exchangeRate: '0.002050',
+        }),
+      }),
+    )
+    expect(okJpy.status).toBe(201)
+    const jpyCreated = (await okJpy.json()) as { id: string }
+    const jpyRow = await readImportRow(jpyCreated.id)
+    expect(jpyRow.cifValueLocal).toBe('3075.000')
+
+    const okJod = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          cifCurrency: 'JOD',
+          fobValue: '1000.125',
+          exchangeRate: '0.433',
+        }),
+      }),
+    )
+    expect(okJod.status).toBe(201)
+    const jodCreated = (await okJod.json()) as { id: string }
+    const jodRow = await readImportRow(jodCreated.id)
+    expect(jodRow.fobValue).toBe('1000.125')
+
+    // PUT with cifCurrency: null must return 400 and leave cifCurrency intact
+    const nullCurrencyPut = await updateVehicleImport(
+      new NextRequest(`http://localhost/api/vehicle-imports/${jodCreated.id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ cifCurrency: null }),
+      }),
+      { params: Promise.resolve({ id: jodCreated.id }) },
+    )
+    expect(nullCurrencyPut.status).toBe(400)
+    expect((await readImportRow(jodCreated.id)).cifCurrency).toBe('JOD')
+  })
+
+  it('rejects out-of-bounds vehicle/tracking fields and conflicting duty rates with 400', async () => {
+    const badPayloads: Array<Record<string, unknown>> = [
+      { enginePowerKw: 1000000 },
+      { enginePowerKw: 999999.999 },
+      { engineCapacityCc: 3000000000 },
+      { hsCode: '123456789012345678901' },
+      { portOfEntry: 'P'.repeat(101) },
+      { status: 'unknown_status' },
+      { status: 'S'.repeat(21) },
+      { arrivalDate: 'not-a-date' },
+      { clearanceDate: '2026-02-30' },
+    ]
+
+    for (const payload of badPayloads) {
+      const res = await createVehicleImport(
+        new NextRequest('http://localhost/api/vehicle-imports', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            fobValue: '1000.00',
+            cifCurrency: 'USD',
+            exchangeRate: '0.307',
+            ...payload,
+          }),
+        }),
+      )
+      expect(res.status).toBe(400)
+    }
+
+    const createdRes = await createVehicleImport(
+      new NextRequest('http://localhost/api/vehicle-imports', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          fobValue: '1000.00',
+          cifCurrency: 'USD',
+          exchangeRate: '0.307',
+        }),
+      }),
+    )
+    expect(createdRes.status).toBe(201)
+    const created = (await createdRes.json()) as { id: string }
+
+    const conflictRateRes = await calculateImportTaxRoute(
+      new NextRequest(`http://localhost/api/vehicle-imports/${created.id}/calculate-tax`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          customsDutyRate: '5.00',
+          customsImportDutyRate: '12.50',
+        }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(conflictRateRes.status).toBe(400)
+
+    const matchingRateRes = await calculateImportTaxRoute(
+      new NextRequest(`http://localhost/api/vehicle-imports/${created.id}/calculate-tax`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          customsDutyRate: '5',
+          customsImportDutyRate: '5.00',
+        }),
+      }),
+      { params: Promise.resolve({ id: created.id }) },
+    )
+    expect(matchingRateRes.status).toBe(200)
+  })
 })

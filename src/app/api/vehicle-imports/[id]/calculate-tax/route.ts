@@ -17,6 +17,7 @@ import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { calculateImportTaxSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
+import { toImportDbAmount } from '@/lib/dealership/import-currencies'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
 // POST - Calculate GCC customs duty and save results to the import record
@@ -103,10 +104,10 @@ export async function POST(
 
       // Save calculated values back to the import record and null out legacy Sri Lankan columns
       const [updated] = await db.update(vehicleImports).set({
-        fobValue: toDbAmount(breakdown.fobValue, cifCurrency, { integerDigits: 13 }),
-        freightCost: toDbAmount(breakdown.freightCost, cifCurrency, { integerDigits: 13 }),
-        insuranceCost: toDbAmount(breakdown.insuranceCost, cifCurrency, { integerDigits: 13 }),
-        cifValue: toDbAmount(breakdown.cifValueOriginal, cifCurrency, { integerDigits: 13 }),
+        fobValue: toImportDbAmount(breakdown.fobValue, cifCurrency, 13),
+        freightCost: toImportDbAmount(breakdown.freightCost, cifCurrency, 13),
+        insuranceCost: toImportDbAmount(breakdown.insuranceCost, cifCurrency, 13),
+        cifValue: toImportDbAmount(breakdown.cifValueOriginal, cifCurrency, 13),
         cifCurrency,
         exchangeRate: breakdown.exchangeRate,
         cifValueLocal: toDbAmount(breakdown.cifValueLocal, currency, { integerDigits: 13 }),

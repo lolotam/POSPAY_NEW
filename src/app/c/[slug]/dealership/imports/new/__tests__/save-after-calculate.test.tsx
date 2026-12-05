@@ -250,8 +250,8 @@ describe('NewImportPage save after calculate', () => {
     expect(updatePuts).toHaveLength(1)
 
     const putBody = updatePuts[0].body as Record<string, unknown>
-    expect(putBody.fobValue).toBe('25000')
-    expect(putBody.exchangeRate).toBe('0.3')
+    expect(putBody.fobValue).toBe('25000.00')
+    expect(putBody.exchangeRate).toBe('0.300000')
     expect(putBody).not.toHaveProperty('status')
     expect(createPosts[0].body).toMatchObject({ status: 'pending' })
     expect(putBody.cifValueLocal).toBe(sampleBreakdown.cifValueLocal)
@@ -552,9 +552,9 @@ describe('NewImportPage save after calculate', () => {
     expect(updatePuts).toHaveLength(1)
 
     const putBody = updatePuts[0].body as Record<string, unknown>
-    expect(putBody.fobValue).toBe('30000')
-    expect(putBody.customsImportDutyRate).toBe('12.5')
-    expect(putBody.additionalCosts).toBe('250.5')
+    expect(putBody.fobValue).toBe('30000.00')
+    expect(putBody.customsImportDutyRate).toBe('12.50')
+    expect(putBody.additionalCosts).toBe('250.500')
     expect(putBody).not.toHaveProperty('customsImportDuty')
     expect(putBody).not.toHaveProperty('totalTaxes')
     expect(putBody).not.toHaveProperty('totalLandedCost')
@@ -579,5 +579,75 @@ describe('NewImportPage save after calculate', () => {
     expect(screen.getByText('KWD 30.036')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Calculate Taxes/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /Save Import/i })).toBeEnabled()
+  })
+
+  it('enforces 0 decimals for JPY and 3 decimals for JOD with matching step and formatting', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<NewImportPage />)
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
+    const cifCurrencySelect = within(screen.getByText('CIF Currency').parentElement as HTMLElement).getByRole('combobox')
+
+    await user.selectOptions(cifCurrencySelect, 'JPY')
+    expect(fobInput).toHaveAttribute('step', '1')
+
+    await user.type(fobInput, '1500000.55')
+    await user.type(rateInput, '0.002')
+    expect(screen.getByText('Enter a valid JPY amount (0 decimals)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeDisabled()
+
+    await user.clear(fobInput)
+    await user.type(fobInput, '1500000')
+    expect(screen.queryByText('Enter a valid JPY amount (0 decimals)')).not.toBeInTheDocument()
+    expect(screen.getByText('JPY 1,500,000')).toBeInTheDocument()
+    expect(screen.getByText('KWD 3,000.000')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeEnabled()
+
+    await user.selectOptions(cifCurrencySelect, 'JOD')
+    expect(fobInput).toHaveAttribute('step', '0.001')
+    await user.clear(fobInput)
+    await user.type(fobInput, '100.125')
+    await user.clear(rateInput)
+    await user.type(rateInput, '0.433')
+    expect(screen.getByText('JOD 100.125')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeEnabled()
+  })
+
+  it('does not leave exchange rate stuck at 1 after selecting company currency and switching back', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<NewImportPage />)
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
+    const cifCurrencySelect = within(screen.getByText('CIF Currency').parentElement as HTMLElement).getByRole('combobox')
+
+    await user.type(fobInput, '1000')
+    await user.selectOptions(cifCurrencySelect, 'KWD')
+    expect(rateInput).toHaveValue(1)
+    expect(rateInput).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeEnabled()
+
+    await user.selectOptions(cifCurrencySelect, 'USD')
+    expect(rateInput).toBeEnabled()
+    expect(rateInput).toHaveValue(null)
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Calculate Taxes/i })).toBeDisabled()
+  })
+
+  it('rejects -0 and trailing decimal dot using shared server validation rules', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<NewImportPage />)
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
+    await user.type(rateInput, '0.307')
+
+    fireEvent.change(fobInput, { target: { value: '-0' } })
+    expect(screen.getByText('Enter a valid USD amount (up to 2 decimals)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeDisabled()
+
+    fireEvent.change(fobInput, { target: { value: '100.' } })
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeDisabled()
   })
 })

@@ -1,8 +1,9 @@
 /**
  * Money correctness of the GCC customs vehicle import calculator.
  *
- * All amounts use exact decimal arithmetic (`@/lib/money`) at the company
- * currency's decimals (3 decimals for KWD, 2 decimals for SAR), with half-up
+ * Source amounts use the CIF currency's ISO 4217 decimals (0 for JPY/KRW,
+ * 2 for USD/SAR, 3 for KWD/JOD), and local/converted amounts use the company
+ * currency's decimals (3 for KWD/BHD/OMR, 2 for SAR/AED/QAR), with half-up
  * rounding once per computed line.
  */
 
@@ -21,17 +22,18 @@ describe('calculateImportTax GCC customs correctness', () => {
 
   it.each([
     {
-      label: 'KWD default 5% rate with freight, insurance and additional costs',
+      label: 'USD to KWD default 5% rate with freight, insurance and additional costs',
       input: {
-        fobValue: '10000.000',
-        freightCost: '200.000',
-        insuranceCost: '50.000',
+        fobValue: '10000.00',
+        freightCost: '200.00',
+        insuranceCost: '50.00',
+        cifCurrency: 'USD',
         exchangeRate: '0.307',
         additionalCosts: '150.000',
         currency: 'KWD',
       } satisfies ImportTaxInput,
       expected: {
-        cifValueOriginal: '10250.000',
+        cifValueOriginal: '10250.00',
         cifValueLocal: '3146.750',
         customsDutyRate: '5.00',
         customsDuty: '157.338',
@@ -41,18 +43,19 @@ describe('calculateImportTax GCC customs correctness', () => {
       },
     },
     {
-      label: 'KWD custom rate 12.50% with numeric inputs',
+      label: 'USD to KWD custom rate 12.50% with numeric inputs',
       input: {
         fobValue: 8000,
         freightCost: 400,
         insuranceCost: 100,
+        cifCurrency: 'USD',
         exchangeRate: 0.31,
         customsDutyRate: 12.5,
         additionalCosts: 75.5,
         currency: 'KWD',
       } satisfies ImportTaxInput,
       expected: {
-        cifValueOriginal: '8500.000',
+        cifValueOriginal: '8500.00',
         cifValueLocal: '2635.000',
         customsDutyRate: '12.50',
         customsDuty: '329.375',
@@ -62,16 +65,17 @@ describe('calculateImportTax GCC customs correctness', () => {
       },
     },
     {
-      label: 'KWD 0% duty rate',
+      label: 'USD to KWD 0% duty rate',
       input: {
-        fobValue: '5000.000',
+        fobValue: '5000.00',
+        cifCurrency: 'USD',
         exchangeRate: '0.300',
         customsDutyRate: '0',
         additionalCosts: '100.000',
         currency: 'KWD',
       } satisfies ImportTaxInput,
       expected: {
-        cifValueOriginal: '5000.000',
+        cifValueOriginal: '5000.00',
         cifValueLocal: '1500.000',
         customsDutyRate: '0.00',
         customsDuty: '0.000',
@@ -86,6 +90,7 @@ describe('calculateImportTax GCC customs correctness', () => {
         fobValue: '4500.125',
         freightCost: '120.500',
         insuranceCost: '29.375',
+        cifCurrency: 'KWD',
         exchangeRate: 1,
         customsDutyRate: '5.00',
         additionalCosts: '50.000',
@@ -102,11 +107,12 @@ describe('calculateImportTax GCC customs correctness', () => {
       },
     },
     {
-      label: 'SAR default 5% rate',
+      label: 'USD to SAR default 5% rate',
       input: {
         fobValue: '10000.00',
         freightCost: '250.50',
         insuranceCost: '49.50',
+        cifCurrency: 'USD',
         exchangeRate: '3.75',
         additionalCosts: '500.00',
         currency: 'SAR',
@@ -122,11 +128,12 @@ describe('calculateImportTax GCC customs correctness', () => {
       },
     },
     {
-      label: 'SAR custom rate 15.00% with rate 1',
+      label: 'SAR custom rate 15.00% with rate 1 when CIF currency equals company currency',
       input: {
         fobValue: '20000.00',
         freightCost: '0',
         insuranceCost: '0',
+        cifCurrency: 'SAR',
         exchangeRate: '1',
         customsDutyRate: '15',
         additionalCosts: '250.25',
@@ -143,9 +150,10 @@ describe('calculateImportTax GCC customs correctness', () => {
       },
     },
     {
-      label: 'SAR 0% duty rate',
+      label: 'USD to SAR 0% duty rate',
       input: {
         fobValue: '12000.00',
+        cifCurrency: 'USD',
         exchangeRate: '3.75',
         customsDutyRate: 0,
         currency: 'SAR',
@@ -158,6 +166,52 @@ describe('calculateImportTax GCC customs correctness', () => {
         totalTaxes: '0.00',
         additionalCosts: '0.00',
         totalLandedCost: '45000.00',
+      },
+    },
+    {
+      label: 'JPY (0 decimals) to KWD (3 decimals)',
+      input: {
+        fobValue: '1500000',
+        freightCost: '120000',
+        insuranceCost: '30000',
+        cifCurrency: 'JPY',
+        exchangeRate: '0.002050',
+        customsDutyRate: '5.00',
+        additionalCosts: '100.000',
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '1650000',
+        cifValueLocal: '3382.500',
+        customsDutyRate: '5.00',
+        customsDuty: '169.125',
+        totalTaxes: '169.125',
+        additionalCosts: '100.000',
+        totalLandedCost: '3651.625',
+      },
+    },
+    {
+      label: 'JOD (3 decimals) to SAR (2 decimals)',
+      input: {
+        fobValue: '1000.125',
+        freightCost: '50.250',
+        insuranceCost: '10.125',
+        cifCurrency: 'JOD',
+        exchangeRate: '5.290000',
+        customsDutyRate: '5.00',
+        additionalCosts: '100.00',
+        currency: 'SAR',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '1060.500',
+        // 1060.500 * 5.29 = 5610.045 -> 5610.05 SAR
+        cifValueLocal: '5610.05',
+        customsDutyRate: '5.00',
+        // 5610.05 * 5% = 280.5025 -> 280.50 SAR
+        customsDuty: '280.50',
+        totalTaxes: '280.50',
+        additionalCosts: '100.00',
+        totalLandedCost: '5990.55',
       },
     },
   ])('$label', ({ input, expected }) => {
@@ -174,26 +228,38 @@ describe('calculateImportTax GCC customs correctness', () => {
 
   it.each([
     {
-      label: 'KWD .0005 boundary on CIF local conversion (1.000 x 1.0005 -> 1.001)',
-      input: { fobValue: '1.000', exchangeRate: '1.0005', currency: 'KWD' },
+      label: 'KWD .0005 boundary on CIF local conversion (1.00 USD x 1.0005 -> 1.001 KWD)',
+      input: { fobValue: '1.00', cifCurrency: 'USD', exchangeRate: '1.0005', currency: 'KWD' },
       expectedCifLocal: '1.001',
       expectedDuty: '0.050',
     },
     {
       label: 'KWD .0005 boundary on customs duty (100.010 x 5% = 5.0005 -> 5.001)',
-      input: { fobValue: '100.010', exchangeRate: '1', customsDutyRate: '5.00', currency: 'KWD' },
+      input: {
+        fobValue: '100.010',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '5.00',
+        currency: 'KWD',
+      },
       expectedCifLocal: '100.010',
       expectedDuty: '5.001',
     },
     {
-      label: 'SAR .005 boundary on CIF local conversion (10.00 x 3.7505 -> 37.51)',
-      input: { fobValue: '10.00', exchangeRate: '3.7505', currency: 'SAR' },
+      label: 'SAR .005 boundary on CIF local conversion (10.00 USD x 3.7505 -> 37.51 SAR)',
+      input: { fobValue: '10.00', cifCurrency: 'USD', exchangeRate: '3.7505', currency: 'SAR' },
       expectedCifLocal: '37.51',
       expectedDuty: '1.88',
     },
     {
       label: 'SAR .005 boundary on customs duty (100.10 x 5% = 5.005 -> 5.01)',
-      input: { fobValue: '100.10', exchangeRate: '1', customsDutyRate: '5.00', currency: 'SAR' },
+      input: {
+        fobValue: '100.10',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        customsDutyRate: '5.00',
+        currency: 'SAR',
+      },
       expectedCifLocal: '100.10',
       expectedDuty: '5.01',
     },
@@ -205,68 +271,176 @@ describe('calculateImportTax GCC customs correctness', () => {
 
   it.each([
     {
+      label: 'missing cifCurrency',
+      input: { fobValue: '1000', cifCurrency: '', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'unsupported cifCurrency code (ZZZ)',
+      input: { fobValue: '1000', cifCurrency: 'ZZZ', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'JPY FOB with decimal (.55)',
+      input: { fobValue: '1500000.55', cifCurrency: 'JPY', exchangeRate: '0.002', currency: 'KWD' },
+    },
+    {
+      label: 'JPY FOB with .00 decimals',
+      input: { fobValue: '1500000.00', cifCurrency: 'JPY', exchangeRate: '0.002', currency: 'KWD' },
+    },
+    {
+      label: 'KRW freight with decimal',
+      input: {
+        fobValue: '15000000',
+        freightCost: '50000.5',
+        cifCurrency: 'KRW',
+        exchangeRate: '0.00023',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'JOD FOB with 4 decimals',
+      input: { fobValue: '100.1234', cifCurrency: 'JOD', exchangeRate: '0.433', currency: 'KWD' },
+    },
+    {
       label: 'duty rate below 0 (number)',
-      input: { fobValue: '1000', exchangeRate: '1', customsDutyRate: -0.01, currency: 'KWD' },
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: -0.01,
+        currency: 'KWD',
+      },
     },
     {
       label: 'duty rate below 0 (string)',
-      input: { fobValue: '1000', exchangeRate: '1', customsDutyRate: '-5', currency: 'SAR' },
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        customsDutyRate: '-5',
+        currency: 'SAR',
+      },
     },
     {
       label: 'duty rate above 100',
-      input: { fobValue: '1000', exchangeRate: '1', customsDutyRate: '100.01', currency: 'KWD' },
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '100.01',
+        currency: 'KWD',
+      },
     },
     {
       label: 'duty rate with more than 2 decimals',
-      input: { fobValue: '1000', exchangeRate: '1', customsDutyRate: '5.123', currency: 'KWD' },
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '5.123',
+        currency: 'KWD',
+      },
     },
     {
       label: 'negative FOB value',
-      input: { fobValue: '-1.000', exchangeRate: '1', currency: 'KWD' },
+      input: { fobValue: '-1.000', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'negative zero (-0) FOB value',
+      input: { fobValue: '-0', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'trailing decimal dot (100.) FOB value',
+      input: { fobValue: '100.', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
     },
     {
       label: 'negative freight cost',
-      input: { fobValue: '1000', freightCost: -10, exchangeRate: '1', currency: 'KWD' },
+      input: {
+        fobValue: '1000',
+        freightCost: -10,
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
     },
     {
       label: 'negative insurance cost',
-      input: { fobValue: '1000', insuranceCost: '-0.01', exchangeRate: '1', currency: 'SAR' },
+      input: {
+        fobValue: '1000',
+        insuranceCost: '-0.01',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
     },
     {
       label: 'negative additional costs',
-      input: { fobValue: '1000', additionalCosts: -5, exchangeRate: '1', currency: 'SAR' },
+      input: {
+        fobValue: '1000',
+        additionalCosts: -5,
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
     },
     {
       label: 'zero exchange rate',
-      input: { fobValue: '1000', exchangeRate: 0, currency: 'KWD' },
+      input: { fobValue: '1000', cifCurrency: 'USD', exchangeRate: 0, currency: 'KWD' },
     },
     {
       label: 'negative exchange rate',
-      input: { fobValue: '1000', exchangeRate: '-0.300', currency: 'KWD' },
+      input: { fobValue: '1000', cifCurrency: 'USD', exchangeRate: '-0.300', currency: 'KWD' },
     },
     {
       label: 'FOB with 4 decimals in KWD',
-      input: { fobValue: '100.1234', exchangeRate: '1', currency: 'KWD' },
+      input: { fobValue: '100.1234', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
     },
     {
       label: 'freight with 4 decimals in KWD',
-      input: { fobValue: '100', freightCost: '1.0001', exchangeRate: '1', currency: 'KWD' },
+      input: {
+        fobValue: '100',
+        freightCost: '1.0001',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
     },
     {
       label: 'insurance with 3 decimals in SAR',
-      input: { fobValue: '100', insuranceCost: '10.123', exchangeRate: '1', currency: 'SAR' },
+      input: {
+        fobValue: '100',
+        insuranceCost: '10.123',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
     },
     {
       label: 'additional costs with 3 decimals in SAR',
-      input: { fobValue: '100', additionalCosts: '5.005', exchangeRate: '1', currency: 'SAR' },
+      input: {
+        fobValue: '100',
+        additionalCosts: '5.005',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
     },
     {
       label: 'exchange rate with more than 6 decimals (1.0000004)',
-      input: { fobValue: '10000.00', cifCurrency: 'USD', exchangeRate: '1.0000004', currency: 'KWD' },
+      input: {
+        fobValue: '10000.00',
+        cifCurrency: 'USD',
+        exchangeRate: '1.0000004',
+        currency: 'KWD',
+      },
     },
     {
       label: 'exchange rate exceeding numeric(12,6) whole digits (1000000)',
-      input: { fobValue: '100.00', cifCurrency: 'USD', exchangeRate: '1000000', currency: 'KWD' },
+      input: {
+        fobValue: '100.00',
+        cifCurrency: 'USD',
+        exchangeRate: '1000000',
+        currency: 'KWD',
+      },
     },
     {
       label: 'same-currency import with exchange rate != 1',
@@ -288,11 +462,16 @@ describe('calculateImportTax GCC customs correctness', () => {
     },
     {
       label: 'unbounded exponential string (1e999999999) without RangeError',
-      input: { fobValue: '1e999999999', exchangeRate: '1', currency: 'KWD' },
+      input: { fobValue: '1e999999999', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
     },
     {
       label: 'inexact 16-significant-digit JS number',
-      input: { fobValue: 9999999999999.998, exchangeRate: '1', currency: 'KWD' },
+      input: {
+        fobValue: 9999999999999.998,
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
     },
   ])('refuses $label with ImportTaxValidationError', ({ input }) => {
     expect(() => calculateImportTax(input)).toThrow(ImportTaxValidationError)
@@ -332,9 +511,10 @@ describe('calculateImportTax GCC customs correctness', () => {
 
   it('formats summary in the company currency independent of host locale', () => {
     const breakdown = calculateImportTax({
-      fobValue: '10000.000',
-      freightCost: '200.000',
-      insuranceCost: '50.000',
+      fobValue: '10000.00',
+      freightCost: '200.00',
+      insuranceCost: '50.00',
+      cifCurrency: 'USD',
       exchangeRate: '0.307',
       additionalCosts: '150.000',
       currency: 'KWD',

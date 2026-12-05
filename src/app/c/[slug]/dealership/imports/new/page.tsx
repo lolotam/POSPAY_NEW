@@ -12,6 +12,14 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { toast } from '@/components/ui/toast'
 import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
 import {
+  IMPORT_PURCHASE_CURRENCIES,
+  formatImportMoney,
+  getImportCurrencyDecimals,
+  importMoneyInputStep,
+  sumImportMoney,
+} from '@/lib/dealership/import-currencies'
+import {
+  tryValidateImportMoney,
   validateImportDutyRate,
   validateImportExchangeRate,
 } from '@/lib/dealership/import-tax-calculator'
@@ -20,9 +28,8 @@ import {
   formatMoney,
   moneyInputStep,
   mulMoney,
-  parseMoneyInput,
+  roundDecimal,
   roundMoney,
-  sumMoney,
 } from '@/lib/money'
 
 interface VehicleMake {
@@ -52,55 +59,24 @@ interface TaxBreakdown {
   totalLandedCost: string
 }
 
-const IMPORT_PURCHASE_CURRENCIES = [
-  { code: 'USD', name: 'US Dollar' },
-  { code: 'EUR', name: 'Euro' },
-  { code: 'GBP', name: 'British Pound' },
-  { code: 'JPY', name: 'Japanese Yen' },
-  { code: 'KWD', name: 'Kuwaiti Dinar' },
-  { code: 'SAR', name: 'Saudi Riyal' },
-  { code: 'AED', name: 'UAE Dirham' },
-  { code: 'BHD', name: 'Bahraini Dinar' },
-  { code: 'OMR', name: 'Omani Rial' },
-  { code: 'QAR', name: 'Qatari Riyal' },
-  { code: 'CNY', name: 'Chinese Yuan' },
-  { code: 'AUD', name: 'Australian Dollar' },
-  { code: 'INR', name: 'Indian Rupee' },
-] as const
-
-function isValidOptionalMoneyText(raw: string, targetCurrency: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return true
-  const parsed = parseMoneyInput(trimmed, targetCurrency)
-  return parsed.ok && Number(parsed.value) >= 0
-}
-
-function parseOptionalMoneyText(raw: string, targetCurrency: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return roundMoney('0', targetCurrency)
-  const parsed = parseMoneyInput(trimmed, targetCurrency)
-  return parsed.ok ? parsed.value : roundMoney('0', targetCurrency)
-}
-
-function isValidExchangeRateInput(raw: string, cifCurrency: string, companyCurrency: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return false
+function validateExchangeRateOrNull(
+  raw: string,
+  cifCurrency: string,
+  companyCurrency: string,
+): string | null {
+  if (!raw.trim()) return null
   try {
-    validateImportExchangeRate(trimmed, { cifCurrency, companyCurrency })
-    return true
+    return validateImportExchangeRate(raw, { cifCurrency, companyCurrency })
   } catch {
-    return false
+    return null
   }
 }
 
-function isValidDutyRateInput(raw: string): boolean {
-  const trimmed = raw.trim()
-  if (!trimmed) return true
+function validateDutyRateOrNull(raw: string): string | null {
   try {
-    validateImportDutyRate(trimmed)
-    return true
+    return validateImportDutyRate(raw)
   } catch {
-    return false
+    return null
   }
 }
 
@@ -148,60 +124,90 @@ export default function NewImportPage() {
   const [createdImportId, setCreatedImportId] = useState<string | null>(null)
   const inFlightRef = useRef(false)
 
-  const sourceAmountStep = moneyInputStep(cifCurrency)
+  const sourceAmountStep = importMoneyInputStep(cifCurrency)
   const localAmountStep = moneyInputStep(currency)
-  const sourceDecimals = currencyDecimals(cifCurrency)
+  const sourceDecimals = getImportCurrencyDecimals(cifCurrency)
+  const sourcePlaceholder = sourceDecimals === 0 ? '0' : sourceDecimals === 3 ? '0.000' : '0.00'
+  const sourceErrorText =
+    sourceDecimals === 0
+      ? `Enter a valid ${cifCurrency} amount (0 decimals)`
+      : `Enter a valid ${cifCurrency} amount (up to ${sourceDecimals} decimals)`
   const isSameCurrency = cifCurrency === currency
-  const effectiveExchangeRate = isSameCurrency ? '1' : exchangeRate.trim()
 
-  const hasValidFob = useMemo(() => {
-    const trimmed = fobValue.trim()
-    if (!trimmed) return false
-    const parsed = parseMoneyInput(trimmed, cifCurrency)
-    return parsed.ok && Number(parsed.value) >= 0
-  }, [fobValue, cifCurrency])
-
-  const hasValidFreight = useMemo(
-    () => isValidOptionalMoneyText(freightCost, cifCurrency),
+  const fobResult = useMemo(
+    () =>
+      fobValue.trim() === ''
+        ? null
+        : tryValidateImportMoney(fobValue, cifCurrency, 'FOB value', false),
+    [fobValue, cifCurrency],
+  )
+  const freightResult = useMemo(
+    () => tryValidateImportMoney(freightCost, cifCurrency, 'Freight cost', true),
     [freightCost, cifCurrency],
   )
-  const hasValidInsurance = useMemo(
-    () => isValidOptionalMoneyText(insuranceCost, cifCurrency),
+  const insuranceResult = useMemo(
+    () => tryValidateImportMoney(insuranceCost, cifCurrency, 'Insurance cost', true),
     [insuranceCost, cifCurrency],
   )
-  const hasValidAdditional = useMemo(
-    () => isValidOptionalMoneyText(additionalCosts, currency),
+  const additionalResult = useMemo(
+    () => tryValidateImportMoney(additionalCosts, currency, 'Additional costs', true),
     [additionalCosts, currency],
   )
-  const hasValidDutyRate = useMemo(
-    () => isValidDutyRateInput(customsDutyRate),
+  const normalizedDutyRate = useMemo(
+    () => validateDutyRateOrNull(customsDutyRate),
     [customsDutyRate],
   )
-  const hasValidExchangeRate = useMemo(
-    () => isSameCurrency || isValidExchangeRateInput(exchangeRate, cifCurrency, currency),
+  const normalizedExchangeRate = useMemo(
+    () =>
+      isSameCurrency
+        ? validateImportExchangeRate('1', { cifCurrency, companyCurrency: currency })
+        : validateExchangeRateOrNull(exchangeRate, cifCurrency, currency),
     [isSameCurrency, exchangeRate, cifCurrency, currency],
   )
 
+  const hasValidFob = fobResult?.ok === true
+  const hasValidFreight = freightResult.ok
+  const hasValidInsurance = insuranceResult.ok
+  const hasValidAdditional = additionalResult.ok
+  const hasValidDutyRate = normalizedDutyRate !== null
+  const hasValidExchangeRate = normalizedExchangeRate !== null
+
+  const hasValidYear = year === 0 || (Number.isInteger(year) && year >= 1900 && year <= 2100)
+  const hasValidEngineCc =
+    engineCc === 0 || (Number.isInteger(engineCc) && engineCc >= 0 && engineCc <= 2147483647)
+  const hasValidEnginePowerKw =
+    enginePowerKw === 0 ||
+    (Number.isFinite(enginePowerKw) &&
+      enginePowerKw >= 0 &&
+      enginePowerKw <= 999999.99 &&
+      /^\d+(?:\.\d{1,2})?$/.test(String(enginePowerKw)))
+
   const hasValidSourceInputs = hasValidFob && hasValidFreight && hasValidInsurance
   const canCalculateOrSave =
-    hasValidSourceInputs && hasValidAdditional && hasValidDutyRate && hasValidExchangeRate
+    hasValidSourceInputs &&
+    hasValidAdditional &&
+    hasValidDutyRate &&
+    hasValidExchangeRate &&
+    hasValidYear &&
+    hasValidEngineCc &&
+    hasValidEnginePowerKw
+
+  const normalizedFob = fobResult?.ok ? fobResult.value : roundDecimal('0', sourceDecimals)
+  const normalizedFreight = freightResult.ok ? freightResult.value : roundDecimal('0', sourceDecimals)
+  const normalizedInsurance = insuranceResult.ok
+    ? insuranceResult.value
+    : roundDecimal('0', sourceDecimals)
 
   // Auto-calculate CIF value using exact money arithmetic in cifCurrency
-  const cifValue = useMemo(() => {
-    return sumMoney(
-      [
-        parseOptionalMoneyText(fobValue, cifCurrency),
-        parseOptionalMoneyText(freightCost, cifCurrency),
-        parseOptionalMoneyText(insuranceCost, cifCurrency),
-      ],
-      cifCurrency,
-    )
-  }, [fobValue, freightCost, insuranceCost, cifCurrency])
+  const cifValue = useMemo(
+    () => sumImportMoney([normalizedFob, normalizedFreight, normalizedInsurance], cifCurrency),
+    [normalizedFob, normalizedFreight, normalizedInsurance, cifCurrency],
+  )
 
   const cifValueLocal = useMemo(() => {
-    if (!hasValidExchangeRate) return roundMoney('0', currency)
-    return mulMoney(cifValue, effectiveExchangeRate, currency)
-  }, [cifValue, effectiveExchangeRate, hasValidExchangeRate, currency])
+    if (!normalizedExchangeRate) return roundMoney('0', currency)
+    return mulMoney(cifValue, normalizedExchangeRate, currency)
+  }, [cifValue, normalizedExchangeRate, currency])
 
   // Fetch reference data
   const fetchMakes = useCallback(async () => {
@@ -259,7 +265,15 @@ export default function NewImportPage() {
   // Save import record
   async function handleSave() {
     if (inFlightRef.current) return
-    if (!canCalculateOrSave) {
+    if (
+      !canCalculateOrSave ||
+      !fobResult?.ok ||
+      !freightResult.ok ||
+      !insuranceResult.ok ||
+      !additionalResult.ok ||
+      !normalizedExchangeRate ||
+      !normalizedDutyRate
+    ) {
       toast.error('Please enter valid FOB, exchange rate, and cost amounts')
       return
     }
@@ -269,15 +283,15 @@ export default function NewImportPage() {
     setSaving(true)
     try {
       const payload: Record<string, unknown> = {
-        fobValue: fobValue.trim(),
-        freightCost: freightCost.trim() || '0',
-        insuranceCost: insuranceCost.trim() || '0',
+        fobValue: fobResult.value,
+        freightCost: freightResult.value,
+        insuranceCost: insuranceResult.value,
         cifValue,
         cifCurrency,
-        exchangeRate: effectiveExchangeRate,
+        exchangeRate: normalizedExchangeRate,
         cifValueLocal,
-        customsImportDutyRate: customsDutyRate.trim() || DEFAULT_CUSTOMS_DUTY_RATE,
-        additionalCosts: additionalCosts.trim() || '0',
+        customsImportDutyRate: normalizedDutyRate,
+        additionalCosts: additionalResult.value,
         engineCapacityCc: engineCc || null,
         enginePowerKw: enginePowerKw || null,
         yearOfManufacture: year || null,
@@ -339,7 +353,15 @@ export default function NewImportPage() {
   // Calculate customs duty (requires saved record)
   async function handleCalculateTaxes() {
     if (inFlightRef.current) return
-    if (!canCalculateOrSave) {
+    if (
+      !canCalculateOrSave ||
+      !fobResult?.ok ||
+      !freightResult.ok ||
+      !insuranceResult.ok ||
+      !additionalResult.ok ||
+      !normalizedExchangeRate ||
+      !normalizedDutyRate
+    ) {
       toast.error('Please enter valid FOB, exchange rate, and cost amounts')
       return
     }
@@ -348,13 +370,13 @@ export default function NewImportPage() {
     setCalculating(true)
     try {
       const calcBody = {
-        fobValue: fobValue.trim(),
-        freightCost: freightCost.trim() || '0',
-        insuranceCost: insuranceCost.trim() || '0',
+        fobValue: fobResult.value,
+        freightCost: freightResult.value,
+        insuranceCost: insuranceResult.value,
         cifCurrency,
-        exchangeRate: effectiveExchangeRate,
-        customsDutyRate: customsDutyRate.trim() || DEFAULT_CUSTOMS_DUTY_RATE,
-        additionalCosts: additionalCosts.trim() || '0',
+        exchangeRate: normalizedExchangeRate,
+        customsDutyRate: normalizedDutyRate,
+        additionalCosts: additionalResult.value,
       }
 
       if (createdImportId) {
@@ -375,15 +397,15 @@ export default function NewImportPage() {
         toast.success('Taxes calculated successfully')
       } else {
         const createPayload = {
-          fobValue: fobValue.trim(),
-          freightCost: freightCost.trim() || '0',
-          insuranceCost: insuranceCost.trim() || '0',
+          fobValue: fobResult.value,
+          freightCost: freightResult.value,
+          insuranceCost: insuranceResult.value,
           cifValue,
           cifCurrency,
-          exchangeRate: effectiveExchangeRate,
+          exchangeRate: normalizedExchangeRate,
           cifValueLocal,
-          customsImportDutyRate: customsDutyRate.trim() || DEFAULT_CUSTOMS_DUTY_RATE,
-          additionalCosts: additionalCosts.trim() || '0',
+          customsImportDutyRate: normalizedDutyRate,
+          additionalCosts: additionalResult.value,
           engineCapacityCc: engineCc || null,
           enginePowerKw: enginePowerKw || null,
           yearOfManufacture: year || null,
@@ -532,11 +554,17 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Year</label>
                   <input
                     type="number"
+                    min={1900}
+                    max={2100}
+                    step={1}
                     value={year || ''}
                     onChange={(e) => setYear(parseInt(e.target.value) || 0)}
                     placeholder="e.g. 2024"
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
+                  {!hasValidYear && (
+                    <p className="mt-1 text-xs text-pp-danger">Enter a year between 1900 and 2100</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">VIN</label>
@@ -552,21 +580,33 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Engine CC</label>
                   <input
                     type="number"
+                    min={0}
+                    max={2147483647}
+                    step={1}
                     value={engineCc || ''}
                     onChange={(e) => setEngineCc(parseInt(e.target.value) || 0)}
                     placeholder="e.g. 1500"
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
+                  {!hasValidEngineCc && (
+                    <p className="mt-1 text-xs text-pp-danger">Enter an integer between 0 and 2147483647</p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Engine Power (kW)</label>
                   <input
                     type="number"
+                    min={0}
+                    max={999999.99}
+                    step="0.01"
                     value={enginePowerKw || ''}
                     onChange={(e) => setEnginePowerKw(parseFloat(e.target.value) || 0)}
                     placeholder="For electric vehicles"
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
+                  {!hasValidEnginePowerKw && (
+                    <p className="mt-1 text-xs text-pp-danger">Enter a value up to 999999.99 (up to 2 decimals)</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -597,6 +637,7 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Bill of Lading No</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={billOfLadingNo}
                     onChange={(e) => setBillOfLadingNo(e.target.value)}
                     placeholder="e.g. MSKU1234567"
@@ -607,6 +648,7 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">LC No</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={lcNo}
                     onChange={(e) => setLcNo(e.target.value)}
                     placeholder="Letter of Credit No"
@@ -617,6 +659,7 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Customs Declaration No</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={customsDeclarationNo}
                     onChange={(e) => setCustomsDeclarationNo(e.target.value)}
                     placeholder="Customs declaration number"
@@ -627,6 +670,7 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Port of Entry</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={portOfEntry}
                     onChange={(e) => setPortOfEntry(e.target.value)}
                     placeholder="e.g. Shuwaikh Port, Jebel Ali"
@@ -637,6 +681,7 @@ export default function NewImportPage() {
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase tracking-wider mb-1">Import Country</label>
                   <input
                     type="text"
+                    maxLength={100}
                     value={importCountry}
                     onChange={(e) => setImportCountry(e.target.value)}
                     placeholder="e.g. Japan, United Kingdom"
@@ -669,13 +714,11 @@ export default function NewImportPage() {
                       setFobValue(e.target.value)
                       setTaxBreakdown(null)
                     }}
-                    placeholder={sourceAmountStep === '0.001' ? '0.000' : '0.00'}
+                    placeholder={sourcePlaceholder}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {fobValue.trim() !== '' && !hasValidFob && (
-                    <p className="mt-1 text-xs text-pp-danger">
-                      Enter a valid {cifCurrency} amount (up to {sourceDecimals} decimals)
-                    </p>
+                    <p className="mt-1 text-xs text-pp-danger">{sourceErrorText}</p>
                   )}
                 </div>
                 <div>
@@ -689,13 +732,11 @@ export default function NewImportPage() {
                       setFreightCost(e.target.value)
                       setTaxBreakdown(null)
                     }}
-                    placeholder={sourceAmountStep === '0.001' ? '0.000' : '0.00'}
+                    placeholder={sourcePlaceholder}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {!hasValidFreight && (
-                    <p className="mt-1 text-xs text-pp-danger">
-                      Enter a valid {cifCurrency} amount (up to {sourceDecimals} decimals)
-                    </p>
+                    <p className="mt-1 text-xs text-pp-danger">{sourceErrorText}</p>
                   )}
                 </div>
                 <div>
@@ -709,13 +750,11 @@ export default function NewImportPage() {
                       setInsuranceCost(e.target.value)
                       setTaxBreakdown(null)
                     }}
-                    placeholder={sourceAmountStep === '0.001' ? '0.000' : '0.00'}
+                    placeholder={sourcePlaceholder}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   />
                   {!hasValidInsurance && (
-                    <p className="mt-1 text-xs text-pp-danger">
-                      Enter a valid {cifCurrency} amount (up to {sourceDecimals} decimals)
-                    </p>
+                    <p className="mt-1 text-xs text-pp-danger">{sourceErrorText}</p>
                   )}
                 </div>
                 <div>
@@ -726,9 +765,6 @@ export default function NewImportPage() {
                       const next = e.target.value
                       setCifCurrency(next)
                       setTaxBreakdown(null)
-                      if (next === currency) {
-                        setExchangeRate('1')
-                      }
                     }}
                     className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border-strong rounded bg-pp-surface text-pp-fg focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-pp-accent"
                   >
@@ -807,7 +843,7 @@ export default function NewImportPage() {
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-pp-fg-soft">CIF Value ({cifCurrency})</span>
                   <span className="font-semibold text-pp-fg tabular-nums">
-                    <bdi dir="ltr">{formatMoney(cifValue, cifCurrency)}</bdi>
+                    <bdi dir="ltr">{formatImportMoney(cifValue, cifCurrency)}</bdi>
                   </span>
                 </div>
                 {hasValidExchangeRate && (
@@ -819,7 +855,7 @@ export default function NewImportPage() {
                   </div>
                 )}
                 <div className="mt-2 text-xs text-pp-fg-muted">
-                  FOB ({formatMoney(parseOptionalMoneyText(fobValue, cifCurrency), cifCurrency, { symbol: false })}) + Freight ({formatMoney(parseOptionalMoneyText(freightCost, cifCurrency), cifCurrency, { symbol: false })}) + Insurance ({formatMoney(parseOptionalMoneyText(insuranceCost, cifCurrency), cifCurrency, { symbol: false })}) = CIF ({formatMoney(cifValue, cifCurrency, { symbol: false })})
+                  FOB ({formatImportMoney(normalizedFob, cifCurrency, { symbol: false })}) + Freight ({formatImportMoney(normalizedFreight, cifCurrency, { symbol: false })}) + Insurance ({formatImportMoney(normalizedInsurance, cifCurrency, { symbol: false })}) = CIF ({formatImportMoney(cifValue, cifCurrency, { symbol: false })})
                 </div>
               </div>
             </div>

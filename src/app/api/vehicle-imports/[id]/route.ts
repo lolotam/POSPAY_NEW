@@ -89,7 +89,7 @@ export async function PUT(
       // Map non-money updatable fields by type
       const stringFields = [
         'status', 'hsCode', 'importCountry', 'billOfLadingNo', 'lcNo',
-        'customsDeclarationNo', 'portOfEntry', 'registrationNo', 'notes', 'cifCurrency',
+        'customsDeclarationNo', 'portOfEntry', 'registrationNo', 'notes',
       ] as const
       const intFields = ['engineCapacityCc', 'yearOfManufacture'] as const
       const dateFields = ['arrivalDate', 'clearanceDate'] as const
@@ -98,6 +98,9 @@ export async function PUT(
 
       for (const f of stringFields) {
         if (body[f] !== undefined) updateData[f] = body[f] || null
+      }
+      if (body.cifCurrency !== undefined) {
+        updateData.cifCurrency = body.cifCurrency
       }
       if (body.enginePowerKw !== undefined) {
         updateData.enginePowerKw = body.enginePowerKw != null ? body.enginePowerKw.toString() : null
@@ -133,7 +136,7 @@ export async function PUT(
         const isLegacy = isLegacySriLankanImport(record)
         const cifCurrency = (
           body.cifCurrency !== undefined
-            ? body.cifCurrency ?? 'USD'
+            ? body.cifCurrency
             : record.cifCurrency ?? 'USD'
         ).toUpperCase()
 
@@ -156,10 +159,17 @@ export async function PUT(
               ? { value: null, fromDb: false }
               : { value: record.additionalCosts, fromDb: true }
 
-        if (isLegacy && body.exchangeRate === undefined && finalFob.value != null) {
-          throw new ImportTaxValidationError(
-            'A new exchange rate is required when updating calculation inputs on a legacy import record',
-          )
+        if (isLegacy) {
+          if (body.exchangeRate == null) {
+            throw new ImportTaxValidationError(
+              'A new exchange rate is required when updating calculation inputs on a legacy import record',
+            )
+          }
+          if (finalFob.value == null) {
+            throw new ImportTaxValidationError(
+              'FOB value is required when updating calculation inputs on a legacy import record',
+            )
+          }
         }
 
         const finalExchangeRate = isLegacy
@@ -200,6 +210,7 @@ export async function PUT(
 
         // Clear legacy Sri Lankan tax columns whenever a GCC calculation result is written
         if (
+          isLegacy ||
           derived.cifValueLocal != null ||
           derived.customsImportDuty != null ||
           derived.totalTaxes != null ||

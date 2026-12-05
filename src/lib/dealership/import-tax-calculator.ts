@@ -1,15 +1,18 @@
 import {
   compareMoneyExact,
-  currencyDecimals,
   formatMoney,
+  isSupportedCurrency,
   mulMoney,
-  parseMoneyInput,
   percentOf,
   roundDecimal,
-  roundMoney,
   sumMoney,
   type MoneyInput,
 } from '@/lib/money'
+import {
+  getImportCurrencyDecimals,
+  isSupportedImportCurrency,
+  sumImportMoney,
+} from './import-currencies'
 import { DEFAULT_CUSTOMS_DUTY_RATE } from './tax-rates'
 
 export class ImportTaxValidationError extends Error {
@@ -55,8 +58,8 @@ export interface ImportTaxInput {
   fobValue: MoneyInput
   freightCost?: MoneyInput
   insuranceCost?: MoneyInput
-  /** Source currency of FOB/Freight/Insurance/CIF; defaults to company currency when omitted. */
-  cifCurrency?: string
+  /** Source currency of FOB/Freight/Insurance/CIF. */
+  cifCurrency: string
   exchangeRate: MoneyInput
   customsDutyRate?: MoneyInput
   additionalCosts?: MoneyInput
@@ -82,6 +85,7 @@ export interface ImportTaxBreakdown {
 const MAX_DECIMAL_INPUT_LENGTH = 32
 const MAX_JS_SIGNIFICANT_DIGITS = 15
 const MAX_EXPONENT_EXPANSION = 20
+const MAX_MONEY_INTEGER_DIGITS = 13
 const EXCHANGE_RATE_MAX_WHOLE_DIGITS = 6
 const EXCHANGE_RATE_MAX_DECIMALS = 6
 
@@ -150,52 +154,87 @@ function toExactDecimalText(value: MoneyInput, label: string): string {
   return raw
 }
 
+function normalizeImportCurrencyCode(currency: string, label: string): string {
+  if (typeof currency !== 'string' || !currency.trim()) {
+    throw new ImportTaxValidationError(`${label} is required`)
+  }
+  const normalized = currency.trim().toUpperCase()
+  if (!isSupportedImportCurrency(normalized)) {
+    throw new ImportTaxValidationError(`Unsupported ${label.toLowerCase()}: ${normalized}`)
+  }
+  return normalized
+}
+
 export function validateImportMoney(
-  value: MoneyInput | undefined,
+  value: MoneyInput | null | undefined,
   currency: string,
   label: string,
   defaultZero = false,
 ): string {
+  const normalizedCurrency = normalizeImportCurrencyCode(currency, 'Currency')
+  const decimals = getImportCurrencyDecimals(normalizedCurrency)
+
   if (value === undefined || value === null || (typeof value === 'string' && value.trim() === '')) {
     if (defaultZero) {
-      const zero = parseMoneyInput('0', currency)
-      return zero.ok ? zero.value : '0'
+      return roundDecimal('0', decimals)
     }
     throw new ImportTaxValidationError(`${label} is required`)
   }
 
   const text = toExactDecimalText(value, label)
-  const parsed = parseMoneyInput(text, currency)
-  if (!parsed.ok) {
-    if (parsed.reason === 'too_many_decimals') {
-      throw new ImportTaxValidationError(
-        `${label} cannot have more than ${currencyDecimals(currency)} decimal places for ${currency}`,
-      )
-    }
-    if (parsed.reason === 'out_of_range') {
-      throw new ImportTaxValidationError(`${label} exceeds the maximum allowed amount`)
-    }
+  const match = PLAIN_DECIMAL_PATTERN.exec(text)
+  if (!match) {
     throw new ImportTaxValidationError(`${label} must be a valid non-negative amount`)
   }
 
-  if (compareMoneyExact(parsed.value, '0') < 0 || text.trim().startsWith('-')) {
+  const sign = match[1]
+  const intPart = match[2] ?? ''
+  const fracPart = match[3] ?? match[4] ?? ''
+
+  if (sign === '-' || compareMoneyExact(text, '0') < 0) {
     throw new ImportTaxValidationError(`${label} cannot be negative`)
   }
+  if (fracPart.length > decimals) {
+    throw new ImportTaxValidationError(
+      `${label} cannot have more than ${decimals} decimal places for ${normalizedCurrency}`,
+    )
+  }
+  if (intPart.replace(/^0+/, '').length > MAX_MONEY_INTEGER_DIGITS) {
+    throw new ImportTaxValidationError(`${label} exceeds the maximum allowed amount`)
+  }
 
-  return parsed.value
+  return roundDecimal(text, decimals)
+}
+
+export function tryValidateImportMoney(
+  value: MoneyInput | null | undefined,
+  currency: string,
+  label: string,
+  defaultZero = false,
+): { ok: true; value: string } | { ok: false; error: string } {
+  try {
+    return { ok: true, value: validateImportMoney(value, currency, label, defaultZero) }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : `${label} is invalid`,
+    }
+  }
 }
 
 /**
  * Normalize a value previously stored in a `numeric(16, 3)` money column back
- * to the currency's own decimals (e.g. `'1000.000'` -> `'1000.00'` for USD/SAR)
- * while refusing non-zero extra precision if the currency changed.
+ * to the currency's own decimals (e.g. `'1000.000'` -> `'1000.00'` for USD/SAR,
+ * `'1500000.000'` -> `'1500000'` for JPY) while refusing non-zero extra precision.
  */
 export function normalizeDbImportMoney(value: string, currency: string, label: string): string {
+  const normalizedCurrency = normalizeImportCurrencyCode(currency, 'Currency')
+  const decimals = getImportCurrencyDecimals(normalizedCurrency)
   const text = toExactDecimalText(value, label)
-  const rounded = roundMoney(text, currency)
+  const rounded = roundDecimal(text, decimals)
   if (compareMoneyExact(text, rounded) !== 0) {
     throw new ImportTaxValidationError(
-      `${label} cannot have more than ${currencyDecimals(currency)} decimal places for ${currency}`,
+      `${label} cannot have more than ${decimals} decimal places for ${normalizedCurrency}`,
     )
   }
   if (compareMoneyExact(rounded, '0') < 0) {
@@ -284,27 +323,24 @@ export function calculateImportTax(input: ImportTaxInput): ImportTaxBreakdown {
   if (!input.currency || typeof input.currency !== 'string' || !input.currency.trim()) {
     throw new ImportTaxValidationError('Company currency is required')
   }
-
   const currency = input.currency.trim().toUpperCase()
-  const cifCurrency =
-    input.cifCurrency !== undefined
-      ? input.cifCurrency.trim().toUpperCase()
-      : currency
-  if (!cifCurrency) {
-    throw new ImportTaxValidationError('CIF currency is required')
+  if (!isSupportedCurrency(currency)) {
+    throw new ImportTaxValidationError(`Unsupported company currency: ${currency}`)
   }
+
+  const cifCurrency = normalizeImportCurrencyCode(input.cifCurrency, 'CIF currency')
 
   const fobValue = validateImportMoney(input.fobValue, cifCurrency, 'FOB value')
   const freightCost = validateImportMoney(input.freightCost, cifCurrency, 'Freight cost', true)
   const insuranceCost = validateImportMoney(input.insuranceCost, cifCurrency, 'Insurance cost', true)
   const additionalCosts = validateImportMoney(input.additionalCosts, currency, 'Additional costs', true)
-  const exchangeRate = validateImportExchangeRate(
-    input.exchangeRate,
-    input.cifCurrency !== undefined ? { cifCurrency, companyCurrency: currency } : undefined,
-  )
+  const exchangeRate = validateImportExchangeRate(input.exchangeRate, {
+    cifCurrency,
+    companyCurrency: currency,
+  })
   const customsDutyRate = validateImportDutyRate(input.customsDutyRate)
 
-  const cifValueOriginal = sumMoney([fobValue, freightCost, insuranceCost], cifCurrency)
+  const cifValueOriginal = sumImportMoney([fobValue, freightCost, insuranceCost], cifCurrency)
   const cifValueLocal = mulMoney(cifValueOriginal, exchangeRate, currency)
   const customsDuty = percentOf(cifValueLocal, customsDutyRate, currency)
   const totalTaxes = customsDuty

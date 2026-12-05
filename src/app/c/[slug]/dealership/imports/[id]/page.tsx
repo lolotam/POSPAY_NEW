@@ -14,7 +14,8 @@ import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-pag
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-import { compareMoney, formatMoney } from '@/lib/money'
+import { compareMoneyExact, formatMoney, sumMoney } from '@/lib/money'
+import { formatImportMoney } from '@/lib/dealership/import-currencies'
 import {
   isLegacySriLankanImport,
   type LegacySriLankanTaxColumns,
@@ -271,12 +272,21 @@ function OverviewTab({
   const cifCurrency = data.cifCurrency || 'USD'
   const isLegacy = isLegacySriLankanImport(data)
   const localCurrency = isLegacy ? 'LKR' : companyCurrency
-  const cifValueLocal = data.cifValueLocal || '0'
-  const customsDuty = data.customsImportDuty || '0'
-  const additionalCosts = data.additionalCosts || '0'
-  const totalTaxes = data.totalTaxes || '0'
-  const totalLandedCost = data.totalLandedCost || '0'
-  const hasCalculation = data.totalLandedCost != null || data.customsImportDuty != null
+  const hasCalculation =
+    data.totalLandedCost != null || data.customsImportDuty != null || data.totalTaxes != null
+  const otherLegacyTaxes = isLegacy
+    ? sumMoney(
+        [
+          data.surcharge ?? '0',
+          data.exciseDuty ?? '0',
+          data.luxuryTax ?? '0',
+          data.vatAmount ?? '0',
+          data.palCharge ?? '0',
+          data.cessFee ?? '0',
+        ],
+        localCurrency,
+      )
+    : null
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -309,7 +319,9 @@ function OverviewTab({
             <div className="flex justify-between items-center">
               <span className="text-sm text-pp-fg-muted">CIF Value ({cifCurrency})</span>
               <span className="font-semibold text-pp-fg tabular-nums">
-                <bdi dir="ltr">{formatMoney(data.cifValue || '0', cifCurrency)}</bdi>
+                {data.cifValue != null
+                  ? <bdi dir="ltr">{formatImportMoney(data.cifValue, cifCurrency)}</bdi>
+                  : '-'}
               </span>
             </div>
             <div className="flex justify-between items-center">
@@ -317,14 +329,18 @@ function OverviewTab({
                 Exchange rate (to {localCurrency})
               </span>
               <span className="text-sm text-pp-fg-soft tabular-nums">
-                1 {cifCurrency} = {localCurrency} <bdi dir="ltr">{data.exchangeRate || '0'}</bdi>
+                {data.exchangeRate != null
+                  ? <>1 {cifCurrency} = {localCurrency} <bdi dir="ltr">{data.exchangeRate}</bdi></>
+                  : '-'}
               </span>
             </div>
             <div className="p-3 bg-pp-info-soft rounded border border-pp-info/30">
               <div className="flex justify-between items-center">
                 <span className="text-sm font-medium text-pp-fg-soft">CIF Value ({localCurrency})</span>
                 <span className="text-lg font-bold text-pp-info tabular-nums">
-                  <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi>
+                  {data.cifValueLocal != null
+                    ? <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
+                    : '-'}
                 </span>
               </div>
             </div>
@@ -382,7 +398,9 @@ function OverviewTab({
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-pp-fg-soft">CIF ({localCurrency})</span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi>
+                    {data.cifValueLocal != null
+                      ? <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
+                      : '-'}
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
@@ -395,13 +413,25 @@ function OverviewTab({
                     )}
                   </span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(customsDuty, localCurrency)}</bdi>
+                    {data.customsImportDuty != null
+                      ? <bdi dir="ltr">{formatMoney(data.customsImportDuty, localCurrency)}</bdi>
+                      : '-'}
                   </span>
                 </div>
+                {isLegacy && otherLegacyTaxes != null && (
+                  <div className="flex justify-between items-center text-sm">
+                    <span className="text-pp-fg-soft">Other legacy taxes</span>
+                    <span className="text-pp-fg font-medium tabular-nums">
+                      <bdi dir="ltr">{formatMoney(otherLegacyTaxes, localCurrency)}</bdi>
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-pp-fg-soft">Additional Costs</span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(additionalCosts, localCurrency)}</bdi>
+                    {data.additionalCosts != null
+                      ? <bdi dir="ltr">{formatMoney(data.additionalCosts, localCurrency)}</bdi>
+                      : '-'}
                   </span>
                 </div>
 
@@ -409,7 +439,9 @@ function OverviewTab({
                 <div className="flex justify-between items-center font-semibold text-sm">
                   <span className="text-pp-fg-soft">Total Taxes</span>
                   <span className="text-pp-danger tabular-nums">
-                    <bdi dir="ltr">{formatMoney(totalTaxes, localCurrency)}</bdi>
+                    {data.totalTaxes != null
+                      ? <bdi dir="ltr">{formatMoney(data.totalTaxes, localCurrency)}</bdi>
+                      : '-'}
                   </span>
                 </div>
               </div>
@@ -429,11 +461,22 @@ function OverviewTab({
           <div className="text-center">
             <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">Total Landed Cost</p>
             <p className="text-3xl font-bold text-pp-success mt-2 tabular-nums">
-              <bdi dir="ltr">{formatMoney(totalLandedCost, localCurrency)}</bdi>
+              {data.totalLandedCost != null
+                ? <bdi dir="ltr">{formatMoney(data.totalLandedCost, localCurrency)}</bdi>
+                : '-'}
             </p>
             {data.cifValueLocal != null && hasCalculation && (
               <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
-                CIF <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi> + Customs Duty <bdi dir="ltr">{formatMoney(customsDuty, localCurrency)}</bdi> + Additional Costs <bdi dir="ltr">{formatMoney(additionalCosts, localCurrency)}</bdi>
+                CIF <bdi dir="ltr">{formatMoney(data.cifValueLocal, localCurrency)}</bdi>
+                {data.customsImportDuty != null && (
+                  <> + Customs Duty <bdi dir="ltr">{formatMoney(data.customsImportDuty, localCurrency)}</bdi></>
+                )}
+                {isLegacy && otherLegacyTaxes != null && (
+                  <> + Other legacy taxes <bdi dir="ltr">{formatMoney(otherLegacyTaxes, localCurrency)}</bdi></>
+                )}
+                {data.additionalCosts != null && (
+                  <> + Additional Costs <bdi dir="ltr">{formatMoney(data.additionalCosts, localCurrency)}</bdi></>
+                )}
               </p>
             )}
           </div>
@@ -685,13 +728,13 @@ function InfoField({
 }
 
 function ValueCard({ label, value, currency }: { label: string; value: string | null; currency: string }) {
-  const hasPositiveValue = value != null && value !== '' && compareMoney(value, '0', currency) > 0
+  const hasPositiveValue = value != null && value !== '' && compareMoneyExact(value, '0') > 0
   return (
     <div className="bg-pp-surface-2 rounded p-3">
       <div className="text-xs font-medium text-pp-fg-muted uppercase tracking-wider">{label}</div>
       <div className="text-sm font-bold text-pp-fg mt-1 tabular-nums">
         {hasPositiveValue
-          ? <bdi dir="ltr">{formatMoney(value, currency)}</bdi>
+          ? <bdi dir="ltr">{formatImportMoney(value, currency)}</bdi>
           : '-'
         }
       </div>

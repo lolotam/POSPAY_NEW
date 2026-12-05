@@ -1,7 +1,8 @@
 import { and, eq } from 'drizzle-orm'
 import type { TenantDb } from '@/lib/db'
 import { purchaseOrders, suppliers, vehicleInventory } from '@/lib/db/schema'
-import { sumMoney, toDbAmount, type MoneyInput } from '@/lib/money'
+import { toDbAmount, type MoneyInput } from '@/lib/money'
+import { sumImportMoney, toImportDbAmount } from './import-currencies'
 import {
   calculateImportTax,
   ImportTaxValidationError,
@@ -138,8 +139,10 @@ export function deriveVehicleImportAmounts(
         ? DEFAULT_CUSTOMS_DUTY_RATE
         : null
 
-  const toCol = (val: string | null, cur: string) =>
-    val != null ? toDbAmount(val, cur, { integerDigits: 13 }) : null
+  const toCifCol = (val: string | null) =>
+    val != null ? toImportDbAmount(val, cifCurrency, 13) : null
+  const toLocalCol = (val: string | null) =>
+    val != null ? toDbAmount(val, companyCurrency, { integerDigits: 13 }) : null
 
   if (fobValidated != null && exchangeRateValidated != null) {
     const breakdown = calculateImportTax({
@@ -154,36 +157,36 @@ export function deriveVehicleImportAmounts(
     })
 
     return {
-      fobValue: toCol(breakdown.fobValue, cifCurrency),
-      freightCost: freightValidated != null ? toCol(breakdown.freightCost, cifCurrency) : null,
-      insuranceCost: insuranceValidated != null ? toCol(breakdown.insuranceCost, cifCurrency) : null,
-      cifValue: toCol(breakdown.cifValueOriginal, cifCurrency),
+      fobValue: toCifCol(breakdown.fobValue),
+      freightCost: freightValidated != null ? toCifCol(breakdown.freightCost) : null,
+      insuranceCost: insuranceValidated != null ? toCifCol(breakdown.insuranceCost) : null,
+      cifValue: toCifCol(breakdown.cifValueOriginal),
       exchangeRate: breakdown.exchangeRate,
-      cifValueLocal: toCol(breakdown.cifValueLocal, companyCurrency),
-      customsImportDuty: toCol(breakdown.customsDuty, companyCurrency),
+      cifValueLocal: toLocalCol(breakdown.cifValueLocal),
+      customsImportDuty: toLocalCol(breakdown.customsDuty),
       customsImportDutyRate: breakdown.customsDutyRate,
-      totalTaxes: toCol(breakdown.totalTaxes, companyCurrency),
-      additionalCosts: additionalValidated != null ? toCol(breakdown.additionalCosts, companyCurrency) : null,
-      totalLandedCost: toCol(breakdown.totalLandedCost, companyCurrency),
+      totalTaxes: toLocalCol(breakdown.totalTaxes),
+      additionalCosts: additionalValidated != null ? toLocalCol(breakdown.additionalCosts) : null,
+      totalLandedCost: toLocalCol(breakdown.totalLandedCost),
     }
   }
 
   const cifOriginal =
     fobValidated != null
-      ? sumMoney([fobValidated, freightValidated ?? '0', insuranceValidated ?? '0'], cifCurrency)
+      ? sumImportMoney([fobValidated, freightValidated ?? '0', insuranceValidated ?? '0'], cifCurrency)
       : null
 
   return {
-    fobValue: toCol(fobValidated, cifCurrency),
-    freightCost: toCol(freightValidated, cifCurrency),
-    insuranceCost: toCol(insuranceValidated, cifCurrency),
-    cifValue: toCol(cifOriginal, cifCurrency),
+    fobValue: toCifCol(fobValidated),
+    freightCost: toCifCol(freightValidated),
+    insuranceCost: toCifCol(insuranceValidated),
+    cifValue: toCifCol(cifOriginal),
     exchangeRate: exchangeRateValidated,
     cifValueLocal: null,
     customsImportDuty: null,
     customsImportDutyRate: dutyRateValidated,
     totalTaxes: null,
-    additionalCosts: toCol(additionalValidated, companyCurrency),
+    additionalCosts: toLocalCol(additionalValidated),
     totalLandedCost: null,
   }
 }
