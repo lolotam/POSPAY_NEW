@@ -58,6 +58,7 @@ interface HarnessProps {
   overrides?: Partial<React.ComponentProps<typeof POSPaymentModal>>
   onAmountPaidSpy?: jest.Mock
   onPaymentMethodSpy?: jest.Mock
+  locale?: 'en' | 'ar'
 }
 
 function renderPaymentModal({
@@ -66,6 +67,7 @@ function renderPaymentModal({
   overrides = {},
   onAmountPaidSpy = jest.fn(),
   onPaymentMethodSpy = jest.fn(),
+  locale = 'en',
 }: HarnessProps = {}) {
   const onClose = jest.fn()
   const onCompleteSale = jest.fn()
@@ -127,7 +129,7 @@ function renderPaymentModal({
   }
 
   return {
-    ...render(<Harness />),
+    ...render(<Harness />, { locale }),
     onClose,
     onCompleteSale,
     onAmountPaidSpy,
@@ -200,6 +202,64 @@ describe('POSPaymentModal', () => {
     await waitFor(() => {
       expect(screen.getByText('Please select a customer for credit sales')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Complete Sale' })).toBeDisabled()
+    })
+  })
+
+  it('shows the Arabic labels beside the unchanged payment values', async () => {
+    renderPaymentModal({ locale: 'ar' })
+
+    expect(await screen.findByText('إجمالي المبلغ')).toBeInTheDocument()
+    expect(screen.getByText('KWD 7.209')).toBeInTheDocument()
+
+    // The checkout tenders keep their own Arabic names.
+    expect(screen.getByRole('button', { name: 'نقداً' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'بطاقة' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'ائتمان' })).toBeInTheDocument()
+  })
+
+  it('keeps the Exact quick amount behaviour in both languages', async () => {
+    const user = userEvent.setup({ delay: null })
+    const english = renderPaymentModal({ initialAmountPaid: '0.000' })
+    await user.click(await screen.findByRole('button', { name: 'Exact' }))
+    expect(english.onAmountPaidSpy).toHaveBeenCalledWith('7.209')
+    english.unmount()
+
+    const arabic = renderPaymentModal({ initialAmountPaid: '0.000', locale: 'ar' })
+    await user.click(await screen.findByRole('button', { name: 'المبلغ بالضبط' }))
+    expect(arabic.onAmountPaidSpy).toHaveBeenCalledWith('7.209')
+  })
+
+  it('keeps the raw code of a tender the profile does not know', async () => {
+    const unknown: PaymentMethodConfig[] = [
+      { paymentMethod: 'cod_bacs', isDefault: false, allowInReturns: true, sortOrder: 4 },
+    ]
+    renderPaymentModal({ overrides: { enabledPaymentMethods: unknown } })
+
+    // The caption of an unknown tender is its raw code, in both languages.
+    expect(await screen.findByRole('button', { name: 'cod_bacs' })).toBeInTheDocument()
+  })
+
+  it('keeps a gift card guard in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    const withGiftCard: PaymentMethodConfig[] = [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 2 },
+      { paymentMethod: 'credit', isDefault: false, allowInReturns: false, sortOrder: 3 },
+    ]
+    renderPaymentModal({
+      locale: 'ar',
+      initialPaymentMethod: 'gift_card',
+      overrides: { enabledPaymentMethods: withGiftCard },
+    })
+
+    expect(await screen.findByText('بطاقة الهدايا')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('أدخل رقم البطاقة')).toBeInTheDocument()
+    // Without an active card the sale cannot be completed.
+    expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'ائتمان' }))
+    await waitFor(() => {
+      expect(screen.getByText('يرجى اختيار عميل لعمليات البيع الآجلة')).toBeInTheDocument()
     })
   })
 })

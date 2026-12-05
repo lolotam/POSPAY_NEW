@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
 import {
   PaymentMethodReconciliationTable,
@@ -20,6 +21,7 @@ const KWD_COMPANY: CompanyContext = {
 function renderTable(
   breakdown: PaymentMethodBreakdown,
   actualAmounts: Record<string, number>,
+  locale: 'en' | 'ar' = 'en',
 ) {
   return render(
     <CompanyContextProvider value={KWD_COMPANY}>
@@ -29,6 +31,7 @@ function renderTable(
         readOnly
       />
     </CompanyContextProvider>,
+    { locale },
   )
 }
 
@@ -108,5 +111,36 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(within(tbody).queryByText('Card')).not.toBeInTheDocument()
     expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
     expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
+  })
+
+  it('shows the Arabic labels beside the unchanged payment values', () => {
+    const breakdown: PaymentMethodBreakdown = {
+      openingBalances: { cash: 10, card: 0 },
+      salesByMethod: {
+        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
+        card: { sales: 6.125, returns: 0, netSales: 6.125, transactionCount: 1 },
+      },
+      expectedAmounts: { cash: 15, card: 6.125 },
+      varianceByMethod: { cash: 0, card: 0 },
+      totalVariance: 0,
+    }
+
+    renderTable(breakdown, { cash: 15, card: 6.125 }, 'ar')
+
+    const tbody = screen.getAllByRole('rowgroup')[1]
+    expect(within(tbody).getByText('نقداً')).toBeInTheDocument()
+    expect(within(tbody).getByText('بطاقة')).toBeInTheDocument()
+
+    // The money values stay the same in both languages.
+    expect(within(tbody).getAllByText('15.000').length).toBeGreaterThan(0)
+    expect(within(tbody).getAllByText('6.125').length).toBeGreaterThan(0)
+
+    // The headers are translated.
+    expect(screen.getByText('طريقة الدفع')).toBeInTheDocument()
+    expect(screen.getAllByText('الرصيد الافتتاحي').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('صافي المبيعات').length).toBeGreaterThan(0)
+    expect(screen.getByText('المتوقع')).toBeInTheDocument()
+    expect(screen.getByText('الفعلي')).toBeInTheDocument()
+    expect(screen.getAllByText('الفرق').length).toBeGreaterThan(0)
   })
 })

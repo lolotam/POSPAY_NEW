@@ -9,6 +9,7 @@ import { useCompanyOptional } from '@/components/providers/CompanyContextProvide
 import { useSelectedBranch } from '@/hooks/useSelectedBranch'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { useTranslations } from 'next-intl'
 
 // The summary route answers with decimal text at the currency's decimals, so an
 // amount is never a float on the way to the screen.
@@ -49,14 +50,14 @@ interface DailySummaryData {
   shifts: ShiftSummary[]
 }
 
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-  mobile_payment: 'Mobile Payment',
-}
+const DAILY_PAYMENT_METHODS = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+  'mobile_payment',
+] as const
 
 export default function DailySummaryPage() {
   const { currency } = useCurrency()
@@ -64,6 +65,14 @@ export default function DailySummaryPage() {
   // header, remembered for the user.
   const company = useCompanyOptional()
   const { branchId } = useSelectedBranch(company?.tenantId)
+
+  const t = useTranslations('posCheckout')
+
+  // A tender the summary does not know keeps its raw code as its caption.
+  const methodLabel = (method: string) =>
+    (DAILY_PAYMENT_METHODS as readonly string[]).includes(method)
+      ? t(`paymentMethods.dailySummary.${method}` as Parameters<typeof t>[0])
+      : method
   const [selectedDate, setSelectedDate] = useState(() => {
     const today = new Date()
     return today.toISOString().split('T')[0]
@@ -122,7 +131,7 @@ export default function DailySummaryPage() {
   }
 
   if (loading && !data) {
-    return <PageLoading text="Loading daily summary..." />
+    return <PageLoading text={t('dailySummary.loading')} />
   }
 
   const summary = data?.summary
@@ -137,7 +146,7 @@ export default function DailySummaryPage() {
     <ListPageLayout
       module="Selling"
       moduleHref="/selling"
-      title="Daily Summary"
+      title={t('dailySummary.title')}
       onRefresh={fetchSummary}
     >
       {/* Date Picker & Print */}
@@ -155,7 +164,7 @@ export default function DailySummaryPage() {
           onClick={() => window.print()}
           className="flex items-center gap-2 px-3 py-1.5 text-sm border rounded hover:bg-pp-surface-2 print:hidden"
         >
-          <Printer size={14} /> Print Summary
+          <Printer size={14} /> {t('dailySummary.printSummary')}
         </button>
       </div>
 
@@ -165,7 +174,7 @@ export default function DailySummaryPage() {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
             <div className="bg-pp-surface border rounded p-4">
               <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
-                <DollarSign size={14} /> Total Sales
+                <DollarSign size={14} /> {t('dailySummary.totalSales')}
               </div>
               <p className="text-xl font-bold text-pp-fg">
                 {displayMoney(summary.totalSales, currency, { symbol: true })}
@@ -173,7 +182,7 @@ export default function DailySummaryPage() {
             </div>
             <div className="bg-pp-surface border rounded p-4">
               <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
-                <TrendingDown size={14} /> Returns
+                <TrendingDown size={14} /> {t('dailySummary.returns')}
               </div>
               <p className="text-xl font-bold text-pp-danger">
                 {displayMoney(summary.totalReturns, currency, { symbol: true })}
@@ -181,7 +190,7 @@ export default function DailySummaryPage() {
             </div>
             <div className="bg-pp-surface border rounded p-4">
               <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
-                <TrendingUp size={14} /> Net Sales
+                <TrendingUp size={14} /> {t('dailySummary.netSales')}
               </div>
               <p className="text-xl font-bold text-pp-success">
                 {displayMoney(summary.netSales, currency, { symbol: true })}
@@ -189,7 +198,7 @@ export default function DailySummaryPage() {
             </div>
             <div className="bg-pp-surface border rounded p-4">
               <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
-                <Receipt size={14} /> Transactions
+                <Receipt size={14} /> {t('dailySummary.transactions')}
               </div>
               <p className="text-xl font-bold text-pp-fg">
                 {summary.totalTransactions}
@@ -197,7 +206,7 @@ export default function DailySummaryPage() {
             </div>
             <div className="bg-pp-surface border rounded p-4">
               <div className="flex items-center gap-2 text-sm text-pp-fg-muted mb-1">
-                <AlertTriangle size={14} /> Variance
+                <AlertTriangle size={14} /> {t('dailySummary.variance')}
               </div>
               <p className={`text-xl font-bold ${
                 totalVarianceIsZero ? 'text-pp-fg' :
@@ -213,24 +222,24 @@ export default function DailySummaryPage() {
         {data && data.paymentMethodBreakdown.length > 0 && (
           <div className="bg-pp-surface border rounded mb-6">
             <div className="p-4 border-b">
-              <h3 className="font-semibold text-pp-fg">Payment Method Reconciliation</h3>
+              <h3 className="font-semibold text-pp-fg">{t('dailySummary.reconciliation')}</h3>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-pp-surface-2">
-                    <th className="text-start p-3 font-medium text-pp-fg-soft">Method</th>
-                    <th className="text-end p-3 font-medium text-pp-fg-soft">Opening</th>
-                    <th className="text-end p-3 font-medium text-pp-fg-soft">Expected</th>
-                    <th className="text-end p-3 font-medium text-pp-fg-soft">Actual</th>
-                    <th className="text-end p-3 font-medium text-pp-fg-soft">Variance</th>
+                    <th className="text-start p-3 font-medium text-pp-fg-soft">{t('dailySummary.method')}</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">{t('dailySummary.opening')}</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">{t('dailySummary.expected')}</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">{t('dailySummary.actual')}</th>
+                    <th className="text-end p-3 font-medium text-pp-fg-soft">{t('dailySummary.variance')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.paymentMethodBreakdown.map(pm => (
                     <tr key={pm.paymentMethod} className="border-b last:border-0">
                       <td className="p-3 font-medium text-pp-fg">
-                        {PAYMENT_METHOD_LABELS[pm.paymentMethod] || pm.paymentMethod}
+                        {methodLabel(pm.paymentMethod)}
                       </td>
                       <td className="p-3 text-end text-pp-fg-soft">
                         {displayMoney(pm.openingAmount, currency, { symbol: true })}
@@ -259,13 +268,13 @@ export default function DailySummaryPage() {
         <div className="bg-pp-surface border rounded">
           <div className="p-4 border-b">
             <h3 className="font-semibold text-pp-fg">
-              Shifts ({data?.totalShifts || 0})
+              {t('dailySummary.shifts', { countText: String(data?.totalShifts || 0) })}
             </h3>
           </div>
 
           {(!data || data.shifts.length === 0) ? (
             <div className="p-8 text-center text-pp-fg-muted">
-              No closed shifts found for this date.
+              {t('dailySummary.noClosedShifts')}
             </div>
           ) : (
             <div className="divide-y">
@@ -297,7 +306,7 @@ export default function DailySummaryPage() {
                             </span>
                           </div>
                           <div className="text-xs text-pp-fg-muted mt-0.5">
-                            {shift.user?.name || 'Unknown'} {shift.posProfile ? `- ${shift.posProfile.name}` : ''}
+                            {shift.user?.name || t('dailySummary.unknown')} {shift.posProfile ? `- ${shift.posProfile.name}` : ''}
                             <span className="mx-2">|</span>
                             {formatTime(shift.openingTime)} - {formatTime(shift.closingTime)}
                           </div>
@@ -305,15 +314,15 @@ export default function DailySummaryPage() {
                       </div>
                       <div className="flex items-center gap-6 text-sm">
                         <div className="text-end">
-                          <div className="text-pp-fg-muted text-xs">Net Sales</div>
+                          <div className="text-pp-fg-muted text-xs">{t('dailySummary.netSales')}</div>
                           <div className="font-medium text-pp-fg">{displayMoney(shift.netSales, currency, { symbol: true })}</div>
                         </div>
                         <div className="text-end">
-                          <div className="text-pp-fg-muted text-xs">Txns</div>
+                          <div className="text-pp-fg-muted text-xs">{t('dailySummary.txns')}</div>
                           <div className="font-medium text-pp-fg">{shift.totalTransactions}</div>
                         </div>
                         <div className="text-end">
-                          <div className="text-pp-fg-muted text-xs">Variance</div>
+                          <div className="text-pp-fg-muted text-xs">{t('dailySummary.variance')}</div>
                           <div className={`font-medium ${
                             isZeroMoney(shiftVariance, currency) ? 'text-pp-fg-soft' :
                             compareMoney(shiftVariance, '0', currency) > 0 ? 'text-pp-success' : 'text-pp-danger'
@@ -330,18 +339,18 @@ export default function DailySummaryPage() {
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="text-xs text-pp-fg-muted border-b">
-                              <th className="text-start py-2 font-medium">Method</th>
-                              <th className="text-end py-2 font-medium">Opening</th>
-                              <th className="text-end py-2 font-medium">Expected</th>
-                              <th className="text-end py-2 font-medium">Actual</th>
-                              <th className="text-end py-2 font-medium">Variance</th>
+                              <th className="text-start py-2 font-medium">{t('dailySummary.method')}</th>
+                              <th className="text-end py-2 font-medium">{t('dailySummary.opening')}</th>
+                              <th className="text-end py-2 font-medium">{t('dailySummary.expected')}</th>
+                              <th className="text-end py-2 font-medium">{t('dailySummary.actual')}</th>
+                              <th className="text-end py-2 font-medium">{t('dailySummary.variance')}</th>
                             </tr>
                           </thead>
                           <tbody>
                             {shift.reconciliation.map((rec, idx) => (
                               <tr key={idx} className="border-b last:border-0">
                                 <td className="py-2 text-pp-fg">
-                                  {PAYMENT_METHOD_LABELS[rec.paymentMethod] || rec.paymentMethod}
+                                  {methodLabel(rec.paymentMethod)}
                                 </td>
                                 <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.openingAmount, currency, { symbol: true })}</td>
                                 <td className="py-2 text-end text-pp-fg-muted">{displayMoney(rec.expectedAmount, currency, { symbol: true })}</td>

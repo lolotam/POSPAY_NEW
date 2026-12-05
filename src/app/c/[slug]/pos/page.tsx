@@ -78,6 +78,7 @@ import {
 } from '@/lib/pos/checkout-intent'
 import { formatItemLabel } from '@/lib/utils/item-display'
 import { recalledHoldAddBack } from '@/lib/pos/hold-stock'
+import { useLocale, useTranslations } from 'next-intl'
 
 /** The answer of a sale: the fields the POS needs after the write. */
 type SaleResponse = {
@@ -87,8 +88,20 @@ type SaleResponse = {
   generatedGiftCards?: { cardNumber: string; balance: number }[]
 }
 
+// The receipt has its own tender names; an unknown method falls back to the raw
+// code, exactly as the receipt does today.
+const RECEIPT_PAYMENT_METHODS = ['cash', 'card', 'credit'] as const
+
 export default function POSPage() {
   const { currency: currencyCode } = useCurrency()
+  const t = useTranslations('posCheckout')
+  const locale = useLocale()
+
+  // An unknown tender keeps its raw code as its caption.
+  const receiptTenderLabel = (method: string) =>
+    (RECEIPT_PAYMENT_METHODS as readonly string[]).includes(method)
+      ? t(`paymentMethods.receipt.${method}` as Parameters<typeof t>[0])
+      : method
   const config = usePOSBusinessConfig()
   const company = useCompany()
   const { data: session } = useSession()
@@ -263,7 +276,7 @@ export default function POSPage() {
     }
   }, [enabledPaymentMethods])
 
-  useUnsavedChangesWarning(cart.length > 0, 'You have items in your cart. Are you sure you want to leave?')
+  useUnsavedChangesWarning(cart.length > 0, t('posPage.unsavedCartWarning'))
 
   const debouncedReturnSearchQuery = useDebouncedValue(returnSearchQuery, 300)
   const debouncedItemSearch = useDebouncedValue(search, 300)
@@ -300,15 +313,15 @@ export default function POSPage() {
         setItems(data)
         setHasMoreItems(pagination && pagination.total > POS_ITEMS_LIMIT)
       } else {
-        toast.error('Failed to load items')
+        toast.error(t('posPage.failedToLoadItems'))
       }
     } catch (error) {
       console.error('Error fetching items:', error)
-      toast.error('Failed to load items')
+      toast.error(t('posPage.failedToLoadItems'))
     } finally {
       setSearchingItems(false)
     }
-  }, [])
+  }, [t])
 
   const fetchCustomers = useCallback(async () => {
     try {
@@ -534,13 +547,13 @@ export default function POSPage() {
         }
       } catch (error) {
         console.error('Error searching sales:', error)
-        toast.error('Failed to search sales')
+        toast.error(t('posPage.failedToSearchSales'))
       } finally {
         setSearchingReturns(false)
       }
     }
     searchSalesForReturn()
-  }, [debouncedReturnSearchQuery])
+  }, [debouncedReturnSearchQuery, t])
 
   // ─── Cart Functions ───────────────────────────────────────────
 
@@ -571,7 +584,7 @@ export default function POSPage() {
       const attempt = markAttemptUnknown({ tenantId, userId, kind }) ?? stored
       setPendingAttempt(attempt)
       setRecoveryOpen(true)
-      toast.warning('An earlier checkout was not confirmed. Resend it or discard it.')
+      toast.warning(t('posPage.earlierCheckoutNotConfirmed'))
       return
     }
   }, [tenantId, userId])
@@ -612,7 +625,7 @@ export default function POSPage() {
       setPendingAttempt(null)
       setRecoveryOpen(false)
       setCheckoutIntent(null)
-      toast.error('The pending attempt is no longer available. Check the last sale before starting a new one.')
+      toast.error(t('posPage.pendingAttemptUnavailable'))
       return
     }
     setPendingAttempt(stored)
@@ -631,7 +644,7 @@ export default function POSPage() {
         setPendingAttempt(null)
         setRecoveryOpen(false)
         setCheckoutIntent(null)
-        toast.success('The earlier checkout was completed.')
+        toast.success(t('posPage.earlierCheckoutCompleted'))
         // F10: the resend goes through the same handler as a normal payment: the
         // receipt, the gift cards of the sale and the reset of the screen.
         handleSaleSuccess(stored, sale, { resetCart: matchesCurrentCheckout })
@@ -641,18 +654,18 @@ export default function POSPage() {
         // with the same key after the cashier signs in again.
         toast.error(
           result.status === 401 || result.status === 403
-            ? 'Your session expired. Sign in again and resend the payment; the sale may already be saved.'
-            : 'The server did not confirm the attempt. It stays pending, try again.'
+            ? t('posPage.sessionExpiredSale')
+            : t('posPage.serverDidNotConfirm')
         )
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: pendingAttempt.kind })
-        toast.error('An earlier attempt with different content exists. Check the last sale.')
+        toast.error(t('posPage.conflictDifferentContentShort'))
       } else {
         // The request certainly did not commit: the attempt is dropped.
         setPendingAttempt(null)
         setRecoveryOpen(false)
         const error = result.json as { error?: string } | null
-        toast.error(error?.error || 'The earlier attempt was rejected. Check the last sale.')
+        toast.error(error?.error || t('posPage.earlierAttemptRejected'))
       }
     } finally {
       setProcessing(false)
@@ -685,14 +698,11 @@ export default function POSPage() {
           if (res.ok) return
           const error = (await res.json().catch(() => null)) as { error?: string } | null
           toast.error(
-            error?.error ||
-              'The sale is saved, but the order and its table must be completed from the restaurant screen.'
+            error?.error || t('posPage.restaurantOrderPending')
           )
         })
         .catch(() => {
-          toast.error(
-            'The sale is saved, but the order and its table must be completed from the restaurant screen.'
-          )
+          toast.error(t('posPage.restaurantOrderPending'))
         })
     }
     // A return has no receipt, exactly like the normal return path.
@@ -759,7 +769,7 @@ export default function POSPage() {
     setRecoveryOpen(false)
     setDiscardConfirmOpen(false)
     setCheckoutIntent(null)
-    toast.info('The pending attempt was discarded.')
+    toast.info(t('posPage.pendingAttemptDiscarded'))
   }
 
   /** The discard needs a confirmation of its own: closing the window never drops the attempt. */
@@ -773,7 +783,7 @@ export default function POSPage() {
     clearIntent({ tenantId, userId, kind: conflictNotice.kind })
     setConflictNotice({ open: false, kind: 'sale' })
     setCheckoutIntent(null)
-    toast.info('The earlier attempt was discarded. The next payment starts a new sale.')
+    toast.info(t('posPage.earlierAttemptDiscarded'))
   }
 
   /**
@@ -956,7 +966,7 @@ export default function POSPage() {
               : c
           )
         } else {
-          toast.success(`${item.name} added for return`)
+          toast.success(t('posPage.itemAddedForReturn', { name: item.name }))
           return [...prev, {
             cartLineId: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             itemId: item.id,
@@ -971,7 +981,7 @@ export default function POSPage() {
     }
 
     if (item.trackStock && stock <= 0) {
-      toast.error('This item is out of stock')
+      toast.error(t('posPage.outOfStock'))
       return
     }
 
@@ -980,7 +990,7 @@ export default function POSPage() {
       const totalInCart = prev.filter(c => c.itemId === item.id).reduce((sum, c) => sum + c.quantity, 0)
 
       if (item.trackStock && totalInCart >= stock) {
-        toast.warning('Not enough stock available')
+        toast.warning(t('posPage.notEnoughStock'))
         return prev
       }
 
@@ -1014,7 +1024,7 @@ export default function POSPage() {
 
     // Serial-tracked items cannot change quantity (must remove and re-add)
     if (cartItem.serialNumberIds?.length) {
-      toast.warning('Remove and re-add to change serial number selection')
+      toast.warning(t('posPage.serialChangeHint'))
       return
     }
 
@@ -1033,7 +1043,7 @@ export default function POSPage() {
       // F8: the quantity of the recalled hold is free again while the hold is in the cart.
       const availableStock = availableStockFor(item)
       if (totalInCart + delta > availableStock) {
-        toast.warning('Not enough stock available')
+        toast.warning(t('posPage.notEnoughStock'))
         return
       }
     }
@@ -1058,7 +1068,7 @@ export default function POSPage() {
 
   function updatePrice(cartLineId: string, newPrice: number) {
     if (isNaN(newPrice) || newPrice <= 0) {
-      toast.error('Price must be greater than zero')
+      toast.error(t('posPage.priceMustBePositive'))
       return
     }
     const normalizedPrice = normalizeCartPrice(newPrice, currencyCode)
@@ -1111,7 +1121,7 @@ export default function POSPage() {
       if (pending) {
         setPendingAttempt(pending)
         setRecoveryOpen(true)
-        toast.warning('An earlier checkout is still unconfirmed. Resend it or discard it.')
+        toast.warning(t('posPage.earlierCheckoutUnconfirmed'))
       } else {
         clearIntent({ tenantId, userId, kind: 'sale' })
         clearIntent({ tenantId, userId, kind: 'return' })
@@ -1150,16 +1160,16 @@ export default function POSPage() {
         if (res.ok) {
           const order = await res.json()
           setRestaurantOrderId(order.id)
-          toast.success(`Table assigned — Order ${order.orderNo}`)
+          toast.success(t('posPage.tableAssigned', { orderNo: order.orderNo }))
           fetchTables() // Refresh table statuses
         } else {
           const error = await res.json()
-          toast.error(error.error || 'Failed to create order')
+          toast.error(error.error || t('posPage.failedToCreateOrder'))
           setSelectedTableId(null)
         }
       } catch (error) {
         console.error('Error creating restaurant order:', error)
-        toast.error('Failed to create order')
+        toast.error(t('posPage.failedToCreateOrder'))
         setSelectedTableId(null)
       }
     }
@@ -1222,7 +1232,7 @@ export default function POSPage() {
 
   async function handleSendToKitchen() {
     if (!restaurantOrderId || cart.length === 0) return
-    toast.success('Items sent to kitchen')
+    toast.success(t('posPage.itemsSentToKitchen'))
   }
 
   // ─── Held Sales Functions ─────────────────────────────────────
@@ -1257,7 +1267,11 @@ export default function POSPage() {
         // R2: the re-hold renews the expiry of the hold, so the copy of the cashier gets
         // the new revision.
         if (reHoldId && held.expiresAt) setRecalledHoldRevision(held.expiresAt)
-        toast.success(reHoldId ? `Hold ${held.holdNumber} updated` : `Sale held as ${held.holdNumber}`)
+        toast.success(
+          reHoldId
+            ? t('posPage.holdUpdated', { holdNumber: held.holdNumber ?? '' })
+            : t('posPage.saleHeldAs', { holdNumber: held.holdNumber ?? '' })
+        )
         clearCart()
         fetchHeldSales()
       } else {
@@ -1269,13 +1283,13 @@ export default function POSPage() {
         // not fit this cart): that message is the one the cashier has to read.
         toast.error(
           res.status === 409 && !error.reason
-            ? 'The held sale was changed by another cashier. Recall the hold again.'
-            : error.error || 'Failed to hold sale'
+            ? t('posPage.holdChangedByAnotherCashier')
+            : error.error || t('posPage.failedToHoldSale')
         )
       }
     } catch (error) {
       console.error('Error holding sale:', error)
-      toast.error('Failed to hold sale')
+      toast.error(t('posPage.failedToHoldSale'))
     } finally {
       setHoldingInProgress(false)
     }
@@ -1328,17 +1342,24 @@ export default function POSPage() {
             taxTemplateId: cartItem.taxTemplateId ?? item.taxTemplateId ?? null,
           })
           if (item.trackStock && adjustedQty < cartItem.quantity) {
-            toast.warning(`${cartItem.name}: quantity adjusted to ${adjustedQty} (stock limited)`)
+            toast.warning(t('posPage.quantityAdjusted', {
+            name: cartItem.name,
+            countText: String(adjustedQty),
+          }))
           }
         }
       }
     }
 
-    if (invalidItems.length > 0) toast.warning(`Removed items no longer available: ${invalidItems.join(', ')}`)
-    if (outOfStockItems.length > 0) toast.warning(`Removed out-of-stock items: ${outOfStockItems.join(', ')}`)
+    if (invalidItems.length > 0) {
+      toast.warning(t('posPage.removedUnavailableItems', { items: invalidItems.join(', ') }))
+    }
+    if (outOfStockItems.length > 0) {
+      toast.warning(t('posPage.removedOutOfStockItems', { items: outOfStockItems.join(', ') }))
+    }
 
     if (validCartItems.length === 0) {
-      toast.error('No valid items to recall. Held sale preserved.')
+      toast.error(t('posPage.noValidItemsToRecall'))
       setShowHeldSalesModal(false)
       return
     }
@@ -1348,7 +1369,7 @@ export default function POSPage() {
     if (heldSale.customerId) {
       const cust = customers.find(c => c.id === heldSale.customerId)
       setSelectedCustomer(cust || null)
-      if (!cust) toast.info('Customer no longer exists')
+      if (!cust) toast.info(t('posPage.customerNoLongerExists'))
     } else {
       setSelectedCustomer(null)
     }
@@ -1356,7 +1377,7 @@ export default function POSPage() {
     if (heldSale.vehicleId) {
       const veh = vehicles.find(v => v.id === heldSale.vehicleId)
       setSelectedVehicle(veh || null)
-      if (!veh) toast.info('Vehicle no longer exists')
+      if (!veh) toast.info(t('posPage.vehicleNoLongerExists'))
     } else {
       setSelectedVehicle(null)
     }
@@ -1378,7 +1399,7 @@ export default function POSPage() {
     setRecalledHeldSaleId(heldSale.id)
 
     setShowHeldSalesModal(false)
-    toast.success(`Recalled ${heldSale.holdNumber}`)
+    toast.success(t('posPage.recalled', { holdNumber: heldSale.holdNumber }))
   }
 
   function deleteHeldSale(id: string) {
@@ -1392,12 +1413,12 @@ export default function POSPage() {
       if (res.ok) {
         // D1: the hold that was in the cart is gone, so the cart does not point at it.
         if (deleteHeldConfirm.id === recalledHeldSaleId) clearRecalledHold()
-        toast.success('Held sale deleted')
+        toast.success(t('posPage.heldSaleDeleted'))
         fetchHeldSales()
       }
     } catch (error) {
       console.error('Error deleting held sale:', error)
-      toast.error('Failed to delete held sale')
+      toast.error(t('posPage.failedToDeleteHeldSale'))
     } finally {
       setDeleteHeldConfirm({ open: false, id: null })
     }
@@ -1418,14 +1439,17 @@ export default function POSPage() {
     const skippedCount = sale.items.length - returnableItems.length
 
     if (returnableItems.length === 0) {
-      toast.error('This sale contains only gift card items which cannot be returned')
+      toast.error(t('posPage.giftCardItemsNotReturnable'))
       setIsReturnMode(false)
       setReturnAgainstSale(null)
       return
     }
 
     if (skippedCount > 0) {
-      toast.warning(`${skippedCount} gift card item(s) excluded from return — gift cards are non-returnable`)
+      toast.warning(t('posPage.giftCardItemsExcluded', {
+        count: skippedCount,
+        countText: String(skippedCount),
+      }))
     }
 
     const returnItems: CartItem[] = []
@@ -1462,7 +1486,7 @@ export default function POSPage() {
     setShowReturnLookupModal(false)
     setReturnSearchQuery('')
     setReturnSearchResults([])
-    toast.info(`Loaded invoice ${sale.invoiceNo} for return`)
+    toast.info(t('posPage.loadedInvoiceForReturn', { invoiceNo: sale.invoiceNo }))
   }
 
   function cancelReturnMode() {
@@ -1485,7 +1509,7 @@ export default function POSPage() {
         const pending = markAttemptUnknown(scope) ?? stored
         setPendingAttempt(pending)
         setRecoveryOpen(true)
-        toast.warning('An earlier return is still unconfirmed. Resend it or discard it.')
+        toast.warning(t('posPage.earlierReturnUnconfirmed'))
       } else {
         clearIntent(scope)
       }
@@ -1729,10 +1753,10 @@ export default function POSPage() {
         }
       } else {
         const data = await res.json().catch(() => ({}))
-        toast.error(data.error || 'Gift card not found')
+        toast.error(data.error || t('posPage.giftCardNotFound'))
       }
     } catch {
-      toast.error('Failed to look up gift card')
+      toast.error(t('posPage.failedToLookUpGiftCard'))
     } finally {
       setGiftCardLookupLoading(false)
     }
@@ -1774,7 +1798,7 @@ export default function POSPage() {
 
     // Validate cost center
     if (hasCostCenters && !posProfile?.costCenterId) {
-      toast.error('Cost Center is required. Please configure a Cost Center in your POS Profile settings.')
+      toast.error(t('posPage.costCenterRequired'))
       return
     }
 
@@ -1786,7 +1810,7 @@ export default function POSPage() {
       setProcessing(true)
       try {
         if (!userId) {
-          toast.error('The cashier session is missing, the return was not sent.')
+          toast.error(t('posPage.sessionMissingReturn'))
           return
         }
         const resolved = resolveSubmitAttempt({
@@ -1800,7 +1824,7 @@ export default function POSPage() {
           checkoutId: checkoutIntent?.kind === 'return' ? checkoutIntent.checkoutId : null,
         })
         if (!resolved.stored) {
-          toast.error('The attempt could not be saved in this browser, the return was not sent.')
+          toast.error(t('posPage.attemptNotSavedReturn'))
           return
         }
 
@@ -1808,13 +1832,13 @@ export default function POSPage() {
         // become a second return (station 1.10, F1).
         if (resolved.conflict) {
           setConflictNotice({ open: true, kind: 'return' })
-          toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+          toast.error(t('posPage.conflictDifferentContent'))
           return
         }
         if (resolved.cartChanged) {
           setPendingAttempt(resolved.attempt)
           setRecoveryOpen(true)
-          toast.error('The previous payment is still being confirmed. Resend it or discard it before starting a new one.')
+          toast.error(t('posPage.cartChanged'))
           return
         }
 
@@ -1836,19 +1860,19 @@ export default function POSPage() {
           // pending and is resumed with the same key after the cashier signs in again.
           toast.error(
             result.status === 401 || result.status === 403
-              ? 'Your session expired. Sign in again and resend the payment; the return may already be saved.'
-              : 'The server is busy or the connection failed. The return was not confirmed, resend it or discard it.'
+              ? t('posPage.sessionExpiredReturn')
+              : t('posPage.serverBusyReturn')
           )
         } else if (outcome === 'conflict') {
           setConflictNotice({ open: true, kind: 'return' })
-          toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+          toast.error(t('posPage.conflictDifferentContent'))
         } else {
           const error = result.json as { error?: string } | null
-          toast.error(error?.error || 'Failed to process return')
+          toast.error(error?.error || t('posPage.failedToProcessReturn'))
         }
       } catch (error) {
         console.error('Error processing return:', error)
-        toast.error('Error processing return')
+        toast.error(t('posPage.errorProcessingReturn'))
       } finally {
         setProcessing(false)
       }
@@ -1857,7 +1881,7 @@ export default function POSPage() {
 
     // Credit sales require a customer (need to know who owes the money)
     if (paymentMethod === 'credit' && !selectedCustomer) {
-      toast.error('Please select a customer for credit sales')
+      toast.error(t('posPage.selectCustomerForCredit'))
       return
     }
 
@@ -1865,22 +1889,22 @@ export default function POSPage() {
     // recovery of an earlier attempt compares the cart with it (station 1.10, F9).
     const { body, creditVal, amountVal, payableTotal } = buildSaleRequestBody()
     if (creditVal < 0 || amountVal < 0) {
-      toast.error('Amounts cannot be negative')
+      toast.error(t('posPage.negativeAmounts'))
       return
     }
     if (creditVal > customerCredit) {
-      toast.error('Credit amount exceeds available balance')
+      toast.error(t('posPage.creditExceedsBalance'))
       return
     }
     if (creditVal > payableTotal) {
-      toast.error('Credit amount cannot exceed total')
+      toast.error(t('posPage.creditExceedsTotal'))
       return
     }
 
     setProcessing(true)
     try {
       if (!userId) {
-        toast.error('The cashier session is missing, the sale was not sent.')
+        toast.error(t('posPage.sessionMissingSale'))
         return
       }
       const resolved = resolveSubmitAttempt({
@@ -1894,7 +1918,7 @@ export default function POSPage() {
         checkoutId: checkoutIntent?.kind === 'sale' ? checkoutIntent.checkoutId : null,
       })
       if (!resolved.stored) {
-        toast.error('The attempt could not be saved in this browser, the sale was not sent.')
+        toast.error(t('posPage.attemptNotSavedSale'))
         return
       }
 
@@ -1902,13 +1926,13 @@ export default function POSPage() {
       // become a second sale (station 1.10, F1).
       if (resolved.conflict) {
         setConflictNotice({ open: true, kind: 'sale' })
-        toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+        toast.error(t('posPage.conflictDifferentContent'))
         return
       }
       if (resolved.cartChanged) {
         setPendingAttempt(resolved.attempt)
         setRecoveryOpen(true)
-        toast.error('The previous payment is still being confirmed. Resend it or discard it before starting a new one.')
+        toast.error(t('posPage.cartChanged'))
         return
       }
 
@@ -1931,25 +1955,25 @@ export default function POSPage() {
         // pending and is resumed with the same key after the cashier signs in again.
         toast.error(
           result.status === 401 || result.status === 403
-            ? 'Your session expired. Sign in again and resend the payment; the sale may already be saved.'
-            : 'The server is busy or the connection failed. The sale was not confirmed, resend it or discard it.'
+            ? t('posPage.sessionExpiredSale')
+            : t('posPage.serverBusySale')
         )
       } else if (outcome === 'conflict') {
         setConflictNotice({ open: true, kind: 'sale' })
-        toast.error('An earlier attempt with different content exists. Check the last sale before starting a new one.')
+        toast.error(t('posPage.conflictDifferentContent'))
       } else {
         const error = result.json as { error?: string } | null
         // R2: the hold was changed by another cashier. The cart stays, the cashier has to
         // recall the hold again before it is paid.
         toast.error(
           result.status === 409 && error?.error === 'Held sale was changed by another cashier'
-            ? 'The held sale was changed by another cashier. Recall the hold again before paying.'
-            : error?.error || 'Failed to complete sale'
+            ? t('posPage.holdChangedBeforePaying')
+            : error?.error || t('posPage.failedToCompleteSale')
         )
       }
     } catch (error) {
       console.error('Error completing sale:', error)
-      toast.error('Error completing sale')
+      toast.error(t('posPage.errorCompletingSale'))
     } finally {
       setProcessing(false)
     }
@@ -1965,19 +1989,19 @@ export default function POSPage() {
     try {
       const res = await fetch(`/api/sales/${saleId}`)
       if (!res.ok) {
-        toast.error('Failed to load sale for printing')
+        toast.error(t('posPage.failedToLoadSaleForPrint'))
         return
       }
       const saleData = await res.json()
 
-      const businessName = escapeHtml(tenantInfo?.name || 'Business')
+      const businessName = escapeHtml(tenantInfo?.name || t('receipt.businessName'))
       const headerLines = [
         `<p class="font-bold text-sm">${businessName}</p>`,
         tenantInfo?.address ? `<p class="text-xs">${escapeHtml(tenantInfo.address)}</p>` : '',
-        tenantInfo?.phone ? `<p class="text-xs">${escapeHtml(tenantInfo.phone)}</p>` : '',
+        tenantInfo?.phone ? `<p class="text-xs"><bdi dir="ltr">${escapeHtml(tenantInfo.phone)}</bdi></p>` : '',
       ].filter(Boolean).join('\n')
 
-      const customFooter = escapeHtml(posProfile?.receiptFooter || 'Thank you for your purchase!')
+      const customFooter = escapeHtml(posProfile?.receiptFooter || t('receipt.defaultFooter'))
 
       // Resolve serial numbers for receipt display
       const allSerialIds: string[] = []
@@ -2000,7 +2024,7 @@ export default function POSPage() {
       const receiptItems = (saleData.items || []).map((item: { id: string; itemName: string; quantity: string; unitPrice: string; discount: string; total: string; serialNumberIds?: string[] }) => {
         const serialNumbers = (item.serialNumberIds || []).map(id => serialMap.get(id)).filter(Boolean)
         const serialLine = serialNumbers.length > 0
-          ? `<div style="font-size:9px;color:#666;margin-top:1px">S/N: ${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</div>`
+          ? `<div style="font-size:9px;color:#666;margin-top:1px">${t('receipt.serialPrefix')}<bdi dir="ltr">${serialNumbers.map(s => escapeHtml(s!)).join(', ')}</bdi></div>`
           : ''
         return `
         <div style="margin-bottom:4px">
@@ -2009,7 +2033,7 @@ export default function POSPage() {
             <span>${parseFloat(item.quantity)} x ${displayMoney(parseFloat(item.unitPrice), currencyCode)}</span>
             <span>${displayMoney(parseFloat(item.total), currencyCode)}</span>
           </div>
-          ${parseFloat(item.discount) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>Discount</span><span>-${displayMoney(parseFloat(item.discount), currencyCode)}</span></div>` : ''}
+          ${parseFloat(item.discount) > 0 ? `<div style="display:flex;justify-content:space-between;font-size:10px;color:#666"><span>${t('receipt.discount')}</span><span>-${displayMoney(parseFloat(item.discount), currencyCode)}</span></div>` : ''}
           ${serialLine}
         </div>
       `
@@ -2017,35 +2041,37 @@ export default function POSPage() {
 
       const payments = (saleData.payments || []).map((p: { id: string; method: string; amount: string }) => `
         <div style="display:flex;justify-content:space-between;font-size:10px">
-          <span>${p.method === 'cash' ? 'Cash' : p.method === 'card' ? 'Card' : p.method === 'credit' ? 'Credit' : p.method}</span>
+          <span>${escapeHtml(receiptTenderLabel(p.method))}</span>
           <span>${displayMoney(parseFloat(p.amount), currencyCode)}</span>
         </div>
       `).join('')
 
-      const html = `
+      // The wrapper carries the language and the direction, so the print
+      // document and the fallback window both read in the right direction.
+      const html = `<div lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">
         <div style="text-align:center;margin-bottom:8px">${headerLines}</div>
         ${posProfile?.receiptHeader ? `<div style="text-align:center;font-size:10px;margin-bottom:8px">${escapeHtml(posProfile.receiptHeader)}</div>` : ''}
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>Receipt:</span><span style="font-weight:500">${saleData.invoiceNo}</span></div>
-          <div style="display:flex;justify-content:space-between"><span>Date:</span><span>${new Date(saleData.createdAt).toLocaleString()}</span></div>
-          ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>Customer:</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.receiptLabel')}</span><span style="font-weight:500"><bdi dir="ltr">${escapeHtml(saleData.invoiceNo)}</bdi></span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.dateLabel')}</span><span>${new Date(saleData.createdAt).toLocaleString()}</span></div>
+          ${saleData.customerName ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.customerLabel')}</span><span>${escapeHtml(saleData.customerName)}</span></div>` : ''}
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:11px">${receiptItems}</div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">
-          <div style="display:flex;justify-content:space-between"><span>Subtotal:</span><span>${displayMoney(parseFloat(saleData.subtotal), currencyCode)}</span></div>
-          ${parseFloat(saleData.discountAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Discount:</span><span>-${displayMoney(parseFloat(saleData.discountAmount), currencyCode)}</span></div>` : ''}
-          ${parseFloat(saleData.taxAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>Tax${taxInclusive ? ' (incl.)' : ''}:</span><span>${displayMoney(parseFloat(saleData.taxAmount), currencyCode)}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>TOTAL:</span><span>${currencyCode} ${displayMoney(parseFloat(saleData.total), currencyCode)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>${t('receipt.subtotalLabel')}</span><span>${displayMoney(parseFloat(saleData.subtotal), currencyCode)}</span></div>
+          ${parseFloat(saleData.discountAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${t('receipt.discountLabel')}</span><span>-${displayMoney(parseFloat(saleData.discountAmount), currencyCode)}</span></div>` : ''}
+          ${parseFloat(saleData.taxAmount) > 0 ? `<div style="display:flex;justify-content:space-between"><span>${taxInclusive ? t('receipt.taxInclusiveLabel') : t('receipt.taxLabel')}</span><span>${displayMoney(parseFloat(saleData.taxAmount), currencyCode)}</span></div>` : ''}
+          <div style="display:flex;justify-content:space-between;font-weight:bold;font-size:12px;margin-top:4px;padding-top:4px;border-top:1px solid #ccc"><span>${t('receipt.totalLabel')}</span><span>${currencyCode} ${displayMoney(parseFloat(saleData.total), currencyCode)}</span></div>
         </div>
         <div style="border-top:1px dashed #999;margin:8px 0"></div>
         <div style="font-size:10px">${payments}</div>
         <div style="text-align:center;margin-top:16px;padding-top:8px;border-top:1px dashed #999;font-size:10px">
           <p>${customFooter}</p>
         </div>
-      `
+      </div>`
 
       // Map POS profile receiptPrintFormat to PaperSize key
       const formatMap: Record<string, PaperSize> = {
@@ -2057,14 +2083,14 @@ export default function POSPage() {
         ? formatMap[posProfile.receiptPrintFormat]
         : undefined
 
-      await quickPrint('receipt', `Receipt-${saleData.invoiceNo}`, html, { paperSize })
+      await quickPrint('receipt', t('receipt.title', { invoiceNo: saleData.invoiceNo }), html, { paperSize })
 
       // Auto-close success modal after print dialog closes
       setLastSale(null)
       setLastSaleId(null)
     } catch (error) {
       console.error('Error printing receipt:', error)
-      toast.error('Failed to print receipt')
+      toast.error(t('posPage.failedToPrintReceipt'))
     }
   }
 
@@ -2083,7 +2109,7 @@ export default function POSPage() {
       <div className="flex items-center justify-center h-dvh bg-pp-surface-2">
         <div className="text-center">
           <Loader2 className="w-12 h-12 animate-spin text-pp-primary mx-auto" />
-          <p className="text-pp-fg-muted mt-4 font-medium">Loading POS...</p>
+          <p className="text-pp-fg-muted mt-4 font-medium">{t('posPage.loadingPos')}</p>
         </div>
       </div>
     )
@@ -2092,7 +2118,7 @@ export default function POSPage() {
   if (loading && items.length === 0 && activeShift) {
     return (
       <div className="flex items-center justify-center h-dvh">
-        <LoadingSpinner size="xl" text="Loading POS..." />
+        <LoadingSpinner size="xl" text={t('posPage.loadingPos')} />
       </div>
     )
   }
@@ -2104,14 +2130,14 @@ export default function POSPage() {
           <div className="w-20 h-20 bg-gradient-to-br from-pp-success to-pp-success rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-pp-lg">
             <Clock size={40} className="text-pp-primary-fg" />
           </div>
-          <h2 className="text-2xl font-bold text-pp-fg">Start Your Shift</h2>
-          <p className="text-pp-fg-muted mt-2 mb-6">Open a shift to start making sales</p>
+          <h2 className="text-2xl font-bold text-pp-fg">{t('posPage.startShiftTitle')}</h2>
+          <p className="text-pp-fg-muted mt-2 mb-6">{t('posPage.startShiftHint')}</p>
 
           <button
             onClick={() => setShowShiftOpenModal(true)}
             className="w-full py-4 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-2xl font-bold text-lg shadow-pp-lg hover:from-pp-success hover:to-pp-success transition-all"
           >
-            Open Shift
+            {t('posPage.openShift')}
           </button>
 
           <ShiftOpenModal
@@ -2262,7 +2288,7 @@ export default function POSPage() {
         isOpen={showReturnLookupModal}
         onClose={() => { setShowReturnLookupModal(false); setReturnSearchQuery(''); setReturnSearchResults([]) }}
         onLoadSaleForReturn={loadSaleForReturn}
-        onManualReturnMode={() => { setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); toast.info('Manual return mode - add items from product list') }}
+        onManualReturnMode={() => { setShowReturnLookupModal(false); setIsReturnMode(true); setReturnAgainstSale(null); toast.info(t('posPage.manualReturnMode')) }}
         returnSearchQuery={returnSearchQuery}
         setReturnSearchQuery={setReturnSearchQuery}
         returnSearchResults={returnSearchResults}
@@ -2366,9 +2392,9 @@ export default function POSPage() {
           if (recallConfirm.heldSale) performRecallHeldSale(recallConfirm.heldSale)
           setRecallConfirm({ open: false, heldSale: null })
         }}
-        title="Replace Cart"
-        message="Current cart will be replaced. Continue?"
-        confirmText="Replace"
+        title={t('posPage.replaceCartTitle')}
+        message={t('posPage.replaceCartMessage')}
+        confirmText={t('posPage.replace')}
         variant="warning"
       />
 
@@ -2376,9 +2402,9 @@ export default function POSPage() {
         isOpen={deleteHeldConfirm.open}
         onClose={() => setDeleteHeldConfirm({ open: false, id: null })}
         onConfirm={performDeleteHeldSale}
-        title="Delete Held Sale"
-        message="Are you sure you want to delete this held sale?"
-        confirmText="Delete"
+        title={t('posPage.deleteHeldSaleTitle')}
+        message={t('posPage.deleteHeldSaleMessage')}
+        confirmText={t('posPage.delete')}
         variant="danger"
       />
 
@@ -2390,9 +2416,9 @@ export default function POSPage() {
           setShowReturnLookupModal(true)
           setReturnModeConfirm(false)
         }}
-        title="Start Return"
-        message="Clear current cart and start a return?"
-        confirmText="Continue"
+        title={t('posPage.startReturnTitle')}
+        message={t('posPage.startReturnMessage')}
+        confirmText={t('posPage.continue')}
         variant="warning"
       />
 
@@ -2404,7 +2430,7 @@ export default function POSPage() {
           setActiveShift(null)
           setShowShiftCloseModal(false)
           if (cart.length > 0) {
-            toast.warning('Shift closed. Cart has been cleared.')
+            toast.warning(t('posPage.shiftClosedCartCleared'))
             clearCart()
           }
         }}

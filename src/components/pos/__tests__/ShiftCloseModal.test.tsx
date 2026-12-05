@@ -88,4 +88,51 @@ describe('ShiftCloseModal', () => {
     expect(url).toBe('/api/pos-opening-entries/shift-1/close')
     expect(JSON.parse(init.body).actualAmounts).toEqual([{ paymentMethod: 'cash', amount: 0 }])
   })
+
+  it('shows the Arabic labels beside the unchanged payment values', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'shift-2',
+        entryNumber: 'POS-OPEN-2',
+        openingTime: '2026-12-05T08:00:00.000Z',
+        status: 'open',
+        calculatedTotals: { totalSales: 25, totalReturns: 0, netSales: 25, totalTransactions: 2 },
+        paymentMethodBreakdown: {
+          openingBalances: { cash: 10, card: 0 },
+          salesByMethod: {
+            cash: { sales: 15, returns: 0, netSales: 15, transactionCount: 1 },
+            card: { sales: 10, returns: 0, netSales: 10, transactionCount: 1 },
+          },
+          expectedAmounts: { cash: 25, card: 10 },
+          varianceByMethod: { cash: 0, card: 0 },
+          totalVariance: 0,
+        },
+      }),
+    })
+
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <ShiftCloseModal
+          isOpen
+          shift={EMPTY_SHIFT}
+          onClose={jest.fn()}
+          onShiftClosed={jest.fn()}
+        />
+      </CompanyContextProvider>,
+      { locale: 'ar' },
+    )
+
+    expect(await screen.findByText('ملخص الوردية')).toBeInTheDocument()
+    expect(screen.getByText('إجمالي المبيعات')).toBeInTheDocument()
+    expect(screen.getByText('مطابقة طرق الدفع')).toBeInTheDocument()
+    expect(screen.getByText('نقداً')).toBeInTheDocument()
+    expect(screen.getByText('بطاقة')).toBeInTheDocument()
+
+    // The money values stay the same in both languages.
+    expect(screen.getAllByText('25.000').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('10.000').length).toBeGreaterThan(0)
+
+    expect(screen.getByRole('button', { name: /إغلاق الوردية/ })).toBeInTheDocument()
+  })
 })

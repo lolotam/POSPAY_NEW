@@ -7,6 +7,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
 import { Loader2, DollarSign, CreditCard, Banknote, Settings } from 'lucide-react'
@@ -38,14 +39,14 @@ interface ShiftOpenModalProps {
   onShiftOpened: (shift: any) => void
 }
 
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Store Credit',
-  gift_card: 'Gift Card',
-  mobile_payment: 'Mobile Payment',
-}
+const SHIFT_PAYMENT_METHODS = [
+  'cash',
+  'card',
+  'bank_transfer',
+  'credit',
+  'gift_card',
+  'mobile_payment',
+] as const
 
 const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
   cash: <Banknote size={18} />,
@@ -58,6 +59,13 @@ const PAYMENT_METHOD_ICONS: Record<string, React.ReactNode> = {
 
 export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModalProps) {
   const { currency } = useCurrency()
+  const t = useTranslations('posCheckout')
+
+  // A tender the POS profile does not know keeps its raw code as its caption.
+  const methodLabel = (method: string) =>
+    (SHIFT_PAYMENT_METHODS as readonly string[]).includes(method)
+      ? t(`paymentMethods.shift.${method}` as Parameters<typeof t>[0])
+      : method
   const { data: session } = useSession()
   const params = useParams()
   const basePath = params.slug ? `/c/${params.slug}` : ''
@@ -99,11 +107,11 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
         })
         .catch(err => {
           console.error('Failed to load profiles:', err)
-          toast.error('Failed to load POS profiles')
+          toast.error(t('shiftOpen.failedToLoadProfiles'))
         })
         .finally(() => setLoadingProfiles(false))
     }
-  }, [isOpen])
+  }, [isOpen, t])
 
   // Update balances when profile changes
   useEffect(() => {
@@ -141,7 +149,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
     e.preventDefault()
 
     if (!selectedProfileId) {
-      setError('Please select a POS profile')
+      setError(t('shiftOpen.selectProfileError'))
       return
     }
 
@@ -161,19 +169,19 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
 
       if (res.ok) {
         const shift = await res.json()
-        toast.success('Shift opened successfully')
+        toast.success(t('shiftOpen.opened'))
         onShiftOpened(shift)
         handleClose()
       } else {
         const data = await res.json()
         if (data.existingShiftId) {
-          setError('You already have an open shift. Please close it first.')
+          setError(t('shiftOpen.alreadyOpen'))
         } else {
-          setError(data.error || 'Failed to open shift')
+          setError(data.error || t('shiftOpen.failedToOpen'))
         }
       }
     } catch {
-      setError('Failed to open shift')
+      setError(t('shiftOpen.failedToOpen'))
     } finally {
       setLoading(false)
     }
@@ -185,7 +193,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title="Open Shift"
+      title={t('shiftOpen.title')}
       size="lg"
     >
       {loadingProfiles ? (
@@ -195,24 +203,24 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
       ) : profiles.length === 0 ? (
         <div className="text-center py-8">
           <p className="text-pp-fg-muted mb-2">
-            {isAdmin ? 'No POS profiles available' : 'You are not assigned to any POS profile'}
+            {isAdmin ? t('shiftOpen.noProfiles') : t('shiftOpen.notAssigned')}
           </p>
           {isAdmin ? (
             <div>
               <p className="text-sm text-pp-fg-muted mb-4">
-                You need to create a POS profile and assign yourself before opening a shift
+                {t('shiftOpen.needProfileFirst')}
               </p>
               <Link
                 href={`${basePath}/settings/pos-profiles`}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors text-sm font-medium"
               >
                 <Settings size={16} />
-                Set Up POS Profile
+                {t('shiftOpen.setUpProfile')}
               </Link>
             </div>
           ) : (
             <p className="text-sm text-pp-fg-muted">
-              Ask an administrator to assign you to a POS profile
+              {t('shiftOpen.askAdmin')}
             </p>
           )}
         </div>
@@ -225,14 +233,14 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
           )}
 
           <div>
-            <label className="block text-sm font-medium mb-1">POS Profile *</label>
+            <label className="block text-sm font-medium mb-1">{t('shiftOpen.profileLabel')}</label>
             <select
               value={selectedProfileId}
               onChange={(e) => setSelectedProfileId(e.target.value)}
               className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
-              <option value="">Select profile...</option>
+              <option value="">{t('shiftOpen.selectProfile')}</option>
               {profiles.map((profile) => (
                 <option key={profile.id} value={profile.id}>
                   {profile.name} {profile.warehouse ? `(${profile.warehouse.name})` : ''}
@@ -244,9 +252,9 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
           {selectedProfile && (
             <>
               <div>
-                <label className="block text-sm font-medium mb-2">Opening Balances</label>
+                <label className="block text-sm font-medium mb-2">{t('shiftOpen.openingBalances')}</label>
                 <p className="text-sm text-pp-fg-muted mb-3">
-                  Enter the cash and other payment method amounts in the drawer
+                  {t('shiftOpen.openingBalancesHint')}
                 </p>
                 <div className="space-y-2">
                   {openingBalances.map((balance, index) => (
@@ -259,7 +267,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
                           {PAYMENT_METHOD_ICONS[balance.paymentMethod] || <DollarSign size={18} />}
                         </span>
                         <span className="text-sm font-medium">
-                          {PAYMENT_METHOD_LABELS[balance.paymentMethod] || balance.paymentMethod}
+                          {methodLabel(balance.paymentMethod)}
                         </span>
                       </div>
                       <div className="flex-1 relative">
@@ -280,13 +288,13 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-1">Notes (optional)</label>
+                <label className="block text-sm font-medium mb-1">{t('shiftOpen.notesLabel')}</label>
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
                   rows={2}
-                  placeholder="Any notes for this shift..."
+                  placeholder={t('shiftOpen.notesPlaceholder')}
                 />
               </div>
             </>
@@ -298,7 +306,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
               onClick={handleClose}
               className="px-4 py-2 border rounded hover:bg-pp-surface-2"
             >
-              Cancel
+              {t('shiftOpen.cancel')}
             </button>
             <button
               type="submit"
@@ -306,7 +314,7 @@ export function ShiftOpenModal({ isOpen, onClose, onShiftOpened }: ShiftOpenModa
               className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
             >
               {loading && <Loader2 size={16} className="animate-spin" />}
-              Open Shift
+              {t('shiftOpen.submit')}
             </button>
           </div>
         </form>

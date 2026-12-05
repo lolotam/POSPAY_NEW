@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { CheckCircle, Printer } from 'lucide-react'
 import { displayMoney } from '@/lib/utils/money-values'
-import { useTerminology } from '@/hooks/useTerminology'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 
@@ -16,9 +17,24 @@ interface SaleSuccessModalProps {
   printingReceipt?: boolean
 }
 
+const SUCCESS_BUSINESS_TYPES = [
+  'retail',
+  'restaurant',
+  'supermarket',
+  'auto_service',
+  'dealership',
+] as const
+
 export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintReceipt }: SaleSuccessModalProps) {
-  const terms = useTerminology()
   const { currency: currencyCode } = useCurrency()
+  const company = useCompanyOptional()
+  const t = useTranslations('posCheckout')
+
+  // The business terms are translated at the render site; the shared English
+  // terminology contract stays untouched for its other callers.
+  const businessType = (SUCCESS_BUSINESS_TYPES as readonly string[]).includes(company?.businessType || '')
+    ? company!.businessType
+    : 'retail'
 
   // Keep the last sale while the parent clears it, so the Modal can play its
   // exit animation instead of unmounting abruptly.
@@ -36,7 +52,9 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
       onClose={onDismiss}
       title={
         <span className="text-2xl font-bold text-pp-fg">
-          {shownSale.isReturn ? 'Return Complete!' : `${terms.saleCompleted}!`}
+          {shownSale.isReturn
+            ? t('success.returnComplete')
+            : `${t(`success.business.${businessType}.saleCompleted` as Parameters<typeof t>[0])}!`}
         </span>
       }
       size="sm"
@@ -47,10 +65,14 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
         }`}>
           <CheckCircle size={56} className={shownSale.isReturn ? 'text-pp-danger' : 'text-pp-success'} aria-hidden="true" />
         </div>
-        <p className="text-pp-fg-muted mb-1">Invoice Number</p>
-        <p className="text-xl font-bold text-pp-primary mb-6">{shownSale.invoiceNo}</p>
+        <p className="text-pp-fg-muted mb-1">{t('success.invoiceNumber')}</p>
+        <p className="text-xl font-bold text-pp-primary mb-6">
+          <bdi dir="ltr">{shownSale.invoiceNo}</bdi>
+        </p>
         <div className={`rounded-2xl p-5 mb-6 ${shownSale.isReturn ? 'bg-pp-danger-soft' : 'bg-pp-surface-2'}`}>
-          <p className="text-sm text-pp-fg-muted mb-1">{shownSale.isReturn ? 'Refund Amount' : 'Total'}</p>
+          <p className="text-sm text-pp-fg-muted mb-1">
+            {shownSale.isReturn ? t('success.refundAmount') : t('success.total')}
+          </p>
           <p className={`text-4xl font-bold ${shownSale.isReturn ? 'text-pp-danger' : 'text-pp-fg'}`}>
             {currencyCode} {displayMoney(shownSale.total, currencyCode)}
           </p>
@@ -64,7 +86,7 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
               className="h-auto min-h-[44px] xl:min-h-0 w-full py-3.5 border-2 border-pp-border text-pp-fg-soft rounded-2xl font-medium hover:bg-pp-surface-2 transition-colors flex items-center justify-center gap-2 bg-transparent text-pp-fg-soft shadow-none active:bg-pp-surface-3 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2"
             >
               <Printer size={18} aria-hidden="true" />
-              Print Receipt
+              {t('success.printReceipt')}
             </Button>
           )}
           <button
@@ -76,7 +98,9 @@ export function SaleSuccessModal({ lastSale, lastSaleId, onDismiss, onPrintRecei
                 : 'bg-gradient-to-r from-pp-primary to-pp-primary hover:from-pp-primary-hover hover:to-pp-primary active:from-pp-primary-hover active:to-pp-primary-hover'
             }`}
           >
-            {shownSale.isReturn ? 'Continue' : terms.newSale}
+            {shownSale.isReturn
+              ? t('success.continue')
+              : t(`success.business.${businessType}.newSale` as Parameters<typeof t>[0])}
           </button>
         </div>
       </div>
