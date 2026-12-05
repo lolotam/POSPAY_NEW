@@ -30,6 +30,9 @@ describe('boot script: language and direction before the first paint', () => {
     const root = runBoot({ hostname: 'acme.pospay.systems', pathname: '/dashboard' })
     expect(root.lang).toBe(DEFAULT_LOCALE)
     expect(root.dir).toBe(dirOf(DEFAULT_LOCALE))
+    // The product default is Arabic, right to left.
+    expect(root.lang).toBe('ar')
+    expect(root.dir).toBe('rtl')
   })
 
   it('sets Arabic right to left from the cookie', () => {
@@ -44,9 +47,18 @@ describe('boot script: language and direction before the first paint', () => {
     expect(root.dir).toBe('ltr')
   })
 
+  it('keeps an explicit English choice in English, left to right', () => {
+    const root = runBoot({ hostname: 'app.pospay.systems', pathname: '/account', cookie: 'pp_locale=en' })
+    expect(root.lang).toBe('en')
+    expect(root.dir).toBe('ltr')
+  })
+
   it('ignores an unknown cookie value', () => {
     const root = runBoot({ hostname: 'app.pospay.systems', pathname: '/account', cookie: 'pp_locale=fr' })
     expect(root.lang).toBe(DEFAULT_LOCALE)
+    // An unusable cookie falls back to Arabic, right to left.
+    expect(root.lang).toBe('ar')
+    expect(root.dir).toBe('rtl')
   })
 
   it('leaves the landing site and the design-system preview alone', () => {

@@ -15,8 +15,10 @@ function loadMessagesSync(locale: AppLocale): AppMessages {
 }
 
 /**
- * The app's translation provider for component tests. English by default, so
- * a test that pins today's English text keeps passing.
+ * The app's translation provider for component tests. It defaults explicitly
+ * to English, even though the product default is Arabic since station 2.3, so
+ * a test that pins today's English text keeps passing. A test that needs
+ * Arabic asks for it with `locale: 'ar'`.
  */
 export function IntlTestProvider({ locale = 'en', children }: { locale?: AppLocale; children: ReactNode }) {
   return (

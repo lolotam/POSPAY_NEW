@@ -12,7 +12,19 @@ import { loadMessages } from './messages'
 export default getRequestConfig(async () => {
   const store = await cookies()
   const cookieValue = store.get(LOCALE_COOKIE)?.value
-  const accountLanguage = toAppLocale(cookieValue) ? null : await getSignedInAccountLanguage()
+
+  // A valid cookie is the whole answer; the account is only read when the
+  // request carries no usable language of its own.
+  let accountLanguage: string | null = null
+  if (!toAppLocale(cookieValue)) {
+    try {
+      accountLanguage = await getSignedInAccountLanguage()
+    } catch {
+      // A failed lookup leaves the request on the product default.
+      accountLanguage = null
+    }
+  }
+
   const locale = resolveLocale(cookieValue, accountLanguage)
 
   return {

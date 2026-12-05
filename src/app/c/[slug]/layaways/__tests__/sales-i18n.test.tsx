@@ -149,9 +149,9 @@ describe('layaway list — Arabic render', () => {
   it('translates the headings, columns and status captions', async () => {
     renderLayaways('ar')
 
-    expect(await screen.findByRole('heading', { name: 'تعليق البيع' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'تعليق بيع جديد' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'رقم تعليق البيع' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'الحجز بالدفعات' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'حجز جديد بالدفعات' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'رقم الحجز' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'العميل' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'الإجمالي' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'المدفوع' })).toBeInTheDocument()

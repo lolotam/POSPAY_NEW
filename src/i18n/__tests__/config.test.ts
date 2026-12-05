@@ -3,8 +3,8 @@
 import { DEFAULT_LOCALE, dirOf, intlLocaleOf, isAppLocale, resolveLocale, toAppLocale } from '../config'
 
 describe('app locale config', () => {
-  it('defaults to English until station 2.3 lands (owner, 2026-12-05)', () => {
-    expect(DEFAULT_LOCALE).toBe('en')
+  it('defaults to Arabic, the product default (owner decision A1, 2026-12-05)', () => {
+    expect(DEFAULT_LOCALE).toBe('ar')
   })
 
   it('accepts only Arabic and English', () => {
@@ -29,16 +29,20 @@ describe('app locale config', () => {
   describe('resolveLocale: cookie, then account, then the default (decision B2)', () => {
     it('prefers a valid cookie over the account preference', () => {
       expect(resolveLocale('en', 'ar')).toBe('en')
+      expect(resolveLocale('ar', 'en')).toBe('ar')
     })
 
     it('falls back to the account preference when the cookie is missing or unknown', () => {
-      expect(resolveLocale(undefined, 'ar')).toBe('ar')
-      expect(resolveLocale('fr', 'ar')).toBe('ar')
+      expect(resolveLocale(undefined, 'en')).toBe('en')
+      expect(resolveLocale('fr', 'en')).toBe('en')
     })
 
-    it('falls back to the product default when neither is usable', () => {
+    it('falls back to the product default, Arabic, when neither is usable', () => {
       expect(resolveLocale(undefined, undefined)).toBe(DEFAULT_LOCALE)
       expect(resolveLocale('de', 'es')).toBe(DEFAULT_LOCALE)
+      expect(resolveLocale(undefined, undefined)).toBe('ar')
+      expect(resolveLocale('fr', undefined)).toBe('ar')
+      expect(resolveLocale(undefined, 'es')).toBe('ar')
     })
   })
 })

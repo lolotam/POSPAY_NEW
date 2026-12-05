@@ -203,3 +203,131 @@ describe('POST /api/register verificationToken audience (PGlite)', () => {
     expect(stored.emailVerified).toBe(expectedVerified)
   })
 })
+
+describe('POST /api/register stores the visitor language (PGlite)', () => {
+  const originalSecret = process.env.NEXTAUTH_SECRET
+
+  beforeAll(async () => {
+    process.env.NEXTAUTH_SECRET = TEST_SECRET
+    // The other suite closes its database when it ends, so this one opens its own.
+    pglite = new PGlite()
+    {
+      const fakeClient = {
+        async query(queryOrText: string | PgQueryConfig, values?: unknown[]) {
+          const text = typeof queryOrText === 'string' ? queryOrText : queryOrText.text
+          const params =
+            values ?? (typeof queryOrText === 'object' ? queryOrText.values : undefined) ?? []
+          const rowMode = typeof queryOrText === 'object' ? queryOrText.rowMode : undefined
+          const res = await pglite.query(text, params, {
+            ...(rowMode === 'array' ? { rowMode: 'array' } : {}),
+            parsers: {
+              1114: (val: string) => new Date(val.replace(' ', 'T') + 'Z'),
+            },
+          })
+          return {
+            rows: res.rows,
+            rowCount: res.affectedRows ?? res.rows.length,
+            fields: res.fields,
+            command: text.trim().split(/\s+/)[0]?.toUpperCase() ?? '',
+          }
+        },
+        release: () => {},
+      }
+      const drizzleDir = path.join(process.cwd(), 'drizzle')
+      const journalPath = path.join(drizzleDir, 'meta', '_journal.json')
+      const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8')) as {
+        entries: Array<{ tag: string }>
+      }
+      for (const entry of journal.entries) {
+        const rawSql = fs.readFileSync(path.join(drizzleDir, `${entry.tag}.sql`), 'utf8')
+        const statements = rawSql
+          .split('--> statement-breakpoint')
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+        for (const piece of statements) {
+          await pglite.exec(piece)
+        }
+      }
+      testDb = drizzle(fakeClient as never, { schema })
+    }
+  }, 240_000)
+
+  afterAll(async () => {
+    if (originalSecret === undefined) {
+      delete process.env.NEXTAUTH_SECRET
+    } else {
+      process.env.NEXTAUTH_SECRET = originalSecret
+    }
+  })
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    await testDb.delete(schema.accounts)
+    await pglite.exec('DELETE FROM rate_limit_attempts')
+  })
+
+  async function register(email: string, phone: string, ip: string, cookie?: string) {
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      'x-forwarded-for': ip,
+    }
+    if (cookie) headers.cookie = cookie
+
+    const req = new NextRequest('http://localhost/api/register', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        fullName: 'Language Test User',
+        email,
+        password: 'StrongPassword123',
+        country: 'LK',
+        phone,
+        tosAcceptedAt: new Date().toISOString(),
+      }),
+    })
+
+    const res = await registerPost(req)
+    expect(res.status).toBe(200)
+
+    const [stored] = await testDb
+      .select()
+      .from(schema.accounts)
+      .where(eq(schema.accounts.email, email))
+    return stored
+  }
+
+  it('stores Arabic when the visitor has no language cookie', async () => {
+    const stored = await register('no-cookie@example.com', '+94771110001', '203.0.113.61')
+    expect(stored.language).toBe('ar')
+  })
+
+  it('stores the language of a supported cookie', async () => {
+    const stored = await register('english-cookie@example.com', '+94771110002', '203.0.113.62', 'pp_locale=en')
+    expect(stored.language).toBe('en')
+  })
+
+  it('stores Arabic for an unsupported cookie value', async () => {
+    const stored = await register('french-cookie@example.com', '+94771110003', '203.0.113.63', 'pp_locale=fr')
+    expect(stored.language).toBe('ar')
+  })
+
+  it('leaves the language of an existing account alone', async () => {
+    await testDb.insert(schema.accounts).values({
+      email: 'existing@example.com',
+      passwordHash: 'hash',
+      fullName: 'Existing User',
+      phone: '+94771110004',
+      country: 'LK',
+      currency: 'LKR',
+      language: 'en',
+    })
+
+    await register('new-visitor@example.com', '+94771110005', '203.0.113.64')
+
+    const [existing] = await testDb
+      .select()
+      .from(schema.accounts)
+      .where(eq(schema.accounts.email, 'existing@example.com'))
+    expect(existing.language).toBe('en')
+  })
+})

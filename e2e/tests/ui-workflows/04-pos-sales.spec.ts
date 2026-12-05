@@ -27,6 +27,7 @@ import {
   tryAction,
   isVisible,
   getTerms,
+  setLocaleCookie,
 } from './ui-helpers'
 
 test.describe('UI — POS Sales via Browser', () => {
@@ -45,6 +46,9 @@ test.describe('UI — POS Sales via Browser', () => {
 
         ctx = await browser.newContext()
         page = await ctx.newPage()
+        // The product default is Arabic; this flow checks English labels, so
+        // the language cookie is set before the sign-in.
+        await setLocaleCookie(ctx, 'en')
         await loginViaAPI(page.request, company.email, company.password, company.slug)
       })
 
