@@ -4,17 +4,17 @@ import { CONTACT_EMAILS } from '@/lib/config/contact'
 export const dynamic = 'force-static'
 
 export async function GET() {
-  const content = `# RetailSmart ERP — Full Product Information
+  const content = `# PosPay System — Full Product Information
 
 > AI-powered cloud POS and ERP platform for retail stores, restaurants, supermarkets, auto service centers, and vehicle dealerships. All features on every plan. Unlimited users. Free to start.
 
 ## Overview
 
-RetailSmart ERP is a multi-tenant SaaS business management system supporting five business types: retail, restaurant, supermarket, auto service, and vehicle dealership. Built with modern web technology, it provides a complete suite of business tools in a single platform with real-time synchronization and AI-powered insights.
+PosPay System is a multi-tenant SaaS business management system supporting five business types: retail, restaurant, supermarket, auto service, and vehicle dealership. Built with modern web technology, it provides a complete suite of business tools in a single platform with real-time synchronization and AI-powered insights.
 
 Every plan includes every feature — businesses only pay for storage as they grow. The first company per account is free forever with no credit card required.
 
-Website: https://www.retailsmarterp.com
+Website: https://pospay.systems
 
 ## Features by Module
 
@@ -142,7 +142,7 @@ All plans include every feature. Pricing is based on storage only.
 
 ## Getting Started
 
-1. **Register**: Create a free account at https://www.retailsmarterp.com/register — no credit card needed
+1. **Register**: Create a free account at https://pospay.systems/register — no credit card needed
 2. **Create your company**: Choose your business type (retail, restaurant, supermarket, auto service, or dealership)
 3. **Configure**: Set up categories, add items or services, invite your team
 4. **Start selling**: Open the POS terminal and process your first transaction
@@ -161,23 +161,23 @@ All plans include every feature. Pricing is based on storage only.
 
 | Type | Key Use Case | URL |
 |------|-------------|-----|
-| Retail | Stores, shops, boutiques | https://www.retailsmarterp.com/retail |
-| Restaurant | Cafes, restaurants, food service | https://www.retailsmarterp.com/restaurant |
-| Supermarket | Grocery, departments, high-volume | https://www.retailsmarterp.com/supermarket |
-| Auto Service | Workshops, garages, service centers | https://www.retailsmarterp.com/auto-service |
-| Dealership | Vehicle sales, showrooms | https://www.retailsmarterp.com/dealership |
+| Retail | Stores, shops, boutiques | https://pospay.systems/retail |
+| Restaurant | Cafes, restaurants, food service | https://pospay.systems/restaurant |
+| Supermarket | Grocery, departments, high-volume | https://pospay.systems/supermarket |
+| Auto Service | Workshops, garages, service centers | https://pospay.systems/auto-service |
+| Dealership | Vehicle sales, showrooms | https://pospay.systems/dealership |
 
 ## Contact
 
-- Website: https://www.retailsmarterp.com
+- Website: https://pospay.systems
 - Support: ${CONTACT_EMAILS.support}
-- About: https://www.retailsmarterp.com/about
-- Contact form: https://www.retailsmarterp.com/contact
+- About: https://pospay.systems/about
+- Contact form: https://pospay.systems/contact
 
 ## Legal
 
-- Privacy Policy: https://www.retailsmarterp.com/privacy
-- Terms of Service: https://www.retailsmarterp.com/terms
+- Privacy Policy: https://pospay.systems/privacy
+- Terms of Service: https://pospay.systems/terms
 `
 
   return new NextResponse(content, {

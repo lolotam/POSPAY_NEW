@@ -24,7 +24,7 @@ const CONTENT_TABS = [
 ]
 
 function getTemplateContent(template: string): { subject: string; html: string; text: string } {
-  const appName = 'Retail Smart POS'
+  const appName = 'PosPay System'
 
   switch (template) {
     case 'test-plain':
@@ -353,7 +353,7 @@ export default function SendEmailPage() {
               <div className="overflow-hidden rounded-pp-md border border-pp-border">
                 <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
                   <p className="text-pp-xs text-pp-fg-muted">
-                    From: Retail Smart POS &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
+                    From: PosPay System &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
                   </p>
                   <p className="text-pp-xs text-pp-fg-muted">
                     To: <bdi dir="ltr">{to || '(not set)'}</bdi>
@@ -371,7 +371,7 @@ export default function SendEmailPage() {
               <div className="overflow-hidden rounded-pp-md border border-pp-border">
                 <div className="border-b border-pp-border bg-pp-surface-2 px-[16px] py-[8px]">
                   <p className="text-pp-xs text-pp-fg-muted">
-                    From: Retail Smart POS &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
+                    From: PosPay System &lt;<bdi dir="ltr">{CONTACT_EMAILS.noreply}</bdi>&gt;
                   </p>
                   <p className="text-pp-xs text-pp-fg-muted">
                     To: <bdi dir="ltr">{to || '(not set)'}</bdi>
