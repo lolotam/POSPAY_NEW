@@ -43,7 +43,7 @@ export default async function AccountLayout({
           validateUrl="/api/account-auth/validate"
           scope="account"
         />
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
+        <div className="min-h-screen bg-pp-bg">
           <SystemAnnouncement />
           <AccountShell>
             {children}

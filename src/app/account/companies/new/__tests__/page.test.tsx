@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import NewCompanyPage from '../page'
 
 jest.mock('next/navigation', () => ({
@@ -10,16 +11,46 @@ jest.mock('@/components/modals', () => ({
   AIConsentModal: () => null,
 }))
 
+// jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
 type Prefs = { trialUsed?: boolean; hasUsableCredit?: boolean }
 
 function mockApi(companies: unknown[], prefs: Prefs) {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response
-    if (url.startsWith('/api/account/companies')) return json(companies)
+    if (url.startsWith('/api/account/companies/check-slug')) return json({ available: true })
+    if (url.startsWith('/api/account/companies') && init?.method !== 'POST') return json(companies)
     if (url.startsWith('/api/account/preferences')) return json({ currency: 'KWD', ...prefs })
     if (url.startsWith('/api/account/pricing-tiers')) return json([])
-    return json({})
+    return json({ id: 'c1' })
   }) as jest.Mock
 }
 
@@ -48,5 +79,44 @@ describe('new company page', () => {
 
     expect(await screen.findByRole('radiogroup', { name: 'Business type' })).toBeInTheDocument()
     expect(screen.queryByRole('radiogroup', { name: 'Pricing plan' })).not.toBeInTheDocument()
+  })
+
+  it('moves through the business types with the arrow keys', async () => {
+    mockApi([], { trialUsed: false, hasUsableCredit: false })
+    const user = userEvent.setup()
+    render(<NewCompanyPage />)
+
+    const radios = await screen.findAllByRole('radio')
+    await user.click(radios[0])
+    await user.keyboard('{ArrowDown}')
+
+    await waitFor(() => expect(radios[1]).toHaveAttribute('aria-checked', 'true'))
+    expect(radios[0]).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('sends the chosen type and details when a first business is created', async () => {
+    mockApi([], { trialUsed: false, hasUsableCredit: false })
+    const user = userEvent.setup()
+    render(<NewCompanyPage />)
+
+    await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Corner Shop')
+    await user.click(screen.getByRole('combobox', { name: /Country/ }))
+    await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
+
+    const create = screen.getByRole('button', { name: 'Create Business' })
+    await waitFor(() => expect(create).toBeEnabled())
+    await user.click(create)
+
+    const post = (global.fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(post?.[0]).toBe('/api/account/companies')
+    expect(JSON.parse(post?.[1].body)).toMatchObject({
+      name: 'Corner Shop',
+      slug: 'corner-shop',
+      country: 'KW',
+      businessType: 'retail',
+      aiEnabled: false,
+    })
   })
 })

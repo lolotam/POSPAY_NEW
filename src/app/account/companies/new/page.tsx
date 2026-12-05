@@ -20,6 +20,7 @@ import { Button } from '@ui-sdk/react/button'
 import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
 import { Input } from '@ui-sdk/react/input'
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
 import {
   Select,
@@ -435,7 +436,7 @@ function NewCompanyForm() {
   const stepLine = (done: boolean) =>
     `w-6 sm:w-12 h-0.5 mx-1 sm:mx-3 ${done ? 'bg-pp-primary' : 'bg-pp-border'}`
   const choiceCard = (selected: boolean) =>
-    `relative w-full p-5 min-h-[44px] rounded-md border-2 text-start transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring ${
+    `relative block w-full p-5 min-h-[44px] rounded-md border-2 text-start cursor-pointer transition-all duration-200 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-pp-ring ${
       selected
         ? 'border-pp-primary bg-pp-surface-2'
         : 'border-pp-border bg-pp-surface hover:border-pp-border-strong hover:shadow-md'
@@ -516,30 +517,26 @@ function NewCompanyForm() {
                   onValueChange={(value) => { if (value) setBillingCycle(value as 'monthly' | 'yearly') }}
                 >
                   <SegmentedControlIndicator />
-                  <SegmentedControlItem value="monthly">Monthly</SegmentedControlItem>
-                  <SegmentedControlItem value="yearly">Yearly (Save ~17%)</SegmentedControlItem>
+                  <SegmentedControlItem value="monthly" className="min-h-[44px] xl:min-h-0">Monthly</SegmentedControlItem>
+                  <SegmentedControlItem value="yearly" className="min-h-[44px] xl:min-h-0">Yearly (Save ~17%)</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 
-              <div className="grid gap-4" role="radiogroup" aria-label="Pricing plan">
+              <RadioGroup
+                className="grid gap-4"
+                aria-label="Pricing plan"
+                value={selectedTier || null}
+                onValueChange={(value) => { if (value) setSelectedTier(value as string) }}
+              >
                 {tiers.map((tier) => {
                   const price = billingCycle === 'monthly' ? tier.priceMonthly : tier.priceYearly / 12
                   const isTierSelected = selectedTier === tier.id
                   return (
-                    <button
-                      key={tier.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isTierSelected}
-                      onClick={() => setSelectedTier(tier.id)}
-                      className={choiceCard(isTierSelected)}
-                    >
-                      {isTierSelected && (
-                        <div className="absolute top-3 end-3 w-6 h-6 bg-pp-primary rounded-full flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5 text-pp-primary-fg" aria-hidden="true" />
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between gap-4">
+                    <label key={tier.id} className={choiceCard(isTierSelected)}>
+                      <Radio value={tier.id} className="absolute top-3 end-3">
+                        <RadioIndicator />
+                      </Radio>
+                      <div className="flex items-center justify-between gap-4 pe-8">
                         <div>
                           <div className="font-semibold text-pp-fg">{tier.displayName}</div>
                           <div className="text-sm text-pp-fg-muted mt-1">
@@ -554,10 +551,10 @@ function NewCompanyForm() {
                           <div className="text-sm text-pp-fg-muted">/month</div>
                         </div>
                       </div>
-                    </button>
+                    </label>
                   )
                 })}
-              </div>
+              </RadioGroup>
 
               {tiers.length === 0 && (
                 <div className="text-center py-8 text-pp-fg-muted">
@@ -595,23 +592,19 @@ function NewCompanyForm() {
               <h3 className="font-semibold text-pp-fg text-center text-lg">
                 What type of business are you creating?
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4" role="radiogroup" aria-label="Business type">
+              <RadioGroup
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
+                aria-label="Business type"
+                value={selectedType || null}
+                onValueChange={(value) => { if (value) setSelectedType(value as typeof selectedType) }}
+              >
                 {BUSINESS_TYPES.map((type) => {
                   const isSelected = selectedType === type.value
                   return (
-                    <button
-                      key={type.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => setSelectedType(type.value)}
-                      className={choiceCard(isSelected)}
-                    >
-                      {isSelected && (
-                        <div className="absolute top-3 end-3 w-6 h-6 bg-pp-primary rounded-full flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5 text-pp-primary-fg" aria-hidden="true" />
-                        </div>
-                      )}
+                    <label key={type.value} className={choiceCard(isSelected)}>
+                      <Radio value={type.value} className="absolute top-3 end-3">
+                        <RadioIndicator />
+                      </Radio>
                       <div className={`w-12 h-12 rounded-md flex items-center justify-center mb-3 ${type.color}`}>
                         <type.icon className="w-6 h-6" aria-hidden="true" />
                       </div>
@@ -626,10 +619,10 @@ function NewCompanyForm() {
                           </span>
                         ))}
                       </div>
-                    </button>
+                    </label>
                   )
                 })}
-              </div>
+              </RadioGroup>
               <div className="flex justify-between gap-3 pt-4">
                 {hasExistingCompanies && (
                   <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
@@ -766,7 +759,7 @@ function NewCompanyForm() {
                     value={formData.country || null}
                     onValueChange={(value) => handleCountryChange((value as string | null) ?? '')}
                   >
-                    <SelectTrigger id="country" aria-required="true">
+                    <SelectTrigger id="country" aria-required="true" className="min-h-[44px] xl:min-h-0">
                       <SelectValue placeholder="Select country" />
                       <ChevronDown className="w-4 h-4" aria-hidden="true" />
                     </SelectTrigger>
@@ -788,7 +781,7 @@ function NewCompanyForm() {
                       value={formData.dateFormat || null}
                       onValueChange={(value) => setFormData((prev) => ({ ...prev, dateFormat: (value as string | null) ?? '' }))}
                     >
-                      <SelectTrigger id="dateFormat" aria-required="true">
+                      <SelectTrigger id="dateFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
                         <SelectValue placeholder="Select format" />
                         <ChevronDown className="w-4 h-4" aria-hidden="true" />
                       </SelectTrigger>
@@ -808,7 +801,7 @@ function NewCompanyForm() {
                       value={formData.timeFormat || null}
                       onValueChange={(value) => setFormData((prev) => ({ ...prev, timeFormat: (value as string | null) ?? '' }))}
                     >
-                      <SelectTrigger id="timeFormat" aria-required="true">
+                      <SelectTrigger id="timeFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
                         <SelectValue placeholder="Select format" />
                         <ChevronDown className="w-4 h-4" aria-hidden="true" />
                       </SelectTrigger>
