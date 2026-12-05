@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import NewCompanyPage from '../page'
 
@@ -42,14 +42,14 @@ beforeAll(() => {
 
 type Prefs = { trialUsed?: boolean; hasUsableCredit?: boolean }
 
-function mockApi(companies: unknown[], prefs: Prefs) {
+function mockApi(companies: unknown[], prefs: Prefs, tiers: unknown[] = []) {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response
     if (url.startsWith('/api/account/companies/check-slug')) return json({ available: true })
     if (url.startsWith('/api/account/companies') && init?.method !== 'POST') return json(companies)
     if (url.startsWith('/api/account/preferences')) return json({ currency: 'KWD', ...prefs })
-    if (url.startsWith('/api/account/pricing-tiers')) return json([])
+    if (url.startsWith('/api/account/pricing-tiers')) return json(tiers)
     return json({ id: 'c1' })
   }) as jest.Mock
 }
@@ -118,5 +118,35 @@ describe('new company page', () => {
       businessType: 'retail',
       aiEnabled: false,
     })
+  })
+
+  it('sends the chosen paid plan and billing cycle for an additional business', async () => {
+    const tier = (id: string, displayName: string) => ({
+      id, name: id, displayName, priceMonthly: 10, priceYearly: 100, currency: 'KWD',
+      maxUsers: null, maxSalesMonthly: null, features: {},
+    })
+    mockApi([{ id: 'existing' }], {}, [tier('basic', 'Basic'), tier('pro', 'Pro')])
+    const user = userEvent.setup()
+    render(<NewCompanyPage />)
+
+    const plans = within(await screen.findByRole('radiogroup', { name: 'Pricing plan' }))
+    await user.click(await plans.findByRole('radio', { name: /Basic/ }))
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(plans.getByRole('radio', { name: /Pro/ })).toHaveAttribute('aria-checked', 'true'))
+    await user.click(screen.getByRole('radio', { name: /Yearly/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByRole('textbox', { name: /Business Name/ }), 'Second Shop')
+    await user.click(screen.getByRole('combobox', { name: /Country/ }))
+    await user.click(await screen.findByRole('option', { name: /^Kuwait/, hidden: true }))
+
+    const submit = screen.getByRole('button', { name: 'Continue to Payment' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+
+    const post = (global.fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(post?.[1].body)).toMatchObject({ tierId: 'pro', billingCycle: 'yearly', businessType: 'retail' })
   })
 })
