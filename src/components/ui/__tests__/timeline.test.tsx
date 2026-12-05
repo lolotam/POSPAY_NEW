@@ -102,7 +102,7 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
   })
 
   it('trims comments, shows pending state while submitting, and resets after resolve', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ delay: null })
     let resolveComment!: () => void
     const onAddComment = jest.fn(
       () =>
