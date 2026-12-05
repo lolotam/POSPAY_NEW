@@ -40,6 +40,35 @@ describe('Input', () => {
     expect(input).not.toHaveAttribute('size')
   })
 
+  it('is built from theme tokens only: no hex colour and no dark: pair', () => {
+    render(<Input aria-label="Tokens" />)
+    const classes = screen.getByLabelText('Tokens').className
+
+    expect(classes).toContain('border-pp-border-strong')
+    expect(classes).toContain('bg-pp-surface')
+    expect(classes).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+    expect(classes).not.toContain('dark:')
+  })
+
+  it.each(['default', 'sm', 'lg', 'mobile'] as const)(
+    'a %s text field gets 16px text and a 44px target on a phone',
+    (size) => {
+      render(<Input aria-label="Phone" size={size} />)
+
+      expect(screen.getByLabelText('Phone')).toHaveClass('max-md:text-[16px]', 'max-md:min-h-[44px]')
+    },
+  )
+
+  it.each(['checkbox', 'radio', 'range', 'color', 'file'] as const)(
+    'a %s input keeps its own size on a phone',
+    (type) => {
+      render(<Input aria-label="Not text" type={type} />)
+
+      expect(screen.getByLabelText('Not text')).not.toHaveClass('max-md:text-[16px]')
+      expect(screen.getByLabelText('Not text')).not.toHaveClass('max-md:min-h-[44px]')
+    },
+  )
+
   it('allows caller className to override base and size utilities', () => {
     render(<Input size="default" className="h-12 px-8 custom-input" aria-label="Override" />)
     const input = screen.getByLabelText('Override')

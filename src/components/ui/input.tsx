@@ -55,6 +55,12 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     // A file input takes no value: the DOM only accepts the empty string.
     const isFile = type === 'file'
 
+    // On a phone a text-like field gets 16px text, so iOS does not zoom on focus, and a
+    // 44px touch target. The root font is 14px, so rem sizes (text-base, h-11) fall short
+    // of both, and the theme's own phone rule skips elements that carry a data-slot, such
+    // as this one. Same exclusions as that rule.
+    const isTextLike = !['checkbox', 'radio', 'range', 'color', 'file'].includes(type ?? 'text')
+
     return (
       <UiSdkInput
         {...props}
@@ -64,9 +70,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         defaultValue={isFile ? undefined : sdkText(defaultValue)}
         data-pospay-input=""
         className={cn(
-          'flex w-full rounded border border-[#ced4da] bg-white dark:bg-transparent shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-[#6c757d] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#0d6efd] focus-visible:border-[#86b7fe] disabled:cursor-not-allowed disabled:opacity-50',
-          'text-base sm:text-sm', // Larger text on mobile for better readability
+          'flex w-full rounded border border-pp-border-strong bg-pp-surface text-pp-fg shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-pp-fg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pp-ring focus-visible:border-pp-ring disabled:cursor-not-allowed disabled:opacity-50',
+          'sm:text-sm', // as before: size sm and mobile keep 14px text from 640px up
           sizeClasses[sizeKey],
+          isTextLike && 'max-md:text-[16px] max-md:min-h-[44px]',
           className
         )}
         // The SDK narrows `value`/`defaultValue` to strings and drops the native

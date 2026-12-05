@@ -59,7 +59,7 @@ export function ListPageLayout({
         <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
           <Link 
             href={`/c/${tenantSlug}/dashboard`} 
-            className="hover:text-[var(--primary)] flex-shrink-0"
+            className="hover:text-[var(--primary)] flex-shrink-0 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 max-xl:inline-flex max-xl:items-center max-xl:justify-center"
             aria-label="Dashboard"
           >
             <Home size={14} />
@@ -69,7 +69,7 @@ export function ListPageLayout({
               <ChevronRight size={14} className="flex-shrink-0" />
               <Link 
                 href={resolvedModuleHref} 
-                className="hover:text-[var(--primary)] truncate max-w-[120px]"
+                className="hover:text-[var(--primary)] truncate max-w-[120px] min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 max-xl:inline-flex max-xl:items-center"
                 title={module}
               >
                 {module}
@@ -104,7 +104,7 @@ export function ListPageLayout({
             {isMobile && filterContent && (
               <button
                 onClick={() => setMobileFilterOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors flex-shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors flex-shrink-0"
               >
                 <Filter size={14} />
                 Filter
@@ -122,7 +122,7 @@ export function ListPageLayout({
                 <button
                   onClick={handleActionClick}
                   className={cn(
-                    "flex items-center justify-center gap-1.5 px-3 py-1.5 text-white text-sm font-medium rounded transition-colors hover:opacity-90",
+                    "flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[44px] xl:min-h-0 text-white text-sm font-medium rounded transition-colors hover:opacity-90",
                     isMobile ? "w-full py-3 text-base touch-target" : ""
                   )}
                   style={{ backgroundColor: 'var(--primary)' }}
@@ -150,7 +150,7 @@ export function ListPageLayout({
               <button
                 onClick={onRefresh}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors touch-target",
+                  "flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] xl:min-h-0 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition-colors touch-target",
                   isMobile ? "flex-1 justify-center py-2" : ""
                 )}
               >
@@ -175,7 +175,7 @@ export function ListPageLayout({
                 value={search || ''}
                 onChange={(e) => setSearch(e.target.value)}
                 className={cn(
-                  "w-full pl-10 pr-4 border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] dark:bg-gray-700 dark:text-white dark:placeholder-gray-400",
+                  "w-full pl-10 pr-4 min-h-[44px] xl:min-h-0 border border-gray-300 dark:border-gray-600 rounded focus:outline-none focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] dark:bg-gray-700 dark:text-white dark:placeholder-gray-400",
                   isMobile ? "py-3 text-base" : "py-1 text-sm pl-9"
                 )}
               />
@@ -215,7 +215,7 @@ export function ListPageLayout({
                   </h2>
                   <button
                     onClick={() => setMobileFilterOpen(false)}
-                    className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300"
+                    className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300"
                   >
                     <X size={20} />
                   </button>
