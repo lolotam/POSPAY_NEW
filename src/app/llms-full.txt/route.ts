@@ -142,7 +142,7 @@ All plans include every feature. Pricing is based on storage only.
 
 ## Getting Started
 
-1. **Register**: Create an account and start your free month at https://pospay.systems/register — no credit card needed
+1. **Register**: Create an account at https://pospay.systems/register — no credit card needed; the free month starts with your first company
 2. **Create your company**: Choose your business type (retail, restaurant, supermarket, auto service, or dealership)
 3. **Configure**: Set up categories, add items or services, invite your team
 4. **Start selling**: Open the POS terminal and process your first transaction

@@ -29,7 +29,7 @@ PosPay System is a multi-tenant SaaS business management system built for five b
 
 ## Getting Started
 
-- [Register](https://pospay.systems/register): Create an account and start a free month — no credit card required
+- [Register](https://pospay.systems/register): Create an account; your free month starts when you add your first company — no credit card required
 - [Login](https://pospay.systems/login): Sign in to your account
 - [Full Product Details](/llms-full.txt): Extended product information for AI systems
 `
