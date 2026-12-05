@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { payhereTransactions, subscriptions, tenants, pendingCompanies, pricingTiers, accounts, creditTransactions } from '@/lib/db/schema'
-import { eq, and, ne, notInArray, gte, sql } from 'drizzle-orm'
+import { eq, and, notInArray, gte, sql } from 'drizzle-orm'
 import { verifyNotificationHash, getPayhereStatusFromCode, isPayhereConfigured, isExactPaidAmount } from '@/lib/payhere'
 import { getNextPeriodDates } from '@/lib/billing/proration'
 import { isFreeSubscription } from '@/lib/billing/pricing'
@@ -71,10 +71,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: 'ok' })
     }
 
-    // A checkout cancelled on our side (by the customer, or by migration 0134 when billing
-    // moved to KWD) must not be reopened by a later non-success notification: a pending row
-    // reserves wallet credit. A late success still goes through the mismatch check below.
-    if (transaction.status === 'cancelled' && status !== 'success') {
+    // A cancelled checkout (by the customer, or by migration 0134 when billing moved to KWD)
+    // is final: reopening it would bring back its wallet reservation. A success that still
+    // arrives for one is logged for manual review and changes nothing.
+    if (transaction.status === 'cancelled') {
+      if (status === 'success') {
+        logError('api/payhere/notify', new Error(`success notification for cancelled order ${orderId}: manual review`))
+      }
       return NextResponse.json({ status: 'ok' })
     }
 
@@ -116,10 +119,9 @@ export async function POST(request: NextRequest) {
         })
         .where(and(
           eq(payhereTransactions.id, transaction.id),
-          notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
           // Re-checked here, not only on the earlier read: a checkout cancelled in between
-          // (by migration 0134, say) must not be reopened by a non-success notification.
-          status === 'success' ? undefined : ne(payhereTransactions.status, 'cancelled'),
+          // (by migration 0134, say) stays cancelled.
+          notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
         ))
         .returning({ id: payhereTransactions.id })
 
@@ -146,7 +148,7 @@ export async function POST(request: NextRequest) {
 }
 
 // Statuses a notification must never move a row out of
-const TERMINAL_STATUSES = ['success', 'charged_back', 'refunded'] as const
+const TERMINAL_STATUSES = ['success', 'charged_back', 'refunded', 'cancelled'] as const
 
 // A success message only counts when it carries exactly what the order was created for. A missing
 // amount is a mismatch too: without it nothing shows what was actually paid.

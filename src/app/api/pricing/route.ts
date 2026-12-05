@@ -59,7 +59,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       tiers: tiersWithConversion,
       baseCurrency: PLATFORM_BILLING_CURRENCY,
-      displayCurrency: targetCurrency,
+      // The requested currency only when every tier was converted into it
+      displayCurrency: tiersWithConversion.every((t) => t.priceConverted.currency === targetCurrency)
+        ? targetCurrency
+        : PLATFORM_BILLING_CURRENCY,
     })
   } catch (error) {
     logError('api/pricing', error)

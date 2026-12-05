@@ -51,7 +51,7 @@ SET "wallet_balance" = round("wallet_balance" * 0.00093113337554, 3);--> stateme
 UPDATE "billing_invoices"
 SET "subtotal" = round("subtotal" * 0.00093113337554, 3),
     "volume_discount" = round("volume_discount" * 0.00093113337554, 3),
-    "total" = round("subtotal" * 0.00093113337554, 3) - round("volume_discount" * 0.00093113337554, 3);--> statement-breakpoint
+    "total" = greatest(round("subtotal" * 0.00093113337554, 3) - round("volume_discount" * 0.00093113337554, 3), 0);--> statement-breakpoint
 
 -- line_items is jsonb and may hold JSON null or a non-array; only arrays are rewritten.
 UPDATE "billing_invoices"
@@ -67,10 +67,12 @@ SET "line_items" = (
 WHERE jsonb_typeof("line_items") = 'array';--> statement-breakpoint
 
 -- Where the line items carry amounts, the subtotal is their converted sum, so the invoice
--- still adds up after per-line rounding; the total follows the subtotal.
+-- still adds up after per-line rounding; the total follows the subtotal. Rounding the lines
+-- and the discount separately can leave a fully discounted invoice a fils below zero, so the
+-- total is floored at zero.
 UPDATE "billing_invoices" AS bi
 SET "subtotal" = sums.line_total,
-    "total" = sums.line_total - bi."volume_discount"
+    "total" = greatest(sums.line_total - bi."volume_discount", 0)
 FROM (
   SELECT b."id", sum((item ->> 'amount')::numeric) AS line_total
   FROM "billing_invoices" b, jsonb_array_elements(b."line_items") AS item

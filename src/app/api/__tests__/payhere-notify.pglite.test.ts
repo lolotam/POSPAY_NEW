@@ -1239,6 +1239,16 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     })
     // Still cancelled, so it holds no wallet reservation
     expect(txRow?.status).toBe('cancelled')
+
+    // A late success (in the old currency) neither reopens nor applies it
+    await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '4990.00', currency: 'LKR', statusCode: '2' }))
+    await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '4990.00', currency: 'LKR', statusCode: '0' }))
+    const afterLate = await testDb.query.payhereTransactions.findFirst({
+      where: eq(schema.payhereTransactions.orderId, orderId),
+    })
+    expect(afterLate?.status).toBe('cancelled')
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(Number(account?.walletBalance)).toBe(100)
   })
 
   // AC2 (owner decision 2026-12-02): switch at renewal

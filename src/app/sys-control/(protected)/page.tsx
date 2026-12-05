@@ -15,6 +15,7 @@ import { Card, CardBody, CardHeader, CardTitle } from '@/components/pospay/Card'
 import { StatCard } from '@/components/pospay/StatCard'
 import { cn } from '@/lib/utils'
 import { requireAdminPage } from '@/lib/admin/page-guard'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 export const dynamic = 'force-dynamic'
 
@@ -292,18 +293,18 @@ export default async function AdminDashboard() {
       <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2 xl:grid-cols-4">
         <MetricTile
           label="Monthly Recurring Revenue"
-          value={formatCurrencyWithSymbol(mrr, 'USD')}
+          value={formatCurrencyWithSymbol(mrr, PLATFORM_BILLING_CURRENCY)}
           icon={<TrendingUp aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
-              ARR: {formatCurrencyWithSymbol(arr, 'USD')}
+              ARR: {formatCurrencyWithSymbol(arr, PLATFORM_BILLING_CURRENCY)}
             </p>
           }
         />
 
         <MetricTile
           label="Revenue This Month"
-          value={formatCurrencyWithSymbol(revenueThisMonth, 'USD')}
+          value={formatCurrencyWithSymbol(revenueThisMonth, PLATFORM_BILLING_CURRENCY)}
           icon={<CreditCard aria-hidden="true" className="size-[20px]" />}
           footer={
             <p className="text-pp-sm text-pp-fg-muted">
@@ -314,7 +315,7 @@ export default async function AdminDashboard() {
 
         <MetricTile
           label="Pending Payments"
-          value={formatCurrencyWithSymbol(pendingTotal, 'USD')}
+          value={formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY)}
           icon={<Clock aria-hidden="true" className="size-[20px]" />}
           footer={
             <Link href="/sys-control/payments" className={linkClass}>
@@ -507,7 +508,7 @@ export default async function AdminDashboard() {
                     </div>
                     <div className="text-end">
                       <p className="text-pp-sm font-semibold tabular-nums text-pp-fg">
-                        {formatCurrencyWithSymbol(Number(payment.amount), 'USD')}
+                        {formatCurrencyWithSymbol(Number(payment.amount), PLATFORM_BILLING_CURRENCY)}
                       </p>
                       <p className="text-pp-xs text-pp-fg-muted">
                         {new Date(payment.createdAt).toLocaleDateString()}

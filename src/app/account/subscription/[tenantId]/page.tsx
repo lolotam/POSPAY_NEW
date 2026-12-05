@@ -943,7 +943,7 @@ export default function SubscriptionPage({
                     {prorationPreview.noProration ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                         <CreditCard className="w-4 h-4" />
-                        <span>The full amount is due by card, which is not available yet: top up your wallet by bank deposit</span>
+                        <span>This upgrade is paid by card, which is not available yet. It opens when card payment in KWD is added.</span>
                       </div>
                     ) : modalWallet >= prorationPreview.amountDue ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
