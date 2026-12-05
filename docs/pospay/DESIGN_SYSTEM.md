@@ -42,7 +42,7 @@ off and restores the legacy look. See [Rollout](#rollout).
   Hard-coded Tailwind palette classes (`bg-white`, `text-gray-*`, `bg-blue-*`) do not; the module
   sweeps replace them.
 - Activation: `src/lib/navigation/product-theme.ts` decides which routes carry the scope
-  (`/design-system` always; `/c/*`, `/sys-control/*` and tenant subdomains unless
+  (`/design-system` always; `/c/*`, `/account/*`, `/sys-control/*` and tenant subdomains unless
   `NEXT_PUBLIC_POSPAY_PHASE2=0`). A boot script in the root layout applies it before the first paint,
   and `ProductThemeScope` keeps it in step on client navigation. "Always" means the preview route
   always carries the scope when it is reachable; the route itself answers 404 in production unless

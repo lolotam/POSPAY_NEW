@@ -10,12 +10,26 @@ import {
   CreditCard,
   Sparkles,
   Globe,
+  ChevronDown,
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
 import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { countries, dateFormats, timeFormats, getCountryDefaults } from '@/lib/utils/countries'
 import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
-import { FormInput, FormField, FormSelect, FormCheckbox } from '@/components/ui/form-elements'
+import { Button } from '@ui-sdk/react/button'
+import { Checkbox, CheckboxIndicator } from '@ui-sdk/react/checkbox'
+import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field'
+import { Input } from '@ui-sdk/react/input'
+import { Radio, RadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from '@ui-sdk/react/segmented-control'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select'
 import { BUSINESS_TYPES } from '@/lib/constants/business-types'
 
 interface PricingTier {
@@ -141,11 +155,11 @@ function AIEnabledOverlay({ onComplete }: { onComplete: () => void }) {
           opacity: 0,
         }}
       >
-        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-violet-500/15 backdrop-blur-md border border-violet-300/30 flex items-center justify-center shadow-lg shadow-violet-500/20">
-          <Sparkles className="w-8 h-8 text-violet-600 animate-pulse" />
+        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-pp-accent-soft backdrop-blur-md border border-pp-accent flex items-center justify-center shadow-lg">
+          <Sparkles className="w-8 h-8 text-pp-accent animate-pulse" aria-hidden="true" />
         </div>
-        <h2 className="text-lg font-bold text-violet-900 dark:text-violet-200 mb-1 whitespace-nowrap">AI Features Enabled</h2>
-        <p className="text-violet-600/70 dark:text-violet-400/70 text-sm whitespace-nowrap">Powered by Google Gemini & DeepSeek</p>
+        <h2 className="text-lg font-bold text-pp-fg mb-1 whitespace-nowrap">AI Features Enabled</h2>
+        <p className="text-pp-fg-muted text-sm whitespace-nowrap">Powered by Google Gemini & DeepSeek</p>
       </div>
     </div>
   )
@@ -408,34 +422,49 @@ function NewCompanyForm() {
   if (checkingCompanies) {
     return (
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" aria-hidden="true" />
       </div>
     )
   }
+
+  const stepCircle = (active: boolean) =>
+    `w-9 h-9 rounded-md flex items-center justify-center font-semibold text-sm transition-all ${
+      active ? 'bg-pp-primary text-pp-primary-fg shadow-sm' : 'bg-pp-surface-2 text-pp-fg-muted'
+    }`
+  const stepLabel = (active: boolean) =>
+    `text-xs sm:text-sm ${active ? 'text-pp-fg font-medium' : 'text-pp-fg-muted'}`
+  const stepLine = (done: boolean) =>
+    `w-6 sm:w-12 h-0.5 mx-1 sm:mx-3 ${done ? 'bg-pp-primary' : 'bg-pp-border'}`
+  const choiceCard = (selected: boolean) =>
+    `relative block w-full p-5 min-h-[44px] rounded-md border-2 text-start cursor-pointer transition-all duration-200 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-pp-ring ${
+      selected
+        ? 'border-pp-primary bg-pp-surface-2'
+        : 'border-pp-border bg-pp-surface hover:border-pp-border-strong hover:shadow-md'
+    }`
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="mb-8">
         <Link
           href="/account"
-          className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors"
+          className="inline-flex items-center gap-1 min-h-[44px] xl:min-h-0 text-sm text-pp-fg-soft hover:text-pp-fg transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
           Back to dashboard
         </Link>
       </div>
 
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm">
-        <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-gray-200 dark:border-gray-700 bg-gradient-to-r from-gray-50 to-white dark:from-gray-800 dark:to-gray-800">
+      <div className="bg-pp-surface rounded-2xl border border-pp-border overflow-hidden shadow-sm">
+        <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-pp-border bg-pp-surface-2">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-blue-500 to-purple-600 rounded-md flex items-center justify-center">
-              <Sparkles className="w-6 h-6 text-white" />
+            <div className="w-12 h-12 bg-pp-accent rounded-md flex items-center justify-center">
+              <Sparkles className="w-6 h-6 text-pp-accent-fg" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-white">
+              <h1 className="text-xl font-bold text-pp-fg">
                 {hasExistingCompanies ? 'Add New Business' : 'Create New Business'}
               </h1>
-              <p className="text-gray-500 dark:text-gray-400 mt-0.5">
+              <p className="text-pp-fg-muted mt-0.5">
                 {hasExistingCompanies
                   ? 'Select a plan and set up your new business'
                   : 'Set up a new business — your first company starts with a one-month free trial'
@@ -451,134 +480,93 @@ function NewCompanyForm() {
             {hasExistingCompanies && (
               <>
                 <div className="flex items-center gap-2">
-                  <div
-                    className={`w-9 h-9 rounded-md flex items-center justify-center font-semibold text-sm transition-all ${
-                      step >= 0 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                    }`}
-                    aria-current={step === 0 ? 'step' : undefined}
-                  >
-                    {step > 0 ? <Check className="w-4 h-4" /> : '1'}
+                  <div className={stepCircle(step >= 0)} aria-current={step === 0 ? 'step' : undefined}>
+                    {step > 0 ? <Check className="w-4 h-4" aria-hidden="true" /> : '1'}
                   </div>
-                  <span className={`text-xs sm:text-sm ${step >= 0 ? 'text-gray-900 dark:text-white font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                    Plan
-                  </span>
+                  <span className={stepLabel(step >= 0)}>Plan</span>
                 </div>
-                <div className={`w-6 sm:w-12 h-0.5 mx-1 sm:mx-3 ${step > 0 ? 'bg-gray-900 dark:bg-white' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                <div className={stepLine(step > 0)} />
               </>
             )}
             <div className="flex items-center gap-2">
-              <div
-                className={`w-9 h-9 rounded-md flex items-center justify-center font-semibold text-sm transition-all ${
-                  step >= 1 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                }`}
-                aria-current={step === 1 ? 'step' : undefined}
-              >
-                {step > 1 ? <Check className="w-4 h-4" /> : (hasExistingCompanies ? '2' : '1')}
+              <div className={stepCircle(step >= 1)} aria-current={step === 1 ? 'step' : undefined}>
+                {step > 1 ? <Check className="w-4 h-4" aria-hidden="true" /> : (hasExistingCompanies ? '2' : '1')}
               </div>
-              <span className={`text-xs sm:text-sm ${step >= 1 ? 'text-gray-900 dark:text-white font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                Type
-              </span>
+              <span className={stepLabel(step >= 1)}>Type</span>
             </div>
-            <div className={`w-6 sm:w-12 h-0.5 mx-1 sm:mx-3 ${step > 1 ? 'bg-gray-900 dark:bg-white' : 'bg-gray-200 dark:bg-gray-700'}`} />
+            <div className={stepLine(step > 1)} />
             <div className="flex items-center gap-2">
-              <div
-                className={`w-9 h-9 rounded-md flex items-center justify-center font-semibold text-sm transition-all ${
-                  step >= 2 ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-lg' : 'bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400'
-                }`}
-                aria-current={step === 2 ? 'step' : undefined}
-              >
+              <div className={stepCircle(step >= 2)} aria-current={step === 2 ? 'step' : undefined}>
                 {hasExistingCompanies ? '3' : '2'}
               </div>
-              <span className={`text-xs sm:text-sm ${step >= 2 ? 'text-gray-900 dark:text-white font-medium' : 'text-gray-500 dark:text-gray-400'}`}>
-                Details
-              </span>
+              <span className={stepLabel(step >= 2)}>Details</span>
             </div>
           </nav>
 
           {/* Step 0: Select plan */}
           {step === 0 && hasExistingCompanies && (
             <div className="space-y-6" role="region" aria-label="Select a plan">
-              <h3 className="font-semibold text-gray-900 dark:text-white text-center text-lg">
+              <h3 className="font-semibold text-pp-fg text-center text-lg">
                 Select a plan for your new business
               </h3>
 
               <div className="flex justify-center">
-                <div className="inline-flex items-center p-1.5 bg-gray-100 dark:bg-gray-700 rounded-md">
-                  <button
-                    onClick={() => setBillingCycle('monthly')}
-                    className={`px-5 py-2.5 text-sm font-medium rounded transition-all ${
-                      billingCycle === 'monthly' ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow' : 'text-gray-600 dark:text-gray-400'
-                    }`}
-                  >
-                    Monthly
-                  </button>
-                  <button
-                    onClick={() => setBillingCycle('yearly')}
-                    className={`px-5 py-2.5 text-sm font-medium rounded transition-all ${
-                      billingCycle === 'yearly' ? 'bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow' : 'text-gray-600 dark:text-gray-400'
-                    }`}
-                  >
-                    Yearly (Save ~17%)
-                  </button>
-                </div>
+                <SegmentedControl
+                  aria-label="Billing cycle"
+                  value={billingCycle}
+                  onValueChange={(value) => { if (value) setBillingCycle(value as 'monthly' | 'yearly') }}
+                >
+                  <SegmentedControlIndicator />
+                  <SegmentedControlItem value="monthly" className="min-h-[44px] xl:min-h-0">Monthly</SegmentedControlItem>
+                  <SegmentedControlItem value="yearly" className="min-h-[44px] xl:min-h-0">Yearly (Save ~17%)</SegmentedControlItem>
+                </SegmentedControl>
               </div>
 
-              <div className="grid gap-4" role="radiogroup" aria-label="Pricing plan">
+              <RadioGroup
+                className="grid gap-4"
+                aria-label="Pricing plan"
+                value={selectedTier || null}
+                onValueChange={(value) => { if (value) setSelectedTier(value as string) }}
+              >
                 {tiers.map((tier) => {
                   const price = billingCycle === 'monthly' ? tier.priceMonthly : tier.priceYearly / 12
                   const isTierSelected = selectedTier === tier.id
                   return (
-                    <button
-                      key={tier.id}
-                      role="radio"
-                      aria-checked={isTierSelected}
-                      onClick={() => setSelectedTier(tier.id)}
-                      className={`relative p-5 rounded-md border-2 text-left transition-all duration-200 ${
-                        isTierSelected
-                          ? 'border-gray-900 dark:border-white bg-gray-50 dark:bg-gray-700 ring-1 ring-gray-900/10 dark:ring-white/10'
-                          : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 hover:shadow-md'
-                      }`}
-                    >
-                      {isTierSelected && (
-                        <div className="absolute top-3 right-3 w-6 h-6 bg-gray-900 dark:bg-white rounded-full flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5 text-white dark:text-gray-900" />
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between">
+                    <label key={tier.id} className={choiceCard(isTierSelected)}>
+                      <Radio value={tier.id} className="absolute top-3 end-3">
+                        <RadioIndicator />
+                      </Radio>
+                      <div className="flex items-center justify-between gap-4 pe-8">
                         <div>
-                          <div className="font-semibold text-gray-900 dark:text-white">{tier.displayName}</div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                          <div className="font-semibold text-pp-fg">{tier.displayName}</div>
+                          <div className="text-sm text-pp-fg-muted mt-1">
                             {tier.maxUsers ? `Up to ${tier.maxUsers} users` : 'Unlimited users'}
                             {tier.maxSalesMonthly && ` - ${tier.maxSalesMonthly.toLocaleString()} sales/month`}
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                        <div className="text-end">
+                          <div className="text-2xl font-bold text-pp-fg">
                             {formatCurrencyWithSymbol(convertPrice(price), displayCurrency)}
                           </div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">/month</div>
+                          <div className="text-sm text-pp-fg-muted">/month</div>
                         </div>
                       </div>
-                    </button>
+                    </label>
                   )
                 })}
-              </div>
+              </RadioGroup>
 
               {tiers.length === 0 && (
-                <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-                  <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
+                <div className="text-center py-8 text-pp-fg-muted">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" aria-hidden="true" />
                   Loading plans...
                 </div>
               )}
 
               <div className="flex justify-end pt-4">
-                <button
-                  onClick={() => setStep(1)}
-                  disabled={!selectedTier}
-                  className="px-6 py-3 bg-gray-900 text-white rounded-md hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-medium"
-                >
+                <Button data-variant="primary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)} disabled={!selectedTier}>
                   Continue
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -587,80 +575,68 @@ function NewCompanyForm() {
           {step === 1 && (
             <div className="space-y-6" role="region" aria-label="Select business type">
               {hasExistingCompanies && selectedTierInfo && (
-                <div className="flex items-center gap-3 p-4 bg-blue-50 dark:bg-blue-900/30 rounded-md border border-blue-200 dark:border-blue-800">
-                  <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                  <span className="text-sm font-medium text-blue-800 dark:text-blue-300">
+                <div className="flex items-center gap-3 p-4 bg-pp-info-soft rounded-md border border-pp-border">
+                  <CreditCard className="w-5 h-5 text-pp-info" aria-hidden="true" />
+                  <span className="text-sm font-medium text-pp-fg">
                     {selectedTierInfo.displayName} - {formatCurrencyWithSymbol(
                       convertPrice(billingCycle === 'monthly' ? selectedTierInfo.priceMonthly : selectedTierInfo.priceYearly / 12),
                       displayCurrency
                     )}/month
                   </span>
-                  <button
-                    onClick={() => setStep(0)}
-                    className="ml-auto text-sm text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 font-medium"
-                  >
+                  <Button data-variant="ghost" className="ms-auto min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
                     Change
-                  </button>
+                  </Button>
                 </div>
               )}
 
-              <h3 className="font-semibold text-gray-900 dark:text-white text-center text-lg">
+              <h3 className="font-semibold text-pp-fg text-center text-lg">
                 What type of business are you creating?
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4" role="radiogroup" aria-label="Business type">
+              <RadioGroup
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4"
+                aria-label="Business type"
+                value={selectedType || null}
+                onValueChange={(value) => { if (value) setSelectedType(value as typeof selectedType) }}
+              >
                 {BUSINESS_TYPES.map((type) => {
                   const isSelected = selectedType === type.value
                   return (
-                    <button
-                      key={type.value}
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={() => setSelectedType(type.value)}
-                      className={`relative p-5 rounded-md border-2 text-left transition-all duration-200 ${
-                        isSelected
-                          ? 'border-gray-900 dark:border-white bg-gray-50 dark:bg-gray-700 ring-1 ring-gray-900/10 dark:ring-white/10'
-                          : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700 hover:shadow-md hover:-translate-y-0.5'
-                      }`}
-                    >
-                      {isSelected && (
-                        <div className="absolute top-3 right-3 w-6 h-6 bg-gray-900 dark:bg-white rounded-full flex items-center justify-center">
-                          <Check className="w-3.5 h-3.5 text-white dark:text-gray-900" />
-                        </div>
-                      )}
+                    <label key={type.value} className={choiceCard(isSelected)}>
+                      <Radio value={type.value} className="absolute top-3 end-3">
+                        <RadioIndicator />
+                      </Radio>
                       <div className={`w-12 h-12 rounded-md flex items-center justify-center mb-3 ${type.color}`}>
-                        <type.icon className="w-6 h-6" />
+                        <type.icon className="w-6 h-6" aria-hidden="true" />
                       </div>
-                      <div className={`font-semibold ${isSelected ? 'text-gray-900 dark:text-white' : 'text-gray-700 dark:text-gray-300'}`}>
+                      <div className={`font-semibold ${isSelected ? 'text-pp-fg' : 'text-pp-fg-soft'}`}>
                         {type.label}
                       </div>
-                      <div className="text-sm text-gray-500 dark:text-gray-400 mt-1">{type.description}</div>
+                      <div className="text-sm text-pp-fg-muted mt-1">{type.description}</div>
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {type.features.map((feature) => (
-                          <span key={feature} className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-gray-600 text-gray-600 dark:text-gray-300 rounded-full">
+                          <span key={feature} className="text-xs px-2 py-0.5 bg-pp-surface-3 text-pp-fg-soft rounded-full">
                             {feature}
                           </span>
                         ))}
                       </div>
-                    </button>
+                    </label>
                   )
                 })}
-              </div>
-              <div className="flex justify-between pt-4">
+              </RadioGroup>
+              <div className="flex justify-between gap-3 pt-4">
                 {hasExistingCompanies && (
-                  <button
-                    onClick={() => setStep(0)}
-                    className="px-6 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-                  >
+                  <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
                     Back
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
+                  data-variant="primary"
+                  className={`min-h-[44px] xl:min-h-0 ${!hasExistingCompanies ? 'ms-auto' : ''}`}
                   onClick={() => setStep(2)}
                   disabled={!selectedType}
-                  className={`px-6 py-3 bg-gray-900 text-white rounded-md hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-medium ${!hasExistingCompanies ? 'ml-auto' : ''}`}
                 >
                   Continue
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -669,185 +645,207 @@ function NewCompanyForm() {
           {step === 2 && (
             <div className="space-y-5" role="region" aria-label="Business details">
               {selectedTypeInfo && (
-                <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-700 rounded-md border border-gray-200 dark:border-gray-600">
+                <div className="flex items-center gap-3 p-4 bg-pp-surface-2 rounded-md border border-pp-border">
                   <div className={`w-10 h-10 rounded-md flex items-center justify-center ${selectedTypeInfo.color}`}>
-                    <selectedTypeInfo.icon className="w-5 h-5" />
+                    <selectedTypeInfo.icon className="w-5 h-5" aria-hidden="true" />
                   </div>
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">{selectedTypeInfo.label}</span>
-                  <button
-                    onClick={() => setStep(1)}
-                    className="ml-auto text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 font-medium"
-                  >
+                  <span className="text-sm font-medium text-pp-fg-soft">{selectedTypeInfo.label}</span>
+                  <Button data-variant="ghost" className="ms-auto min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
                     Change
-                  </button>
+                  </Button>
                 </div>
               )}
 
-              <h3 className="font-semibold text-gray-900 dark:text-white text-lg">
+              <h3 className="font-semibold text-pp-fg text-lg">
                 Enter your business details
               </h3>
 
               {error && (
-                <div role="alert" className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 rounded-md text-sm">
+                <div role="alert" className="p-4 bg-pp-danger-soft border border-pp-danger text-pp-danger rounded-md text-sm">
                   {error}
                 </div>
               )}
 
               <div className="space-y-5">
-                <FormField label="Business Name" required>
-                  <FormInput
+                <Field name="name">
+                  <FieldLabel>Business Name <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <Input
                     id="name"
                     value={formData.name}
                     onChange={(e) => handleNameChange(e.target.value)}
                     placeholder="My Business"
-                    inputSize="lg"
+                    required
                   />
-                </FormField>
+                </Field>
 
-                <FormField label="Business Code" required hint="3–25 characters. Lowercase letters, numbers, and hyphens only.">
-                  <div className="flex items-center">
-                    <FormInput
-                      id="slug"
-                      value={formData.slug}
-                      onChange={(e) => handleSlugChange(e.target.value)}
-                      placeholder="my-business"
-                      className="flex-1 font-mono"
-                      inputSize="lg"
-                      maxLength={25}
-                      aria-describedby="slug-status slug-preview"
-                    />
-                  </div>
+                <Field name="slug" invalid={!!formData.slug && !slugStatus?.checking && slugStatus?.available === false}>
+                  <FieldLabel>Business Code <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <Input
+                    id="slug"
+                    value={formData.slug}
+                    onChange={(e) => handleSlugChange(e.target.value)}
+                    placeholder="my-business"
+                    className="font-mono"
+                    maxLength={25}
+                    dir="ltr"
+                    required
+                    aria-describedby="slug-status slug-preview"
+                  />
+                  <FieldDescription>3–25 characters. Lowercase letters, numbers, and hyphens only.</FieldDescription>
                   {formData.slug && (
                     <>
-                      <div id="slug-status" className="mt-1.5 flex items-center gap-1.5 text-xs">
+                      <div id="slug-status" className="mt-1.5 flex items-center gap-1.5 text-xs" aria-live="polite">
                         {slugStatus?.checking ? (
-                          <span className="text-gray-400 dark:text-gray-500 flex items-center gap-1">
-                            <Loader2 className="w-3 h-3 animate-spin" />
+                          <span className="text-pp-fg-muted flex items-center gap-1">
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                             Checking availability...
                           </span>
                         ) : slugStatus?.available ? (
-                          <span className="text-green-600 dark:text-green-400 flex items-center gap-1">
-                            <Check className="w-3 h-3" />
+                          <span className="text-pp-success flex items-center gap-1">
+                            <Check className="w-3 h-3" aria-hidden="true" />
                             Available
                           </span>
                         ) : slugStatus?.reason ? (
-                          <span className="text-red-500 dark:text-red-400">{slugStatus.reason}</span>
+                          <span className="text-pp-danger">{slugStatus.reason}</span>
                         ) : null}
-                        <span className="text-gray-400 dark:text-gray-500 ml-auto">{formData.slug.length}/25</span>
+                        <span className="text-pp-fg-muted ms-auto">{formData.slug.length}/25</span>
                       </div>
-                      <div id="slug-preview" className="mt-1 flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
-                        <Globe className="w-3 h-3" />
-                        <span className="font-mono">{formData.slug}.pospay.systems</span>
+                      <div id="slug-preview" className="mt-1 flex items-center gap-1.5 text-xs text-pp-fg-muted">
+                        <Globe className="w-3 h-3" aria-hidden="true" />
+                        <span className="font-mono" dir="ltr">{formData.slug}.pospay.systems</span>
                       </div>
                     </>
                   )}
-                </FormField>
+                </Field>
 
-                <FormField label="Business Email" optional>
-                  <FormInput
+                <Field name="email">
+                  <FieldLabel>Business Email <span className="text-pp-fg-muted font-normal">(optional)</span></FieldLabel>
+                  <Input
                     id="email"
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
                     placeholder="contact@mybusiness.com"
-                    inputSize="lg"
+                    dir="ltr"
                   />
-                </FormField>
+                </Field>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField label="Phone">
-                    <FormInput
+                  <Field name="phone">
+                    <FieldLabel>Phone</FieldLabel>
+                    <Input
                       id="phone"
+                      type="tel"
                       value={formData.phone}
                       onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
                       placeholder="+1 234 567 8900"
-                      inputSize="lg"
+                      dir="ltr"
                     />
-                  </FormField>
-                  <FormField label="Address">
-                    <FormInput
+                  </Field>
+                  <Field name="address">
+                    <FieldLabel>Address</FieldLabel>
+                    <Input
                       id="address"
                       value={formData.address}
                       onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
                       placeholder="123 Main St, City"
-                      inputSize="lg"
                     />
-                  </FormField>
+                  </Field>
                 </div>
 
-                <FormField label="Country" required>
-                  <FormSelect
-                    id="country"
-                    value={formData.country}
-                    onChange={(e) => handleCountryChange(e.target.value)}
-                    required
-                    selectSize="lg"
+                <Field name="country">
+                  <FieldLabel>Country <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                  <Select
+                    value={formData.country || null}
+                    onValueChange={(value) => handleCountryChange((value as string | null) ?? '')}
                   >
-                    <option value="">Select country</option>
-                    {countries.map((country) => (
-                      <option key={country.code} value={country.code}>
-                        {country.name} ({country.currency})
-                      </option>
-                    ))}
-                  </FormSelect>
-                </FormField>
+                    <SelectTrigger id="country" aria-required="true" className="min-h-[44px] xl:min-h-0">
+                      <SelectValue placeholder="Select country" />
+                      <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {countries.map((country) => (
+                        <SelectItem key={country.code} value={country.code} label={country.name}>
+                          {country.name} ({country.currency})
+                          <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <FormField label="Date Format" required>
-                    <FormSelect
-                      id="dateFormat"
-                      value={formData.dateFormat}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, dateFormat: e.target.value }))}
-                      required
-                      selectSize="lg"
+                  <Field name="dateFormat">
+                    <FieldLabel>Date Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                    <Select
+                      value={formData.dateFormat || null}
+                      onValueChange={(value) => setFormData((prev) => ({ ...prev, dateFormat: (value as string | null) ?? '' }))}
                     >
-                      <option value="">Select format</option>
-                      {dateFormats.map((format) => (
-                        <option key={format.value} value={format.value}>
-                          {format.label}
-                        </option>
-                      ))}
-                    </FormSelect>
-                  </FormField>
-                  <FormField label="Time Format" required>
-                    <FormSelect
-                      id="timeFormat"
-                      value={formData.timeFormat}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, timeFormat: e.target.value }))}
-                      required
-                      selectSize="lg"
+                      <SelectTrigger id="dateFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
+                        <SelectValue placeholder="Select format" />
+                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {dateFormats.map((format) => (
+                          <SelectItem key={format.value} value={format.value} label={format.label}>
+                            {format.label}
+                            <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field name="timeFormat">
+                    <FieldLabel>Time Format <span className="text-pp-danger" aria-hidden="true">*</span></FieldLabel>
+                    <Select
+                      value={formData.timeFormat || null}
+                      onValueChange={(value) => setFormData((prev) => ({ ...prev, timeFormat: (value as string | null) ?? '' }))}
                     >
-                      <option value="">Select format</option>
-                      {timeFormats.map((format) => (
-                        <option key={format.value} value={format.value}>
-                          {format.label}
-                        </option>
-                      ))}
-                    </FormSelect>
-                  </FormField>
+                      <SelectTrigger id="timeFormat" aria-required="true" className="min-h-[44px] xl:min-h-0">
+                        <SelectValue placeholder="Select format" />
+                        <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {timeFormats.map((format) => (
+                          <SelectItem key={format.value} value={format.value} label={format.label}>
+                            {format.label}
+                            <SelectItemIndicator><Check className="w-4 h-4" aria-hidden="true" /></SelectItemIndicator>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
                 </div>
               </div>
 
               {/* AI Features Toggle */}
               <div className={`p-4 rounded-md border transition-all duration-500 ${
-                aiEnabled
-                  ? 'border-violet-300 dark:border-violet-700 bg-violet-50 dark:bg-violet-900/30 shadow-sm shadow-violet-100'
-                  : 'border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700'
+                aiEnabled ? 'border-pp-accent bg-pp-accent-soft' : 'border-pp-border bg-pp-surface-2'
               }`}>
-                <FormCheckbox
-                  label="Enable AI Features"
-                  description="Chat assistant, business insights, smart suggestions, and error analysis"
-                  checked={aiEnabled}
-                  onChange={() => {
-                    if (!aiEnabled) {
-                      setShowAIConsent(true)
-                    } else {
-                      setAiEnabled(false)
-                    }
-                  }}
-                />
+                <Field>
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      checked={aiEnabled}
+                      onCheckedChange={() => {
+                        if (!aiEnabled) {
+                          setShowAIConsent(true)
+                        } else {
+                          setAiEnabled(false)
+                        }
+                      }}
+                    >
+                      <CheckboxIndicator>
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      </CheckboxIndicator>
+                    </Checkbox>
+                    <div>
+                      <FieldLabel>Enable AI Features</FieldLabel>
+                      <FieldDescription>Chat assistant, business insights, smart suggestions, and error analysis</FieldDescription>
+                    </div>
+                  </div>
+                </Field>
                 {aiEnabled && (
-                  <p className="mt-2 ml-7 text-xs text-violet-600 dark:text-violet-400 animate-in fade-in slide-in-from-bottom-1 duration-300">
+                  <p className="mt-2 ms-7 text-xs text-pp-accent-soft-fg animate-in fade-in slide-in-from-bottom-1 duration-300">
                     AI features will be enabled using Google Gemini and DeepSeek.
                   </p>
                 )}
@@ -864,26 +862,24 @@ function NewCompanyForm() {
               />
 
               <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-3 pt-4 sm:pt-6">
-                <button
-                  onClick={() => setStep(1)}
-                  className="px-6 py-3 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors font-medium"
-                >
+                <Button data-variant="secondary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
                   Back
-                </button>
-                <button
+                </Button>
+                <Button
+                  data-variant="primary"
+                  className="min-h-[44px] xl:min-h-0 gap-2"
                   onClick={handleSubmit}
                   disabled={loading || !formData.name || !formData.slug || !formData.country || !formData.dateFormat || !formData.timeFormat || !slugStatus?.available}
-                  className="px-6 py-3 bg-gray-900 text-white rounded-md hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-medium flex items-center justify-center gap-2"
                 >
                   {loading ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
                       {hasExistingCompanies ? 'Saving...' : 'Creating...'}
                     </>
                   ) : (
                     hasExistingCompanies ? 'Continue to Payment' : 'Create Business'
                   )}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -891,12 +887,12 @@ function NewCompanyForm() {
       </div>
 
       {/* Info text */}
-      <div className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
+      <div className="mt-6 text-center text-sm text-pp-fg-muted">
         {hasExistingCompanies ? (
           'After submitting, you will be redirected to complete your payment.'
         ) : (
           <span className="flex items-center justify-center gap-2">
-            <Sparkles className="w-4 h-4 text-green-500" />
+            <Sparkles className="w-4 h-4 text-pp-success" aria-hidden="true" />
             Your first business is free for one month, then subscribe. No credit card required to start.
           </span>
         )}
@@ -912,7 +908,7 @@ export default function NewCompanyPage() {
   return (
     <Suspense fallback={
       <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-pp-fg-muted" aria-hidden="true" />
       </div>
     }>
       <NewCompanyForm />

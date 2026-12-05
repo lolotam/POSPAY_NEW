@@ -48,7 +48,7 @@ describe('ProductThemeScope', () => {
     const { rerender } = render(<ProductThemeScope />)
     expect(document.documentElement.dataset.theme).toBe('pospay')
 
-    mockUsePathname.mockReturnValue('/account')
+    mockUsePathname.mockReturnValue('/login')
     rerender(<ProductThemeScope />)
     expect(document.documentElement.dataset.theme).toBeUndefined()
   })
@@ -81,7 +81,23 @@ describe('ProductThemeScope', () => {
     const { rerender } = render(<ProductThemeScope />)
     expect(document.documentElement.dataset.theme).toBe('pospay')
 
+    mockUsePathname.mockReturnValue('/login')
+    rerender(<ProductThemeScope />)
+    expect(document.documentElement.dataset.theme).toBeUndefined()
+  })
+
+  it('sets data-theme on the account portal and keeps it across /account pages', () => {
+    mockPhase2Enabled = true
     mockUsePathname.mockReturnValue('/account')
+
+    const { rerender } = render(<ProductThemeScope />)
+    expect(document.documentElement.dataset.theme).toBe('pospay')
+
+    mockUsePathname.mockReturnValue('/account/companies/new')
+    rerender(<ProductThemeScope />)
+    expect(document.documentElement.dataset.theme).toBe('pospay')
+
+    mockUsePathname.mockReturnValue('/login')
     rerender(<ProductThemeScope />)
     expect(document.documentElement.dataset.theme).toBeUndefined()
   })
