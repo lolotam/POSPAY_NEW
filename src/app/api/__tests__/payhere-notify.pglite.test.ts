@@ -421,6 +421,10 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(sub?.currentPeriodStart).not.toBeNull()
     expect(sub?.currentPeriodEnd).not.toBeNull()
 
+    // The company login checks the tenant's plan expiry, so it follows the new period end
+    const tenant = await testDb.query.tenants.findFirst({ where: eq(schema.tenants.id, TENANT_ID) })
+    expect(tenant?.planExpiresAt?.getTime()).toBe(sub?.currentPeriodEnd?.getTime())
+
     const credits = await testDb
       .select()
       .from(schema.creditTransactions)

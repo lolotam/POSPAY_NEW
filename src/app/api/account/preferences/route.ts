@@ -29,6 +29,8 @@ export async function GET() {
       dateFormat: account.dateFormat,
       currency: account.currency,
       theme: account.theme,
+      // The account has had its one free trial, so a new company needs a paid plan
+      trialUsed: account.trialUsedAt !== null,
       notifications: {
         email: account.notifyEmail,
         billing: account.notifyBilling,

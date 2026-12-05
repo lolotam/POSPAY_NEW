@@ -136,6 +136,7 @@ jest.mock('@/lib/admin', () => ({
 import { POST as createCompany } from '@/app/api/account/companies/route'
 import { POST as enforceSubscriptions } from '@/app/api/cron/enforce-subscriptions/route'
 import { PUT as updateSubscription } from '@/app/api/sys-control/subscriptions/[id]/route'
+import { GET as getPreferences } from '@/app/api/account/preferences/route'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -414,5 +415,58 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     const bystanderRow = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, bystander) })
     expect(ownerRow?.trialUsedAt).not.toBeNull()
     expect(bystanderRow?.trialUsedAt).toBeNull()
+  })
+
+  it('moves the plan expiry to the new period end when a super admin unlocks or extends', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('expiry-admin')).status).toBe(201)
+    const { tenant, subscription } = await loadCompany('expiry-admin')
+    // A stale expiry in the past is what blocked logins on a reactivated company
+    await testDb.update(schema.tenants)
+      .set({ planExpiresAt: new Date(Date.now() - 40 * DAY_MS) })
+      .where(eq(schema.tenants.id, tenant!.id))
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { lock: true }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { unlock: true }), params)).status).toBe(200)
+    let state = await loadCompany('expiry-admin')
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { adjustMonths: 2 }), params)).status).toBe(200)
+    state = await loadCompany('expiry-admin')
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+    expect(state.tenant?.planExpiresAt?.getTime() ?? 0).toBeGreaterThan(Date.now() + 50 * DAY_MS)
+  })
+
+  it.each([
+    { status: 'locked', reason: 'admin_action' },
+    { status: 'cancelled', reason: 'subscription_cancelled' },
+  ])('setting the status to $status without the lock action locks the company', async ({ status, reason }) => {
+    sessionAccountId = await createAccount()
+    const slug = `status-${status}`
+    expect((await createFirstCompany(slug)).status).toBe(201)
+    const { subscription } = await loadCompany(slug)
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+
+    const res = await updateSubscription(
+      buildJsonRequest(url, 'PUT', { status }),
+      { params: Promise.resolve({ id: subscription!.id }) },
+    )
+    expect(res.status).toBe(200)
+
+    const state = await loadCompany(slug)
+    expect(state.subscription?.status).toBe(status)
+    expect(state.tenant?.status).toBe('locked')
+    expect(state.tenant?.lockedReason).toBe(reason)
+    expect(state.tenant?.deletionScheduledAt).toBeNull()
+  })
+
+  it('tells the account screen whether the free trial is used', async () => {
+    sessionAccountId = await createAccount()
+    expect((await (await getPreferences()).json()).trialUsed).toBe(false)
+
+    expect((await createFirstCompany('prefs-trial')).status).toBe(201)
+    expect((await (await getPreferences()).json()).trialUsed).toBe(true)
   })
 })

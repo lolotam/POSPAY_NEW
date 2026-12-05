@@ -3,6 +3,7 @@ import { db } from '@/lib/db'
 import { tenants, subscriptions, lockoutEvents, accountNotifications } from '@/lib/db/schema'
 import { eq, and, lt, isNull, isNotNull, sql, or, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { SUBSCRIPTION_GRACE_DAYS } from '@/lib/billing/plan-expiry'
 import { isValidCronAuthorization } from '@/lib/security/internal-secret'
 
 // POST /api/cron/enforce-subscriptions
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest) {
     // 2. Expire paid subscriptions: currentPeriodEnd < NOW() - 3 days grace. Step 3 below moves
     // them to past_due when the period ends, so the lock must match past_due as well.
     const threeDaysAgo = new Date(now)
-    threeDaysAgo.setDate(threeDaysAgo.getDate() - 3)
+    threeDaysAgo.setDate(threeDaysAgo.getDate() - SUBSCRIPTION_GRACE_DAYS)
 
     const expiredSubs = await db
       .select({

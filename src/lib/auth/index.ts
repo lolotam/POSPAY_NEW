@@ -11,6 +11,7 @@ import { getClientIp } from '@/lib/http/client-ip'
 import { isAccountActive } from '@/lib/auth/account-status'
 import { COMPANY_TRANSFER_AUDIENCE } from '@/lib/auth/token-audience'
 import { consumeTransferTokenId } from '@/lib/auth/transfer-token'
+import { isPlanPastGrace } from '@/lib/billing/plan-expiry'
 
 // ---------------------------------------------------------------------------
 // Brute-force rate limiter (database-backed)
@@ -101,7 +102,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             throw new Error('Invalid credentials')
           }
 
-          if (tenant.planExpiresAt && new Date(tenant.planExpiresAt) < new Date()) {
+          if (isPlanPastGrace(tenant.planExpiresAt, new Date())) {
             await recordFailedAttempt(email)
             throw new Error('Invalid credentials')
           }

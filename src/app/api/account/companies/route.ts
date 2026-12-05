@@ -16,6 +16,7 @@ import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
+import { isFreeSubscription } from '@/lib/billing/pricing'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -380,6 +381,11 @@ export async function POST(request: NextRequest) {
         subscriptionBillingCycle = unusedCredit.billingCycle
         periodEnd = new Date()
         periodEnd.setDate(periodEnd.getDate() + unusedCredit.remainingDays)
+        // The credit ends where the deleted plan ended: remainingDays is rounded up to whole
+        // days, so rebuilding from it would add up to a day on every delete and recreate.
+        if (unusedCredit.originalEnd && new Date(unusedCredit.originalEnd).getTime() > now.getTime()) {
+          periodEnd = new Date(unusedCredit.originalEnd)
+        }
         // A company built from a credit has had its free company already.
         consumesTrial = true
 
@@ -595,10 +601,14 @@ export async function DELETE(request: NextRequest) {
       // AC4: read the subscription and write the credit in the same transaction as the deletes,
       // so a failed delete rolls the credit back and the credit is computed from the locked row.
       const subRes = await adminClient.query(
-        `SELECT id, status, tier_id, billing_cycle,
-                trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
-                current_period_end AT TIME ZONE 'UTC' AS current_period_end
-         FROM subscriptions WHERE tenant_id = $1 FOR UPDATE`,
+        `SELECT s.id, s.status, s.tier_id, s.billing_cycle,
+                s.subscribed_price_monthly, s.subscribed_price_yearly,
+                t.price_monthly AS tier_price_monthly, t.price_yearly AS tier_price_yearly,
+                s.trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
+                s.current_period_end AT TIME ZONE 'UTC' AS current_period_end
+         FROM subscriptions s
+         LEFT JOIN pricing_tiers t ON t.id = s.tier_id
+         WHERE s.tenant_id = $1 FOR UPDATE OF s`,
         [tenantId]
       )
       const subscriptionRow = subRes.rows[0] as {
@@ -606,6 +616,10 @@ export async function DELETE(request: NextRequest) {
         status: string
         tier_id: string | null
         billing_cycle: string | null
+        subscribed_price_monthly: string | null
+        subscribed_price_yearly: string | null
+        tier_price_monthly: string | null
+        tier_price_yearly: string | null
         trial_ends_at: Date | null
         current_period_end: Date | null
       } | undefined
@@ -617,6 +631,17 @@ export async function DELETE(request: NextRequest) {
           billingCycle: subscriptionRow.billing_cycle,
           trialEndsAt: subscriptionRow.trial_ends_at,
           currentPeriodEnd: subscriptionRow.current_period_end,
+          isFree: isFreeSubscription(
+            {
+              status: subscriptionRow.status,
+              subscribedPriceMonthly: subscriptionRow.subscribed_price_monthly,
+              subscribedPriceYearly: subscriptionRow.subscribed_price_yearly,
+            },
+            subscriptionRow.tier_price_monthly === null && subscriptionRow.tier_price_yearly === null
+              ? null
+              : { priceMonthly: subscriptionRow.tier_price_monthly, priceYearly: subscriptionRow.tier_price_yearly },
+            subscriptionRow.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
+          ),
         }, new Date())
 
         if (credit) {

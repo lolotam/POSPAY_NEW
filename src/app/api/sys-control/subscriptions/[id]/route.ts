@@ -7,6 +7,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { sysUpdateSubscriptionSchema } from '@/lib/validation/schemas/sys-control'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 
 export async function PUT(
   request: NextRequest,
@@ -71,6 +72,9 @@ export async function PUT(
             lockedAt: null,
             lockedReason: null,
             deletionScheduledAt: null,
+            // The reactivated plan runs to the new period end; a stale expiry would keep
+            // the company login refusing an unlocked company.
+            planExpiresAt: newEnd,
           })
           .where(eq(tenants.id, subscription.tenantId))
 
@@ -87,11 +91,15 @@ export async function PUT(
           .set(updateData)
           .where(eq(subscriptions.id, id))
       })
-    } else if (lock) {
-      updateData.status = 'locked'
+    } else if (lock || status === 'locked' || status === 'cancelled') {
+      // Setting the status to locked or cancelled locks the company too: a subscription
+      // marked locked/cancelled on an active tenant matches no cron step and would stay open.
+      const newStatus = status === 'cancelled' ? 'cancelled' : 'locked'
+      const effectiveLockReason = lockReason || (newStatus === 'cancelled' ? 'subscription_cancelled' : 'admin_action')
+      updateData.status = newStatus
       auditDetails.action = 'lock'
-      auditDetails.lockReason = lockReason || 'admin_action'
-      auditDetails.statusChange = { from: subscription.status, to: 'locked' }
+      auditDetails.lockReason = effectiveLockReason
+      auditDetails.statusChange = { from: subscription.status, to: newStatus }
 
       await db.transaction(async (tx) => {
         // Set tenant context for RLS on lockout_events
@@ -101,7 +109,7 @@ export async function PUT(
           .set({
             status: 'locked',
             lockedAt: new Date(),
-            lockedReason: lockReason || 'admin_action',
+            lockedReason: effectiveLockReason,
             deletionScheduledAt: null,
           })
           .where(eq(tenants.id, subscription.tenantId))
@@ -109,7 +117,7 @@ export async function PUT(
         await tx.insert(lockoutEvents).values({
           tenantId: subscription.tenantId,
           eventType: 'locked',
-          details: { lockedBy: 'admin', adminId: session.superAdminId, reason: lockReason || 'admin_action' },
+          details: { lockedBy: 'admin', adminId: session.superAdminId, reason: effectiveLockReason },
           notificationSent: false,
         })
 
@@ -226,10 +234,22 @@ export async function PUT(
       await db.update(subscriptions)
         .set(updateData)
         .where(eq(subscriptions.id, id))
+
+      // A new period end moves the tenant's plan expiry with it (the company login checks it)
+      if (updateData.currentPeriodEnd) {
+        await db.update(tenants)
+          .set({
+            planExpiresAt: planExpiresAtFor(
+              (updateData.status as string | undefined) ?? subscription.status,
+              updateData.currentPeriodEnd as Date,
+            ),
+          })
+          .where(eq(tenants.id, subscription.tenantId))
+      }
     }
 
     // Audit log
-    if (unlock || lock) {
+    if (unlock || lock || status === 'locked' || status === 'cancelled') {
       await adminAudit.update(session.superAdminId, 'subscription', id, auditDetails)
     } else if (adjustMonths || setEndDate || extendMonths) {
       await adminAudit.extend(session.superAdminId, 'subscription', id, auditDetails)

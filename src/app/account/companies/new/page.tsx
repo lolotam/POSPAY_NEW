@@ -189,11 +189,17 @@ function NewCompanyForm() {
   useEffect(() => {
     async function checkCompanies() {
       try {
-        const res = await fetch('/api/account/companies')
+        const [res, prefsRes] = await Promise.all([
+          fetch('/api/account/companies'),
+          fetch('/api/account/preferences'),
+        ])
         if (res.ok) {
           const companies = await res.json()
-          setHasExistingCompanies(companies.length > 0)
-          if (companies.length === 0) {
+          const prefs = prefsRes.ok ? await prefsRes.json() : null
+          // An account that already used its free trial needs a paid plan, as an additional company does
+          const needsPaidPlan = companies.length > 0 || prefs?.trialUsed === true
+          setHasExistingCompanies(needsPaidPlan)
+          if (!needsPaidPlan) {
             setStep(typeFromUrl ? 2 : 1)
           } else {
             setStep(0)

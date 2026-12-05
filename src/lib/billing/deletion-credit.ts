@@ -10,6 +10,8 @@ export interface DeletionCreditSubscription {
   billingCycle: string | null
   trialEndsAt: Date | null
   currentPeriodEnd: Date | null
+  /** True when the plan costs nothing (see isFreeSubscription): a free plan carries over as trial time. */
+  isFree?: boolean
 }
 
 export interface DeletionCredit {
@@ -40,7 +42,9 @@ export function computeDeletionCredit(
     subscription.currentPeriodEnd
   ) {
     endDate = new Date(subscription.currentPeriodEnd)
-    type = 'paid'
+    // An admin-reactivated trial runs 'active' on the zero-price tier: that time was never
+    // paid for, so it carries over as trial time, never as a paid credit.
+    type = subscription.isFree ? 'trial' : 'paid'
   } else {
     return null
   }

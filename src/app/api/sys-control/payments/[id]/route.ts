@@ -135,6 +135,7 @@ export async function PUT(
                   lockedAt: null,
                   lockedReason: null,
                   deletionScheduledAt: null,
+                  planExpiresAt: newEnd,
                   updatedAt: now,
                 })
                 .where(eq(tenants.id, subscription.tenantId))

@@ -129,6 +129,24 @@ describe('computeDeletionCredit', () => {
       },
       expected: null,
     },
+    {
+      scenario: 'free plan running active (admin-reactivated trial) returns trial credit, not paid',
+      subscription: {
+        status: 'active',
+        tierId: TIER_ID,
+        billingCycle: 'monthly',
+        trialEndsAt: null,
+        currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
+        isFree: true,
+      },
+      expected: {
+        tierId: TIER_ID,
+        billingCycle: 'monthly',
+        type: 'trial',
+        remainingDays: 5,
+        originalEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
+      },
+    },
   ])('$scenario', ({ subscription, expected }) => {
     expect(computeDeletionCredit(subscription, FIXED_NOW)).toEqual(expected)
   })
