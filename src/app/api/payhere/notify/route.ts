@@ -133,9 +133,10 @@ export async function POST(request: NextRequest) {
         // The row moved under us. If its company was deleted in between, a success still has to
         // reach manual review rather than vanish behind the 200 below.
         if (status === 'success') {
-          const [current] = await tx.select({ subscriptionId: payhereTransactions.subscriptionId, pendingCompanyId: payhereTransactions.pendingCompanyId })
+          const [current] = await tx.select({ status: payhereTransactions.status, subscriptionId: payhereTransactions.subscriptionId, pendingCompanyId: payhereTransactions.pendingCompanyId })
             .from(payhereTransactions).where(eq(payhereTransactions.id, transaction.id))
-          if (current && !current.subscriptionId && !current.pendingCompanyId) {
+          // A row that is already 'success' was applied by a concurrent delivery: nothing to review
+          if (current && current.status !== 'success' && !current.subscriptionId && !current.pendingCompanyId) {
             logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
           }
         }

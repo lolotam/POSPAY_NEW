@@ -1,5 +1,5 @@
 /** @jest-environment node */
-// cascadeDeleteTenant (super admin and subscription cron) keeps the account-level money records.
+// cascadeDeleteTenant (the shared tenant cascade delete) keeps the account-level money records.
 import fs from 'node:fs'
 import Module from 'node:module'
 import path from 'node:path'
