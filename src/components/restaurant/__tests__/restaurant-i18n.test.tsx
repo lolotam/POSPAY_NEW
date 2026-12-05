@@ -180,4 +180,53 @@ describe('restaurant namespace — order detail drawer', () => {
     renderDrawer('ar')
     expect(await screen.findByText('من 8:00 AM')).toBeInTheDocument()
   })
+
+  it('sends raw completed status payload when completing a closed order in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/restaurant-orders/order-1')) {
+        return { ok: true, json: async () => ({ ...ORDER, status: 'closed' }) }
+      }
+      if (url.includes('/api/items')) {
+        return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    renderDrawer('ar')
+
+    expect(await screen.findByText('مغلق')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'إتمام الطلب' }))
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
+      )
+      expect(call).toBeDefined()
+      expect(JSON.parse(String((call as [string, RequestInit])[1].body)).status).toBe('completed')
+    })
+  })
+
+  it('sends raw cancelled status and canonical Customer request reason from Arabic drawer', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderDrawer('ar')
+
+    await user.click(await screen.findByRole('button', { name: 'إلغاء الطلب' }))
+    await user.click(await screen.findByRole('button', { name: 'طلب العميل' }))
+    await user.click(screen.getByRole('button', { name: 'نعم، ألغِ المستند' }))
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
+      )
+      expect(call).toBeDefined()
+      expect(JSON.parse(String((call as [string, RequestInit])[1].body))).toEqual({
+        status: 'cancelled',
+        cancellationReason: 'Customer request',
+        expectedUpdatedAt: ORDER.updatedAt,
+      })
+    })
+  })
 })

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -153,6 +153,56 @@ describe('sales namespace — cancellation reasons (A4)', () => {
     expect(onConfirm).toHaveBeenCalledWith('Customer request')
   })
 
+  it('keeps free-text Other separate when tenant reasons include "Other" in both Arabic and English', async () => {
+    const user = userEvent.setup({ delay: null })
+    const onConfirmAr = jest.fn()
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [{ reason: 'Other' }, { reason: 'Customer request' }],
+    })
+
+    const { unmount } = renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirmAr}
+        documentType="sales_invoice"
+      />,
+      'ar',
+    )
+
+    // Both tenant "Other" and built-in free-text "أخرى" exist without colliding.
+    expect(await screen.findByRole('button', { name: 'Other' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'أخرى' }))
+    await user.type(await screen.findByRole('textbox'), 'سبب مخصص')
+    await user.click(screen.getByRole('button', { name: 'نعم، ألغِ المستند' }))
+    expect(onConfirmAr).toHaveBeenCalledWith('سبب مخصص')
+    unmount()
+
+    const onConfirmEn = jest.fn()
+    renderInCompany(
+      <CancellationReasonModal
+        isOpen
+        onClose={jest.fn()}
+        onConfirm={onConfirmEn}
+        documentType="sales_invoice"
+      />,
+      'en',
+    )
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Other' })).toHaveLength(2)
+    })
+    const otherButtons = screen.getAllByRole('button', { name: 'Other' })
+    // First "Other" is the tenant reason (no free-text input), second is the built-in free-text option.
+    await user.click(otherButtons[0])
+    expect(screen.queryByRole('textbox')).toBeNull()
+    await user.click(otherButtons[1])
+    await user.type(await screen.findByRole('textbox'), 'Custom EN reason')
+    await user.click(screen.getByRole('button', { name: 'Yes, Cancel Document' }))
+    expect(onConfirmEn).toHaveBeenCalledWith('Custom EN reason')
+  })
+
   it('keeps a caller-supplied title and falls back to the translated default', async () => {
     const { unmount } = renderInCompany(
       <CancellationReasonModal isOpen onClose={jest.fn()} onConfirm={jest.fn()} title="إبطال الفاتورة" />,
@@ -249,6 +299,15 @@ describe('A1 — item search stock label', () => {
     )
   })
 
+  it('uses the English stock label when an English formatter is supplied', () => {
+    expect(
+      buildItemSearchOption(item, 'retail', {
+        showStock: true,
+        stockLabel: () => 'avail',
+      }).label,
+    ).toBe('123 | Engine Oil | SKU-1 (3 avail)')
+  })
+
   it('uses the translated stock label when a formatter is supplied', () => {
     expect(
       buildItemSearchOption(item, 'retail', {
@@ -282,6 +341,26 @@ describe('A2 — Field display direction', () => {
     expect(value).toHaveAttribute('dir', 'ltr')
 
     await userEvent.click(screen.getByRole('button', { name: 'Copy to clipboard' }))
+    expect(writeText).toHaveBeenCalledWith('+965 99112233')
+  })
+
+  it('isolates a + prefixed phone in Arabic and copies it verbatim', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    renderWithIntl(
+      <Field label="الهاتف" value="+965 99112233" copyable valueDir="ltr" />,
+      { locale: 'ar' },
+    )
+
+    const value = screen.getByText('+965 99112233')
+    expect(value.tagName).toBe('BDI')
+    expect(value).toHaveAttribute('dir', 'ltr')
+
+    await userEvent.click(screen.getByRole('button', { name: 'نسخ إلى الحافظة' }))
     expect(writeText).toHaveBeenCalledWith('+965 99112233')
   })
 })

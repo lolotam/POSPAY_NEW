@@ -41,8 +41,9 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     withCookie(undefined)
   })
 
-  it('reads a valid cookie and skips the account lookup', async () => {
+  it('reads a valid cookie and skips the account lookup even when the account has another preference', async () => {
     withCookie('en')
+    accountLanguage.mockResolvedValue('ar')
     const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
 
     expect(config.locale).toBe('en')
@@ -50,8 +51,9 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.en)
   })
 
-  it('reads a valid Arabic cookie and skips the account lookup', async () => {
+  it('reads a valid Arabic cookie and skips the account lookup even when the account prefers English', async () => {
     withCookie('ar')
+    accountLanguage.mockResolvedValue('en')
     const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
 
     expect(config.locale).toBe('ar')
@@ -98,6 +100,16 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     accountLanguage.mockRejectedValue(new Error('database is down'))
     const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
 
+    expect(config.locale).toBe('ar')
+    expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.ar)
+  })
+
+  it('falls back to Arabic when an invalid cookie is combined with a failed account lookup', async () => {
+    withCookie('fr')
+    accountLanguage.mockRejectedValue(new Error('database is down'))
+    const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
+
+    expect(accountLanguage).toHaveBeenCalledTimes(1)
     expect(config.locale).toBe('ar')
     expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.ar)
   })

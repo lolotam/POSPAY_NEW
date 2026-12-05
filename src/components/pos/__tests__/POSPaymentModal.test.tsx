@@ -55,18 +55,24 @@ const PAYMENT_METHODS: PaymentMethodConfig[] = [
 interface HarnessProps {
   initialAmountPaid?: string
   initialPaymentMethod?: string
+  initialRefundMethod?: string
+  initialCreditAmount?: string
   overrides?: Partial<React.ComponentProps<typeof POSPaymentModal>>
   onAmountPaidSpy?: jest.Mock
   onPaymentMethodSpy?: jest.Mock
+  onRefundMethodSpy?: jest.Mock
   locale?: 'en' | 'ar'
 }
 
 function renderPaymentModal({
   initialAmountPaid = '7.209',
   initialPaymentMethod = 'cash',
+  initialRefundMethod = 'cash',
+  initialCreditAmount = '',
   overrides = {},
   onAmountPaidSpy = jest.fn(),
   onPaymentMethodSpy = jest.fn(),
+  onRefundMethodSpy = jest.fn(),
   locale = 'en',
 }: HarnessProps = {}) {
   const onClose = jest.fn()
@@ -75,8 +81,8 @@ function renderPaymentModal({
   function Harness() {
     const [amountPaid, setAmountPaid] = useState(initialAmountPaid)
     const [paymentMethod, setPaymentMethod] = useState(initialPaymentMethod)
-    const [creditAmount, setCreditAmount] = useState('')
-    const [refundMethod, setRefundMethod] = useState('cash')
+    const [creditAmount, setCreditAmount] = useState(initialCreditAmount)
+    const [refundMethod, setRefundMethod] = useState(initialRefundMethod)
     const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState('')
     const [showLoyaltyRedeem, setShowLoyaltyRedeem] = useState(false)
     const [giftCardNumber, setGiftCardNumber] = useState('')
@@ -98,7 +104,10 @@ function renderPaymentModal({
             setPaymentMethod(method)
           }}
           refundMethod={refundMethod}
-          setRefundMethod={setRefundMethod}
+          setRefundMethod={(method) => {
+            onRefundMethodSpy(method)
+            setRefundMethod(method)
+          }}
           amountPaid={amountPaid}
           setAmountPaid={(value) => {
             onAmountPaidSpy(value)
@@ -134,6 +143,7 @@ function renderPaymentModal({
     onCompleteSale,
     onAmountPaidSpy,
     onPaymentMethodSpy,
+    onRefundMethodSpy,
   }
 }
 
@@ -261,5 +271,175 @@ describe('POSPaymentModal', () => {
     await waitFor(() => {
       expect(screen.getByText('يرجى اختيار عميل لعمليات البيع الآجلة')).toBeInTheDocument()
     })
+  })
+
+  it('emits unchanged raw tender codes when Arabic payment buttons are clicked', async () => {
+    const user = userEvent.setup({ delay: null })
+    const allMethods: PaymentMethodConfig[] = [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'card', isDefault: false, allowInReturns: true, sortOrder: 2 },
+      { paymentMethod: 'bank_transfer', isDefault: false, allowInReturns: true, sortOrder: 3 },
+      { paymentMethod: 'credit', isDefault: false, allowInReturns: false, sortOrder: 4 },
+      { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 5 },
+      { paymentMethod: 'mobile_payment', isDefault: false, allowInReturns: true, sortOrder: 6 },
+    ]
+    const { onPaymentMethodSpy } = renderPaymentModal({
+      locale: 'ar',
+      overrides: { enabledPaymentMethods: allMethods },
+    })
+
+    const pairs: [string, string][] = [
+      ['بطاقة', 'card'],
+      ['تحويل', 'bank_transfer'],
+      ['ائتمان', 'credit'],
+      ['بطاقة هدايا', 'gift_card'],
+      ['دفع عبر الجوال', 'mobile_payment'],
+      ['نقداً', 'cash'],
+    ]
+
+    for (const [label, expectedCode] of pairs) {
+      await user.click(await screen.findByRole('button', { name: label }))
+      expect(onPaymentMethodSpy).toHaveBeenLastCalledWith(expectedCode)
+    }
+  })
+
+  it('keeps the raw code of an unknown tender in Arabic and emits it unchanged', async () => {
+    const user = userEvent.setup({ delay: null })
+    const unknown: PaymentMethodConfig[] = [
+      { paymentMethod: 'cod_bacs', isDefault: false, allowInReturns: true, sortOrder: 4 },
+    ]
+    const { onPaymentMethodSpy } = renderPaymentModal({
+      locale: 'ar',
+      overrides: { enabledPaymentMethods: unknown },
+    })
+
+    const btn = await screen.findByRole('button', { name: 'cod_bacs' })
+    await user.click(btn)
+    expect(onPaymentMethodSpy).toHaveBeenCalledWith('cod_bacs')
+  })
+
+  it('keeps Exact and note quick-amount calculations identical in English and Arabic with credit and tip', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    const english = renderPaymentModal({
+      initialAmountPaid: '0.000',
+      initialCreditAmount: '2.000',
+      overrides: { tipAmount: 1 },
+      locale: 'en',
+    })
+    // total 7.209 + tip 1.000 - credit 2.000 = 6.209 remaining
+    await user.click(await screen.findByRole('button', { name: 'Exact' }))
+    expect(english.onAmountPaidSpy).toHaveBeenLastCalledWith('6.209')
+    await user.click(screen.getByRole('button', { name: '10' }))
+    expect(english.onAmountPaidSpy).toHaveBeenLastCalledWith('10.000')
+    expect(screen.getByText('Change Due')).toBeInTheDocument()
+    expect(screen.getByText('KWD 3.791')).toBeInTheDocument()
+    english.unmount()
+
+    const arabic = renderPaymentModal({
+      initialAmountPaid: '0.000',
+      initialCreditAmount: '2.000',
+      overrides: { tipAmount: 1 },
+      locale: 'ar',
+    })
+    await user.click(await screen.findByRole('button', { name: 'المبلغ بالضبط' }))
+    expect(arabic.onAmountPaidSpy).toHaveBeenLastCalledWith('6.209')
+    await user.click(screen.getByRole('button', { name: '10' }))
+    expect(arabic.onAmountPaidSpy).toHaveBeenLastCalledWith('10.000')
+    expect(screen.getByText('المبلغ المستحق للعميل')).toBeInTheDocument()
+    expect(screen.getByText('KWD 3.791')).toBeInTheDocument()
+  })
+
+  it('enforces gift card unusable and partial-balance guards in Arabic', async () => {
+    const withGiftCard: PaymentMethodConfig[] = [
+      { paymentMethod: 'cash', isDefault: true, allowInReturns: true, sortOrder: 1 },
+      { paymentMethod: 'gift_card', isDefault: false, allowInReturns: false, sortOrder: 2 },
+    ]
+
+    const blocked = renderPaymentModal({
+      locale: 'ar',
+      initialPaymentMethod: 'gift_card',
+      overrides: {
+        enabledPaymentMethods: withGiftCard,
+        giftCardInfo: {
+          id: 'gc-1',
+          cardNumber: 'GC-BLOCKED',
+          currentBalance: 10,
+          status: 'blocked',
+          expiryDate: null,
+          customerName: null,
+        },
+      },
+    })
+    expect(await screen.findByText('حالة البطاقة blocked — لا يمكن استخدامها')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeDisabled()
+    blocked.unmount()
+
+    renderPaymentModal({
+      locale: 'ar',
+      initialPaymentMethod: 'gift_card',
+      overrides: {
+        enabledPaymentMethods: withGiftCard,
+        giftCardInfo: {
+          id: 'gc-2',
+          cardNumber: 'GC-001',
+          currentBalance: 3,
+          status: 'active',
+          expiryDate: null,
+          customerName: null,
+        },
+      },
+    })
+    expect(await screen.findByText('بطاقة فعّالة')).toBeInTheDocument()
+    const cardNumber = screen.getByText('GC-001')
+    expect(cardNumber.tagName).toBe('BDI')
+    expect(cardNumber).toHaveAttribute('dir', 'ltr')
+    expect(screen.getByText('KWD 3.000')).toBeInTheDocument()
+    expect(
+      screen.getByText('رصيد البطاقة أقل من الإجمالي. المتبقي KWD 4.209 يحتاج إلى دفعة أخرى.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إتمام البيع' })).toBeEnabled()
+  })
+
+  it('enforces refund credit guard and emits raw refund method codes in Arabic', async () => {
+    const user = userEvent.setup({ delay: null })
+
+    const noCustomer = renderPaymentModal({
+      locale: 'ar',
+      initialRefundMethod: 'credit',
+      overrides: {
+        isReturnMode: true,
+        total: -7.209,
+        selectedCustomer: null,
+        enabledRefundMethods: ['cash', 'card', 'bank_transfer', 'credit'],
+      },
+    })
+
+    expect(await screen.findByRole('heading', { name: 'تنفيذ الاسترداد' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'ائتمان' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'تنفيذ الاسترداد' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'بطاقة' }))
+    expect(noCustomer.onRefundMethodSpy).toHaveBeenLastCalledWith('card')
+    await user.click(screen.getByRole('button', { name: 'تحويل' }))
+    expect(noCustomer.onRefundMethodSpy).toHaveBeenLastCalledWith('bank_transfer')
+    expect(screen.getByRole('button', { name: 'تنفيذ الاسترداد' })).toBeEnabled()
+    noCustomer.unmount()
+
+    const withCustomer = renderPaymentModal({
+      locale: 'ar',
+      initialRefundMethod: 'credit',
+      overrides: {
+        isReturnMode: true,
+        total: -7.209,
+        selectedCustomer: { id: 'cust-1', name: 'Noura', phone: null },
+        enabledRefundMethods: ['cash', 'card', 'credit'],
+      },
+    })
+    expect(await screen.findByRole('button', { name: 'ائتمان' })).toBeEnabled()
+    const submitBtn = screen.getByRole('button', { name: 'تنفيذ الاسترداد' })
+    expect(submitBtn).toBeEnabled()
+    await user.click(submitBtn)
+    expect(withCustomer.onCompleteSale).toHaveBeenCalledTimes(1)
   })
 })

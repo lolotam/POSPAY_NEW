@@ -85,6 +85,16 @@ describe('the saved language of the signed-in account', () => {
     await expect(getSignedInAccountLanguage()).resolves.toBeNull()
   })
 
+  it('does not leak the account session language into a signed-out company page', async () => {
+    withPathname('/c/acme/login')
+    withSessions(null, linkedAccount)
+    accountRows = [{ language: 'en' }]
+
+    await expect(getSignedInAccountLanguage()).resolves.toBeNull()
+    expect(companyAuth).toHaveBeenCalledTimes(1)
+    expect(accountSession).not.toHaveBeenCalled()
+  })
+
   it('has no language when the company user is not linked to an account', async () => {
     withPathname('/c/acme/pos')
     withSessions({ user: { accountId: null } }, linkedAccount)

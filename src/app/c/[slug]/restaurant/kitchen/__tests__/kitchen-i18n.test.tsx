@@ -45,10 +45,12 @@ jest.mock('@/hooks/useRealtimeData', () => ({
   useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
 }))
 
+const FIXED_NOW = new Date('2026-12-05T10:05:00.000Z')
+
 const KITCHEN_ORDER = {
   id: 'kitchen-order-1',
   status: 'pending',
-  createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+  createdAt: '2026-12-05T10:00:00.000Z',
   updatedAt: '2026-12-05T10:00:00.000Z',
   restaurantOrderId: 'order-1',
   orderNo: 'ORD-1001',
@@ -85,6 +87,8 @@ const KITCHEN_ORDER = {
 const mockFetch = jest.fn()
 
 beforeEach(() => {
+  jest.useFakeTimers()
+  jest.setSystemTime(FIXED_NOW)
   mockFetch.mockReset()
   mockFetch.mockImplementation(async (url: string) => {
     if (url.includes('/api/kitchen-orders')) {
@@ -93,6 +97,10 @@ beforeEach(() => {
     return { ok: true, json: async () => ({}) }
   })
   global.fetch = mockFetch as unknown as typeof fetch
+})
+
+afterEach(() => {
+  jest.useRealTimers()
 })
 
 function renderKitchen(locale: 'en' | 'ar') {
@@ -152,5 +160,54 @@ describe('restaurant namespace — kitchen display', () => {
 
     renderKitchen('ar')
     expect(await screen.findByText('منذ 5 دقائق')).toBeInTheDocument()
+  })
+
+  it('sends raw ready and served status payloads for All Ready and Mark Served in Arabic', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    renderKitchen('ar')
+
+    await user.click(await screen.findByRole('button', { name: 'الكل جاهز' }))
+    await waitFor(() => {
+      const readyCall = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/kitchen-orders/kitchen-order-1/items/kitchen-item-1') &&
+          init?.method === 'PUT',
+      )
+      expect(readyCall).toBeDefined()
+      expect(JSON.parse(String((readyCall as [string, RequestInit])[1].body)).status).toBe('ready')
+    })
+
+    const serveButton = screen.getByRole('button', { name: 'تقديم الأصناف' })
+    await waitFor(() => expect(serveButton).toBeEnabled())
+    await user.click(serveButton)
+    await waitFor(() => {
+      const servedCall = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          String(url).includes('/api/kitchen-orders/kitchen-order-1/items/kitchen-item-2') &&
+          init?.method === 'PUT',
+      )
+      expect(servedCall).toBeDefined()
+      expect(JSON.parse(String((servedCall as [string, RequestInit])[1].body)).status).toBe('served')
+    })
+  })
+
+  it.each([
+    [0, 'الآن'],
+    [1, 'منذ دقيقة'],
+    [2, 'منذ دقيقتين'],
+    [3, 'منذ 3 دقائق'],
+    [11, 'منذ 11 دقيقة'],
+    [100, 'منذ ساعة و40 دقيقة'],
+  ])('renders Arabic elapsed time plural for %i minutes in restaurant namespace', async (minutes, expected) => {
+    const createdAt = new Date(FIXED_NOW.getTime() - minutes * 60 * 1000).toISOString()
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/api/kitchen-orders')) {
+        return { ok: true, json: async () => [{ ...KITCHEN_ORDER, createdAt }] }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+
+    renderKitchen('ar')
+    expect(await screen.findByText(expected)).toBeInTheDocument()
   })
 })
