@@ -7,6 +7,7 @@ import { useSession, signOut } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { translateNavLabel } from '@/i18n/nav-label'
 import { LanguageMenuGroup, LanguageSwitch } from '@/components/i18n/LanguageSwitch'
+import { clearLocaleCookie } from '@/i18n/cookie'
 import { Button } from '@ui-sdk/react/button'
 import {
   Drawer,
@@ -427,6 +428,7 @@ export function TenantShell({
   async function handleLogout() {
     broadcastAuthEvent('logout', 'company')
     await signOut({ redirect: false })
+    clearLocaleCookie()
     window.location.href = `${basePath}/login?logout=true`
   }
 

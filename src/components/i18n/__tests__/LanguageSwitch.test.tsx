@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { LanguageSwitch } from '../LanguageSwitch'
 import { AppLocale } from '../AppLocale'
+import { clearLocaleCookie } from '@/i18n/cookie'
 
 const mockRefresh = jest.fn()
 jest.mock('next/navigation', () => ({
@@ -69,10 +70,24 @@ describe('LanguageSwitch', () => {
 describe('AppLocale', () => {
   beforeEach(clearCookie)
 
-  it('mirrors the page language onto <html> and caches it in the cookie', () => {
+  it('mirrors the page language onto <html> without caching the default', () => {
     renderWithIntl(<AppLocale />, { locale: 'ar' })
     expect(document.documentElement.lang).toBe('ar')
     expect(document.documentElement.dir).toBe('rtl')
-    expect(document.cookie).toContain('pp_locale=ar')
+    expect(document.cookie).not.toContain('pp_locale')
+  })
+
+  it('caches a language that came from the account', () => {
+    renderWithIntl(<AppLocale persist />, { locale: 'en' })
+    expect(document.documentElement.dir).toBe('ltr')
+    expect(document.cookie).toContain('pp_locale=en')
+  })
+})
+
+describe('clearLocaleCookie', () => {
+  it('forgets the language', () => {
+    document.cookie = 'pp_locale=en; path=/'
+    clearLocaleCookie()
+    expect(document.cookie).not.toContain('pp_locale=en')
   })
 })

@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
@@ -10,8 +11,9 @@ import { accountAuth } from '@/lib/auth/account-auth'
  * Called only when the request carries no language cookie, so a signed-in
  * request reads the database at most once before the cookie is written.
  * `accounts` is a global table, so the unscoped connection is correct here.
+ * Cached per request: the request config and the provider both ask.
  */
-export async function getSignedInAccountLanguage(): Promise<string | null> {
+export const getSignedInAccountLanguage = cache(async (): Promise<string | null> => {
   try {
     const companySession = await auth().catch(() => null)
     const accountSession = companySession?.user?.accountId ? null : await accountAuth().catch(() => null)
@@ -27,4 +29,4 @@ export async function getSignedInAccountLanguage(): Promise<string | null> {
   } catch {
     return null
   }
-}
+})

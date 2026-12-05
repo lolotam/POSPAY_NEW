@@ -6,10 +6,22 @@ import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, type AppLocale } from './config'
  * read the same choice (the same rule the auth cookies follow).
  */
 export function writeLocaleCookie(locale: AppLocale, hostname = window.location.hostname): void {
+  setLocaleCookie(locale, LOCALE_COOKIE_MAX_AGE, hostname)
+}
+
+/**
+ * Forgets the language on sign-out, so a shared till does not keep the last
+ * user's choice: the next sign-in reads that user's account again.
+ */
+export function clearLocaleCookie(hostname = window.location.hostname): void {
+  setLocaleCookie('', 0, hostname)
+}
+
+function setLocaleCookie(value: string, maxAge: number, hostname: string): void {
   const parts = [
-    `${LOCALE_COOKIE}=${locale}`,
+    `${LOCALE_COOKIE}=${value}`,
     'path=/',
-    `max-age=${LOCALE_COOKIE_MAX_AGE}`,
+    `max-age=${maxAge}`,
     'samesite=lax',
   ]
   const host = hostname.toLowerCase()
