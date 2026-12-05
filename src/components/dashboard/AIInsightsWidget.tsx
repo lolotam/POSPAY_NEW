@@ -6,6 +6,7 @@ import {
   AlertTriangle, Lightbulb, BarChart3, Info,
   RefreshCw, Loader2,
 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 interface Insight {
   title: string
@@ -37,7 +38,7 @@ const typeIcons = {
 }
 
 const typeColors = {
-  trend: 'text-pp-primary bg-pp-info-soft',
+  trend: 'text-pp-info bg-pp-info-soft',
   alert: 'text-pp-warning bg-pp-warning-soft',
   opportunity: 'text-pp-success bg-pp-success-soft',
   info: 'text-pp-fg-muted bg-pp-surface-2',
@@ -76,7 +77,7 @@ export function AIInsightsWidget() {
 
   if (loading) {
     return (
-      <div className="bg-pp-surface rounded border border-pp-border p-4">
+      <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles size={18} className="text-pp-accent" />
           <h3 className="font-semibold text-pp-fg">AI Insights</h3>
@@ -91,7 +92,7 @@ export function AIInsightsWidget() {
 
   if (!data || !data.enabled) {
     return (
-      <div className="bg-pp-surface rounded border border-pp-border p-4">
+      <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <Sparkles size={18} className="text-pp-fg-muted" />
           <h3 className="font-semibold text-pp-fg">AI Insights</h3>
@@ -104,24 +105,27 @@ export function AIInsightsWidget() {
   }
 
   return (
-    <div className="bg-pp-surface rounded border border-pp-border p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Sparkles size={18} className="text-pp-accent" />
+    <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles size={18} className="text-pp-accent shrink-0" />
           <h3 className="font-semibold text-pp-fg">AI Insights</h3>
-          <span className="text-[10px] bg-pp-accent-soft text-pp-accent px-1.5 py-0.5 rounded-full font-medium">
+          <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">
             AI
           </span>
         </div>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           onClick={() => fetchInsights(true)}
           disabled={refreshing}
-          className="p-1 text-pp-fg-muted hover:text-pp-fg-soft rounded transition-colors"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:ring-pp-ring rounded-pp-md"
           title="Refresh insights"
+          aria-label="Refresh insights"
         >
           <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-        </button>
+        </Button>
       </div>
 
       {data.insights.length === 0 ? (
@@ -138,9 +142,9 @@ export function AIInsightsWidget() {
             return (
               <div
                 key={i}
-                className="flex items-start gap-2.5 p-2.5 rounded hover:bg-pp-surface-2 transition-colors"
+                className="flex items-start gap-2.5 p-2.5 rounded-pp-md hover:bg-pp-surface-2 transition-colors"
               >
-                <div className={`p-1.5 rounded-md flex-shrink-0 ${colorClass}`}>
+                <div className={`p-1.5 rounded-pp-md flex-shrink-0 ${colorClass}`}>
                   <TypeIcon size={14} />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -170,7 +174,7 @@ export function AIInsightsWidget() {
       )}
 
       {data.generatedAt && (
-        <div className="mt-3 pt-2 border-t border-pp-border flex items-center justify-between">
+        <div className="mt-3 pt-2 border-t border-pp-border flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] text-pp-fg-muted">
             Updated {new Date(data.generatedAt).toLocaleTimeString()}
           </span>

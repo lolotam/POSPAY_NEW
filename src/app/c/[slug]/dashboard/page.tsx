@@ -68,7 +68,7 @@ function ExpiringItemsWidget() {
 
   if (loading) {
     return (
-      <div className="bg-pp-surface rounded border border-pp-border p-4">
+      <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
           <AlertTriangle size={18} className="text-pp-warning" />
           <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
@@ -79,20 +79,20 @@ function ExpiringItemsWidget() {
   }
 
   return (
-    <div className="bg-pp-surface rounded border border-pp-border p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <AlertTriangle size={18} className="text-pp-warning" />
+    <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <AlertTriangle size={18} className="text-pp-warning shrink-0" />
           <h3 className="font-semibold text-pp-fg">Expiring Soon</h3>
           {items.length > 0 && (
-            <span className="text-xs bg-pp-warning-soft text-pp-warning px-1.5 py-0.5 rounded-full">
+            <span className="text-xs bg-pp-warning-soft text-pp-warning px-1.5 py-0.5 rounded-full tabular-nums">
               {items.length}
             </span>
           )}
         </div>
         <a
           href={`/c/${slug}/items?filter=expiring`}
-          className="text-xs text-pp-primary hover:underline"
+          className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring rounded-pp-sm"
         >
           View all
         </a>
@@ -115,19 +115,21 @@ function ExpiringItemsWidget() {
             return (
               <div
                 key={item.id}
-                className="flex items-center justify-between py-2 px-3 rounded hover:bg-pp-surface-2 transition-colors"
+                className="flex items-center justify-between gap-2 py-2 px-3 rounded-pp-md hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-medium text-pp-fg truncate">
                     {item.name}
                   </div>
                   {item.sku && (
-                    <div className="text-xs text-pp-fg-muted">{item.sku}</div>
+                    <div className="text-xs text-pp-fg-muted truncate">
+                      <bdi dir="ltr">{item.sku}</bdi>
+                    </div>
                   )}
                 </div>
-                <div className="flex items-center gap-3 ms-3">
-                  <div className="text-xs text-pp-fg-muted">
-                    {fDate(item.expiryDate)}
+                <div className="flex items-center gap-2 sm:gap-3 ms-2 sm:ms-3 shrink-0">
+                  <div className="text-xs text-pp-fg-muted tabular-nums">
+                    <bdi dir="ltr">{fDate(item.expiryDate)}</bdi>
                   </div>
                   <span className={`text-xs font-medium px-2 py-0.5 rounded-full whitespace-nowrap ${colorClass}`}>
                     {getDaysLabel(days)}
@@ -159,12 +161,14 @@ export default function DashboardPage() {
   }, [router, slug, role, businessType])
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 min-w-0">
       <ErrorBoundary>
         <WorkspaceRenderer workspaceKey="dashboard" />
       </ErrorBoundary>
-      <AIInsightsWidget />
-      {businessType === 'supermarket' && <ExpiringItemsWidget />}
+      <div className={businessType === 'supermarket' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 min-w-0' : 'grid grid-cols-1 gap-3 min-w-0'}>
+        <AIInsightsWidget />
+        {businessType === 'supermarket' && <ExpiringItemsWidget />}
+      </div>
     </div>
   )
 }
