@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useParams } from 'next/navigation'
@@ -68,19 +69,6 @@ const statusColors: Record<string, string> = {
   cancelled: 'bg-pp-danger-soft text-pp-danger',
 }
 
-const statusLabels: Record<string, string> = {
-  open: 'Open',
-  closed: 'Closed',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-}
-
-const orderTypeLabels: Record<string, string> = {
-  dine_in: 'Dine In',
-  takeaway: 'Takeaway',
-  delivery: 'Delivery',
-}
-
 const orderTypeColors: Record<string, string> = {
   dine_in: 'bg-pp-surface-2 text-pp-fg-soft border border-pp-border',
   takeaway: 'bg-pp-warning-soft text-pp-warning',
@@ -88,6 +76,9 @@ const orderTypeColors: Record<string, string> = {
 }
 
 export default function RestaurantOrdersPage() {
+  const t = useTranslations('restaurant')
+  const tNav = useTranslations('nav')
+  const tPos = useTranslations('pos')
   const { currency } = useCurrency()
   const params = useParams()
   const { data: session } = useSession()
@@ -102,6 +93,19 @@ export default function RestaurantOrdersPage() {
   const [orderTypeFilter, setOrderTypeFilter] = useState('')
   const [tableFilter, setTableFilter] = useState('')
   const [myOrdersOnly, setMyOrdersOnly] = useState(userRole === 'waiter')
+  const statusLabels: Record<string, string> = {
+    open: t('orderStatus.open'),
+    closed: t('orderStatus.closed'),
+    completed: t('orderStatus.completed'),
+    cancelled: t('orderStatus.cancelled'),
+  }
+
+  const orderTypeLabels: Record<string, string> = {
+    dine_in: tPos('orderType.dineIn'),
+    takeaway: tPos('orderType.takeaway'),
+    delivery: tPos('orderType.delivery'),
+  }
+
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [tables, setTables] = useState<Table[]>([])
@@ -165,7 +169,7 @@ export default function RestaurantOrdersPage() {
   // Handle create order
   async function handleCreateOrder() {
     if (createForm.orderType === 'dine_in' && !createForm.tableId) {
-      toast.error('Please select a table for dine-in orders')
+      toast.error(t('orders.create.tableRequired'))
       return
     }
 
@@ -184,11 +188,11 @@ export default function RestaurantOrdersPage() {
 
       if (!res.ok) {
         const error = await res.json()
-        throw new Error(error.error || 'Failed to create order')
+        throw new Error(error.error || t('orders.create.createFailed'))
       }
 
       const newOrder = await res.json()
-      toast.success('Order created successfully')
+      toast.success(t('orders.create.created'))
       setShowCreateModal(false)
       setCreateForm({
         orderType: 'dine_in',
@@ -199,7 +203,7 @@ export default function RestaurantOrdersPage() {
       // Open the new order detail
       setSelectedOrderId(newOrder.id)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to create order')
+      toast.error(error instanceof Error ? error.message : t('orders.create.createFailed'))
     } finally {
       setCreating(false)
     }
@@ -221,15 +225,15 @@ export default function RestaurantOrdersPage() {
   const availableTables = tables.filter(t => t.status === 'available' || t.status === 'reserved')
 
   if (loading && orders.length === 0) {
-    return <PageLoading text="Loading orders..." />
+    return <PageLoading text={t('orders.loading')} />
   }
 
   return (
     <>
       <ListPageLayout
-        module="Restaurant"
+        module={tNav('labels.restaurant')}
         moduleHref="/restaurant"
-        title="Orders"
+        title={tNav('labels.orders')}
         actionContent={
           <div className="flex items-center gap-2">
             <button
@@ -237,21 +241,21 @@ export default function RestaurantOrdersPage() {
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2"
             >
               <Download size={16} />
-              Export
+              {t('orders.export')}
             </button>
             <button
               onClick={() => setShowCreateModal(true)}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
             >
               <Plus size={16} />
-              New Order
+              {t('orders.newOrder')}
             </button>
           </div>
         }
         search={search}
         setSearch={setSearch}
         onRefresh={refresh}
-        searchPlaceholder="Search orders..."
+        searchPlaceholder={t('orders.searchPlaceholder')}
         filterContent={
           <>
             <div className="flex gap-1 bg-pp-surface-2 rounded p-0.5">
@@ -261,7 +265,7 @@ export default function RestaurantOrdersPage() {
                   myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
-                My Orders
+                {t('orders.myOrders')}
               </button>
               <button
                 onClick={() => setMyOrdersOnly(false)}
@@ -269,7 +273,7 @@ export default function RestaurantOrdersPage() {
                   !myOrdersOnly ? 'bg-pp-surface text-pp-fg shadow-pp-xs' : 'text-pp-fg-muted'
                 }`}
               >
-                All Orders
+                {t('orders.allOrders')}
               </button>
             </div>
             <select
@@ -277,7 +281,7 @@ export default function RestaurantOrdersPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">All Statuses</option>
+              <option value="">{t('orders.allStatuses')}</option>
               {Object.entries(statusLabels).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -287,7 +291,7 @@ export default function RestaurantOrdersPage() {
               onChange={(e) => setOrderTypeFilter(e.target.value)}
               className="min-h-[44px] xl:min-h-0 px-3 py-1.5 text-sm bg-pp-surface text-pp-fg border border-pp-border-strong rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
             >
-              <option value="">All Types</option>
+              <option value="">{t('orders.allTypes')}</option>
               {Object.entries(orderTypeLabels).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
@@ -297,7 +301,7 @@ export default function RestaurantOrdersPage() {
               onChange={(e) => setTableFilter(e.target.value)}
               selectSize="sm"
             >
-              <option value="">All Tables</option>
+              <option value="">{t('orders.allTables')}</option>
               {tables.map((table) => (
                 <option key={table.id} value={table.id}>
                   {table.name}{table.area ? ` (${table.area})` : ''}
@@ -317,16 +321,16 @@ export default function RestaurantOrdersPage() {
       >
         <div className="bg-pp-surface rounded border border-pp-border overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">
-            <caption className="sr-only">List of restaurant orders</caption>
+            <caption className="sr-only">{t('orders.caption')}</caption>
             <thead className="bg-pp-surface-2">
               <tr>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Order No</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Table</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Type</th>
-                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">Guests</th>
-                <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">Total</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Status</th>
-                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">Created</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.orderNo')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.table')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.type')}</th>
+                <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.guests')}</th>
+                <th scope="col" className="px-4 py-3 text-end text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.total')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.status')}</th>
+                <th scope="col" className="px-4 py-3 text-start text-xs sm:text-sm font-medium text-pp-fg-soft">{t('orders.columns.created')}</th>
                 <th scope="col" className="px-4 py-3 text-center text-xs sm:text-sm font-medium text-pp-fg-soft"></th>
               </tr>
             </thead>
@@ -335,8 +339,8 @@ export default function RestaurantOrdersPage() {
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                     {search || statusFilter || orderTypeFilter || tableFilter
-                      ? 'No orders match your filters'
-                      : 'No orders yet. Create your first order!'}
+                      ? t('orders.noMatch')
+                      : t('orders.empty')}
                   </td>
                 </tr>
               ) : (
@@ -416,7 +420,7 @@ export default function RestaurantOrdersPage() {
       <Modal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
-        title="New Order"
+        title={t('orders.create.title')}
         size="md"
         footer={
           <ModalFooter>
@@ -426,7 +430,7 @@ export default function RestaurantOrdersPage() {
               onClick={() => setShowCreateModal(false)}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-surface text-pp-fg-soft border border-pp-border hover:bg-pp-surface-2 active:bg-pp-surface-3 shadow-none"
             >
-              Cancel
+              {t('orders.create.cancel')}
             </Button>
             <Button
               type="button"
@@ -435,7 +439,7 @@ export default function RestaurantOrdersPage() {
               disabled={creating}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm font-medium bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              {creating ? 'Creating...' : 'Create Order'}
+              {creating ? t('orders.create.creating') : t('orders.create.create')}
             </Button>
           </ModalFooter>
         }
@@ -443,35 +447,35 @@ export default function RestaurantOrdersPage() {
         <div className="space-y-4">
           {/* Order Type */}
           <div>
-            <FormLabel required>Order Type</FormLabel>
+            <FormLabel required>{t('orders.create.orderType')}</FormLabel>
             <FormSelect
               value={createForm.orderType}
               onChange={(e) => setCreateForm({ ...createForm, orderType: e.target.value as 'dine_in' | 'takeaway' | 'delivery', tableId: '' })}
             >
-              <option value="dine_in">Dine In</option>
-              <option value="takeaway">Takeaway</option>
-              <option value="delivery">Delivery</option>
+              <option value="dine_in">{tPos('orderType.dineIn')}</option>
+              <option value="takeaway">{tPos('orderType.takeaway')}</option>
+              <option value="delivery">{tPos('orderType.delivery')}</option>
             </FormSelect>
           </div>
 
           {/* Table (required for dine_in) */}
           {createForm.orderType === 'dine_in' && (
             <div>
-              <FormLabel required>Table</FormLabel>
+              <FormLabel required>{t('orders.create.table')}</FormLabel>
               <FormSelect
                 value={createForm.tableId}
                 onChange={(e) => setCreateForm({ ...createForm, tableId: e.target.value })}
               >
-                <option value="">Select a table...</option>
+                <option value="">{t('orders.create.selectTable')}</option>
                 {availableTables.map((table) => (
                   <option key={table.id} value={table.id}>
-                    {table.name}{table.area ? ` (${table.area})` : ''} - {table.capacity} seats
+                    {table.name}{table.area ? ` (${table.area})` : ''} - {t('orders.create.seats', { count: table.capacity, countText: String(table.capacity) })}
                   </option>
                 ))}
               </FormSelect>
               {availableTables.length === 0 && (
                 <p className="mt-1 text-xs text-pp-warning">
-                  No tables available. All tables are currently occupied.
+                  {t('orders.create.noTables')}
                 </p>
               )}
             </div>
@@ -479,7 +483,7 @@ export default function RestaurantOrdersPage() {
 
           {/* Customer Count */}
           <div>
-            <FormLabel>Number of Guests</FormLabel>
+            <FormLabel>{t('orders.create.guests')}</FormLabel>
             <FormInput
               type="number"
               min={1}

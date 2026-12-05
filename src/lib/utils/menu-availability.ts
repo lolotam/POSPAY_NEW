@@ -24,10 +24,27 @@ export function isItemAvailable(item: { availableFrom?: string | null; available
 }
 
 /**
+ * Prefixes for the one-sided availability windows.
+ *
+ * The default keeps the historical English output, so callers that do not
+ * translate keep the same string. A translated screen passes its own prefixes.
+ */
+export interface AvailabilityWindowPrefixes {
+  from?: string
+  until?: string
+}
+
+/**
  * Format availability window for display.
  * Returns null if no availability window is set.
+ *
+ * The time strings and the availability decisions never change; only the
+ * "From"/"Until" prefixes can be replaced through `prefixes`.
  */
-export function formatAvailabilityWindow(item: { availableFrom?: string | null; availableTo?: string | null }): string | null {
+export function formatAvailabilityWindow(
+  item: { availableFrom?: string | null; availableTo?: string | null },
+  prefixes?: AvailabilityWindowPrefixes,
+): string | null {
   if (!item.availableFrom && !item.availableTo) return null
 
   const formatTime = (time: string) => {
@@ -40,11 +57,14 @@ export function formatAvailabilityWindow(item: { availableFrom?: string | null; 
   if (item.availableFrom && item.availableTo) {
     return `${formatTime(item.availableFrom)} - ${formatTime(item.availableTo)}`
   }
+  const fromPrefix = prefixes?.from ?? 'From'
+  const untilPrefix = prefixes?.until ?? 'Until'
+
   if (item.availableFrom) {
-    return `From ${formatTime(item.availableFrom)}`
+    return `${fromPrefix} ${formatTime(item.availableFrom)}`
   }
   if (item.availableTo) {
-    return `Until ${formatTime(item.availableTo)}`
+    return `${untilPrefix} ${formatTime(item.availableTo)}`
   }
   return null
 }

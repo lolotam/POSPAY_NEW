@@ -1,0 +1,183 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithIntl } from '@/test-utils/intl'
+import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
+import { OrderDetailDrawer } from '@/components/restaurant/OrderDetailDrawer'
+
+// jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
+beforeAll(() => {
+  Element.prototype.getAnimations = () => []
+  Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = {
+    ...(global.CSS || {}),
+    supports: () => false,
+  } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+  if (typeof performance.getEntriesByType !== 'function') {
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true,
+      writable: true,
+      value: () => [],
+    })
+  }
+})
+
+jest.mock('next/server', () => ({
+  NextResponse: { json: jest.fn() },
+}))
+
+jest.mock('next-auth/react', () => ({
+  useSession: () => ({ data: null, status: 'unauthenticated' }),
+  signOut: jest.fn(),
+}))
+
+jest.mock('@/hooks/useRealtimeData', () => ({
+  useRealtimeData: () => ({ refresh: jest.fn(), isRealtime: false, isConnected: false }),
+}))
+
+const BASE_COMPANY: CompanyContext = {
+  tenantId: 'tenant-1',
+  tenantSlug: 'test-shop',
+  tenantName: 'Test Shop',
+  businessType: 'restaurant',
+  role: 'owner',
+  isOwner: true,
+  currency: 'KWD',
+  dateFormat: 'DD/MM/YYYY',
+  timeFormat: '12h',
+}
+
+const ORDER = {
+  id: 'order-1',
+  orderNo: 'ORD-1001',
+  tableId: 'table-5',
+  customerId: null,
+  orderType: 'dine_in',
+  status: 'open',
+  customerCount: 3,
+  subtotal: '7.000',
+  taxAmount: '0.000',
+  tipAmount: '0.000',
+  total: '7.000',
+  cancellationReason: null,
+  createdAt: '2026-12-05T10:00:00.000Z',
+  updatedAt: '2026-12-05T10:00:00.000Z',
+  table: { id: 'table-5', name: 'Table 5', area: 'Main Hall' },
+  customer: null,
+  items: [
+    {
+      id: 'item-1',
+      itemId: 'menu-1',
+      itemName: 'Shawarma Plate',
+      quantity: 2,
+      unitPrice: '3.500',
+      modifiers: [],
+      notes: 'No pickles',
+      status: 'pending',
+    },
+  ],
+}
+
+const MENU_ITEMS = [
+  {
+    id: 'menu-1',
+    name: 'Shawarma Plate',
+    sellingPrice: '3.500',
+    categoryId: null,
+    availableFrom: '08:00',
+    availableTo: null,
+  },
+]
+
+const mockFetch = jest.fn()
+
+beforeEach(() => {
+  mockFetch.mockReset()
+  mockFetch.mockImplementation(async (url: string) => {
+    if (url.includes('/api/restaurant-orders/order-1')) {
+      return { ok: true, json: async () => ORDER }
+    }
+    if (url.includes('/api/items')) {
+      return { ok: true, json: async () => ({ data: MENU_ITEMS }) }
+    }
+    return { ok: true, json: async () => ({}) }
+  })
+  global.fetch = mockFetch as unknown as typeof fetch
+})
+
+function renderDrawer(locale: 'en' | 'ar') {
+  return renderWithIntl(
+    <CompanyContextProvider value={BASE_COMPANY}>
+      <OrderDetailDrawer orderId="order-1" isOpen onClose={jest.fn()} />
+    </CompanyContextProvider>,
+    { locale },
+  )
+}
+
+describe('restaurant namespace — order detail drawer', () => {
+  it('translates the order status, order type and actions in Arabic', async () => {
+    renderDrawer('ar')
+
+    // Known order status caption is translated.
+    expect(await screen.findByText('مفتوح')).toBeInTheDocument()
+    // Known order type caption is translated (pos.orderType.dineIn).
+    expect(screen.getByText('محلي')).toBeInTheDocument()
+    // Actions are translated.
+    expect(screen.getByRole('button', { name: 'إلغاء الطلب' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'إغلاق الطلب' })).toBeInTheDocument()
+    expect(screen.getByText('أصناف الطلب')).toBeInTheDocument()
+  })
+
+  it('keeps the English order detail contract unchanged', async () => {
+    renderDrawer('en')
+
+    expect(await screen.findByText('Open')).toBeInTheDocument()
+    expect(screen.getByText('Dine In')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel Order' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close Order' })).toBeInTheDocument()
+    expect(screen.getByText('Order Items')).toBeInTheDocument()
+  })
+
+  it('keeps tenant table names, item names and notes untouched', async () => {
+    renderDrawer('ar')
+
+    expect(await screen.findByText(/Table 5/)).toBeInTheDocument()
+    expect(screen.getAllByText('Shawarma Plate').length).toBeGreaterThan(0)
+    expect(screen.getByText('No pickles')).toBeInTheDocument()
+  })
+
+  it('sends the raw order status payload when an action runs', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderDrawer('ar')
+
+    await user.click(await screen.findByRole('button', { name: 'إغلاق الطلب' }))
+
+    await waitFor(() => {
+      const call = mockFetch.mock.calls.find(
+        ([url, init]) => String(url).includes('/api/restaurant-orders/order-1') && init?.method === 'PUT',
+      )
+      expect(call).toBeDefined()
+      expect(JSON.parse(String((call as [string, RequestInit])[1].body)).status).toBe('closed')
+    })
+  })
+
+  it('renders the same availability time value in English and Arabic', async () => {
+    const { unmount } = renderDrawer('en')
+    expect(await screen.findByText('From 8:00 AM')).toBeInTheDocument()
+    unmount()
+
+    renderDrawer('ar')
+    expect(await screen.findByText('من 8:00 AM')).toBeInTheDocument()
+  })
+})

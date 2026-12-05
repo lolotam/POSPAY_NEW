@@ -9,13 +9,14 @@ import type enSettings from '../../messages/en/settings.json'
 import type enPos from '../../messages/en/pos.json'
 import type enSales from '../../messages/en/sales.json'
 import type enPosCheckout from '../../messages/en/posCheckout.json'
+import type enRestaurant from '../../messages/en/restaurant.json'
 
 /**
  * The namespaces of the app; one JSON file per namespace per language in
  * `messages/<locale>/`. A station adds its namespace here and to
  * `AppMessages`, and nowhere else.
  */
-export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout'] as const
+export const NAMESPACES = ['common', 'nav', 'ui', 'layout', 'importExport', 'workspace', 'settings', 'pos', 'sales', 'posCheckout', 'restaurant'] as const
 export type Namespace = (typeof NAMESPACES)[number]
 
 /** The English files are the type source, so a missing key fails `tsc`. */
@@ -30,6 +31,7 @@ export interface AppMessages {
   pos: typeof enPos
   sales: typeof enSales
   posCheckout: typeof enPosCheckout
+  restaurant: typeof enRestaurant
 }
 
 export async function loadMessages(locale: AppLocale): Promise<AppMessages> {
