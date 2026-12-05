@@ -69,20 +69,20 @@ describe('PaymentMethodReconciliationTable', () => {
     expect(within(tfoot).getByText('0.000')).toBeInTheDocument()
   })
 
-  it('falls back to methods with activity except credit when openingBalances is empty', () => {
+  it('falls back to cash alone with opening 0 when openingBalances is empty', () => {
     const breakdown: PaymentMethodBreakdown = {
       openingBalances: {},
       salesByMethod: {
-        cash: { sales: 5, returns: 0, netSales: 5, transactionCount: 1 },
-        card: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
-        bank_transfer: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+        cash: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
+        card: { sales: 6.125, returns: 0, netSales: 6.125, transactionCount: 1 },
+        bank_transfer: { sales: 25, returns: 0, netSales: 25, transactionCount: 1 },
         credit: { sales: 7, returns: 0, netSales: 7, transactionCount: 1 },
         gift_card: { sales: 0, returns: 0, netSales: 0, transactionCount: 0 },
       },
       expectedAmounts: {
-        cash: 5,
-        card: 0,
-        bank_transfer: 0,
+        cash: 0,
+        card: 6.125,
+        bank_transfer: 25,
         credit: 0,
         gift_card: 0,
       },
@@ -90,13 +90,23 @@ describe('PaymentMethodReconciliationTable', () => {
       totalVariance: 0,
     }
 
-    renderTable(breakdown, { cash: 4.5 })
+    render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <PaymentMethodReconciliationTable
+          breakdown={breakdown}
+          actualAmounts={{}}
+          readOnly={false}
+        />
+      </CompanyContextProvider>,
+    )
 
     const tbody = screen.getAllByRole('rowgroup')[1]
     const bodyRows = within(tbody).getAllByRole('row')
     expect(bodyRows).toHaveLength(1)
     expect(within(tbody).getByText('Cash')).toBeInTheDocument()
-    expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
+    expect(within(tbody).getByRole('spinbutton')).toBeInTheDocument()
     expect(within(tbody).queryByText('Card')).not.toBeInTheDocument()
+    expect(within(tbody).queryByText('Bank Transfer')).not.toBeInTheDocument()
+    expect(within(tbody).queryByText('Store Credit')).not.toBeInTheDocument()
   })
 })

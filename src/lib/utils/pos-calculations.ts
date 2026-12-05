@@ -253,6 +253,39 @@ export function sumOpeningBalancesByMethod(
 }
 
 /**
+ * Reconciled payment methods for a shift: the shift's opening-balance methods,
+ * or `['cash']` when no opening balances were recorded (a POS shift always has a cash drawer).
+ */
+export function resolveReconciledMethods(openingMethods: readonly string[]): string[] {
+  return openingMethods.length > 0 ? [...openingMethods] : ['cash']
+}
+
+/**
+ * Resolve opening balances for reconciliation: sums duplicate opening-balance rows per method,
+ * and falls back to `cash` with opening `0` when the shift has no opening balances.
+ */
+export function resolveShiftOpeningBalances(
+  balances: ReadonlyArray<{ paymentMethod: string | null; openingAmount: string | number }>,
+  currency: string,
+): {
+  methods: PaymentMethod[]
+  textMap: Record<string, string>
+  numberMap: Record<PaymentMethod, number>
+} {
+  const summed = sumOpeningBalancesByMethod(balances, currency)
+  if (summed.methods.length > 0) {
+    return summed
+  }
+
+  const zeroText = roundMoney('0', currency)
+  return {
+    methods: ['cash'],
+    textMap: { cash: zeroText },
+    numberMap: { cash: 0 } as Record<PaymentMethod, number>,
+  }
+}
+
+/**
  * Group refund rows by saleId.
  */
 export function groupRefundsBySaleId(

@@ -205,14 +205,16 @@ async function seedOpeningEntry(
     openingTime: new Date(2026, 2, 15, 8, 0, 0, 0),
   })
 
-  await testDb.insert(schema.posOpeningBalances).values(
-    balances.map((balance) => ({
-      tenantId: TENANT_ID,
-      openingEntryId: OPENING_ENTRY_ID,
-      paymentMethod: balance.paymentMethod,
-      openingAmount: balance.openingAmount,
-    }))
-  )
+  if (balances.length > 0) {
+    await testDb.insert(schema.posOpeningBalances).values(
+      balances.map((balance) => ({
+        tenantId: TENANT_ID,
+        openingEntryId: OPENING_ENTRY_ID,
+        paymentMethod: balance.paymentMethod,
+        openingAmount: balance.openingAmount,
+      }))
+    )
+  }
 }
 
 interface CartLineInput {
@@ -425,7 +427,7 @@ async function fetchShiftScreen(openingEntryId: string) {
 
 async function closeShift(
   openingEntryId: string,
-  actualAmounts: Array<{ paymentMethod: PaymentMethod; amount: number }>
+  actualAmounts: Array<{ paymentMethod: PaymentMethod; amount: number | string }>
 ) {
   const response = await closePosShift(
     new NextRequest(`http://localhost/api/pos-opening-entries/${openingEntryId}/close`, {
@@ -1076,6 +1078,15 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     )
     expect(cancelRes?.status).toBe(200)
 
+    // Re-read after cancel and before re-closing: closingEntry is null and live figures are shown
+    const reopenedScreen = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(reopenedScreen.status).toBe(200)
+    expect(reopenedScreen.body.closingEntry).toBeNull()
+    expect(reopenedScreen.body.paymentMethodBreakdown.expectedAmounts.card).toBe(5)
+    expect(reopenedScreen.body.paymentMethodBreakdown.salesByMethod.card.netSales).toBe(5)
+    expect(reopenedScreen.body.paymentMethodBreakdown.salesByMethod.card.transactionCount).toBe(1)
+    expect(reopenedScreen.body.paymentMethodBreakdown.totalVariance).toBe(0)
+
     const secondClose = await closeShift(OPENING_ENTRY_ID, [
       { paymentMethod: 'cash', amount: 13 },
       { paymentMethod: 'card', amount: 5 },
@@ -1133,5 +1144,162 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         actualAmount: '1000000000000.000',
       },
     ])
+  })
+
+  it('refuses 400 and writes nothing for actualAmounts that lose float precision or exceed safe-integer minor units', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+    ])
+
+    const impreciseFilString = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: '9000000000000.001' },
+    ])
+    expect(impreciseFilString.status).toBe(400)
+
+    const impreciseFilNumber = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 9000000000000.001 },
+    ])
+    expect(impreciseFilNumber.status).toBe(400)
+
+    const subFilPrecision = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: '9000000000000.0001' },
+    ])
+    expect(subFilPrecision.status).toBe(400)
+
+    const unsafeMinorUnits = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: '9007199254740.992' },
+    ])
+    expect(unsafeMinorUnits.status).toBe(400)
+
+    const closingEntries = await testDb.select().from(schema.posClosingEntries)
+    const reconciliationRows = await testDb.select().from(schema.posClosingReconciliation)
+    const [openingEntry] = await testDb
+      .select({ status: schema.posOpeningEntries.status })
+      .from(schema.posOpeningEntries)
+      .where(eq(schema.posOpeningEntries.id, OPENING_ENTRY_ID))
+
+    expect(closingEntries).toHaveLength(0)
+    expect(reconciliationRows).toHaveLength(0)
+    expect(openingEntry?.status).toBe('open')
+  })
+
+  it('reconciles cash alone with opening 0 when a shift is opened with no opening balances', async () => {
+    await seedOpeningEntry([])
+
+    const cashSale = await submitSale(
+      buildSalePayload({
+        cartItems: [{ itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 5 }],
+        total: 5,
+        paymentMethod: 'cash',
+        amountPaid: 5,
+      })
+    )
+    expect(cashSale.status).toBe(200)
+
+    const bankSale = await submitSale(
+      buildSalePayload({
+        cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 12.5 }],
+        total: 12.5,
+        paymentMethod: 'bank_transfer',
+        amountPaid: 12.5,
+      })
+    )
+    expect(bankSale.status).toBe(200)
+
+    const shiftScreen = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(shiftScreen.status).toBe(200)
+    expect(shiftScreen.body.paymentMethodBreakdown.openingBalances).toEqual({ cash: 0 })
+    expect(shiftScreen.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(5)
+
+    // Missing cash actualAmount is refused
+    const missingCashClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'bank_transfer', amount: 12.5 },
+    ])
+    expect(missingCashClose.status).toBe(400)
+
+    // Closing with expected inputs (cash alone) succeeds and stores one cash row
+    const validClose = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: shiftScreen.body.paymentMethodBreakdown.expectedAmounts.cash },
+    ])
+    expect(validClose.status).toBe(200)
+
+    const storedRows = await testDb
+      .select({
+        paymentMethod: schema.posClosingReconciliation.paymentMethod,
+        openingAmount: schema.posClosingReconciliation.openingAmount,
+        expectedAmount: schema.posClosingReconciliation.expectedAmount,
+        actualAmount: schema.posClosingReconciliation.actualAmount,
+      })
+      .from(schema.posClosingReconciliation)
+    expect(storedRows).toEqual([
+      {
+        paymentMethod: 'cash',
+        openingAmount: '0.000',
+        expectedAmount: '5.000',
+        actualAmount: '5.000',
+      },
+    ])
+  })
+
+  it('computes real per-method sales/returns/transactionCount at closingTime and ignores later payments when closed', async () => {
+    await seedOpeningEntry([
+      { paymentMethod: 'cash', openingAmount: '10.000' },
+    ])
+
+    const cashSale = await submitSale(
+      buildSalePayload({
+        cartItems: [
+          { itemId: ITEM_IDS[0], name: 'Item 1', quantity: 1, unitPrice: 5 },
+          { itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 },
+        ],
+        total: 8,
+        paymentMethod: 'cash',
+        amountPaid: 8,
+      })
+    )
+    expect(cashSale.status).toBe(200)
+
+    const cashReturn = await submitSale(
+      buildLinkedReturnPayload({
+        returnAgainst: cashSale.id!,
+        cartItems: [{ itemId: ITEM_IDS[1], name: 'Item 2', quantity: 1, unitPrice: 3 }],
+        refundMethod: 'cash',
+        total: 3,
+      })
+    )
+    expect(cashReturn.status).toBe(200)
+
+    const creditSale = await submitSale(
+      buildSalePayload({
+        customerId: CUSTOMER_ID,
+        customerName: 'POS Customer',
+        cartItems: [{ itemId: ITEM_IDS[2], name: 'Item 3', quantity: 1, unitPrice: 5 }],
+        total: 5,
+        paymentMethod: 'credit',
+        amountPaid: 0,
+      })
+    )
+    expect(creditSale.status).toBe(200)
+
+    const closeRes = await closeShift(OPENING_ENTRY_ID, [
+      { paymentMethod: 'cash', amount: 15 },
+    ])
+    expect(closeRes.status).toBe(200)
+
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    // Add a later cash payment after closing; closed snapshot breakdown must not include it
+    const laterPayment = await submitLaterPayment(creditSale.id!, 2, 'cash')
+    expect(laterPayment.status).toBe(200)
+
+    const closedScreen = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(closedScreen.status).toBe(200)
+    expect(closedScreen.body.paymentMethodBreakdown.salesByMethod.cash).toEqual({
+      sales: 8,
+      returns: 3,
+      netSales: 5,
+      transactionCount: 2,
+    })
+    expect(closedScreen.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(15)
   })
 })

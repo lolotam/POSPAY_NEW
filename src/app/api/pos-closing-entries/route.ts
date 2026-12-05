@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
-import { posClosingEntries } from '@/lib/db/schema'
-import { eq, desc, and, sql } from 'drizzle-orm'
+import { posClosingEntries, posClosingReconciliation } from '@/lib/db/schema'
+import { eq, desc, and, inArray, sql } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateSearchParams } from '@/lib/validation'
 import { posClosingListSchema } from '@/lib/validation/schemas/pos'
@@ -50,28 +50,55 @@ export async function GET(request: NextRequest) {
           },
           posProfile: true,
           user: { columns: { id: true, fullName: true, email: true, role: true } },
-          reconciliation: true,
         },
         orderBy: [desc(posClosingEntries.closingTime)],
         limit: pageSize,
         offset: (page - 1) * pageSize,
       })
 
+      // Read reconciliation rows directly instead of through a JSON relation so wide
+      // numeric(16,3) amounts keep every fil without float truncation.
+      const reconciliationRows = entries.length > 0
+        ? await db
+            .select()
+            .from(posClosingReconciliation)
+            .where(and(
+              eq(posClosingReconciliation.tenantId, session.user.tenantId),
+              inArray(
+                posClosingReconciliation.closingEntryId,
+                entries.map((entry) => entry.id),
+              ),
+            ))
+        : []
+
+      const reconciliationByEntry = new Map<
+        string,
+        Array<typeof posClosingReconciliation.$inferSelect>
+      >()
+      for (const row of reconciliationRows) {
+        const rows = reconciliationByEntry.get(row.closingEntryId) ?? []
+        rows.push(row)
+        reconciliationByEntry.set(row.closingEntryId, rows)
+      }
+
       // Add variance calculations. The difference is exact: the counted cash and the
       // expected cash are compared at the currency's decimals, not as floats.
-      const entriesWithVariance = entries.map(entry => ({
-        ...entry,
-        reconciliation: entry.reconciliation.map(rec => ({
-          ...rec,
-          difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
-        })),
-        totalVariance: Number(
-          sumMoney(
-            entry.reconciliation.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
-            currency
-          )
-        ),
-      }))
+      const entriesWithVariance = entries.map(entry => {
+        const entryReconciliation = reconciliationByEntry.get(entry.id) ?? []
+        return {
+          ...entry,
+          reconciliation: entryReconciliation.map(rec => ({
+            ...rec,
+            difference: Number(subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+          })),
+          totalVariance: Number(
+            sumMoney(
+              entryReconciliation.map(rec => subMoney(rec.actualAmount, rec.expectedAmount, currency)),
+              currency
+            )
+          ),
+        }
+      })
 
       // Get total count for pagination
       const [{ count: total }] = await db

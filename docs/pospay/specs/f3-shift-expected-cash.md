@@ -65,17 +65,24 @@ of method `credit` are ignored, so its expected amount is its opening amount.
 The shift screen and the close route use the same pure function, so the figure the cashier sees is
 the figure stored at close.
 
-The close no longer refuses a shift because a sale's method has no opening balance. Methods without an
-opening balance are not reconciled, as before. Duplicate opening balances of the same method are
-summed so each method is reconciled once; duplicate methods or amounts with more decimals than the
-currency in `actualAmounts` are refused with `400`. The transaction count is the number of the
-shift's non-void sales, each counted once.
+The close no longer refuses a shift because a sale's method has no opening balance. Reconciled
+methods are the shift's opening-balance methods; when the shift has no opening balances, `cash` alone
+is reconciled with opening `0` (a POS shift always has a cash drawer). Methods without an opening
+balance are not reconciled, as before. The close route, the shift screen
+(`GET /api/pos-opening-entries/[id]`), and `PaymentMethodReconciliationTable` all apply this same
+reconciled-methods policy. Duplicate opening balances of the same method are summed so each method
+is reconciled once; duplicate methods, amounts whose minor units (`amount × 10^currencyDecimals`)
+are not a safe integer or whose decimal text does not round-trip exactly, or amounts with more
+decimals than the currency in `actualAmounts` are refused with `400`. The transaction count is the
+number of the shift's non-void sales, each counted once.
 
-Shifts that are already closed keep their stored figures; nothing is recomputed: the shift screen
-loads the active closing entry (`opening_entry_id = id AND status != 'cancelled'`, ordered by
-`closing_time DESC, created_at DESC`) and its `pos_closing_reconciliation` rows directly, shows the
-stored expected amounts, and derives each method's net as `expected − opening` from those stored
-rows.
+Shifts that are already closed keep their stored figures: the shift screen loads the active closing
+entry (`opening_entry_id = id AND status != 'cancelled'`, ordered by
+`closing_time DESC, created_at DESC`) and its `pos_closing_reconciliation` rows directly, keeps
+showing the stored expected amounts and totals, and computes the per-method breakdown (`sales`,
+`returns`, `netSales`, `transactionCount`) using only the shift's sales, payment rows, refund rows,
+and overpayment credit rows created at or before the active closing entry's `closing_time`, so the
+breakdown stays real and consistent with the stored expected amounts across later payments.
 
 ## Before and after on one shift
 

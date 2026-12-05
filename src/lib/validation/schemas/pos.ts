@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, paymentMethodSchema } from './common'
+import { uuidSchema, optionalUuid, paymentMethodSchema, currencyAmountSchema } from './common'
 
 // GET /api/pos-opening-entries
 export const posOpeningListSchema = z.object({
@@ -22,7 +22,7 @@ export const createPosOpeningSchema = z.object({
 
 const closingAmountSchema = z.object({
   paymentMethod: paymentMethodSchema,
-  amount: z.coerce.number().min(0, 'Amount cannot be negative'),
+  amount: currencyAmountSchema,
 })
 
 // POST /api/pos-opening-entries/[id]/close

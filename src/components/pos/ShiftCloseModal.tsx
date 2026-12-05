@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
+import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { toast } from '@/components/ui/toast'
@@ -70,13 +71,11 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
           const initialActualAmounts: Record<string, number> = {}
           const breakdown = data.paymentMethodBreakdown
           if (breakdown) {
-            // Collect all methods from openingBalances, salesByMethod, expectedAmounts
-            const allMethods = new Set([
-              ...Object.keys(breakdown.openingBalances || {}),
-              ...Object.keys(breakdown.salesByMethod || {}),
-              ...Object.keys(breakdown.expectedAmounts || {}),
-            ])
-            allMethods.forEach(method => {
+            // Initialize all reconciled methods (opening-balance methods, or cash when empty)
+            const reconciledMethods = resolveReconciledMethods(
+              Object.keys(breakdown.openingBalances || {})
+            )
+            reconciledMethods.forEach(method => {
               initialActualAmounts[method] = 0
             })
           }

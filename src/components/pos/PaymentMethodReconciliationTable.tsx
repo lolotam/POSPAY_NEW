@@ -1,6 +1,7 @@
 'use client'
 
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
+import { resolveReconciledMethods } from '@/lib/utils/pos-calculations'
 import { isZeroMoney, moneyInputStep, roundMoney, subMoney, sumMoney } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { DollarSign, CreditCard, Banknote } from 'lucide-react'
@@ -62,17 +63,7 @@ export function PaymentMethodReconciliationTable({
 }: PaymentMethodReconciliationTableProps) {
   const { currency } = useCurrency()
   const openingMethods = Object.keys(breakdown.openingBalances || {})
-  const activeMethods = Array.from(
-    new Set([
-      ...Object.entries(breakdown.salesByMethod || {})
-        .filter(([, data]) => data.sales !== 0 || data.returns !== 0 || data.netSales !== 0 || data.transactionCount > 0)
-        .map(([method]) => method),
-      ...Object.entries(breakdown.expectedAmounts || {})
-        .filter(([, amount]) => amount !== 0)
-        .map(([method]) => method),
-    ])
-  ).filter((method) => method !== 'credit')
-  const selectedMethods = openingMethods.length > 0 ? openingMethods : activeMethods
+  const selectedMethods = resolveReconciledMethods(openingMethods)
 
   // Transform breakdown into table rows
   const rows: PaymentReconciliationRow[] = selectedMethods.map((method) => {

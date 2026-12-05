@@ -4,6 +4,8 @@
 
 import {
   computeShiftKeptByMethod,
+  resolveReconciledMethods,
+  resolveShiftOpeningBalances,
   sumCreditedOverpaymentsBySaleId,
   sumOpeningBalancesByMethod,
   type ShiftSaleInput,
@@ -406,5 +408,17 @@ describe('sumOpeningBalancesByMethod', () => {
     expect(result.methods).toEqual(['cash', 'card'])
     expect(result.textMap).toEqual({ cash: '10.000', card: '0.000' })
     expect(result.numberMap).toEqual({ cash: 10, card: 0 })
+  })
+})
+
+describe('resolveReconciledMethods and resolveShiftOpeningBalances', () => {
+  it('defaults to cash alone with opening 0 when there are no opening balances', () => {
+    expect(resolveReconciledMethods([])).toEqual(['cash'])
+    expect(resolveReconciledMethods(['cash', 'card'])).toEqual(['cash', 'card'])
+
+    const resolved = resolveShiftOpeningBalances([], 'KWD')
+    expect(resolved.methods).toEqual(['cash'])
+    expect(resolved.textMap).toEqual({ cash: '0.000' })
+    expect(resolved.numberMap).toEqual({ cash: 0 })
   })
 })

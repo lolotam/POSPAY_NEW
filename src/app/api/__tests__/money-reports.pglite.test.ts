@@ -861,5 +861,58 @@ describe('the ledger and the reports (PGlite)', () => {
     // The two variances of the shift are added exactly: one fil and one fil.
     expect(body.paymentMethodBreakdown[0].variance).toBe('0.002')
     expect(body.summary.totalVariance).toBe('0.002')
+
+    // List and detail closing-entry routes read reconciliation directly and keep every fil.
+    const listResponse = await getClosingEntries(
+      new NextRequest('http://localhost/api/pos-closing-entries')
+    )
+    expect(listResponse.status).toBe(200)
+    const listBody = (await listResponse.json()) as {
+      data: Array<{
+        id: string
+        totalVariance: number
+        reconciliation: Array<{
+          openingAmount: string
+          expectedAmount: string
+          actualAmount: string
+          difference: number
+        }>
+      }>
+    }
+    const listWideRow = listBody.data[0].reconciliation.find(
+      (r) => r.openingAmount === '9999999999999.999'
+    )
+    expect(listWideRow).toMatchObject({
+      openingAmount: '9999999999999.999',
+      expectedAmount: '9999999999999.998',
+      actualAmount: '9999999999999.999',
+      difference: 0.001,
+    })
+    expect(listBody.data[0].totalVariance).toBe(0.002)
+
+    const detailResponse = await getClosingEntry(
+      new NextRequest(`http://localhost/api/pos-closing-entries/${closingEntryId}`),
+      { params: Promise.resolve({ id: closingEntryId }) }
+    )
+    expect(detailResponse.status).toBe(200)
+    const detailBody = (await detailResponse.json()) as {
+      totalVariance: number
+      reconciliation: Array<{
+        openingAmount: string
+        expectedAmount: string
+        actualAmount: string
+        difference: number
+      }>
+    }
+    const detailWideRow = detailBody.reconciliation.find(
+      (r) => r.openingAmount === '9999999999999.999'
+    )
+    expect(detailWideRow).toMatchObject({
+      openingAmount: '9999999999999.999',
+      expectedAmount: '9999999999999.998',
+      actualAmount: '9999999999999.999',
+      difference: 0.001,
+    })
+    expect(detailBody.totalVariance).toBe(0.002)
   })
 })

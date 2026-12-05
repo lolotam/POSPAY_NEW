@@ -20,15 +20,15 @@ import {
   computeShiftKeptByMethod,
   getPaymentMethodLabel,
   groupRefundsBySaleId,
+  resolveShiftOpeningBalances,
   sumCreditedOverpaymentsBySaleId,
-  sumOpeningBalancesByMethod,
 } from '@/lib/utils/pos-calculations'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateBody } from '@/lib/validation'
 import { closePosShiftSchema } from '@/lib/validation/schemas/pos'
 import { validateParams } from '@/lib/validation/helpers'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { absMoney, addMoney, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount } from '@/lib/money'
+import { absMoney, addMoney, compareMoneyExact, isZeroMoney, parseMoneyInput, roundMoney, subMoney, sumMoney, toDbAmount, toMinor } from '@/lib/money'
 import { toAmountText } from '@/lib/utils/money-values'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 
@@ -91,14 +91,16 @@ export async function POST(
         return NextResponse.json({ error: 'You can only close your own shifts' }, { status: 403 })
       }
 
-      // Load opening balances in exact decimal text (summing duplicate rows of the same method)
+      // Load opening balances in exact decimal text (summing duplicate rows of the same method);
+      // shifts with no opening balances reconcile cash alone with opening 0.
       const {
         methods: openingPaymentMethods,
         textMap: openingBalanceTextMap,
         numberMap: openingBalanceMap,
-      } = sumOpeningBalancesByMethod(openingEntry.balances, currency)
+      } = resolveShiftOpeningBalances(openingEntry.balances, currency)
 
-      // Validate actual amounts: reject duplicates, parse strictly at currency decimals
+      // Validate actual amounts: reject duplicates, unsafe minor units / non-round-tripping floats,
+      // and inputs with more decimals than the currency.
       const actualAmountsTextMap: Record<string, string> = {}
       const closingPaymentMethods: PaymentMethod[] = []
 
@@ -110,7 +112,38 @@ export async function POST(
               error: `Duplicate payment method in actualAmounts: ${method}`,
             }, { status: 400 })
           }
-          const parsedAmount = parseMoneyInput(toAmountText(item.amount), currency)
+
+          const rawAmountText = toAmountText(item.amount)
+          const numericAmount = Number(rawAmountText)
+          let minorUnits: bigint
+          try {
+            minorUnits = toMinor(rawAmountText, currency)
+          } catch {
+            return NextResponse.json({
+              error: `Actual amount for ${method} is not valid for ${currency}`,
+            }, { status: 400 })
+          }
+
+          let roundTripsExactly = false
+          try {
+            roundTripsExactly =
+              Number.isFinite(numericAmount) &&
+              compareMoneyExact(rawAmountText, numericAmount) === 0
+          } catch {
+            roundTripsExactly = false
+          }
+
+          if (
+            minorUnits < BigInt(0) ||
+            minorUnits > BigInt(Number.MAX_SAFE_INTEGER) ||
+            !roundTripsExactly
+          ) {
+            return NextResponse.json({
+              error: `Actual amount for ${method} exceeds safe exact precision for ${currency}`,
+            }, { status: 400 })
+          }
+
+          const parsedAmount = parseMoneyInput(rawAmountText, currency)
           if (!parsedAmount.ok) {
             return NextResponse.json({
               error: `Actual amount for ${method} is not valid for ${currency}: ${parsedAmount.reason}`,
