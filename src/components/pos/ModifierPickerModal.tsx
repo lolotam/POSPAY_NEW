@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { displayMoney } from '@/lib/utils/money-values'
 import { Loader2, Check } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -21,14 +21,18 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   const [groups, setGroups] = useState<ModifierGroupForPOS[]>([])
   const [loading, setLoading] = useState(false)
   const [selections, setSelections] = useState<Record<string, Set<string>>>({}) // groupId -> set of modifierIds
+  const requestIdRef = useRef(0)
 
-  const fetchModifierGroups = useCallback(async () => {
+  const fetchModifierGroups = useCallback(async (signal: AbortSignal, requestId: number) => {
     if (!itemId) return
+    const isStale = () => signal.aborted || requestId !== requestIdRef.current
     setLoading(true)
     try {
-      const res = await fetch(`/api/items/${itemId}/modifier-groups`)
+      const res = await fetch(`/api/items/${itemId}/modifier-groups`, { signal })
+      if (isStale()) return
       if (res.ok) {
         const data: ModifierGroupForPOS[] = await res.json()
+        if (isStale()) return
         setGroups(data)
         // Pre-select defaults
         const defaults: Record<string, Set<string>> = {}
@@ -41,19 +45,31 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
         setSelections(defaults)
       }
     } catch (error) {
+      const isAbortError =
+        (error instanceof Error || (typeof DOMException !== 'undefined' && error instanceof DOMException)) &&
+        error.name === 'AbortError'
+      if (isStale() || isAbortError) return
       console.error('Error fetching modifier groups:', error)
     } finally {
-      setLoading(false)
+      if (!isStale()) {
+        setLoading(false)
+      }
     }
   }, [itemId])
 
   useEffect(() => {
-    if (isOpen && itemId) {
-      // Clear on open, not on close: clearing on close made "No modifier groups"
-      // flash during the Modal exit animation.
-      setGroups([])
-      setSelections({})
-      fetchModifierGroups()
+    if (!isOpen || !itemId) return
+    const controller = new AbortController()
+    const requestId = ++requestIdRef.current
+    // Clear on open, not on close: clearing on close made "No modifier groups"
+    // flash during the Modal exit animation.
+    setGroups([])
+    setSelections({})
+    fetchModifierGroups(controller.signal, requestId)
+    return () => {
+      // Abort and advance requestId so late responses (even if fetch ignores signal) are ignored.
+      controller.abort()
+      requestIdRef.current += 1
     }
   }, [isOpen, itemId, fetchModifierGroups])
 
@@ -87,6 +103,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   }
 
   function handleConfirm() {
+    if (loading) return
     const error = validate()
     if (error) return // UI shows inline errors
 
@@ -141,7 +158,7 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
             type="button"
             variant="default"
             onClick={handleConfirm}
-            disabled={!!validationError}
+            disabled={loading || !!validationError}
             className="h-auto min-h-[44px] xl:min-h-0 w-full py-3 bg-pp-primary text-pp-primary-fg rounded-md font-bold hover:bg-pp-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:bg-pp-primary-hover"
           >
             Add to Cart
