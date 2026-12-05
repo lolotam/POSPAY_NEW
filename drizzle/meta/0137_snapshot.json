@@ -29794,6 +29794,13 @@
           "notNull": true,
           "default": 5368709120
         },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
         "updated_by": {
           "name": "updated_by",
           "type": "uuid",
@@ -29828,7 +29835,16 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "subscription_plans_price_yearly_positive": {
+          "name": "subscription_plans_price_yearly_positive",
+          "value": "\"subscription_plans\".\"price_yearly\" > 0"
+        },
+        "subscription_plans_file_storage_cap_bytes_non_negative": {
+          "name": "subscription_plans_file_storage_cap_bytes_non_negative",
+          "value": "\"subscription_plans\".\"file_storage_cap_bytes\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.subscriptions": {
@@ -31988,7 +32004,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "tenants_file_storage_cap_override_bytes_non_negative": {
+          "name": "tenants_file_storage_cap_override_bytes_non_negative",
+          "value": "\"tenants\".\"file_storage_cap_override_bytes\" >= 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.test_drives": {

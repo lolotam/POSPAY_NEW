@@ -5,8 +5,8 @@ import { paymentDeposits, subscriptions, pendingCompanies } from '@/lib/db/schem
 import { eq, desc, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
-import { compareMoney, compareMoneyExact } from '@/lib/money'
-import { getCurrentPlanPrice } from '@/lib/billing/plan'
+import { toDbAmount } from '@/lib/money'
+import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, isAcceptableYearlyAmount } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPaymentDepositSchema } from '@/lib/validation/schemas/account'
@@ -130,27 +130,23 @@ export async function POST(request: NextRequest) {
     }
 
     // Non-wallet deposits (subscription renewal or pending company) are always yearly (12 months)
-    // and must match the current yearly plan price in the platform billing currency.
+    // and must match the current yearly plan price or a price in effect during the last 14 days.
     let depositAmount = String(amount)
     if (!isWalletDeposit) {
-      const planPrice = await getCurrentPlanPrice()
-      const expectedCurrency = PLATFORM_BILLING_CURRENCY
-      if (
-        planPrice.currency !== expectedCurrency ||
-        compareMoney(amount, planPrice.amount, expectedCurrency) !== 0 ||
-        compareMoneyExact(amount, planPrice.amount) !== 0
-      ) {
+      const accepted = await isAcceptableYearlyAmount(amount)
+      if (!accepted) {
+        const planPrice = await getCurrentPlanPrice()
         return NextResponse.json(
           {
-            error: `Deposit amount must match the yearly plan price (${planPrice.amount} ${expectedCurrency})`,
+            error: `Deposit amount must match the yearly plan price (${planPrice.amount} ${userCurrency})`,
             code: 'DEPOSIT_AMOUNT_MISMATCH',
             expectedAmount: planPrice.amount,
-            currency: expectedCurrency,
+            currency: userCurrency,
           },
           { status: 400 }
         )
       }
-      depositAmount = planPrice.amount
+      depositAmount = toDbAmount(amount, userCurrency, AMOUNT_INTEGER_DIGITS)
     }
 
     // Create payment deposit

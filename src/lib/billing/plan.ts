@@ -1,9 +1,11 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, gte, isNotNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { planPriceHistory, subscriptionPlans, tenants } from '@/lib/db/schema'
-import { compareMoneyExact, toDbAmount } from '@/lib/money'
+import { compareMoney, compareMoneyExact, toDbAmount, type MoneyInput } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 export const STANDARD_PLAN_CODE = 'standard'
+const YEARLY_GRACE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 
 type DbReader = Pick<typeof db, 'select'>
 
@@ -20,6 +22,7 @@ export interface CurrentPlan {
   priceYearly: string
   currency: string
   fileStorageCapBytes: number
+  version: number
   updatedAt: Date
 }
 
@@ -32,11 +35,11 @@ export interface UpdatePlanInput {
   priceYearly?: string | number
   fileStorageCapBytes?: number
   changedBy?: string | null
-  expectedUpdatedAt?: string | Date
+  expectedVersion: number
 }
 
 const PRICE_PATTERN = /^\d+(\.\d{1,3})?$/
-const PRICE_COLUMN_INTEGER_DIGITS = 11
+export const AMOUNT_INTEGER_DIGITS = 11
 
 function parseValidPriceYearly(priceYearly: string | number, currency: string): string {
   const raw = typeof priceYearly === 'number'
@@ -50,7 +53,7 @@ function parseValidPriceYearly(priceYearly: string | number, currency: string): 
     throw new Error('Yearly price must be greater than zero')
   }
 
-  return toDbAmount(raw, currency, PRICE_COLUMN_INTEGER_DIGITS)
+  return toDbAmount(raw, currency, AMOUNT_INTEGER_DIGITS)
 }
 
 function validateFileStorageCapBytes(capBytes: number): number {
@@ -71,6 +74,7 @@ export async function getCurrentPlan(client: DbReader = db): Promise<CurrentPlan
       priceYearly: subscriptionPlans.priceYearly,
       currency: subscriptionPlans.currency,
       fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+      version: subscriptionPlans.version,
       updatedAt: subscriptionPlans.updatedAt,
     })
     .from(subscriptionPlans)
@@ -95,15 +99,68 @@ export async function getCurrentPlanPrice(client: DbReader = db): Promise<Curren
   }
 }
 
+function matchesYearlyAmount(amount: MoneyInput, candidate: string): boolean {
+  try {
+    return (
+      compareMoney(amount, candidate, PLATFORM_BILLING_CURRENCY) === 0 &&
+      compareMoneyExact(amount, candidate) === 0
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Returns true if `amount` equals (exact 3 decimals in platform currency) the current yearly
+ * plan price or any yearly plan price that was in effect at some moment during the last 14 days.
+ */
+export async function isAcceptableYearlyAmount(
+  amount: MoneyInput,
+  now: Date = new Date(),
+  client: DbReader = db
+): Promise<boolean> {
+  try {
+    if (compareMoneyExact(amount, '0') <= 0) return false
+  } catch {
+    return false
+  }
+
+  const plan = await getCurrentPlan(client)
+  if (plan.currency !== PLATFORM_BILLING_CURRENCY) {
+    return false
+  }
+
+  if (matchesYearlyAmount(amount, plan.priceYearly)) {
+    return true
+  }
+
+  const cutoff = new Date(now.getTime() - YEARLY_GRACE_WINDOW_MS)
+  const recentChanges = await client
+    .select({ oldValue: planPriceHistory.oldValue })
+    .from(planPriceHistory)
+    .where(
+      and(
+        eq(planPriceHistory.planId, plan.id),
+        eq(planPriceHistory.field, 'price_yearly'),
+        gte(planPriceHistory.changedAt, cutoff),
+        isNotNull(planPriceHistory.oldValue)
+      )
+    )
+
+  return recentChanges.some(
+    (row) => row.oldValue !== null && matchesYearlyAmount(amount, row.oldValue)
+  )
+}
+
 /**
  * Updates the standard yearly plan price and/or default file storage cap
- * inside a transaction with FOR UPDATE locking, recording one history row per changed field.
+ * inside a transaction with FOR NO KEY UPDATE locking, recording one history row per changed field.
  */
 export async function updatePlan({
   priceYearly,
   fileStorageCapBytes,
   changedBy = null,
-  expectedUpdatedAt,
+  expectedVersion,
 }: UpdatePlanInput): Promise<CurrentPlan> {
   if (priceYearly === undefined && fileStorageCapBytes === undefined) {
     throw new Error('Nothing to update on subscription plan')
@@ -116,24 +173,19 @@ export async function updatePlan({
         priceYearly: subscriptionPlans.priceYearly,
         currency: subscriptionPlans.currency,
         fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+        version: subscriptionPlans.version,
         updatedAt: subscriptionPlans.updatedAt,
       })
       .from(subscriptionPlans)
       .where(eq(subscriptionPlans.code, STANDARD_PLAN_CODE))
-      .for('update')
+      .for('no key update')
 
     if (!current) {
       throw new Error(`Subscription plan "${STANDARD_PLAN_CODE}" is not configured`)
     }
 
-    if (expectedUpdatedAt !== undefined) {
-      const expectedMs =
-        expectedUpdatedAt instanceof Date
-          ? expectedUpdatedAt.getTime()
-          : new Date(expectedUpdatedAt).getTime()
-      if (!Number.isFinite(expectedMs) || current.updatedAt.getTime() !== expectedMs) {
-        throw new PlanChangedError('The plan was changed by someone else; reload')
-      }
+    if (!Number.isInteger(expectedVersion) || current.version !== expectedVersion) {
+      throw new PlanChangedError('The plan was changed by someone else; reload')
     }
 
     const updates: Partial<typeof subscriptionPlans.$inferInsert> = {}
@@ -182,6 +234,7 @@ export async function updatePlan({
       .update(subscriptionPlans)
       .set({
         ...updates,
+        version: current.version + 1,
         updatedBy: changedBy,
         updatedAt: now,
       })
@@ -191,6 +244,7 @@ export async function updatePlan({
         priceYearly: subscriptionPlans.priceYearly,
         currency: subscriptionPlans.currency,
         fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+        version: subscriptionPlans.version,
         updatedAt: subscriptionPlans.updatedAt,
       })
 

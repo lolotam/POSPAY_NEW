@@ -5,19 +5,20 @@ import path from 'node:path'
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const SRC_DIR = path.join(REPO_ROOT, 'src')
 const MESSAGES_DIR = path.join(REPO_ROOT, 'messages')
+const SCRIPTS_DIR = path.join(REPO_ROOT, 'scripts')
 
 /**
- * Matches hard-coded default plan prices ("50 KWD", "50.000 KWD", "50 د.ك", or "'50.000'").
+ * Matches hard-coded default plan prices ("KWD 50", "50.000 KWD", "KD 50", "50 د.ك", or "'50.000'" / "`50.000`").
  * All runtime pricing must be read from subscription_plans via getCurrentPlanPrice(),
  * except the Drizzle schema column default in src/lib/db/schema.ts.
  */
-const HARDCODED_PLAN_PRICE_REGEX = /\b50(\.0{1,3})?\b\s*(KWD|د\.ك)|['"]50\.000['"]/
+const HARDCODED_PLAN_PRICE_REGEX = /(KWD|KD|د\.ك)\s*50(\.0{1,3})?\b|\b50(\.0{1,3})?\s*(KWD|KD|د\.ك)|['"`]50\.000['"`]/
 
 /**
- * Matches numeric literals assigned to an identifier containing "price"
- * (e.g. `planPrice = 50` or `"priceYearly": "50.000"`).
+ * Matches numeric literals assigned to an identifier or quoted JSON key containing "price"
+ * (e.g. `planPrice = 50` or `"priceYearly": "60.000"`).
  */
-const PRICE_ASSIGNMENT_REGEX = /price\w*\s*[:=]\s*['"]?\d+(\.\d+)?/i
+const PRICE_ASSIGNMENT_REGEX = /(?:price\w*\s*[:=]|"price\w*"\s*:)\s*['"]?\d/i
 
 const ALLOWED_RELATIVE_PATHS = new Set(['src/lib/db/schema.ts'])
 
@@ -45,8 +46,8 @@ const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/app/c/[slug]/restaurant/modifiers/page.tsx',
   // Marketing landing page static POS food menu mockup items
   'src/components/landing/mockups/MockPOS.tsx',
-  // Schema column capacity constant (PRICE_COLUMN_INTEGER_DIGITS = 11)
-  'src/lib/billing/plan.ts',
+  // Legacy 0009 migration script that seeds retired pricing_tiers (removed in D6 PR 2b)
+  'scripts/migrate-to-multi-company.ts',
 ])
 
 function isTestFileName(name: string): boolean {
@@ -71,12 +72,13 @@ function collectFiles(dir: string, extensions: readonly string[]): string[] {
   return results
 }
 
-describe('no hard-coded plan price in src and messages', () => {
+describe('no hard-coded plan price in src, messages, and scripts', () => {
   it('does not contain literal 50.000 / 50 KWD / 50 د.ك or price* numeric assignments outside allowlisted files', () => {
     const violations: Array<{ file: string; line: number; rule: string; text: string }> = []
     const filesToScan = [
       ...collectFiles(SRC_DIR, ['.ts', '.tsx']),
       ...collectFiles(MESSAGES_DIR, ['.json']),
+      ...collectFiles(SCRIPTS_DIR, ['.ts', '.tsx', '.js', '.mjs']),
     ]
 
     for (const filePath of filesToScan) {
@@ -107,5 +109,11 @@ describe('no hard-coded plan price in src and messages', () => {
     }
 
     expect(violations).toEqual([])
+  })
+
+  it('self-tests: patterns catch KWD 50.000, "priceYearly": "60.000", and `50.000`', () => {
+    expect(HARDCODED_PLAN_PRICE_REGEX.test('Total: KWD 50.000/yr')).toBe(true)
+    expect(HARDCODED_PLAN_PRICE_REGEX.test('const p = `50.000`')).toBe(true)
+    expect(PRICE_ASSIGNMENT_REGEX.test('{"priceYearly": "60.000"}')).toBe(true)
   })
 })

@@ -94,6 +94,9 @@ export const positiveCurrencySchema = moneyTextSchema.refine(
   'Amount must be greater than zero'
 )
 
+/** Shared upper bound for yearly plan prices and manual bank deposits (3 decimals). */
+export const MAX_YEARLY_AMOUNT = 99_999_999.999
+
 /**
  * A currency the product accepts: one of the six GCC codes. Any other code is rejected
  * on the way in, so an unsupported currency never reaches a column (owner decision 1).

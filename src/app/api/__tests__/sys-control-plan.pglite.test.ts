@@ -104,7 +104,7 @@ jest.mock('@/lib/ai/error-logger', () => ({
 import { validateAdminSession } from '@/lib/admin/session'
 import { GET as getSysPlan, PUT as putSysPlan } from '@/app/api/sys-control/plan/route'
 import { PUT as putCompanyStorageCap } from '@/app/api/sys-control/companies/[id]/storage-cap/route'
-import { GET as getPublicPlan } from '@/app/api/plan/route'
+import { GET as getPublicPlan, dynamic as publicPlanDynamic } from '@/app/api/plan/route'
 
 const mockValidateAdminSession = validateAdminSession as jest.Mock
 
@@ -209,6 +209,7 @@ describe('Admin & public plan APIs (PGlite)', () => {
         priceYearly: '50.000',
         currency: 'KWD',
         fileStorageCapBytes: DEFAULT_CAP_BYTES,
+        version: 1,
         updatedBy: null,
       })
       .where(eq(schema.subscriptionPlans.code, 'standard'))
@@ -226,42 +227,56 @@ describe('Admin & public plan APIs (PGlite)', () => {
       expect(res.status).toBe(401)
     })
 
-    it('returns the current plan and change history with an admin session', async () => {
+    it('returns the current plan (including version) and history ordered by changedAt desc, id desc', async () => {
       const [planRow] = await testDb.select().from(schema.subscriptionPlans)
-      await testDb.insert(schema.planPriceHistory).values({
-        planId: planRow.id,
-        field: 'price_yearly',
-        oldValue: '45.000',
-        newValue: '50.000',
-        changedBy: SUPER_ADMIN_ID,
-      })
+      const sameTime = new Date('2026-12-05T10:00:00.000Z')
+      await testDb.insert(schema.planPriceHistory).values([
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          planId: planRow.id,
+          field: 'price_yearly',
+          oldValue: '45.000',
+          newValue: '50.000',
+          changedBy: SUPER_ADMIN_ID,
+          changedAt: sameTime,
+        },
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          planId: planRow.id,
+          field: 'price_yearly',
+          oldValue: '50.000',
+          newValue: '55.000',
+          changedBy: SUPER_ADMIN_ID,
+          changedAt: sameTime,
+        },
+      ])
 
       const res = await getSysPlan()
       expect(res.status).toBe(200)
 
       const body = (await res.json()) as {
-        plan: { id: string; priceYearly: string; currency: string; fileStorageCapBytes: number }
-        history: Array<{ field: string; oldValue: string; newValue: string }>
+        plan: { id: string; priceYearly: string; currency: string; fileStorageCapBytes: number; version: number }
+        history: Array<{ id: string; field: string; oldValue: string; newValue: string }>
       }
       expect(body.plan).toMatchObject({
         id: planRow.id,
         priceYearly: '50.000',
         currency: 'KWD',
         fileStorageCapBytes: DEFAULT_CAP_BYTES,
+        version: 1,
       })
-      expect(body.history).toHaveLength(1)
-      expect(body.history[0]).toMatchObject({
-        field: 'price_yearly',
-        oldValue: '45.000',
-        newValue: '50.000',
-      })
+      expect(body.history).toHaveLength(2)
+      expect(body.history.map((h) => h.id)).toEqual([
+        '22222222-2222-4222-8222-222222222222',
+        '11111111-1111-4111-8111-111111111111',
+      ])
     })
   })
 
   describe('PUT /api/sys-control/plan', () => {
-    it('updates price and storage cap, writes two history rows, and logs an admin audit entry', async () => {
+    it('updates price and storage cap, increments version, writes two history rows, and logs an admin audit entry', async () => {
       const res = await putSysPlan(
-        buildPlanPutRequest({ priceYearly: '52.250', fileStorageCapGb: 10 })
+        buildPlanPutRequest({ priceYearly: '52.250', fileStorageCapGb: 10, expectedVersion: 1 })
       )
       expect(res.status).toBe(200)
 
@@ -270,13 +285,16 @@ describe('Admin & public plan APIs (PGlite)', () => {
         priceYearly: string
         currency: string
         fileStorageCapBytes: number
+        version: number
       }
       expect(updated.priceYearly).toBe('52.250')
       expect(updated.fileStorageCapBytes).toBe(10 * BYTES_PER_GB)
+      expect(updated.version).toBe(2)
 
       const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
       expect(dbPlan.priceYearly).toBe('52.250')
       expect(dbPlan.fileStorageCapBytes).toBe(10 * BYTES_PER_GB)
+      expect(dbPlan.version).toBe(2)
 
       const history = await testDb.select().from(schema.planPriceHistory)
       expect(history).toHaveLength(2)
@@ -296,12 +314,20 @@ describe('Admin & public plan APIs (PGlite)', () => {
     })
 
     it.each([
-      { label: 'price 0', body: { priceYearly: 0 } },
-      { label: 'price -1', body: { priceYearly: -1 } },
-      { label: 'price 4 decimals', body: { priceYearly: '1.2345' } },
-      { label: 'price string', body: { priceYearly: 'invalid' } },
-      { label: 'cap negative', body: { fileStorageCapGb: -1 } },
-      { label: 'cap string', body: { fileStorageCapGb: 'ten' } },
+      { label: 'price 0', body: { priceYearly: 0, expectedVersion: 1 } },
+      { label: 'price -1', body: { priceYearly: -1, expectedVersion: 1 } },
+      { label: 'price 4 decimals', body: { priceYearly: '1.2345', expectedVersion: 1 } },
+      { label: 'price string', body: { priceYearly: 'invalid', expectedVersion: 1 } },
+      { label: 'price null', body: { priceYearly: null, fileStorageCapGb: 10, expectedVersion: 1 } },
+      { label: 'price empty string', body: { priceYearly: '', fileStorageCapGb: 10, expectedVersion: 1 } },
+      { label: 'cap negative', body: { fileStorageCapGb: -1, expectedVersion: 1 } },
+      { label: 'cap string', body: { fileStorageCapGb: 'ten', expectedVersion: 1 } },
+      { label: 'cap null', body: { fileStorageCapGb: null, priceYearly: '55.000', expectedVersion: 1 } },
+      { label: 'cap empty string', body: { fileStorageCapGb: '', priceYearly: '55.000', expectedVersion: 1 } },
+      { label: 'missing expectedVersion', body: { priceYearly: '55.000' } },
+      { label: 'expectedVersion null', body: { priceYearly: '55.000', expectedVersion: null } },
+      { label: 'expectedVersion empty string', body: { priceYearly: '55.000', expectedVersion: '' } },
+      { label: 'expectedVersion float', body: { priceYearly: '55.000', expectedVersion: 1.5 } },
       { label: 'empty body', body: {} },
     ])('returns 400 for invalid body ($label) and leaves plan unchanged', async ({ body }) => {
       const res = await putSysPlan(buildPlanPutRequest(body))
@@ -310,34 +336,38 @@ describe('Admin & public plan APIs (PGlite)', () => {
       const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
       expect(dbPlan.priceYearly).toBe('50.000')
       expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
+      expect(dbPlan.version).toBe(1)
       expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
     })
 
-    it('returns 409 PLAN_CHANGED for a stale expectedUpdatedAt and leaves plan and history unchanged', async () => {
+    it('two PUTs with the same expectedVersion result in one 200 and one 409 PLAN_CHANGED', async () => {
       const getRes = await getSysPlan()
       expect(getRes.status).toBe(200)
-      const { plan } = (await getRes.json()) as { plan: { updatedAt: string } }
-      expect(typeof plan.updatedAt).toBe('string')
+      const { plan } = (await getRes.json()) as { plan: { version: number } }
+      expect(plan.version).toBe(1)
 
-      const staleUpdatedAt = new Date(new Date(plan.updatedAt).getTime() - 60_000).toISOString()
-
-      const res = await putSysPlan(
-        buildPlanPutRequest({ priceYearly: '75.000', expectedUpdatedAt: staleUpdatedAt })
+      const res1 = await putSysPlan(
+        buildPlanPutRequest({ priceYearly: '61.000', expectedVersion: plan.version })
       )
-      expect(res.status).toBe(409)
-      const body = (await res.json()) as { code?: string }
-      expect(body.code).toBe('PLAN_CHANGED')
+      const res2 = await putSysPlan(
+        buildPlanPutRequest({ priceYearly: '75.000', expectedVersion: plan.version })
+      )
+
+      const statuses = [res1.status, res2.status].sort((a, b) => a - b)
+      expect(statuses).toEqual([200, 409])
+      const conflictRes = res1.status === 409 ? res1 : res2
+      expect(((await conflictRes.json()) as { code?: string }).code).toBe('PLAN_CHANGED')
 
       const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
-      expect(dbPlan.priceYearly).toBe('50.000')
-      expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
-      expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
-      expect(await testDb.select().from(schema.adminAuditLogs)).toHaveLength(0)
+      expect(dbPlan.priceYearly).toBe('61.000')
+      expect(dbPlan.version).toBe(2)
+      expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(1)
+      expect(await testDb.select().from(schema.adminAuditLogs)).toHaveLength(1)
     })
 
     it('returns 400 (not 500) for 12-integer-digit priceYearly and leaves stored values unchanged', async () => {
       const res = await putSysPlan(
-        buildPlanPutRequest({ priceYearly: '100000000000.000' })
+        buildPlanPutRequest({ priceYearly: '100000000000.000', expectedVersion: 1 })
       )
       expect(res.status).toBe(400)
 
@@ -349,7 +379,7 @@ describe('Admin & public plan APIs (PGlite)', () => {
 
     it('returns 400 (not 500) for 10^9 GB fileStorageCapGb and leaves stored values unchanged', async () => {
       const res = await putSysPlan(
-        buildPlanPutRequest({ fileStorageCapGb: 1e9 })
+        buildPlanPutRequest({ fileStorageCapGb: 1e9, expectedVersion: 1 })
       )
       expect(res.status).toBe(400)
 
@@ -420,14 +450,25 @@ describe('Admin & public plan APIs (PGlite)', () => {
       })
       expect(tenant?.fileStorageCapOverrideBytes).toBeNull()
     })
+    it('returns 404 when company does not exist and writes no audit log', async () => {
+      const missingId = '00000000-0000-4000-8000-000000000099'
+      const res = await putCompanyStorageCap(
+        buildStorageCapPutRequest(missingId, { fileStorageCapGb: 15 }),
+        { params: Promise.resolve({ id: missingId }) }
+      )
+      expect(res.status).toBe(404)
+      expect(await testDb.select().from(schema.adminAuditLogs)).toHaveLength(0)
+    })
   })
 
   describe('GET /api/plan (public)', () => {
-    it('returns priceYearly, currency, and fileStorageCapBytes without requiring auth', async () => {
+    it('exports dynamic force-dynamic and returns Cache-Control: no-store without requiring auth', async () => {
       mockValidateAdminSession.mockResolvedValue(null)
+      expect(publicPlanDynamic).toBe('force-dynamic')
 
       const res = await getPublicPlan()
       expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control')).toBe('no-store')
 
       const body = (await res.json()) as {
         priceYearly: string

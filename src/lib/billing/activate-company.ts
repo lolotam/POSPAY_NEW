@@ -182,7 +182,7 @@ export async function activateCompanyFromPending(
       currentPeriodEnd: periodEnd,
       billingCycle: effectiveCycle,
       lastPaymentAt: now,
-      subscribedPriceMonthly: tier?.priceMonthly,
+      subscribedPriceMonthly: null,
       subscribedPriceYearly: yearlyAmount,
       priceLockedAt: now,
     })

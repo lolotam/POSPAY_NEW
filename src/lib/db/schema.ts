@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 
 // ==================== ENUMS ====================
@@ -331,6 +331,7 @@ export const tenants = pgTable('tenants', {
 }, (table) => [
   index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
   index('idx_tenants_locked_at').on(table.lockedAt).where(sql`${table.lockedAt} IS NOT NULL`),
+  check('tenants_file_storage_cap_override_bytes_non_negative', sql`${table.fileStorageCapOverrideBytes} >= 0`),
 ])
 
 // Subscription Plans (single yearly plan)
@@ -340,10 +341,14 @@ export const subscriptionPlans = pgTable('subscription_plans', {
   priceYearly: decimal('price_yearly', { precision: 14, scale: 3 }).notNull().default('50.000'),
   currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   fileStorageCapBytes: bigint('file_storage_cap_bytes', { mode: 'number' }).notNull().default(5368709120),
+  version: integer('version').notNull().default(1),
   updatedBy: uuid('updated_by'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  check('subscription_plans_price_yearly_positive', sql`${table.priceYearly} > 0`),
+  check('subscription_plans_file_storage_cap_bytes_non_negative', sql`${table.fileStorageCapBytes} >= 0`),
+])
 
 // Plan price and cap audit history
 export const planPriceHistory = pgTable('plan_price_history', {

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { compareMoneyExact } from '@/lib/money'
-import { emailSchema, shortTextSchema, uuidSchema } from './common'
+import { emailSchema, shortTextSchema, uuidSchema, MAX_YEARLY_AMOUNT } from './common'
 
 // ==================== AUTH ====================
 
@@ -190,8 +190,6 @@ export const sysR2CleanupSchema = z.object({
 
 // ==================== PLAN ====================
 
-// subscription_plans.price_yearly is numeric(14, 3): 11 integer digits + 3 fractional digits
-const MAX_NUMERIC_14_3 = '99999999999.999'
 // 1,000,000 GB * 1024^3 = 1,073,741,824,000,000 bytes (stays well within JS MAX_SAFE_INTEGER)
 const MAX_STORAGE_CAP_GB = 1_000_000
 
@@ -206,8 +204,8 @@ const planPriceYearlySchema = z
   .transform((val) => (typeof val === 'number' ? String(val) : val))
   .refine((val) => compareMoneyExact(val, '0') > 0, 'Price must be greater than zero')
   .refine(
-    (val) => compareMoneyExact(val, MAX_NUMERIC_14_3) <= 0,
-    `Price must not exceed ${MAX_NUMERIC_14_3}`
+    (val) => compareMoneyExact(val, MAX_YEARLY_AMOUNT) <= 0,
+    `Price must not exceed ${MAX_YEARLY_AMOUNT}`
   )
 
 // PUT /api/sys-control/plan
@@ -219,10 +217,10 @@ export const sysUpdatePlanSchema = z.object({
     .min(0, 'File storage cap cannot be negative')
     .max(MAX_STORAGE_CAP_GB, `File storage cap must not exceed ${MAX_STORAGE_CAP_GB} GB`)
     .optional(),
-  expectedUpdatedAt: z
-    .string()
-    .refine((val) => !Number.isNaN(Date.parse(val)), 'Invalid expectedUpdatedAt timestamp')
-    .optional(),
+  expectedVersion: z
+    .number()
+    .int('expectedVersion must be an integer')
+    .min(1, 'expectedVersion must be a positive integer'),
 }).refine(
   (data) => data.priceYearly !== undefined || data.fileStorageCapGb !== undefined,
   { message: 'Provide priceYearly or fileStorageCapGb' }

@@ -32,7 +32,7 @@ export async function GET() {
       })
       .from(planPriceHistory)
       .where(eq(planPriceHistory.planId, plan.id))
-      .orderBy(desc(planPriceHistory.changedAt))
+      .orderBy(desc(planPriceHistory.changedAt), desc(planPriceHistory.id))
       .limit(20)
 
     return NextResponse.json({ plan, history })
@@ -57,10 +57,24 @@ export async function PUT(request: NextRequest) {
     )
     if (rateLimited) return rateLimited
 
-    const parsed = await validateBody(request, sysUpdatePlanSchema)
+    const bodyClone = request.clone()
+    const parsed = await validateBody(request, sysUpdatePlanSchema, { keepNulls: true })
     if (!parsed.success) return parsed.response
 
-    const { priceYearly, fileStorageCapGb, expectedUpdatedAt } = parsed.data
+    const rawBody = await bodyClone.json().catch(() => null)
+    if (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) {
+      const emptyFields = Object.entries(rawBody as Record<string, unknown>)
+        .filter(([, value]) => value === '')
+        .map(([field]) => ({ field, message: `${field} must not be empty` }))
+      if (emptyFields.length > 0) {
+        return NextResponse.json(
+          { error: 'Validation failed', details: emptyFields },
+          { status: 400 }
+        )
+      }
+    }
+
+    const { priceYearly, fileStorageCapGb, expectedVersion } = parsed.data
     const fileStorageCapBytes =
       fileStorageCapGb !== undefined ? Math.round(fileStorageCapGb * BYTES_PER_GB) : undefined
 
@@ -68,7 +82,7 @@ export async function PUT(request: NextRequest) {
       priceYearly,
       fileStorageCapBytes,
       changedBy: session.superAdminId,
-      expectedUpdatedAt,
+      expectedVersion,
     })
 
     if (fileStorageCapBytes !== undefined) {

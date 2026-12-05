@@ -78,8 +78,10 @@ jest.mock('@/lib/db', () => {
 })
 
 import {
+  getCurrentPlan,
   getCurrentPlanPrice,
   getFileStorageCapBytes,
+  isAcceptableYearlyAmount,
   PlanChangedError,
   STANDARD_PLAN_CODE,
   updatePlan,
@@ -175,6 +177,7 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
         priceYearly: '50.000',
         currency: 'KWD',
         fileStorageCapBytes: DEFAULT_CAP_BYTES,
+        version: 1,
         updatedBy: null,
       })
       .where(eq(schema.subscriptionPlans.code, STANDARD_PLAN_CODE))
@@ -197,9 +200,14 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
     })
   })
 
-  it('updatePlan changes priceYearly and records one plan_price_history row', async () => {
-    const updated = await updatePlan({ priceYearly: '55.500', changedBy: ADMIN_ID })
+  it('updatePlan changes priceYearly, increments version, and records one plan_price_history row', async () => {
+    const updated = await updatePlan({
+      priceYearly: '55.500',
+      changedBy: ADMIN_ID,
+      expectedVersion: 1,
+    })
     expect(updated.priceYearly).toBe('55.500')
+    expect(updated.version).toBe(2)
 
     const history = await testDb.select().from(schema.planPriceHistory)
     expect(history).toHaveLength(1)
@@ -218,10 +226,12 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
       priceYearly: '65.000',
       fileStorageCapBytes: newCap,
       changedBy: ADMIN_ID,
+      expectedVersion: 1,
     })
 
     expect(updated.priceYearly).toBe('65.000')
     expect(updated.fileStorageCapBytes).toBe(newCap)
+    expect(updated.version).toBe(2)
 
     const historyAfterChange = await testDb.select().from(schema.planPriceHistory)
     expect(historyAfterChange).toHaveLength(2)
@@ -230,11 +240,13 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
       'price_yearly',
     ])
 
-    await updatePlan({
+    const noop = await updatePlan({
       priceYearly: '65.000',
       fileStorageCapBytes: newCap,
       changedBy: ADMIN_ID,
+      expectedVersion: 2,
     })
+    expect(noop.version).toBe(2)
 
     const historyAfterNoOp = await testDb.select().from(schema.planPriceHistory)
     expect(historyAfterNoOp).toHaveLength(2)
@@ -251,7 +263,9 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
     { label: 'negative cap', input: { fileStorageCapBytes: -1 } },
     { label: 'non-integer cap', input: { fileStorageCapBytes: 1024.5 } },
   ])('refuses invalid input ($label) and leaves plan and history unchanged', async ({ input }) => {
-    await expect(updatePlan({ ...input, changedBy: ADMIN_ID })).rejects.toThrow()
+    await expect(
+      updatePlan({ ...input, changedBy: ADMIN_ID, expectedVersion: 1 })
+    ).rejects.toThrow()
 
     await expect(getCurrentPlanPrice()).resolves.toEqual({
       amount: '50.000',
@@ -273,32 +287,73 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
     await expect(getFileStorageCapBytes(TENANT_ZERO_OVERRIDE_ID)).resolves.toBe(0)
 
     const newDefaultCap = 8 * 1024 * 1024 * 1024
-    await updatePlan({ fileStorageCapBytes: newDefaultCap, changedBy: ADMIN_ID })
+    await updatePlan({
+      fileStorageCapBytes: newDefaultCap,
+      changedBy: ADMIN_ID,
+      expectedVersion: 1,
+    })
 
     await expect(getFileStorageCapBytes(TENANT_DEFAULT_ID)).resolves.toBe(newDefaultCap)
     await expect(getFileStorageCapBytes(TENANT_ZERO_OVERRIDE_ID)).resolves.toBe(0)
   })
 
-  it('updatePlan throws PlanChangedError when expectedUpdatedAt is stale and leaves plan and history unchanged', async () => {
-    const [current] = await testDb
-      .select()
-      .from(schema.subscriptionPlans)
-      .where(eq(schema.subscriptionPlans.code, STANDARD_PLAN_CODE))
-
-    const stale = new Date(current.updatedAt.getTime() - 10_000).toISOString()
+  it('updatePlan throws PlanChangedError when expectedVersion is stale and leaves plan and history unchanged', async () => {
+    await updatePlan({
+      priceYearly: '60.000',
+      changedBy: ADMIN_ID,
+      expectedVersion: 1,
+    })
 
     await expect(
       updatePlan({
         priceYearly: '88.000',
         changedBy: ADMIN_ID,
-        expectedUpdatedAt: stale,
+        expectedVersion: 1,
       })
     ).rejects.toThrow(PlanChangedError)
 
     await expect(getCurrentPlanPrice()).resolves.toEqual({
-      amount: '50.000',
+      amount: '60.000',
       currency: 'KWD',
     })
-    expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
+    expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(1)
+  })
+
+  describe('isAcceptableYearlyAmount (14-day grace window)', () => {
+    it('accepts current price and old price changed 3 days ago, refuses old price changed 20 days ago and random amounts', async () => {
+      const plan = await getCurrentPlan()
+      const now = new Date('2026-12-05T12:00:00.000Z')
+      const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000)
+      const twentyDaysAgo = new Date(now.getTime() - 20 * 24 * 60 * 60 * 1000)
+
+      await testDb
+        .update(schema.subscriptionPlans)
+        .set({ priceYearly: '65.125' })
+        .where(eq(schema.subscriptionPlans.id, plan.id))
+
+      await testDb.insert(schema.planPriceHistory).values([
+        {
+          planId: plan.id,
+          field: 'price_yearly',
+          oldValue: '40.000',
+          newValue: '50.125',
+          changedBy: ADMIN_ID,
+          changedAt: twentyDaysAgo,
+        },
+        {
+          planId: plan.id,
+          field: 'price_yearly',
+          oldValue: '50.125',
+          newValue: '65.125',
+          changedBy: ADMIN_ID,
+          changedAt: threeDaysAgo,
+        },
+      ])
+
+      await expect(isAcceptableYearlyAmount('65.125', now)).resolves.toBe(true)
+      await expect(isAcceptableYearlyAmount(50.125, now)).resolves.toBe(true)
+      await expect(isAcceptableYearlyAmount('40.000', now)).resolves.toBe(false)
+      await expect(isAcceptableYearlyAmount('55.000', now)).resolves.toBe(false)
+    })
   })
 })

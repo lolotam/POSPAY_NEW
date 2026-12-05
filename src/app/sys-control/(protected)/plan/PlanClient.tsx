@@ -15,6 +15,7 @@ interface SubscriptionPlan {
   priceYearly: string
   currency: string
   fileStorageCapBytes: number
+  version: number
   updatedAt: string
 }
 
@@ -136,8 +137,8 @@ export default function PlanClient() {
       payload.fileStorageCapGb = parsedCap
     }
 
-    if (plan?.updatedAt) {
-      payload.expectedUpdatedAt = plan.updatedAt
+    if (plan) {
+      payload.expectedVersion = plan.version
     }
 
     setSaving(true)

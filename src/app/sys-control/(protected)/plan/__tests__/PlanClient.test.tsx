@@ -10,7 +10,7 @@ describe('PlanClient', () => {
     jest.restoreAllMocks()
   })
 
-  it('PUTs only changed fields and sends expectedUpdatedAt, without overwriting untouched storage cap', async () => {
+  it('PUTs only changed fields and sends expectedVersion, without overwriting untouched storage cap', async () => {
     const fetchMock = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'PUT') {
         return {
@@ -21,6 +21,7 @@ describe('PlanClient', () => {
             priceYearly: '60.000',
             currency: 'KWD',
             fileStorageCapBytes: 1_000_000_000,
+            version: 2,
             updatedAt: '2026-12-05T10:05:00.000Z',
           }),
         } as Response
@@ -34,6 +35,7 @@ describe('PlanClient', () => {
             priceYearly: '50.000',
             currency: 'KWD',
             fileStorageCapBytes: 1_000_000_000,
+            version: 1,
             updatedAt: '2026-12-05T10:00:00.000Z',
           },
           history: [],
@@ -56,9 +58,10 @@ describe('PlanClient', () => {
       const sentBody = JSON.parse(String(putCall![1]?.body)) as Record<string, unknown>
       expect(sentBody).toEqual({
         priceYearly: '60',
-        expectedUpdatedAt: '2026-12-05T10:00:00.000Z',
+        expectedVersion: 1,
       })
       expect(sentBody).not.toHaveProperty('fileStorageCapGb')
+      expect(sentBody).not.toHaveProperty('expectedUpdatedAt')
     })
   })
 
@@ -80,6 +83,7 @@ describe('PlanClient', () => {
             priceYearly: '50.000',
             currency: 'KWD',
             fileStorageCapBytes: 5368709120,
+            version: 1,
             updatedAt: '2026-12-05T10:00:00.000Z',
           },
           history: [],

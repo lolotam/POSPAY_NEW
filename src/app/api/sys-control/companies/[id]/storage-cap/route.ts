@@ -61,6 +61,10 @@ export async function PUT(
         fileStorageCapOverrideBytes: tenants.fileStorageCapOverrideBytes,
       })
 
+    if (!updated) {
+      return NextResponse.json({ error: 'Company not found' }, { status: 404 })
+    }
+
     invalidateStorageCache(id)
 
     await adminAudit.update(session.superAdminId, 'tenant_storage_cap', id, {

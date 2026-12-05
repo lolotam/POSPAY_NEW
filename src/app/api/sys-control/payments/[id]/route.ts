@@ -10,6 +10,7 @@ import {
 } from '@/lib/db/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { compareMoneyExact } from '@/lib/money'
 import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -18,7 +19,21 @@ import { activateCompanyFromPending, notifyPendingCompanyRejected, ActivationErr
 import { getCurrentPlan } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { MAX_DEPOSIT_PERIOD_MONTHS } from '@/lib/validation/schemas/account'
+
+function isLegacyOrInvalidYearlyDeposit(payment: {
+  periodMonths: number
+  currency: string
+  amount: string
+}): boolean {
+  if (payment.periodMonths !== 12 || payment.currency !== PLATFORM_BILLING_CURRENCY) {
+    return true
+  }
+  try {
+    return compareMoneyExact(payment.amount, '0') <= 0
+  } catch {
+    return true
+  }
+}
 
 class PaymentAlreadyProcessedError extends Error {
   constructor() {
@@ -88,6 +103,15 @@ export async function PUT(
       if (status === 'approved') {
         // Case 1: Pending company payment - create the company
         if (payment.pendingCompanyId) {
+          if (isLegacyOrInvalidYearlyDeposit(payment)) {
+            return {
+              error: NextResponse.json({
+                code: 'LEGACY_DEPOSIT',
+                error: 'Settle this deposit manually',
+              }, { status: 409 }),
+            }
+          }
+
           const pending = await tx.query.pendingCompanies.findFirst({
             where: eq(pendingCompanies.id, payment.pendingCompanyId),
           })
@@ -113,20 +137,20 @@ export async function PUT(
         }
         // Case 2: Existing subscription payment - extend the subscription
         else if (payment.subscriptionId) {
+          if (isLegacyOrInvalidYearlyDeposit(payment)) {
+            return {
+              error: NextResponse.json({
+                code: 'LEGACY_DEPOSIT',
+                error: 'Settle this deposit manually',
+              }, { status: 409 }),
+            }
+          }
+
           const subscription = await tx.query.subscriptions.findFirst({
             where: eq(subscriptions.id, payment.subscriptionId),
           })
 
           if (subscription) {
-            // Rows submitted before the submit-time bounds existed may carry an out-of-range period
-            if (payment.periodMonths < 1 || payment.periodMonths > MAX_DEPOSIT_PERIOD_MONTHS) {
-              return {
-                error: NextResponse.json({
-                  error: `Deposit period is outside 1-${MAX_DEPOSIT_PERIOD_MONTHS} months; reject it and ask the customer to resubmit`,
-                }, { status: 400 }),
-              }
-            }
-
             const currentPlan = await getCurrentPlan(tx)
             const now = new Date()
             const currentEnd = subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd) : now
@@ -139,6 +163,7 @@ export async function PUT(
                 planId: currentPlan.id,
                 billingCycle: 'yearly',
                 pendingBillingCycle: null,
+                subscribedPriceMonthly: null,
                 subscribedPriceYearly: payment.amount,
                 priceLockedAt: now,
                 currentPeriodStart: subscription.currentPeriodStart || now,

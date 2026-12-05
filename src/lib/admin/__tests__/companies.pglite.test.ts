@@ -166,6 +166,7 @@ describe('listAdminCompanies (PGlite)', () => {
       status: 'suspended',
       plan: 'standard',
       planExpiresAt,
+      fileStorageCapOverrideBytes: 12_884_901_888,
       createdAt,
     })
 
@@ -192,6 +193,7 @@ describe('listAdminCompanies (PGlite)', () => {
       subscriptionStatus: 'past_due',
       trialEndsAt,
       currentPeriodEnd,
+      fileStorageCapOverrideBytes: 12_884_901_888,
     })
   })
 
@@ -275,6 +277,7 @@ describe('listAdminCompanies (PGlite)', () => {
         'subscriptionStatus',
         'trialEndsAt',
         'currentPeriodEnd',
+        'fileStorageCapOverrideBytes',
       ].sort()
     )
   })

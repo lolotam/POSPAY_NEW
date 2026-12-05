@@ -141,9 +141,9 @@ describe('D6 yearly-plan migration (PGlite)', () => {
       [TIER_ID, 'basic', 'Basic', '10.000', '100.000']
     )
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle)
-       VALUES ($1, $2, $3, $4, 'active', 'monthly')`,
-      [SUBSCRIPTION_ID, TENANT_ID, ACCOUNT_ID, TIER_ID]
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, override_file_storage_bytes)
+       VALUES ($1, $2, $3, $4, 'active', 'monthly', $5)`,
+      [SUBSCRIPTION_ID, TENANT_ID, ACCOUNT_ID, TIER_ID, 9_663_676_416]
     )
 
     await applyMigration(pglite, migrationTag)
@@ -159,8 +159,9 @@ describe('D6 yearly-plan migration (PGlite)', () => {
       price_yearly: string
       currency: string
       file_storage_cap_bytes: string | number
+      version: number
     }>(
-      `SELECT id, code, price_yearly, currency, file_storage_cap_bytes FROM subscription_plans`
+      `SELECT id, code, price_yearly, currency, file_storage_cap_bytes, version FROM subscription_plans`
     )
     expect(plansRes.rows).toHaveLength(1)
     const standardPlan = plansRes.rows[0]
@@ -168,11 +169,29 @@ describe('D6 yearly-plan migration (PGlite)', () => {
     expect(standardPlan.price_yearly).toBe('50.000')
     expect(standardPlan.currency).toBe('KWD')
     expect(Number(standardPlan.file_storage_cap_bytes)).toBe(5368709120)
+    expect(standardPlan.version).toBe(1)
 
     const subRes = await pglite.query<{ plan_id: string | null }>(
       `SELECT plan_id FROM subscriptions WHERE id = $1`,
       [SUBSCRIPTION_ID]
     )
     expect(subRes.rows[0]?.plan_id).toBe(standardPlan.id)
+
+    const tenantRes = await pglite.query<{ file_storage_cap_override_bytes: string | number | null }>(
+      `SELECT file_storage_cap_override_bytes FROM tenants WHERE id = $1`,
+      [TENANT_ID]
+    )
+    expect(Number(tenantRes.rows[0]?.file_storage_cap_override_bytes)).toBe(9_663_676_416)
+
+    // CHECK constraints reject non-positive price and negative storage caps
+    await expect(
+      pglite.query(`UPDATE subscription_plans SET price_yearly = 0 WHERE id = $1`, [standardPlan.id])
+    ).rejects.toThrow()
+    await expect(
+      pglite.query(`UPDATE subscription_plans SET file_storage_cap_bytes = -1 WHERE id = $1`, [standardPlan.id])
+    ).rejects.toThrow()
+    await expect(
+      pglite.query(`UPDATE tenants SET file_storage_cap_override_bytes = -1 WHERE id = $1`, [TENANT_ID])
+    ).rejects.toThrow()
   })
 })

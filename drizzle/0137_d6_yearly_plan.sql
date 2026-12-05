@@ -29,6 +29,7 @@ CREATE TABLE "subscription_plans" (
 	"price_yearly" numeric(14, 3) DEFAULT '50.000' NOT NULL,
 	"currency" varchar(3) DEFAULT 'KWD' NOT NULL,
 	"file_storage_cap_bytes" bigint DEFAULT 5368709120 NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
 	"updated_by" uuid,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
@@ -41,4 +42,10 @@ ALTER TABLE "plan_price_history" ADD CONSTRAINT "plan_price_history_plan_id_subs
 CREATE INDEX "idx_plan_price_history_plan_changed" ON "plan_price_history" USING btree ("plan_id","changed_at");--> statement-breakpoint
 ALTER TABLE "subscriptions" ADD CONSTRAINT "subscriptions_plan_id_subscription_plans_id_fk" FOREIGN KEY ("plan_id") REFERENCES "public"."subscription_plans"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 INSERT INTO "subscription_plans" ("code") VALUES ('standard');--> statement-breakpoint
-UPDATE "subscriptions" SET "plan_id" = (SELECT "id" FROM "subscription_plans" WHERE "code" = 'standard') WHERE "plan_id" IS NULL;
+UPDATE "subscriptions" SET "plan_id" = (SELECT "id" FROM "subscription_plans" WHERE "code" = 'standard') WHERE "plan_id" IS NULL;--> statement-breakpoint
+UPDATE "tenants" t SET "file_storage_cap_override_bytes" = s."override_file_storage_bytes" FROM "subscriptions" s WHERE s."tenant_id" = t."id" AND s."override_file_storage_bytes" IS NOT NULL AND t."file_storage_cap_override_bytes" IS NULL;--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_price_yearly_positive" CHECK ("price_yearly" > 0);--> statement-breakpoint
+ALTER TABLE "subscription_plans" ADD CONSTRAINT "subscription_plans_file_storage_cap_bytes_non_negative" CHECK ("file_storage_cap_bytes" >= 0);--> statement-breakpoint
+ALTER TABLE "tenants" ADD CONSTRAINT "tenants_file_storage_cap_override_bytes_non_negative" CHECK ("file_storage_cap_override_bytes" >= 0);--> statement-breakpoint
+REVOKE ALL ON TABLE "plan_price_history" FROM app_user;--> statement-breakpoint
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "subscription_plans" FROM app_user;

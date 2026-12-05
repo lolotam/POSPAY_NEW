@@ -33,7 +33,7 @@ function formatDate(dateIso: string): string {
 
 function bytesToGbString(bytes: number): string {
   const gb = bytes / BYTES_PER_GB
-  return Number.isInteger(gb) ? String(gb) : gb.toFixed(2).replace(/\.?0+$/, '')
+  return Number.isInteger(gb) ? String(gb) : gb.toFixed(6).replace(/\.?0+$/, '')
 }
 
 /** The company record's own status. */
@@ -330,7 +330,7 @@ export default function CompaniesClient({
                 id="company-file-cap-gb"
                 name="fileStorageCapGb"
                 type="number"
-                step="0.1"
+                step="any"
                 min="0"
                 autoFocus
                 value={capGbInput}

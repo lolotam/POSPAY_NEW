@@ -5,7 +5,8 @@ import { accounts, subscriptions, payhereTransactions, pricingTiers, pendingComp
 import { eq, and } from 'drizzle-orm'
 import { calculateProration, getPriceForCycle } from '@/lib/billing/proration'
 import { getSubscriptionPrice, isFreeSubscription } from '@/lib/billing/pricing'
-import { getCurrentPlanPrice } from '@/lib/billing/plan'
+import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice } from '@/lib/billing/plan'
+import { toDbAmount } from '@/lib/money'
 import {
   getFreeWalletAmount,
   hasPendingCheckout,
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
     }
 
     let price: number
+    let planAmountStr: string | null = null
     let walletCredit = 0
     let upgradeAmountDue = 0
     let isTrialUpgrade = false
@@ -95,7 +97,14 @@ export async function POST(request: NextRequest) {
       }
       billingCycle = 'yearly'
       const planPrice = await getCurrentPlanPrice()
-      price = Number(planPrice.amount)
+      if (planPrice.currency !== PLATFORM_BILLING_CURRENCY) {
+        return NextResponse.json(
+          { error: `Plan currency ${planPrice.currency} does not match platform billing currency ${PLATFORM_BILLING_CURRENCY}` },
+          { status: 500 }
+        )
+      }
+      planAmountStr = toDbAmount(planPrice.amount, PLATFORM_BILLING_CURRENCY, AMOUNT_INTEGER_DIGITS)
+      price = Number(planAmountStr)
       planName = tier.displayName
     } else {
       // Existing subscription: verify ownership
@@ -110,7 +119,14 @@ export async function POST(request: NextRequest) {
       if (!newTierId) {
         billingCycle = 'yearly'
         const planPrice = await getCurrentPlanPrice()
-        price = Number(planPrice.amount)
+        if (planPrice.currency !== PLATFORM_BILLING_CURRENCY) {
+          return NextResponse.json(
+            { error: `Plan currency ${planPrice.currency} does not match platform billing currency ${PLATFORM_BILLING_CURRENCY}` },
+            { status: 500 }
+          )
+        }
+        planAmountStr = toDbAmount(planPrice.amount, PLATFORM_BILLING_CURRENCY, AMOUNT_INTEGER_DIGITS)
+        price = Number(planAmountStr)
         planName = sub.tier.displayName
       } else {
         // Upgrade: same pricing rules as /api/account/subscriptions/[tenantId]/upgrade
@@ -197,7 +213,7 @@ export async function POST(request: NextRequest) {
         subscriptionId: subscriptionId || null,
         pendingCompanyId: pendingCompanyId || null,
         orderId,
-        amount: price.toFixed(2),
+        amount: planAmountStr ?? price.toFixed(2),
         currency: PLATFORM_BILLING_CURRENCY,
         status: 'pending',
         description,

@@ -108,7 +108,7 @@ function TermsContent() {
           <li>Additional companies require a paid subscription (Starter, Professional, or custom plans)</li>
           <li>Plans differ <span className="text-white font-medium">only in storage capacity</span> — all features are identical across all plans</li>
           <li>Prices are listed and charged in KWD (Kuwaiti dinar); conversions to your local currency are shown for reference only</li>
-          <li><span className="text-white font-medium">Grandfather Pricing:</span> Your subscription price is locked at the rate when you subscribed</li>
+          <li><span className="text-white font-medium">Subscription Pricing:</span> Each payment covers its paid period, and renewals are charged at the plan price in effect at renewal</li>
         </ul>
       </section>
 
