@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { tenantUsage, subscriptions } from '@/lib/db/schema'
+import { tenantUsage } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
+import { getFileStorageCapBytes } from '@/lib/billing/plan'
 
 export interface StorageQuota {
   dbUsedBytes: number
@@ -35,40 +36,33 @@ export async function getStorageQuota(tenantId: string): Promise<StorageQuota> {
     return cached.data
   }
 
-  // Fetch usage
-  const usage = await db.query.tenantUsage.findFirst({
-    where: eq(tenantUsage.tenantId, tenantId),
-  })
-
-  // Fetch subscription with tier
-  const sub = await db.query.subscriptions.findFirst({
-    where: eq(subscriptions.tenantId, tenantId),
-    with: {
-      tier: true,
-    },
-  })
+  // Fetch usage and effective file storage cap
+  const [usage, fileLimitBytes] = await Promise.all([
+    db.query.tenantUsage.findFirst({
+      where: eq(tenantUsage.tenantId, tenantId),
+    }),
+    getFileStorageCapBytes(tenantId),
+  ])
 
   const dbUsedBytes = usage?.storageBytes ?? 0
   const fileUsedBytes = usage?.fileStorageBytes ?? 0
 
-  // Use override values if set, otherwise use tier limits
-  const dbLimitBytes = sub?.overrideDatabaseBytes ?? (sub?.tier as { maxDatabaseBytes?: number | null })?.maxDatabaseBytes ?? null
-  const fileLimitBytes = sub?.overrideFileStorageBytes ?? (sub?.tier as { maxFileStorageBytes?: number | null })?.maxFileStorageBytes ?? null
-
-  const dbPercent = dbLimitBytes ? (dbUsedBytes / dbLimitBytes) * 100 : 0
-  const filePercent = fileLimitBytes ? (fileUsedBytes / fileLimitBytes) * 100 : 0
+  // DB size is uncapped; file limit comes from tenant override or standard plan cap
+  const dbLimitBytes: number | null = null
+  const dbPercent = 0
+  const filePercent = fileLimitBytes > 0 ? (fileUsedBytes / fileLimitBytes) * 100 : 100
 
   const quota: StorageQuota = {
     dbUsedBytes,
     dbLimitBytes,
     fileUsedBytes,
     fileLimitBytes,
-    dbPercent: Math.round(dbPercent * 10) / 10,
+    dbPercent,
     filePercent: Math.round(filePercent * 10) / 10,
     warningLevel: getWarningLevel(dbPercent, filePercent),
-    canCreateRecords: dbLimitBytes ? dbPercent < 100 : true,
-    canUploadFiles: fileLimitBytes ? filePercent < 100 : true,
-    canCompleteSales: dbLimitBytes ? dbPercent < 110 : true, // Grace period up to 110%
+    canCreateRecords: true,
+    canUploadFiles: filePercent < 100,
+    canCompleteSales: true,
   }
 
   // Cache the result
@@ -154,8 +148,8 @@ export async function requireQuota(
   // For file uploads, also check if this specific file would exceed the limit
   if (type === 'file' && fileSizeBytes && fileSizeBytes > 0) {
     const quota = await getStorageQuota(tenantId)
-    if (quota.fileLimitBytes) {
-      const remaining = quota.fileLimitBytes - quota.fileUsedBytes
+    if (quota.fileLimitBytes !== null) {
+      const remaining = Math.max(0, quota.fileLimitBytes - quota.fileUsedBytes)
       if (fileSizeBytes > remaining) {
         return NextResponse.json(
           {

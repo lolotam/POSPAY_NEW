@@ -19,6 +19,7 @@ export interface AdminCompanyRow {
   subscriptionStatus: string | null
   trialEndsAt: Date | null
   currentPeriodEnd: Date | null
+  fileStorageCapOverrideBytes: number | null
 }
 
 /**
@@ -43,6 +44,7 @@ export async function listAdminCompanies(
       subscriptionStatus: subscriptions.status,
       trialEndsAt: subscriptions.trialEndsAt,
       currentPeriodEnd: subscriptions.currentPeriodEnd,
+      fileStorageCapOverrideBytes: tenants.fileStorageCapOverrideBytes,
     })
     .from(tenants)
     .leftJoin(subscriptions, eq(subscriptions.tenantId, tenants.id))

@@ -301,7 +301,6 @@ export const EXCLUDED_TENANT_TABLES = new Set([
   'account_sessions',    // Session management
   'account_tenants',     // Account-tenant junction
   'tenant_usage',        // Meta tracking (would count itself)
-  'subscription_payments', // Billing data
 ])
 
 /** Index: table name → module key (built once at import time) */

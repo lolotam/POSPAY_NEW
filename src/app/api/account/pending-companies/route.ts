@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, createPendingCompanySchema)
     if (!parsed.success) return parsed.response
-    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId, billingCycle } = parsed.data
+    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId } = parsed.data
 
     // Validate country
     const countryData = getCountryByCode(country)
@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
       dateFormat,
       timeFormat,
       tierId,
-      billingCycle: billingCycle || 'monthly',
+      billingCycle: 'yearly',
       status: 'pending_payment',
       expiresAt,
     }).returning()

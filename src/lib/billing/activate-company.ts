@@ -32,6 +32,7 @@ import {
 import { eq, sql } from 'drizzle-orm'
 import { getCurrencyByCountry } from '@/lib/utils/countries'
 import { getNextPeriodDates } from '@/lib/billing/proration'
+import { getCurrentPlan, getCurrentPlanPrice } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 
 // Valid plan enum values from schema
@@ -91,7 +92,8 @@ export class ActivationError extends Error {
  */
 export async function activateCompanyFromPending(
   pending: PendingCompanyData,
-  billingCycle: 'monthly' | 'yearly',
+  _billingCycle: 'monthly' | 'yearly' = 'yearly',
+  paidYearlyAmount?: string,
 ): Promise<ActivationResult> {
   const now = new Date()
   const currency = getCurrencyByCountry(pending.country)
@@ -137,13 +139,16 @@ export async function activateCompanyFromPending(
       )
     }
 
-    // Look up tier to lock in current pricing and determine plan name
+    // Look up tier to determine plan name (retained until 2b removes pricing tiers)
     const tier = await tx.query.pricingTiers.findFirst({
       where: eq(pricingTiers.id, pending.tierId),
     })
+    const currentPlan = await getCurrentPlan(tx)
+    const yearlyAmount = paidYearlyAmount ?? (await getCurrentPlanPrice(tx)).amount
 
     const planName = tierNameToPlan(tier?.name)
-    const { periodStart, periodEnd } = getNextPeriodDates(now, billingCycle)
+    const effectiveCycle = 'yearly' as const
+    const { periodStart, periodEnd } = getNextPeriodDates(now, effectiveCycle)
 
     // Create tenant with correct plan and planExpiresAt
     const [tenant] = await tx.insert(tenants).values({
@@ -166,18 +171,19 @@ export async function activateCompanyFromPending(
     // Set RLS context (required for users table insert)
     await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
 
-    // Create subscription with proper period dates + price locking
+    // Create subscription with proper period dates + yearly plan snapshot
     await tx.insert(subscriptions).values({
       tenantId: tenant.id,
       billingAccountId: pending.accountId,
       tierId: pending.tierId,
+      planId: currentPlan.id,
       status: 'active',
       currentPeriodStart: periodStart,
       currentPeriodEnd: periodEnd,
-      billingCycle,
+      billingCycle: effectiveCycle,
       lastPaymentAt: now,
-      subscribedPriceMonthly: tier?.priceMonthly,
-      subscribedPriceYearly: tier?.priceYearly,
+      subscribedPriceMonthly: null,
+      subscribedPriceYearly: yearlyAmount,
       priceLockedAt: now,
     })
 

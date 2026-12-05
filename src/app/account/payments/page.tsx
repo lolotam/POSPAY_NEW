@@ -75,6 +75,11 @@ interface WalletInfo {
   currency: string
 }
 
+interface PlanInfo {
+  priceYearly: string
+  currency: string
+}
+
 interface PendingCompany {
   id: string
   name: string
@@ -103,9 +108,11 @@ function PaymentsContent() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [bankDetails, setBankDetails] = useState<BankDetails | null>(null)
   const [wallet, setWallet] = useState<WalletInfo>({ balance: 0, currency: PLATFORM_BILLING_CURRENCY })
+  const [plan, setPlan] = useState<PlanInfo | null>(null)
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(isWalletDeposit || !!pendingCompanyId)
   const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [depositType, setDepositType] = useState<'subscription' | 'wallet' | 'pending_company'>(
     pendingCompanyId ? 'pending_company' : isWalletDeposit ? 'wallet' : 'subscription'
   )
@@ -117,7 +124,7 @@ function PaymentsContent() {
     bankReference: '',
     depositDate: new Date().toISOString().split('T')[0],
     notes: '',
-    periodMonths: 1,
+    periodMonths: 12,
   })
 
   const fetchPayments = useCallback(async () => {
@@ -170,35 +177,47 @@ function PaymentsContent() {
     }
   }, [])
 
+  const fetchPlan = useCallback(async (): Promise<PlanInfo | null> => {
+    try {
+      const res = await fetch('/api/plan')
+      if (res.ok) {
+        const data = (await res.json()) as PlanInfo
+        setPlan(data)
+        return data
+      }
+    } catch (error) {
+      console.error('Failed to fetch plan:', error)
+    }
+    return null
+  }, [])
+
   const fetchPendingCompany = useCallback(async () => {
     if (!pendingCompanyId) return
     try {
-      const res = await fetch(`/api/account/pending-companies/${pendingCompanyId}`)
+      const [res, loadedPlan] = await Promise.all([
+        fetch(`/api/account/pending-companies/${pendingCompanyId}`),
+        plan ? Promise.resolve(plan) : fetchPlan(),
+      ])
       if (res.ok) {
         const data = await res.json()
         setPendingCompany(data)
 
-        // The tier price is in the platform billing currency (KWD, 3 decimals)
-        const price = data.billingCycle === 'yearly'
-          ? data.tier.priceYearly || data.tier.priceMonthly * 12 * 0.83
-          : data.tier.priceMonthly
-
         setFormData(prev => ({
           ...prev,
-          amount: String(Math.round(price * 1000) / 1000),
-          periodMonths: data.billingCycle === 'yearly' ? 12 : 1,
+          amount: loadedPlan?.priceYearly ?? '',
+          periodMonths: 12,
         }))
       }
     } catch (error) {
       console.error('Failed to fetch pending company:', error)
     }
-  }, [pendingCompanyId])
+  }, [pendingCompanyId, plan, fetchPlan])
 
   useEffect(() => {
-    Promise.all([fetchPayments(), fetchSubscriptions(), fetchBankDetails(), fetchWallet()]).finally(() => {
+    Promise.all([fetchPayments(), fetchSubscriptions(), fetchBankDetails(), fetchWallet(), fetchPlan()]).finally(() => {
       setLoading(false)
     })
-  }, [fetchPayments, fetchSubscriptions, fetchBankDetails, fetchWallet])
+  }, [fetchPayments, fetchSubscriptions, fetchBankDetails, fetchWallet, fetchPlan])
 
   useEffect(() => {
     if (pendingCompanyId && !loading) {
@@ -209,6 +228,7 @@ function PaymentsContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitting(true)
+    setSubmitError(null)
 
     try {
       let payload: Record<string, unknown>
@@ -228,7 +248,7 @@ function PaymentsContent() {
           depositDate: formData.depositDate,
           notes: formData.notes,
           pendingCompanyId: pendingCompany.id,
-          periodMonths: pendingCompany.billingCycle === 'yearly' ? 12 : 1,
+          periodMonths: 12,
           isWalletDeposit: false,
         }
       } else {
@@ -238,7 +258,7 @@ function PaymentsContent() {
           bankReference: formData.bankReference,
           depositDate: formData.depositDate,
           notes: formData.notes,
-          periodMonths: formData.periodMonths,
+          periodMonths: 12,
           isWalletDeposit: false,
         }
       }
@@ -258,17 +278,33 @@ function PaymentsContent() {
           bankReference: '',
           depositDate: new Date().toISOString().split('T')[0],
           notes: '',
-          periodMonths: 1,
+          periodMonths: 12,
         })
         setDepositType('subscription')
         setPendingCompany(null)
         fetchPayments()
       } else {
-        const data = await res.json()
-        toast.error(data.error || 'Failed to submit payment')
+        const data = await res.json().catch(() => ({})) as {
+          error?: string
+          code?: string
+          expectedAmount?: string
+          currency?: string
+        }
+        if (data.code === 'DEPOSIT_AMOUNT_MISMATCH' && data.expectedAmount) {
+          const expectedCurrency = data.currency || PLATFORM_BILLING_CURRENCY
+          const message = `Deposit amount must match the current yearly plan price (${formatCurrencyWithSymbol(data.expectedAmount, expectedCurrency)}).`
+          setSubmitError(message)
+          toast.error(message)
+          void fetchPlan()
+        } else {
+          const message = data.error || 'Failed to submit payment'
+          setSubmitError(message)
+          toast.error(message)
+        }
       }
     } catch (error) {
       console.error('Failed to submit payment:', error)
+      setSubmitError('Failed to submit payment')
       toast.error('Failed to submit payment')
     } finally {
       setSubmitting(false)
@@ -302,11 +338,6 @@ function PaymentsContent() {
         return null
     }
   }
-
-  const selectedSubscription = subscriptions.find(s => s.id === formData.subscriptionId)
-  const monthlyPrice = selectedSubscription?.tier?.priceMonthly
-    ? Number(selectedSubscription.tier.priceMonthly)
-    : 0
 
   if (loading) {
     return (
@@ -400,6 +431,11 @@ function PaymentsContent() {
           </div>
           <div className="p-6">
             <form onSubmit={handleSubmit} className="space-y-6">
+              {submitError && (
+                <div role="alert" className="p-4 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-md text-sm text-red-700 dark:text-red-300">
+                  {submitError}
+                </div>
+              )}
               {/* Deposit Type Selection */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
@@ -479,18 +515,19 @@ function PaymentsContent() {
                 {depositType === 'subscription' && (
                   <>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      <label htmlFor="payment-subscription-select" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                         Company / Subscription
                       </label>
                       <select
+                        id="payment-subscription-select"
                         value={formData.subscriptionId}
                         onChange={(e) => {
-                          const sub = subscriptions.find(s => s.id === e.target.value)
-                          const price = sub?.tier?.priceMonthly ? Number(sub.tier.priceMonthly) : 0
+                          setSubmitError(null)
                           setFormData({
                             ...formData,
                             subscriptionId: e.target.value,
-                            amount: String(Math.round(price * formData.periodMonths * 1000) / 1000),
+                            amount: e.target.value && plan ? plan.priceYearly : '',
+                            periodMonths: 12,
                           })
                         }}
                         required
@@ -506,27 +543,16 @@ function PaymentsContent() {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                      <label htmlFor="payment-period-months" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                         Period (Months)
                       </label>
-                      <select
-                        value={formData.periodMonths}
-                        onChange={(e) => {
-                          const months = Number(e.target.value)
-                          setFormData({
-                            ...formData,
-                            periodMonths: months,
-                            amount: String(Math.round(monthlyPrice * months * 1000) / 1000),
-                          })
-                        }}
-                        required
-                        className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 bg-white dark:bg-gray-700 dark:text-white"
-                      >
-                        <option value={1}>1 Month</option>
-                        <option value={3}>3 Months</option>
-                        <option value={6}>6 Months</option>
-                        <option value={12}>12 Months (1 Year)</option>
-                      </select>
+                      <input
+                        id="payment-period-months"
+                        type="text"
+                        value="12 Months (1 Year)"
+                        readOnly
+                        className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md bg-gray-50 dark:bg-gray-700/60 text-gray-700 dark:text-gray-300"
+                      />
                     </div>
                   </>
                 )}
@@ -545,9 +571,9 @@ function PaymentsContent() {
                     placeholder="0.000"
                     className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 dark:bg-gray-700 dark:text-white"
                   />
-                  {depositType === 'subscription' && monthlyPrice > 0 && (
+                  {(depositType === 'subscription' || depositType === 'pending_company') && plan && (
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                      Expected: {formatCurrencyWithSymbol(monthlyPrice * formData.periodMonths, selectedSubscription?.tier?.currency || wallet.currency)}
+                      Expected (12 months): {formatCurrencyWithSymbol(plan.priceYearly, plan.currency)}
                     </p>
                   )}
                   {depositType === 'wallet' && (

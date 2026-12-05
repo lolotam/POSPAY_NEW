@@ -960,6 +960,13 @@
       "when": 1796083200015,
       "tag": "0136_accounts_date_format_default",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1796482339730,
+      "tag": "0137_d6_yearly_plan",
+      "breakpoints": true
     }
   ]
 }

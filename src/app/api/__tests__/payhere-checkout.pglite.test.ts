@@ -472,9 +472,9 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
     })
   })
 
-  // AC2 (owner decision 2026-12-02): switch at renewal
-  describe('AC2 scheduled billing cycle at renewal', () => {
-    it('renewal checkout uses subscription.pendingBillingCycle even when client requests the current cycle', async () => {
+  // D6 (owner decision 2026-12-05): one yearly plan; a scheduled monthly switch no longer applies
+  describe('renewal is yearly at the current plan price', () => {
+    it('renewal checkout is yearly at the plan price even with a scheduled monthly switch', async () => {
       await testDb
         .update(schema.subscriptions)
         .set({ billingCycle: 'yearly', pendingBillingCycle: 'monthly' })
@@ -491,8 +491,8 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
           .from(schema.payhereTransactions)
           .where(eq(schema.payhereTransactions.subscriptionId, SUBSCRIPTION_ID))
         expect(rows).toHaveLength(1)
-        expect(rows[0].billingCycle).toBe('monthly')
-        expect(rows[0].amount).toBe('20.000')
+        expect(rows[0].billingCycle).toBe('yearly')
+        expect(rows[0].amount).toBe('50.000')
         expect(rows[0].newTierId).toBeNull()
       } finally {
         await testDb

@@ -20,6 +20,7 @@ import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-cr
 import { isFreeSubscription } from '@/lib/billing/pricing'
 import { tierNameToPlan } from '@/lib/billing/activate-company'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
+import { getCurrentPlan } from '@/lib/billing/plan'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -200,7 +201,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, createCompanySchema)
     if (!parsed.success) return parsed.response
-    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId, billingCycle, aiEnabled } = parsed.data
+    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId, aiEnabled } = parsed.data
 
     // Validate country
     const countryData = getCountryByCode(country)
@@ -285,7 +286,7 @@ export async function POST(request: NextRequest) {
         dateFormat,
         timeFormat,
         tierId,
-        billingCycle: billingCycle || 'monthly',
+        billingCycle: 'yearly',
         status: 'pending_payment',
         expiresAt,
       }).returning()
@@ -455,10 +456,12 @@ export async function POST(request: NextRequest) {
       await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
 
       // Create subscription
+      const currentPlan = await getCurrentPlan(tx)
       await tx.insert(subscriptions).values({
         tenantId: tenant.id,
         billingAccountId: accountId,
         tierId: subscriptionTierId,
+        planId: currentPlan.id,
         status: subscriptionStatus,
         trialEndsAt,
         currentPeriodStart: periodStart,

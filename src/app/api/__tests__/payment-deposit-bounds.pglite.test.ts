@@ -166,6 +166,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       entries: Array<{ tag: string }>
     }
 
+    await pglite.exec('BEGIN')
     for (const entry of journal.entries) {
       const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
       const rawSql = fs.readFileSync(sqlPath, 'utf8')
@@ -178,6 +179,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
         await pglite.exec(piece)
       }
     }
+    await pglite.exec('COMMIT')
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -313,7 +315,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const res = await submitDeposit(
       buildPostRequest({
         subscriptionId: SUBSCRIPTION_ID,
-        amount: 240,
+        amount: 50,
         bankReference: 'REF-AC11-12M',
         depositDate: new Date().toISOString().slice(0, 10),
         periodMonths: 12,
@@ -328,7 +330,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     expect(rows[0].status).toBe('pending')
   })
 
-  test('PUT approve on seeded pending deposit with periodMonths 1200 returns 400 and leaves row pending and subscription unchanged', async () => {
+  test('PUT approve on seeded pending deposit with periodMonths 1200 returns 409 LEGACY_DEPOSIT and leaves row pending and subscription unchanged', async () => {
     const initialEnd = new Date('2026-12-15T00:00:00.000Z')
     await seedTenantAndSubscription(initialEnd)
     const beforeSub = await testDb.query.subscriptions.findFirst({
@@ -353,7 +355,11 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     )
 
     expect(res).toBeDefined()
-    expect(res!.status).toBe(400)
+    expect(res!.status).toBe(409)
+    expect(await res!.json()).toEqual({
+      code: 'LEGACY_DEPOSIT',
+      error: 'Settle this deposit manually',
+    })
 
     const deposit = await testDb.query.paymentDeposits.findFirst({
       where: eq(schema.paymentDeposits.id, DEPOSIT_ID),

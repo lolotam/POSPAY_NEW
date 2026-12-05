@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, check, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { relations, sql, type SQL } from 'drizzle-orm'
 
 // ==================== ENUMS ====================
@@ -325,39 +325,43 @@ export const tenants = pgTable('tenants', {
   lockedReason: varchar('locked_reason', { length: 50 }), // 'trial_expired', 'storage_full', 'subscription_expired'
   deletionScheduledAt: timestamp('deletion_scheduled_at'),
   lastWarningSentAt: timestamp('last_warning_sent_at'),
+  fileStorageCapOverrideBytes: bigint('file_storage_cap_override_bytes', { mode: 'number' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
   index('idx_tenants_locked_at').on(table.lockedAt).where(sql`${table.lockedAt} IS NOT NULL`),
+  check('tenants_file_storage_cap_override_bytes_non_negative', sql`${table.fileStorageCapOverrideBytes} >= 0`),
 ])
 
-// Subscription Plans
+// Subscription Plans (single yearly plan)
 export const subscriptionPlans = pgTable('subscription_plans', {
   id: uuid('id').primaryKey().defaultRandom(),
-  name: varchar('name', { length: 100 }).notNull(),
-  priceMonthly: decimal('price_monthly', { precision: 14, scale: 3 }).notNull(),
-  maxUsers: integer('max_users'),
-  maxWorkOrdersMonthly: integer('max_work_orders_monthly'),
-  features: jsonb('features').default('[]'),
-  isActive: boolean('is_active').notNull().default(true),
+  code: varchar('code', { length: 30 }).notNull().unique(),
+  priceYearly: decimal('price_yearly', { precision: 14, scale: 3 }).notNull().default('50.000'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
+  fileStorageCapBytes: bigint('file_storage_cap_bytes', { mode: 'number' }).notNull().default(5368709120),
+  version: integer('version').notNull().default(1),
+  updatedBy: uuid('updated_by'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  check('subscription_plans_price_yearly_positive', sql`${table.priceYearly} > 0`),
+  check('subscription_plans_file_storage_cap_bytes_non_negative', sql`${table.fileStorageCapBytes} >= 0`),
+])
 
-// Subscription Payments
-export const subscriptionPayments = pgTable('subscription_payments', {
+// Plan price and cap audit history
+export const planPriceHistory = pgTable('plan_price_history', {
   id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  planId: uuid('plan_id').references(() => subscriptionPlans.id),
-  amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
-  paymentMethod: varchar('payment_method', { length: 50 }),
-  paymentReference: varchar('payment_reference', { length: 255 }),
-  status: varchar('status', { length: 50 }).notNull().default('pending'),
-  periodStart: date('period_start'),
-  periodEnd: date('period_end'),
-  paidAt: timestamp('paid_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+  planId: uuid('plan_id').notNull().references(() => subscriptionPlans.id),
+  field: varchar('field', { length: 30 }).notNull(),
+  oldValue: text('old_value'),
+  newValue: text('new_value').notNull(),
+  changedBy: uuid('changed_by'),
+  changedAt: timestamp('changed_at').defaultNow().notNull(),
+}, (table) => [
+  index('idx_plan_price_history_plan_changed').on(table.planId, table.changedAt),
+])
 
 // Account-to-Tenant memberships
 export const accountTenants = pgTable('account_tenants', {
@@ -398,6 +402,7 @@ export const subscriptions = pgTable('subscriptions', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id).unique(),
   billingAccountId: uuid('billing_account_id').notNull().references(() => accounts.id),
   tierId: uuid('tier_id').notNull().references(() => pricingTiers.id),
+  planId: uuid('plan_id').references(() => subscriptionPlans.id),
   status: subscriptionStatusEnum('status').notNull().default('trial'),
   currentPeriodStart: timestamp('current_period_start'),
   currentPeriodEnd: timestamp('current_period_end'),
@@ -4036,11 +4041,22 @@ export const pendingCompaniesRelations = relations(pendingCompanies, ({ one }) =
   tier: one(pricingTiers, { fields: [pendingCompanies.tierId], references: [pricingTiers.id] }),
 }))
 
+// Subscription plan relations
+export const subscriptionPlansRelations = relations(subscriptionPlans, ({ many }) => ({
+  subscriptions: many(subscriptions),
+  priceHistory: many(planPriceHistory),
+}))
+
+export const planPriceHistoryRelations = relations(planPriceHistory, ({ one }) => ({
+  plan: one(subscriptionPlans, { fields: [planPriceHistory.planId], references: [subscriptionPlans.id] }),
+}))
+
 // Subscription relations
 export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
   tenant: one(tenants, { fields: [subscriptions.tenantId], references: [tenants.id] }),
   billingAccount: one(accounts, { fields: [subscriptions.billingAccountId], references: [accounts.id] }),
   tier: one(pricingTiers, { fields: [subscriptions.tierId], references: [pricingTiers.id] }),
+  plan: one(subscriptionPlans, { fields: [subscriptions.planId], references: [subscriptionPlans.id] }),
 }))
 
 // Staff invite relations

@@ -5,6 +5,8 @@ import { accounts, subscriptions, payhereTransactions, pricingTiers, pendingComp
 import { eq, and } from 'drizzle-orm'
 import { calculateProration, getPriceForCycle } from '@/lib/billing/proration'
 import { getSubscriptionPrice, isFreeSubscription } from '@/lib/billing/pricing'
+import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice } from '@/lib/billing/plan'
+import { toDbAmount } from '@/lib/money'
 import {
   getFreeWalletAmount,
   hasPendingCheckout,
@@ -67,6 +69,7 @@ export async function POST(request: NextRequest) {
     }
 
     let price: number
+    let planAmountStr: string | null = null
     let walletCredit = 0
     let upgradeAmountDue = 0
     let isTrialUpgrade = false
@@ -92,8 +95,16 @@ export async function POST(request: NextRequest) {
       if (!tier) {
         return NextResponse.json({ error: 'Pricing tier not found' }, { status: 404 })
       }
-      billingCycle = pending.billingCycle === 'yearly' ? 'yearly' : 'monthly'
-      price = getPriceForCycle(Number(tier.priceMonthly), Number(tier.priceYearly), billingCycle)
+      billingCycle = 'yearly'
+      const planPrice = await getCurrentPlanPrice()
+      if (planPrice.currency !== PLATFORM_BILLING_CURRENCY) {
+        return NextResponse.json(
+          { error: `Plan currency ${planPrice.currency} does not match platform billing currency ${PLATFORM_BILLING_CURRENCY}` },
+          { status: 500 }
+        )
+      }
+      planAmountStr = toDbAmount(planPrice.amount, PLATFORM_BILLING_CURRENCY, AMOUNT_INTEGER_DIGITS)
+      price = Number(planAmountStr)
       planName = tier.displayName
     } else {
       // Existing subscription: verify ownership
@@ -106,12 +117,16 @@ export async function POST(request: NextRequest) {
       }
 
       if (!newTierId) {
-        // AC2: a scheduled cycle switch (yearly -> monthly) is applied by this renewal, whatever the client sent
-        if (sub.pendingBillingCycle === 'monthly' || sub.pendingBillingCycle === 'yearly') {
-          billingCycle = sub.pendingBillingCycle
+        billingCycle = 'yearly'
+        const planPrice = await getCurrentPlanPrice()
+        if (planPrice.currency !== PLATFORM_BILLING_CURRENCY) {
+          return NextResponse.json(
+            { error: `Plan currency ${planPrice.currency} does not match platform billing currency ${PLATFORM_BILLING_CURRENCY}` },
+            { status: 500 }
+          )
         }
-        // Renewal of the current plan at the locked-in (grandfathered) price
-        price = getSubscriptionPrice(sub, sub.tier, billingCycle)
+        planAmountStr = toDbAmount(planPrice.amount, PLATFORM_BILLING_CURRENCY, AMOUNT_INTEGER_DIGITS)
+        price = Number(planAmountStr)
         planName = sub.tier.displayName
       } else {
         // Upgrade: same pricing rules as /api/account/subscriptions/[tenantId]/upgrade
@@ -198,7 +213,7 @@ export async function POST(request: NextRequest) {
         subscriptionId: subscriptionId || null,
         pendingCompanyId: pendingCompanyId || null,
         orderId,
-        amount: price.toFixed(2),
+        amount: planAmountStr ?? price.toFixed(2),
         currency: PLATFORM_BILLING_CURRENCY,
         status: 'pending',
         description,

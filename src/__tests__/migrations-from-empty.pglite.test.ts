@@ -96,7 +96,6 @@ describe('Drizzle migrations from empty database (PGlite)', () => {
       // these are account/billing tables read outside tenant context (DEBUGGING_PLAN F7); a new tenant table missing RLS must fail this test.
       'account_sessions',
       'account_tenants',
-      'subscription_payments',
       'subscriptions',
       'tenant_usage',
     ])
@@ -139,6 +138,36 @@ describe('Drizzle migrations from empty database (PGlite)', () => {
       `SELECT has_table_privilege('app_user', 'items', 'SELECT') AS has_select`
     )
 
+    expect(res.rows[0]?.has_select).toBe(true)
+  })
+
+  // Guards migration 0137 (D6 PR 2a): app_user must not write platform plan tables.
+  it.each(['SELECT', 'INSERT', 'UPDATE', 'DELETE'])(
+    'app_user does not have %s privilege on plan_price_history',
+    async (priv) => {
+      const res = await pglite.query<{ has_priv: boolean }>(
+        `SELECT has_table_privilege('app_user', 'plan_price_history', $1) AS has_priv`,
+        [priv]
+      )
+      expect(res.rows[0]?.has_priv).toBe(false)
+    }
+  )
+
+  it.each(['INSERT', 'UPDATE', 'DELETE'])(
+    'app_user does not have %s privilege on subscription_plans',
+    async (priv) => {
+      const res = await pglite.query<{ has_priv: boolean }>(
+        `SELECT has_table_privilege('app_user', 'subscription_plans', $1) AS has_priv`,
+        [priv]
+      )
+      expect(res.rows[0]?.has_priv).toBe(false)
+    }
+  )
+
+  it('app_user retains SELECT privilege on subscription_plans', async () => {
+    const res = await pglite.query<{ has_select: boolean }>(
+      `SELECT has_table_privilege('app_user', 'subscription_plans', 'SELECT') AS has_select`
+    )
     expect(res.rows[0]?.has_select).toBe(true)
   })
 })

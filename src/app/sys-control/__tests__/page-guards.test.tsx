@@ -74,6 +74,7 @@ jest.mock('../(protected)/error-logs/ErrorLogsClient', () => clientStub('ErrorLo
 jest.mock('../(protected)/messages/MessagesClient', () => clientStub('MessagesClient'))
 jest.mock('../(protected)/messages/[conversationId]/ConversationClient', () => clientStub('ConversationClient'))
 jest.mock('../(protected)/notifications/NotificationsClient', () => clientStub('NotificationsClient'))
+jest.mock('../(protected)/plan/PlanClient', () => clientStub('PlanClient'))
 jest.mock('../(protected)/payments/PaymentsClient', () => clientStub('PaymentsClient'))
 jest.mock('../(protected)/pricing/PricingClient', () => clientStub('PricingClient'))
 jest.mock('../(protected)/send-email/SendEmailClient', () => clientStub('SendEmailClient'))
@@ -91,6 +92,7 @@ const CLIENT_PAGES: Record<string, string> = {
   'messages/[conversationId]': 'ConversationClient',
   notifications: 'NotificationsClient',
   payments: 'PaymentsClient',
+  plan: 'PlanClient',
   pricing: 'PricingClient',
   'send-email': 'SendEmailClient',
   settings: 'SettingsClient',

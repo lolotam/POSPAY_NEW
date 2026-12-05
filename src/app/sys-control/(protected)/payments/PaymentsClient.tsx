@@ -285,10 +285,10 @@ export default function PaymentsPage() {
                   onValueChange={(next) => { if (next !== null) setFilter(next) }}
                 >
                   <SegmentedControlIndicator />
-                  <SegmentedControlItem value="pending" className="min-h-[44px] xl:min-h-0">Pending</SegmentedControlItem>
-                  <SegmentedControlItem value="approved" className="min-h-[44px] xl:min-h-0">Approved</SegmentedControlItem>
-                  <SegmentedControlItem value="rejected" className="min-h-[44px] xl:min-h-0">Rejected</SegmentedControlItem>
-                  <SegmentedControlItem value="all" className="min-h-[44px] xl:min-h-0">All</SegmentedControlItem>
+                  <SegmentedControlItem value="pending" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Pending</SegmentedControlItem>
+                  <SegmentedControlItem value="approved" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Approved</SegmentedControlItem>
+                  <SegmentedControlItem value="rejected" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">Rejected</SegmentedControlItem>
+                  <SegmentedControlItem value="all" className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0">All</SegmentedControlItem>
                 </SegmentedControl>
               </div>
 

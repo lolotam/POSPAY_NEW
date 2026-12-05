@@ -1,5 +1,14 @@
 import { z } from 'zod'
-import { uuidSchema, optionalUuid, emailSchema, phoneSchema, shortTextSchema, businessTypeSchema, supportedCurrencySchema } from './common'
+import {
+  uuidSchema,
+  optionalUuid,
+  emailSchema,
+  phoneSchema,
+  shortTextSchema,
+  businessTypeSchema,
+  supportedCurrencySchema,
+  MAX_YEARLY_AMOUNT,
+} from './common'
 
 // ==================== Account Profile ====================
 
@@ -110,8 +119,8 @@ export const updateNotificationsSchema = z.object({
 /** Longest period one bank deposit can extend a subscription; also re-checked at admin approval. */
 export const MAX_DEPOSIT_PERIOD_MONTHS = 12
 
-// payment_deposits.amount is decimal(12,2)
-const MAX_DEPOSIT_AMOUNT = 99_999_999.99
+// Shared with sysUpdatePlanSchema so any saved yearly plan price can be paid by deposit
+export const MAX_DEPOSIT_AMOUNT = MAX_YEARLY_AMOUNT
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 // POST /api/account/payments
@@ -122,7 +131,7 @@ export const createPaymentDepositSchema = z.object({
     .positive('Amount must be greater than zero')
     // amount is stored at three decimals: anything below 0.0005 would be saved as 0.000
     .min(0.0005, 'Amount must be at least 0.001')
-    .max(MAX_DEPOSIT_AMOUNT, 'Amount must not exceed 99,999,999.99'),
+    .max(MAX_DEPOSIT_AMOUNT, 'Amount must not exceed 99,999,999.999'),
   // payment_deposits.bank_reference is varchar(100)
   bankReference: z.string().max(100, 'Bank reference must be 100 characters or less').optional(),
   depositDate: z.string().min(1, 'Deposit date is required')

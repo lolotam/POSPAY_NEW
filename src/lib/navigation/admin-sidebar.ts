@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CreditCard,
+  Layers,
   LayoutDashboard,
   LifeBuoy,
   Mail,
@@ -85,6 +86,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     icon: Wallet,
     items: [
       { href: '/sys-control/payments', label: 'Payments', icon: Banknote },
+      { href: '/sys-control/plan', label: 'Plan', icon: Layers },
       { href: '/sys-control/pricing', label: 'Pricing', icon: Tag },
     ],
   },
