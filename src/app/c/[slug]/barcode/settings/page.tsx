@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { Tag, Loader2 } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
 import { SectionCard } from '@/components/ui/section-card'
-import { FormInput, FormField } from '@/components/ui/form-elements'
+import { FormField } from '@/components/ui/form-elements'
+import { Input } from '@/components/ui/input'
 import { useDebounce } from '@/hooks/useDebounce'
 import { toast } from '@/components/ui/toast'
 
@@ -68,7 +69,7 @@ export default function BarcodeLabelSettingsPage() {
           icon={<Tag size={16} />}
           actions={
             saving ? (
-              <span className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+              <span className="flex items-center gap-1.5 text-xs text-pp-fg-muted">
                 <Loader2 size={12} className="animate-spin" />
                 Saving...
               </span>
@@ -76,37 +77,39 @@ export default function BarcodeLabelSettingsPage() {
           }
         >
           {loading ? (
-            <p className="text-sm text-gray-400">Loading...</p>
+            <p className="text-sm text-pp-fg-muted">Loading...</p>
           ) : (
             <>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-3">
+              <p className="text-sm text-pp-fg-soft mb-3">
                 Used to encode cost and selling prices on barcode labels so only staff who know the code word can read them.
               </p>
               <FormField label="Code Word (10 unique letters)">
-                <FormInput
+                <Input
                   type="text"
                   value={codeWord}
                   onChange={(e) => updateCodeWord(e.target.value)}
                   placeholder="e.g. MAKEPROFIT"
                   maxLength={10}
-                  inputSize="sm"
-                  className={`w-64 uppercase ${
+                  aria-label="Code Word (10 unique letters)"
+                  aria-describedby="code-word-error"
+                  aria-invalid={codeWord.length > 0 && new Set(codeWord).size < codeWord.length}
+                  className={`h-auto min-h-[44px] xl:min-h-0 w-full md:w-64 uppercase text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted ${
                     codeWord.length > 0 && new Set(codeWord).size < codeWord.length
-                      ? 'border-red-400 focus:ring-red-400'
-                      : ''
+                      ? 'border-pp-danger focus-visible:border-pp-danger focus-visible:ring-pp-danger'
+                      : 'border-pp-border focus-visible:ring-pp-ring focus-visible:border-pp-primary'
                   }`}
                 />
               </FormField>
               {codeWord.length > 0 && new Set(codeWord).size < codeWord.length && (
-                <p className="text-xs text-red-500 mt-1">Each letter must be unique</p>
+                <p id="code-word-error" className="text-xs text-pp-danger mt-1">Each letter must be unique</p>
               )}
               {codeWord.length === 10 && new Set(codeWord).size === 10 && (
-                <div className="mt-2 p-2 bg-gray-50 dark:bg-gray-700/50 rounded text-xs text-gray-600 dark:text-gray-300 font-mono">
-                  {[1,2,3,4,5,6,7,8,9,0].map((d, i) => `${codeWord[i]}=${d}`).join('  ')}
+                <div className="mt-2 p-2 bg-pp-surface-2 rounded text-xs text-pp-fg-soft font-mono overflow-x-auto">
+                  <bdi dir="ltr">{[1,2,3,4,5,6,7,8,9,0].map((d, i) => `${codeWord[i]}=${d}`).join('  ')}</bdi>
                 </div>
               )}
               {!codeWord && (
-                <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   Enter a 10-letter word where each letter maps to a digit (1-9, 0). Example: MAKEPROFIT
                 </p>
               )}

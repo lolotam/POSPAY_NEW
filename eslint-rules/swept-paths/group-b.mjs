@@ -67,6 +67,9 @@ const sweptPaths = [
   'src/app/c/\\[slug\\]/activity-log/**',
   'src/components/reports/**',
   'src/app/c/\\[slug\\]/reports/page.tsx',
+  // P2.17 barcode and label designer
+  'src/app/c/\\[slug\\]/barcode/**',
+  'src/components/labels/**',
 ]
 
 export default sweptPaths

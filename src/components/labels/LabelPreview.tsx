@@ -52,7 +52,7 @@ export function LabelPreview({ template, item, currencySymbol, tenantName, codeW
   const scaledHeight = heightPx * scale
 
   return (
-    <div className="inline-block" style={{ width: scaledWidth, height: scaledHeight, maxWidth }}>
+    <div dir="ltr" className="inline-block shrink-0" style={{ width: scaledWidth, height: scaledHeight, maxWidth }}>
       <div
         style={{
           width: widthPx,
@@ -63,6 +63,8 @@ export function LabelPreview({ template, item, currencySymbol, tenantName, codeW
           borderRadius: shapeBorderRadius,
           border: '1px solid #e5e7eb',
           background: 'white',
+          color: '#000000',
+          direction: 'ltr',
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />

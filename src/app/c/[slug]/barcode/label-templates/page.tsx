@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react'
 import Link from 'next/link'
 import { Plus, Star, Trash2, MoreHorizontal } from 'lucide-react'
 import { ListPageLayout } from '@/components/layout/ListPageLayout'
+import { Button } from '@/components/ui/button'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { ConfirmModal } from '@/components/ui/confirm-modal'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -93,7 +94,7 @@ export default function BarcodeLabelTemplatesPage() {
       actionContent={
         <Link
           href={`/c/${tenantSlug}/barcode/label-templates/new`}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 transition-colors"
+          className="flex items-center gap-1.5 min-h-[44px] xl:min-h-0 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
         >
           <Plus size={16} />
           New Template
@@ -104,74 +105,83 @@ export default function BarcodeLabelTemplatesPage() {
       onRefresh={fetchTemplates}
       searchPlaceholder="Search templates..."
     >
-      <div className="bg-white rounded border list-container-xl">
-        <table className="w-full">
+      <div className="bg-pp-surface rounded border border-pp-border min-h-[300px] max-h-[70dvh] overflow-auto">
+        <table className="w-full text-xs md:text-sm">
           <caption className="sr-only">List of label templates</caption>
-          <thead className="bg-gray-50 table-sticky-header">
+          <thead className="bg-pp-surface-2 sticky top-0 z-10">
             <tr>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Name</th>
-              <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-600">Size</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600">Elements</th>
-              <th scope="col" className="px-4 py-3 text-center text-sm font-medium text-gray-600">Default</th>
-              <th scope="col" className="px-4 py-3 text-right text-sm font-medium text-gray-600">Actions</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Name</th>
+              <th scope="col" className="px-4 py-3 text-start text-xs md:text-sm font-medium text-pp-fg-soft">Size</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Elements</th>
+              <th scope="col" className="px-4 py-3 text-center text-xs md:text-sm font-medium text-pp-fg-soft">Default</th>
+              <th scope="col" className="px-4 py-3 text-end text-xs md:text-sm font-medium text-pp-fg-soft">Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-gray-500">
+                <td colSpan={5} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search ? 'No templates match your search' : 'No label templates yet. Create your first template!'}
                 </td>
               </tr>
             ) : (
               filtered.map((t) => (
-                <tr key={t.id} className="border-t hover:bg-gray-50">
-                  <td className="px-4 py-3">
+                <tr key={t.id} className="border-t border-pp-border hover:bg-pp-surface-2">
+                  <td className="px-4 py-3 text-xs md:text-sm">
                     <Link
                       href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
-                      className="text-blue-600 hover:underline font-medium"
+                      className="inline-flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-primary hover:underline font-medium"
                     >
                       {t.name}
                     </Link>
                     {t.description && (
-                      <div className="text-xs text-gray-500 mt-0.5">{t.description}</div>
+                      <div className="text-xs text-pp-fg-muted mt-0.5">{t.description}</div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-sm text-gray-600">
-                    {parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm
+                  <td className="px-4 py-3 text-xs md:text-sm text-pp-fg-soft">
+                    <bdi dir="ltr">{parseFloat(t.widthMm)} x {parseFloat(t.heightMm)} mm</bdi>
                   </td>
-                  <td className="px-4 py-3 text-center text-sm text-gray-600">
+                  <td className="px-4 py-3 text-center text-xs md:text-sm text-pp-fg-soft tabular-nums">
                     {Array.isArray(t.elements) ? t.elements.length : 0}
                   </td>
                   <td className="px-4 py-3 text-center">
                     {t.isDefault ? (
-                      <Star size={16} className="text-yellow-500 fill-yellow-500 inline" />
+                      <Star size={16} className="text-pp-warning fill-pp-warning inline" />
                     ) : (
-                      <button
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => handleSetDefault(t.id)}
-                        className="text-gray-400 hover:text-yellow-500"
+                        className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-warning dark:hover:bg-pp-surface-2 dark:hover:text-pp-warning rounded"
                         title="Set as default"
+                        aria-label="Set as default"
                       >
                         <Star size={16} className="inline" />
-                      </button>
+                      </Button>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <div className="flex items-center justify-end gap-1">
                       <Link
                         href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
-                        className="p-1 text-gray-500 hover:text-blue-600 rounded"
+                        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:text-pp-primary rounded"
                         title="Edit"
+                        aria-label="Edit"
                       >
                         <MoreHorizontal size={18} />
                       </Link>
-                      <button
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => setDeleteId(t.id)}
-                        className="p-1 text-gray-500 hover:text-red-600 rounded"
+                        className="h-auto min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 p-1 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-danger dark:hover:bg-pp-surface-2 dark:hover:text-pp-danger rounded"
                         title="Delete"
+                        aria-label="Delete"
                       >
                         <Trash2 size={18} />
-                      </button>
+                      </Button>
                     </div>
                   </td>
                 </tr>

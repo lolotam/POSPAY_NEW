@@ -178,7 +178,7 @@ export function LabelCanvas({
     undefined
 
   return (
-    <div className="flex-1 overflow-auto bg-gray-200 p-8 flex items-start justify-center">
+    <div className="flex-1 overflow-auto bg-pp-surface-3 p-4 md:p-8 min-h-[240px] flex items-start justify-center-safe">
       <div
         ref={canvasRef}
         style={{
@@ -186,6 +186,9 @@ export function LabelCanvas({
           height: canvasHeightPx,
           position: 'relative',
           background: 'white',
+          color: '#000000',
+          direction: 'ltr',
+          flexShrink: 0,
           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
           borderRadius: shapeBorderRadius,
           overflow: 'hidden',

@@ -35,7 +35,7 @@ export default function EditBarcodeLabelTemplatePage({ params }: { params: Promi
   if (error || !template) {
     return (
       <div className="flex items-center justify-center h-64">
-        <p className="text-gray-500">{error || 'Template not found'}</p>
+        <p className="text-pp-fg-muted">{error || 'Template not found'}</p>
       </div>
     )
   }
