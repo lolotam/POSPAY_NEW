@@ -98,7 +98,12 @@ export async function POST(request: NextRequest) {
             md5sig,
             updatedAt: new Date(),
           })
-          .where(and(eq(payhereTransactions.id, transaction.id), notInArray(payhereTransactions.status, [...TERMINAL_STATUSES])))
+          .where(and(
+            eq(payhereTransactions.id, transaction.id),
+            notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+            // Same attachment check as the main transition: a checkout detached in between stays as it is
+            sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`,
+          ))
         return NextResponse.json({ status: 'ok' })
       }
     }

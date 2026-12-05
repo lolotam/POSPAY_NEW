@@ -518,4 +518,54 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const rows = await testDb.select().from(schema.paymentDeposits)
     expect(rows).toHaveLength(0)
   })
+
+  test('POST refuses a deposit for both a subscription and a pending company and inserts no row', async () => {
+    await seedTenantAndSubscription(new Date(Date.now() + 10 * 86_400_000))
+
+    const res = await submitDeposit(
+      buildPostRequest({
+        subscriptionId: SUBSCRIPTION_ID,
+        pendingCompanyId: '00000000-0000-4000-8000-0000000000ee',
+        amount: 20,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 1,
+      })
+    )
+
+    expect(res!.status).toBe(400)
+    const rows = await testDb.select().from(schema.paymentDeposits)
+    expect(rows).toHaveLength(0)
+  })
+
+  test('POST refuses an amount that rounds to zero at three decimals', async () => {
+    const res = await submitDeposit(
+      buildPostRequest({
+        isWalletDeposit: true,
+        amount: 0.0004,
+        depositDate: new Date().toISOString().slice(0, 10),
+      })
+    )
+
+    expect(res!.status).toBe(400)
+    const rows = await testDb.select().from(schema.paymentDeposits)
+    expect(rows).toHaveLength(0)
+  })
+
+  test('PUT approve refuses a stored zero wallet deposit and credits nothing', async () => {
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID, accountId: ACCOUNT_ID, amount: '0.000', currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01', periodMonths: 0, isWalletDeposit: true, status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+
+    expect(res!.status).toBe(400)
+    const deposit = await testDb.query.paymentDeposits.findFirst({ where: eq(schema.paymentDeposits.id, DEPOSIT_ID) })
+    expect(deposit?.status).toBe('pending')
+    const ledger = await testDb.select().from(schema.creditTransactions)
+    expect(ledger).toHaveLength(0)
+  })
 })

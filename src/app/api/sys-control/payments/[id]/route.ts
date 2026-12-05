@@ -172,6 +172,9 @@ export async function PUT(
               }, { status: 400 }),
             }
           }
+          if (!(Number(payment.amount) > 0)) {
+            return { error: NextResponse.json({ error: 'Wallet deposit amount must be greater than zero' }, { status: 400 }) }
+          }
           const [credited] = await tx.update(accounts)
             .set({ walletBalance: sql`${accounts.walletBalance} + ${payment.amount}::numeric`, updatedAt: new Date() })
             .where(eq(accounts.id, payment.accountId))

@@ -66,6 +66,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // One target only: deleting the subscription's company would otherwise leave a deposit that
+    // approval still applies to the pending company
+    if (subscriptionId && pendingCompanyId) {
+      return NextResponse.json(
+        { error: 'A deposit is for either a subscription or a pending company, not both' },
+        { status: 400 }
+      )
+    }
+
     // For subscription payments (not wallet, not pending company), validate subscriptionId
     if (!isWalletDeposit && !subscriptionId && !pendingCompanyId) {
       return NextResponse.json(

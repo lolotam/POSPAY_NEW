@@ -120,6 +120,8 @@ export const createPaymentDepositSchema = z.object({
   pendingCompanyId: optionalUuid,
   amount: z.coerce.number()
     .positive('Amount must be greater than zero')
+    // amount is stored at three decimals: anything below 0.0005 would be saved as 0.000
+    .min(0.0005, 'Amount must be at least 0.001')
     .max(MAX_DEPOSIT_AMOUNT, 'Amount must not exceed 99,999,999.99'),
   // payment_deposits.bank_reference is varchar(100)
   bankReference: z.string().max(100, 'Bank reference must be 100 characters or less').optional(),
