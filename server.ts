@@ -10,6 +10,7 @@ import { wsManager } from './src/lib/websocket/server'
 import type { EntityType } from './src/lib/websocket/events'
 import { logError } from './src/lib/ai/error-logger'
 import { isValidInternalSecret } from './src/lib/security/internal-secret'
+import { verifyDatabaseLogins } from './src/lib/db/login-checks'
 
 // Validate and set default environment variables for Railway
 if (!process.env.NEXTAUTH_URL && process.env.RAILWAY_PUBLIC_URL) {
@@ -283,7 +284,10 @@ function handleSSE(req: IncomingMessage, res: ServerResponse): boolean {
   return true
 }
 
-app.prepare().then(() => {
+app.prepare().then(async () => {
+  // WSR-004: refuse to serve when the two database logins are not what they claim to be.
+  await verifyDatabaseLogins()
+
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     try {
       // Handle SSE connections first (before Next.js)

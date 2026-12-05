@@ -2,6 +2,7 @@ import { PoolClient } from 'pg'
 import { drizzle, NodePgDatabase } from 'drizzle-orm/node-postgres'
 import * as schema from './schema'
 import { getSharedPool, getTenantPool } from './pool'
+import { assertUnprivilegedLogin } from './login-checks'
 
 // Use a more flexible type that works with both Pool and PoolClient
 export type TenantDb = NodePgDatabase<typeof schema>
@@ -33,12 +34,16 @@ function validateRoleName(role: string): boolean {
 }
 
 // Only a successful check is remembered, so a misconfigured role keeps failing
-// every call instead of being waved through after the first attempt.
+// every call instead of being waved through after the first attempt. It is remembered for
+// a short time only, so a role change made while the app runs is noticed within that time.
+const LOGIN_CHECK_TTL_MS = 5 * 60 * 1000
 let verifiedAppRole: string | undefined
+let verifiedUntil = 0
 
 /** Test-only: forget the cached production role check. */
 export function __resetAppRoleCheckForTests(): void {
   verifiedAppRole = undefined
+  verifiedUntil = 0
 }
 
 /**
@@ -47,34 +52,13 @@ export function __resetAppRoleCheckForTests(): void {
  * would still exist but silently match nothing. Lazy on purpose, `next build`
  * runs with NODE_ENV=production and no database.
  */
-// Every role the tenant login can become, itself included. In production none of them may
-// be a superuser or have BYPASSRLS, and none may own a table in public (an owner skips RLS on
-// tables without FORCE), so an injected RESET ROLE or SET ROLE cannot leave RLS (WSR-004).
-const TENANT_LOGIN_CHECK = `SELECT
-  coalesce(bool_or(r.rolsuper OR r.rolbypassrls), true) AS escalates,
-  EXISTS (
-    SELECT 1 FROM pg_catalog.pg_class c
-    WHERE c.relnamespace = 'public'::regnamespace AND pg_has_role(session_user, c.relowner, 'MEMBER')
-  ) AS reaches_owner
-FROM pg_catalog.pg_roles r WHERE pg_has_role(session_user, r.oid, 'MEMBER')`
-
-async function assertUnprivilegedLogin(client: PoolClient): Promise<void> {
-  const { rows } = await client.query<{ escalates: boolean; reaches_owner: boolean }>(TENANT_LOGIN_CHECK)
-  const [login] = rows
-  if (!login || login.escalates !== false || login.reaches_owner !== false) {
-    throw new Error(
-      'The DATABASE_URL login can become a superuser, a BYPASSRLS role or a table owner, so RLS would not hold. Use the pospay_tenant login (see .env.example).'
-    )
-  }
-}
-
 async function switchToAppRole(client: PoolClient, appRole: string): Promise<void> {
   if (!validateRoleName(appRole)) {
     throw new Error(`Invalid DATABASE_APP_ROLE: "${appRole}". Must be alphanumeric/underscores only.`)
   }
   await client.query(`SET LOCAL ROLE ${appRole}`)
 
-  if (process.env.NODE_ENV !== 'production' || verifiedAppRole === appRole) return
+  if (process.env.NODE_ENV !== 'production' || (verifiedAppRole === appRole && Date.now() < verifiedUntil)) return
 
   const { rows } = await client.query<{ rolsuper: boolean; rolbypassrls: boolean }>(
     'SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user'
@@ -92,6 +76,7 @@ async function switchToAppRole(client: PoolClient, appRole: string): Promise<voi
   }
   await assertUnprivilegedLogin(client)
   verifiedAppRole = appRole
+  verifiedUntil = Date.now() + LOGIN_CHECK_TTL_MS
 }
 
 /**

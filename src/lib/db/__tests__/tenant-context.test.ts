@@ -370,6 +370,18 @@ describe('production DATABASE_APP_ROLE privilege check', () => {
     expect(queries.filter((q) => q.sql.includes('FROM pg_roles'))).toHaveLength(2)
   })
 
+  it('checks again once the cached result is five minutes old', async () => {
+    const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }])
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+
+    await withTenant('tenant-prod', async () => 'first')
+    now.mockReturnValue(1_000_000 + 5 * 60 * 1000)
+    await withTenant('tenant-prod', async () => 'second')
+
+    now.mockRestore()
+    expect(queries.filter((q) => q.sql.includes('reaches_owner'))).toHaveLength(2)
+  })
+
   it('caches a successful pg_roles check across consecutive withTenant calls', async () => {
     const { queries } = setupMockedPool([{ rolsuper: false, rolbypassrls: false }])
 

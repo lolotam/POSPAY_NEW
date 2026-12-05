@@ -55,3 +55,45 @@ FROM app_user;
 REVOKE INSERT, DELETE ON TABLE "tenants", "account_tenants" FROM app_user;
 --> statement-breakpoint
 REVOKE UPDATE ON TABLE "collection_files" FROM app_user;
+--> statement-breakpoint
+-- SECURITY DEFINER functions (0096-0098) run as the owner. EXECUTE defaulted to PUBLIC, so a
+-- tenant connection could call update_all_tenant_storage() and rewrite every tenant's usage row.
+-- Only the privileged login calls them directly (api/cron/calculate-storage); trigger functions
+-- need no EXECUTE privilege to fire. search_path is pinned so an object in another schema cannot
+-- stand in for the tables these functions name.
+REVOKE EXECUTE ON FUNCTION public.calculate_tenant_storage_bytes(uuid) FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.create_tenant_usage_on_insert() FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.track_storage_bytes() FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.update_all_tenant_storage() FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.update_file_storage_bytes() FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.update_tenant_storage(uuid) FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.update_tenant_usage_accounting() FROM PUBLIC, app_user;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION public.update_tenant_usage_count() FROM PUBLIC, app_user;
+--> statement-breakpoint
+ALTER FUNCTION public.calculate_tenant_storage_bytes(uuid) SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.create_tenant_usage_on_insert() SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.track_storage_bytes() SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.update_all_tenant_storage() SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.update_file_storage_bytes() SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.update_tenant_storage(uuid) SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.update_tenant_usage_accounting() SET search_path = public, pg_temp;
+--> statement-breakpoint
+ALTER FUNCTION public.update_tenant_usage_count() SET search_path = public, pg_temp;
+--> statement-breakpoint
+-- Earlier GRANT ALL statements (0032, 0034, 0046) also gave app_user TRUNCATE, TRIGGER and
+-- REFERENCES. TRUNCATE ignores RLS, even FORCE ROW LEVEL SECURITY, so a tenant session could
+-- empty another tenant's rows. No app path needs these on any table.
+REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM app_user;

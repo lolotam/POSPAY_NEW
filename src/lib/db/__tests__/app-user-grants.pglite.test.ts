@@ -73,6 +73,34 @@ describe('app_user write grants (WSR-005)', () => {
     expect(actual).toEqual(expected)
   })
 
+  it('holds no TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE ignores RLS)', async () => {
+    const res = await pglite.query<{ table_name: string; privilege_type: string }>(`
+      SELECT table_name, privilege_type FROM information_schema.role_table_grants
+      WHERE grantee = 'app_user' AND table_schema = 'public'
+        AND privilege_type IN ('TRUNCATE', 'TRIGGER', 'REFERENCES')
+      ORDER BY 1, 2`)
+
+    expect(res.rows).toEqual([])
+  })
+
+  it('lets only the privileged login call SECURITY DEFINER functions, each with a pinned search_path', async () => {
+    const res = await pglite.query<{ sig: string; app_exec: boolean; public_exec: boolean; config: string[] | null }>(`
+      SELECT p.oid::regprocedure::text AS sig,
+             has_function_privilege('app_user', p.oid, 'EXECUTE') AS app_exec,
+             EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                     WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec,
+             p.proconfig AS config
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.prosecdef
+      ORDER BY 1`)
+
+    expect(res.rows.length).toBeGreaterThan(0)
+    for (const fn of res.rows) {
+      expect({ sig: fn.sig, app_exec: fn.app_exec, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, app_exec: false, public_exec: false })
+      expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config: ['search_path=public, pg_temp'] })
+    }
+  })
+
   it('defines pospay_tenant as a plain member of app_user that cannot log in until deploy sets a password', async () => {
     const res = await pglite.query<{
       rolsuper: boolean; rolbypassrls: boolean; rolcanlogin: boolean; rolcreaterole: boolean; member: boolean
