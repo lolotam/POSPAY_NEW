@@ -77,7 +77,7 @@ export function StepCommissions({
 
       <div className="space-y-4">
         <div className="bg-pp-surface-2 p-4 rounded border">
-          <label className="flex items-center gap-3 cursor-pointer">
+          <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
             <input
               type="checkbox"
               checked={enabled}
@@ -103,7 +103,7 @@ export function StepCommissions({
                     <h3 className="font-semibold text-pp-fg">Commission Structure</h3>
                   </div>
                   <div className="space-y-3">
-                    <label className="flex items-center gap-3 cursor-pointer">
+                    <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                       <input
                         type="radio"
                         name="structure"
@@ -120,7 +120,7 @@ export function StepCommissions({
                         </div>
                       </div>
                     </label>
-                    <label className="flex items-center gap-3 cursor-pointer">
+                    <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                       <input
                         type="radio"
                         name="structure"
@@ -137,7 +137,7 @@ export function StepCommissions({
                         </div>
                       </div>
                     </label>
-                    <label className="flex items-center gap-3 cursor-pointer">
+                    <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                       <input
                         type="radio"
                         name="structure"

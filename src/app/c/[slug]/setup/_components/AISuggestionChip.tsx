@@ -139,7 +139,7 @@ export function AISuggestionBanner({
             onClick={onApplyAll}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:bg-pp-info-soft rounded-md transition-colors"
+            className="min-h-[44px] xl:min-h-0 px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:brightness-95 rounded-md transition-colors"
           >
             Apply All
           </motion.button>

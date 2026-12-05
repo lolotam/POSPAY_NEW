@@ -69,7 +69,7 @@ export function AIConsentModal({
         </div>
 
         {/* Checkbox */}
-        <label className="flex items-start gap-3 cursor-pointer select-none">
+        <label className="flex items-start gap-3 min-h-[44px] xl:min-h-0 py-1 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={agreed}

@@ -274,7 +274,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         </div>
 
         {/* Use POST checkbox */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
           <input
             type="checkbox"
             id="usePost"

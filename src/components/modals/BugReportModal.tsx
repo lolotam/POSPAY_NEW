@@ -127,7 +127,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
               size="sm"
               onClick={handleAIRewrite}
               disabled={aiRewriting || !title.trim()}
-              className="h-auto min-h-[44px] xl:min-h-0 gap-1.5 text-xs bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
+              className="h-auto min-h-[44px] xl:min-h-0 gap-1.5 text-xs bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:brightness-95 hover:text-pp-accent-soft-fg"
             >
               {aiRewriting ? (
                 <Loader2 size={12} className="animate-spin" />

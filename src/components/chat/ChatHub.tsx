@@ -60,7 +60,7 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
           <a
             key={`p-${lineIdx}-${partIdx++}`}
             href={href}
-            className="text-pp-accent-soft-fg hover:text-pp-accent underline underline-offset-2"
+            className="text-pp-accent-soft-fg underline underline-offset-2 hover:decoration-2"
             target={url.startsWith('http') ? '_blank' : undefined}
             rel={url.startsWith('http') ? 'noopener noreferrer' : undefined}
           >

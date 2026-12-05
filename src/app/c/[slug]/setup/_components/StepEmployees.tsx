@@ -84,7 +84,7 @@ export function StepEmployees({
               <h3 className="font-semibold text-pp-fg">Employee Structure</h3>
             </div>
             <div className="space-y-3">
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                 <input
                   type="radio"
                   name="structure"
@@ -100,7 +100,7 @@ export function StepEmployees({
                   </div>
                 </div>
               </label>
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                 <input
                   type="radio"
                   name="structure"
@@ -116,7 +116,7 @@ export function StepEmployees({
                   </div>
                 </div>
               </label>
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                 <input
                   type="radio"
                   name="structure"
@@ -161,7 +161,7 @@ export function StepEmployees({
             </div>
             <div className="space-y-3">
               {['weekly', 'biweekly', 'monthly'].map((cycle) => (
-                <label key={cycle} className="flex items-center gap-3 cursor-pointer">
+                <label key={cycle} className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer">
                   <input
                     type="radio"
                     name="payroll"

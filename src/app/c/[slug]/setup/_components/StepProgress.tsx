@@ -34,7 +34,7 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
                   aria-label={`Step ${index + 1}: ${step.label}`}
                   className={`min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-10 xl:h-10 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
                     isCompleted
-                      ? 'bg-pp-success text-pp-primary-fg hover:bg-pp-success'
+                      ? 'bg-pp-success text-pp-primary-fg hover:brightness-95'
                       : isCurrent
                       ? 'bg-pp-primary text-pp-primary-fg ring-4 ring-pp-ring'
                       : 'bg-pp-surface-3 text-pp-fg-muted'

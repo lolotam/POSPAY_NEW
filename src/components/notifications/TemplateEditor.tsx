@@ -144,7 +144,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
 
         {/* Auto-Trigger Settings */}
         <div className="space-y-2">
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
             <input
               type="checkbox"
               checked={formData.isAutoTrigger}
@@ -269,7 +269,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         )}
 
         {/* Active Toggle */}
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
           <input
             type="checkbox"
             checked={formData.isActive}

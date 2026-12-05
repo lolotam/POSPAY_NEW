@@ -106,11 +106,22 @@ const CONV_1_MESSAGES: ChatMessage[] = [
   },
 ]
 
+// Set when a test creates a conversation; the next list fetch then includes it.
+let createdConversation: ChatConversation | null = null
+const NEW_CONVERSATION: ChatConversation = {
+  ...CONVERSATIONS[0],
+  id: 'conv-new',
+  name: 'Omar Hassan (new thread)',
+  lastMessagePreview: null,
+  lastMessageSenderName: null,
+  unreadCount: 0,
+}
+
 function createFetchMock() {
   return jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input.toString()
     if (url === '/api/chat/conversations' && (!init?.method || init.method === 'GET')) {
-      return { ok: true, status: 200, json: async () => ({ data: CONVERSATIONS }) } as Response
+      return { ok: true, status: 200, json: async () => ({ data: createdConversation ? [...CONVERSATIONS, createdConversation] : CONVERSATIONS }) } as Response
     }
     if (url === '/api/chat/unread') {
       return { ok: true, status: 200, json: async () => ({ unreadCount: 2 }) } as Response
@@ -124,6 +135,12 @@ function createFetchMock() {
         status: 200,
         json: async () => ({ messages: CONV_1_MESSAGES, hasMore: false }),
       } as Response
+    }
+    if (url === '/api/chat/conversations/conv-new/messages?limit=50') {
+      return { ok: true, status: 200, json: async () => ({ messages: [], hasMore: false }) } as Response
+    }
+    if (url === '/api/chat/conversations/conv-new/read' && init?.method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response
     }
     if (url === '/api/chat/conversations/conv-1/read' && init?.method === 'POST') {
       return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response
@@ -147,7 +164,8 @@ function createFetchMock() {
       } as Response
     }
     if (url === '/api/chat/conversations' && init?.method === 'POST') {
-      return { ok: true, status: 200, json: async () => ({ conversationId: 'conv-1' }) } as Response
+      createdConversation = NEW_CONVERSATION
+      return { ok: true, status: 200, json: async () => ({ conversationId: 'conv-new' }) } as Response
     }
     if (url === '/api/users?all=true') {
       return {
@@ -200,6 +218,7 @@ describe('ChatPage and ChatHub', () => {
       loading: false,
       messagesLoading: false,
     })
+    createdConversation = null
     global.fetch = createFetchMock()
   })
 
@@ -327,18 +346,23 @@ describe('ChatPage and ChatHub', () => {
     const post = (global.fetch as jest.Mock).mock.calls.find(([u, i]) => u === '/api/chat/conversations' && i?.method === 'POST')
     expect(JSON.parse(post[1].body)).toEqual(expect.objectContaining({ type: 'direct', participantIds: ['user-2'] }))
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/chat/conversations/conv-1/messages?limit=50')
+      expect(global.fetch).toHaveBeenCalledWith('/api/chat/conversations/conv-new/messages?limit=50')
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await screen.findByText('Omar Hassan (new thread)')).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/Type a message/i)).toBeInTheDocument()
   })
 
-  it('closes only NewChatModal on Escape and leaves ChatHub open', async () => {
+  it('first Escape closes only NewChatModal, the next Escape closes ChatHub', async () => {
     const user = userEvent.setup({ delay: null })
     await openHubNewChat(user)
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'New chat' })).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'New chat' })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Open chat' })).toBeInTheDocument()
   })
 
   it('sends AI prompt to POST /api/ai/chat from ChatHub AI Assistant panel', async () => {

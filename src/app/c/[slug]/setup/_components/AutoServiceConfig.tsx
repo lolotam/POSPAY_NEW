@@ -88,7 +88,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
                 }`}
                 onClick={() => setExpandedGroup(expandedGroup === group.name ? null : group.name)}
               >
-                <label className="flex items-center gap-3 cursor-pointer" onClick={(e) => e.stopPropagation()}>
+                <label className="flex items-center gap-3 min-h-[44px] xl:min-h-0 cursor-pointer" onClick={(e) => e.stopPropagation()}>
                   <input
                     type="checkbox"
                     checked={isGroupSelected(group.name)}

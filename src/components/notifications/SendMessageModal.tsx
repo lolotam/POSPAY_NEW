@@ -348,7 +348,7 @@ export function SendMessageModal({
         </div>
 
         {/* Template Toggle */}
-        <label className="flex items-center gap-2">
+        <label className="flex items-center gap-2 min-h-[44px] xl:min-h-0">
           <input
             type="checkbox"
             checked={useTemplate}

@@ -30,7 +30,7 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
               {/* Connecting line */}
               {index < steps.length - 1 && (
                 <div
-                  className="absolute start-[21px] top-[48px] xl:start-[18px] xl:top-[42px] w-[2px] rounded-full bg-pp-surface-3/80"
+                  className="absolute start-[21px] top-[46px] xl:start-[18px] xl:top-[42px] w-[2px] rounded-full bg-pp-surface-3/80"
                   style={{ height: 'calc(100% - 12px)' }}
                 >
                   <motion.div
@@ -72,7 +72,7 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
               </button>
 
               {/* Label */}
-              <div className="pt-1.5 pb-5 min-w-0">
+              <div className="pt-1.5 pb-7 xl:pb-5 min-w-0">
                 <p
                   className={`text-[13px] font-medium truncate transition-colors ${
                     isCurrent

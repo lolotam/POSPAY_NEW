@@ -32,7 +32,7 @@ export function SetupCompletePage({ slug }: SetupCompletePageProps) {
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <a
             href={`/c/${slug}/dashboard`}
-            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-pp-primary text-pp-primary-fg rounded-xl hover:from-pp-primary-hover hover:to-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm"
+            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-pp-primary text-pp-primary-fg rounded-xl hover:bg-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm"
           >
             Go to Dashboard
             <ArrowRight size={16} className="rtl:-scale-x-100" />
