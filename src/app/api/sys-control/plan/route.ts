@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { desc, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { planPriceHistory } from '@/lib/db/schema'
-import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
+import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, READ_LIMIT, validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysUpdatePlanSchema } from '@/lib/validation/schemas/sys-control'
@@ -18,6 +18,13 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    const rateLimited = await withRateLimit(
+      adminRateLimitKey(session.superAdminId),
+      '/api/sys-control/plan',
+      READ_LIMIT
+    )
+    if (rateLimited) return rateLimited
 
     const plan = await getCurrentPlan()
     const history = await db

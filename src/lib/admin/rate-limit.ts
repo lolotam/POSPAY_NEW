@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { adminRateLimits } from '@/lib/db/schema'
 import { and, eq, gte, sql } from 'drizzle-orm'
-import { createHash } from 'crypto'
+import { hashEmail } from './email-hash'
 import { NextResponse } from 'next/server'
 
 interface RateLimitConfig {
@@ -27,6 +27,12 @@ export const SEND_EMAIL_LIMIT: RateLimitConfig = {
   maxRequests: 30,
 }
 
+// Read endpoints are cheap but not free, so they get their own, looser limit.
+export const READ_LIMIT: RateLimitConfig = {
+  windowMs: 60 * 1000, // 1 minute
+  maxRequests: 60,
+}
+
 // Very strict for login attempts
 export const LOGIN_LIMIT: RateLimitConfig = {
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -48,9 +54,7 @@ interface RateLimitResult {
 
 // The key builders are the only place that knows the bucket-key format.
 // The email is hashed so admin_rate_limits never stores it in the clear.
-function hashEmail(email: string): string {
-  return createHash('sha256').update(email.trim().toLowerCase()).digest('hex')
-}
+export { hashEmail }
 
 export function loginRateLimitKey(email: string, clientIp: string | null): string {
   return `login:${hashEmail(email)}:${clientIp || 'unknown'}`

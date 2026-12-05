@@ -130,6 +130,7 @@ jest.mock('@/lib/admin', () => ({
   withRateLimit: jest.fn(async () => null),
   adminRateLimitKey: jest.fn(() => 'test'),
   STRICT_LIMIT: {},
+  READ_LIMIT: {},
   adminAudit: { update: jest.fn(), extend: jest.fn() },
 }))
 

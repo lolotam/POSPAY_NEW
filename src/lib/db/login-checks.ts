@@ -17,7 +17,7 @@ FROM pg_catalog.pg_roles r WHERE pg_has_role(session_user, r.oid, 'MEMBER')`
 // current_user is read as well: a connection that sets a role (connection option or
 // ALTER ROLE ... SET role) runs as another role, so the checks below pass while the calls fail
 // with 42501. The privileged connection must run as its own login.
-const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, current_user AS current_role, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls,
+export const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, current_user AS current_role, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls,
   has_function_privilege(session_user, 'public.update_all_tenant_storage()', 'EXECUTE') AS can_run_storage_job
 FROM pg_catalog.pg_roles r WHERE r.rolname = session_user`
 
