@@ -71,6 +71,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: 'ok' })
     }
 
+    // A checkout cancelled on our side (by the customer, or by migration 0134 when billing
+    // moved to KWD) must not be reopened by a later non-success notification: a pending row
+    // reserves wallet credit. A late success still goes through the mismatch check below.
+    if (transaction.status === 'cancelled' && status !== 'success') {
+      return NextResponse.json({ status: 'ok' })
+    }
+
     if (status === 'success') {
       const mismatch = findPaymentMismatch(transaction, payhereAmount, payhereCurrency)
       if (mismatch) {

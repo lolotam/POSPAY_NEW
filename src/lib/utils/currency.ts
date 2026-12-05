@@ -258,7 +258,8 @@ export async function convertCurrencyAmount(
   const amountInUsd = amount / fromRate
   const convertedAmount = amountInUsd * toRate
 
-  return Math.round(convertedAmount * 100) / 100
+  const factor = 10 ** currencyDecimals(toCurrency)
+  return Math.round(convertedAmount * factor) / factor
 }
 
 /**

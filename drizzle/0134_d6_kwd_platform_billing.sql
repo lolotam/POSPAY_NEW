@@ -7,7 +7,7 @@
 -- There are no paying subscribers yet (owner, 2026-12-05): this only has to leave dev and
 -- test data consistent. Every amount on the account-level billing tables is converted with
 -- PostgreSQL round(numeric, 3) (half away from zero; every converted amount is >= 0).
--- Rows are converted whatever their currency label says: before 0130 the ledger was written
+-- Every row is converted whatever its currency label says: before 0130 the ledger was written
 -- under a 'USD' default while the platform only ever billed in LKR (owner decision 1.1).
 -- Balances are converted directly, not rebuilt from the ledger, so the wallet balance and
 -- the latest balance_after stay equal.
@@ -24,8 +24,7 @@ WHERE "status" = 'pending';--> statement-breakpoint
 UPDATE "pricing_tiers"
 SET "price_monthly" = round("price_monthly" * 0.00093113337554, 3),
     "price_yearly" = round("price_yearly" * 0.00093113337554, 3),
-    "currency" = 'KWD'
-WHERE "currency" <> 'KWD';--> statement-breakpoint
+    "currency" = 'KWD';--> statement-breakpoint
 
 UPDATE "subscriptions"
 SET "subscribed_price_monthly" = round("subscribed_price_monthly" * 0.00093113337554, 3),
@@ -33,37 +32,39 @@ SET "subscribed_price_monthly" = round("subscribed_price_monthly" * 0.0009311333
 
 UPDATE "payment_deposits"
 SET "amount" = round("amount" * 0.00093113337554, 3),
-    "currency" = 'KWD'
-WHERE "currency" <> 'KWD';--> statement-breakpoint
+    "currency" = 'KWD';--> statement-breakpoint
 
 UPDATE "credit_transactions"
 SET "amount" = round("amount" * 0.00093113337554, 3),
     "balance_after" = round("balance_after" * 0.00093113337554, 3),
-    "currency" = 'KWD'
-WHERE "currency" <> 'KWD';--> statement-breakpoint
+    "currency" = 'KWD';--> statement-breakpoint
 
 UPDATE "payhere_transactions"
 SET "amount" = round("amount" * 0.00093113337554, 3),
     "wallet_credit_applied" = round("wallet_credit_applied" * 0.00093113337554, 3),
-    "currency" = 'KWD'
-WHERE "currency" <> 'KWD';--> statement-breakpoint
+    "currency" = 'KWD';--> statement-breakpoint
 
 UPDATE "accounts"
 SET "wallet_balance" = round("wallet_balance" * 0.00093113337554, 3);--> statement-breakpoint
 
+-- The total is derived from the converted parts, so total = subtotal - volume_discount still holds.
 UPDATE "billing_invoices"
 SET "subtotal" = round("subtotal" * 0.00093113337554, 3),
     "volume_discount" = round("volume_discount" * 0.00093113337554, 3),
-    "total" = round("total" * 0.00093113337554, 3),
-    "line_items" = coalesce((
-      SELECT jsonb_agg(
-        CASE WHEN jsonb_typeof(item -> 'amount') = 'number'
-          THEN jsonb_set(item, '{amount}', to_jsonb(round((item ->> 'amount')::numeric * 0.00093113337554, 3)))
-          ELSE item
-        END
-        ORDER BY ord)
-      FROM jsonb_array_elements("line_items") WITH ORDINALITY AS e(item, ord)
-    ), '[]'::jsonb);--> statement-breakpoint
+    "total" = round("subtotal" * 0.00093113337554, 3) - round("volume_discount" * 0.00093113337554, 3);--> statement-breakpoint
+
+-- line_items is jsonb and may hold JSON null or a non-array; only arrays are rewritten.
+UPDATE "billing_invoices"
+SET "line_items" = (
+  SELECT coalesce(jsonb_agg(
+    CASE WHEN jsonb_typeof(item -> 'amount') = 'number'
+      THEN jsonb_set(item, '{amount}', to_jsonb(round((item ->> 'amount')::numeric * 0.00093113337554, 3)))
+      ELSE item
+    END
+    ORDER BY ord), '[]'::jsonb)
+  FROM jsonb_array_elements("line_items") WITH ORDINALITY AS e(item, ord)
+)
+WHERE jsonb_typeof("line_items") = 'array';--> statement-breakpoint
 
 ALTER TABLE "credit_transactions" ALTER COLUMN "currency" SET DEFAULT 'KWD';--> statement-breakpoint
 ALTER TABLE "payhere_transactions" ALTER COLUMN "currency" SET DEFAULT 'KWD';--> statement-breakpoint

@@ -63,12 +63,14 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
       INSERT INTO tenants (id, name, slug, email)
       VALUES ('${TENANT}', 'Shop', 'shop-0134', 'shop@example.com');
 
+
       INSERT INTO subscriptions (tenant_id, billing_account_id, tier_id, subscribed_price_monthly, subscribed_price_yearly)
       VALUES ('${TENANT}', '${ACCOUNT}', '${TIER}', '1990.000', NULL);
 
       INSERT INTO credit_transactions (account_id, type, amount, currency, description, balance_after)
       VALUES ('${ACCOUNT}', 'credit', '20000.000', 'LKR', 'Top up', '20000.000'),
-             ('${ACCOUNT}', 'debit', '5000.000', 'USD', 'Renewal', '15000.000');
+             ('${ACCOUNT}', 'debit', '5000.000', 'USD', 'Renewal', '15000.000'),
+             ('${ACCOUNT}', 'credit', '1000.000', 'KWD', 'Refund', '16000.000');
 
       INSERT INTO payment_deposits (account_id, amount, currency, deposit_date)
       VALUES ('${ACCOUNT}', '20000.000', 'LKR', '2026-11-01');
@@ -79,7 +81,8 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
 
       INSERT INTO billing_invoices (account_id, invoice_number, period_start, period_end, subtotal, volume_discount, total, line_items)
       VALUES ('${ACCOUNT}', 'INV-1', '2026-11-01', '2026-11-30', '10000.000', '500.000', '9500.000',
-              '[{"tenantName": "Shop", "amount": 10000}, {"tenantName": "Note"}]');
+              '[{"tenantName": "Shop", "amount": 10000}, {"tenantName": "Note"}]'),
+             ('${ACCOUNT}', 'INV-2', '2026-11-01', '2026-11-30', '0', '0', '0', 'null'::jsonb);
     `)
 
     for (const piece of statementsOf(MIGRATION_TAG)) await pglite.exec(piece)
@@ -111,11 +114,13 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
 
   it('converts every ledger row, including one mislabelled USD, and keeps the wallet equal to the last balance', async () => {
     const rows = await pglite.query<{ amount: string; balance_after: string; currency: string }>(
-      `SELECT amount, balance_after, currency FROM credit_transactions WHERE account_id = '${ACCOUNT}' ORDER BY amount DESC`
+      `SELECT amount, balance_after, currency FROM credit_transactions WHERE account_id = '${ACCOUNT}' ORDER BY balance_after`
     )
+    // The third row was already labelled KWD but holds an LKR amount: it is converted too.
     expect(rows.rows).toEqual([
-      { amount: '18.623', balance_after: '18.623', currency: 'KWD' },
       { amount: '4.656', balance_after: '13.967', currency: 'KWD' },
+      { amount: '0.931', balance_after: '14.898', currency: 'KWD' },
+      { amount: '18.623', balance_after: '18.623', currency: 'KWD' },
     ])
 
     const account = await one<{ wallet_balance: string }>(
@@ -147,8 +152,13 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
     )
     expect(inv.subtotal).toBe('9.311')
     expect(inv.volume_discount).toBe('0.466')
-    expect(inv.total).toBe('8.846')
+    expect(inv.total).toBe('8.845') // 9.311 - 0.466, not round(9500 × rate) = 8.846
     expect(inv.line_items).toEqual([{ tenantName: 'Shop', amount: 9.311 }, { tenantName: 'Note' }])
+
+    const empty = await one<{ line_items: unknown }>(
+      `SELECT line_items FROM billing_invoices WHERE invoice_number = 'INV-2'`
+    )
+    expect(empty.line_items).toBeNull()
   })
 
   it('switches the four billing defaults to KWD', async () => {
