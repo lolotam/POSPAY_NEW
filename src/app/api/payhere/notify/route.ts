@@ -74,9 +74,11 @@ export async function POST(request: NextRequest) {
     // A cancelled checkout (by the customer, or by migration 0134 when billing moved to KWD)
     // is final: reopening it would bring back its wallet reservation. A success that still
     // arrives for one is logged for manual review and changes nothing.
-    if (transaction.status === 'cancelled') {
+    // A checkout detached from a deleted company (no subscription, no pending company) is final
+    // too: there is nothing left to apply a payment to.
+    if (transaction.status === 'cancelled' || (!transaction.subscriptionId && !transaction.pendingCompanyId)) {
       if (status === 'success') {
-        logError('api/payhere/notify', new Error(`success notification for cancelled order ${orderId}: manual review`))
+        logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
       }
       return NextResponse.json({ status: 'ok' })
     }
@@ -96,7 +98,12 @@ export async function POST(request: NextRequest) {
             md5sig,
             updatedAt: new Date(),
           })
-          .where(and(eq(payhereTransactions.id, transaction.id), notInArray(payhereTransactions.status, [...TERMINAL_STATUSES])))
+          .where(and(
+            eq(payhereTransactions.id, transaction.id),
+            notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+            // Same attachment check as the main transition: a checkout detached in between stays as it is
+            sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`,
+          ))
         return NextResponse.json({ status: 'ok' })
       }
     }
@@ -122,10 +129,27 @@ export async function POST(request: NextRequest) {
           // Re-checked here, not only on the earlier read: a checkout cancelled in between
           // (by migration 0134, say) stays cancelled.
           notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+          // ...and a checkout detached in between (its company was deleted) is left alone
+          sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`,
         ))
         .returning({ id: payhereTransactions.id })
 
-      if (!won) return null
+      if (!won) {
+        // The row moved under us. If its company was deleted in between, a success still has to
+        // reach manual review rather than vanish behind the 200 below.
+        if (status === 'success') {
+          const [current] = await tx.select({ status: payhereTransactions.status, subscriptionId: payhereTransactions.subscriptionId, pendingCompanyId: payhereTransactions.pendingCompanyId })
+            .from(payhereTransactions).where(eq(payhereTransactions.id, transaction.id))
+          // 'success', 'charged_back' and 'refunded' mean a concurrent delivery already applied the
+          // payment: nothing to review. A cancelled or detached row means the payment was never applied.
+          const alreadyApplied = current && ['success', 'charged_back', 'refunded'].includes(current.status)
+          if (current && !alreadyApplied
+            && (current.status === 'cancelled' || (!current.subscriptionId && !current.pendingCompanyId))) {
+            logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
+          }
+        }
+        return null
+      }
       if (status !== 'success') return { subscriptionId: null }
       return applySubscriptionPayment(tx, transaction)
     })

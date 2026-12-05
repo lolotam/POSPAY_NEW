@@ -217,6 +217,10 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       BEGIN;
       SET LOCAL session_replication_role = 'replica';
       DELETE FROM account_subscription_credits;
+      DELETE FROM credit_transactions;
+      DELETE FROM payment_deposits;
+      DELETE FROM payhere_transactions;
+      UPDATE accounts SET wallet_balance = '0';
       DELETE FROM account_tenants;
       DELETE FROM subscriptions;
       DELETE FROM tenant_usage;
@@ -330,5 +334,47 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       .from(schema.accountSubscriptionCredits)
       .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(0)
+  })
+
+  it('keeps the wallet ledger, deposits and card payments of a deleted company, detached from it', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+    // Wallet history tied to the subscription: a top-up, then a renewal debit
+    await pglite.exec(`UPDATE accounts SET wallet_balance = '7.000' WHERE id = '${ACCOUNT_ID}'`)
+    await testDb.insert(schema.creditTransactions).values([
+      { accountId: ACCOUNT_ID, type: 'credit', amount: '10.000', description: 'Top up', balanceAfter: '10.000' },
+      { accountId: ACCOUNT_ID, type: 'debit', amount: '3.000', description: 'Renewal', balanceAfter: '7.000', subscriptionId: SUBSCRIPTION_ID },
+    ])
+    await testDb.insert(schema.paymentDeposits).values({
+      accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, amount: '3.000', depositDate: '2026-12-01', status: 'approved',
+    })
+    await testDb.insert(schema.payhereTransactions).values([
+      { accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, orderId: 'DEL-PAID', amount: '3.000', status: 'success' },
+      { accountId: ACCOUNT_ID, subscriptionId: SUBSCRIPTION_ID, orderId: 'DEL-OPEN', amount: '3.000', status: 'pending', walletCreditApplied: '1.000' },
+    ])
+
+    const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(res.status).toBe(200)
+
+    // The ledger still adds up to the wallet balance
+    const ledger = await testDb.select().from(schema.creditTransactions)
+      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
+    expect(ledger).toHaveLength(2)
+    expect(ledger.every((row) => row.subscriptionId === null)).toBe(true)
+    const net = ledger.reduce((sum, row) => sum + (row.type === 'credit' ? 1 : -1) * Number(row.amount), 0)
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(Number(account?.walletBalance)).toBe(net)
+
+    const deposits = await testDb.select().from(schema.paymentDeposits)
+      .where(eq(schema.paymentDeposits.accountId, ACCOUNT_ID))
+    expect(deposits).toHaveLength(1)
+    expect(deposits[0].subscriptionId).toBeNull()
+
+    // Card payments stay on record; an open checkout no longer holds a wallet reservation
+    const card = await testDb.select().from(schema.payhereTransactions)
+      .where(eq(schema.payhereTransactions.accountId, ACCOUNT_ID))
+    expect(card).toHaveLength(2)
+    expect(card.every((row) => row.subscriptionId === null)).toBe(true)
+    expect(card.find((row) => row.orderId === 'DEL-PAID')?.status).toBe('success')
+    expect(card.find((row) => row.orderId === 'DEL-OPEN')?.status).toBe('cancelled')
   })
 })

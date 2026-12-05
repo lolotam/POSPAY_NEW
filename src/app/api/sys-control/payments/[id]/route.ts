@@ -5,8 +5,11 @@ import {
   subscriptions,
   pendingCompanies,
   tenants,
+  accounts,
+  creditTransactions,
 } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -47,7 +50,22 @@ export async function PUT(
     // Claim the deposit atomically: lock the row, re-check it is still pending, run activation, then
     // flip the status with a conditional update. Concurrent approvals serialize on the row lock, so the
     // second request sees a non-pending row and is rejected instead of activating twice.
+    //
+    // Lock order: subscription, then deposit, then (on renewal) tenant: the subscription-first
+    // order the subscription cron and the admin subscription edit use. The subscription lock is
+    // taken before the deposit's so a company delete, which detaches deposits after locking the
+    // subscription, cannot cross the deposit lock in the other order.
     const outcome = await db.transaction(async (tx) => {
+      const [peek] = await tx
+        .select({ subscriptionId: paymentDeposits.subscriptionId })
+        .from(paymentDeposits)
+        .where(eq(paymentDeposits.id, id))
+      if (peek?.subscriptionId) {
+        await tx.select({ id: subscriptions.id }).from(subscriptions)
+          .where(eq(subscriptions.id, peek.subscriptionId))
+          .for('update')
+      }
+
       const [payment] = await tx
         .select()
         .from(paymentDeposits)
@@ -63,6 +81,7 @@ export async function PUT(
       }
 
       let renewedSubscriptionId: string | null = null
+      let walletCredited = false
 
       // Handle approval — perform activation BEFORE marking payment as approved
       if (status === 'approved') {
@@ -144,7 +163,46 @@ export async function PUT(
             renewedSubscriptionId = subscription.id
           }
         }
-        // Case 3: Wallet deposit is handled by another flow (credit transaction)
+        // Case 3: Wallet top-up - credit the wallet and record it in the ledger
+        else if (payment.isWalletDeposit) {
+          if (payment.currency !== PLATFORM_BILLING_CURRENCY) {
+            return {
+              error: NextResponse.json({
+                error: `Wallet deposits are credited in ${PLATFORM_BILLING_CURRENCY}; this deposit is in ${payment.currency}`,
+              }, { status: 400 }),
+            }
+          }
+          if (!(Number(payment.amount) > 0)) {
+            return { error: NextResponse.json({ error: 'Wallet deposit amount must be greater than zero' }, { status: 400 }) }
+          }
+          const [credited] = await tx.update(accounts)
+            .set({ walletBalance: sql`${accounts.walletBalance} + ${payment.amount}::numeric`, updatedAt: new Date() })
+            .where(eq(accounts.id, payment.accountId))
+            .returning({ walletBalance: accounts.walletBalance })
+          if (!credited) {
+            return { error: NextResponse.json({ error: 'Account not found' }, { status: 404 }) }
+          }
+          await tx.insert(creditTransactions).values({
+            accountId: payment.accountId,
+            type: 'credit',
+            amount: payment.amount,
+            currency: PLATFORM_BILLING_CURRENCY,
+            description: 'Wallet top-up by bank deposit',
+            balanceAfter: credited.walletBalance,
+            paymentDepositId: payment.id,
+          })
+          walletCredited = true
+        }
+        // Case 4: no longer linked to anything (its company was deleted): approving it would
+        // record money with no effect, so it is left for manual settlement
+        else {
+          return {
+            error: NextResponse.json({
+              error: 'This deposit is no longer linked to a subscription or a pending company; settle it manually',
+              code: 'DEPOSIT_DETACHED',
+            }, { status: 409 }),
+          }
+        }
       }
 
       // Now mark payment as approved/rejected (after activation succeeded); conditional on still pending
@@ -163,11 +221,15 @@ export async function PUT(
         throw new PaymentAlreadyProcessedError()
       }
 
-      return { payment, renewedSubscriptionId }
+      return { payment, renewedSubscriptionId, walletCredited }
     })
 
     if ('error' in outcome) return outcome.error
-    const { payment, renewedSubscriptionId } = outcome
+    const { payment, renewedSubscriptionId, walletCredited } = outcome
+
+    if (walletCredited && payment.accountId) {
+      broadcastAccountChange(payment.accountId, 'account-wallet', 'updated', payment.accountId)
+    }
 
     // Broadcast subscription renewal (after commit)
     if (renewedSubscriptionId && payment.accountId) {
