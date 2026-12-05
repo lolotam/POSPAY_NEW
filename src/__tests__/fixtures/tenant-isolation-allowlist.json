@@ -153,6 +153,7 @@
     "src/lib/billing/activate-company.ts": "unreviewed",
     "src/lib/billing/delete-tenant.ts": "unreviewed",
     "src/lib/billing/settings.ts": "unreviewed",
+    "src/lib/billing/usable-credit.ts": "reads account_subscription_credits by account id (account-level billing table, no tenant column)",
     "src/lib/notifications/auto-trigger.ts": "unreviewed",
     "src/lib/notifications/email/index.ts": "unreviewed",
     "src/lib/notifications/email/send.ts": "unreviewed",

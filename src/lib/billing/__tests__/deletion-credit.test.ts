@@ -1,4 +1,4 @@
-import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
+import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
 
 const FIXED_NOW = new Date('2026-06-01T12:00:00.000Z')
 const DAY_MS = 86_400_000
@@ -129,7 +129,38 @@ describe('computeDeletionCredit', () => {
       },
       expected: null,
     },
+    {
+      scenario: 'free plan running active (admin-reactivated trial) returns trial credit, not paid',
+      subscription: {
+        status: 'active',
+        tierId: TIER_ID,
+        billingCycle: 'monthly',
+        trialEndsAt: null,
+        currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
+        isFree: true,
+      },
+      expected: {
+        tierId: TIER_ID,
+        billingCycle: 'monthly',
+        type: 'trial',
+        remainingDays: 5,
+        originalEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
+      },
+    },
   ])('$scenario', ({ subscription, expected }) => {
     expect(computeDeletionCredit(subscription, FIXED_NOW)).toEqual(expected)
+  })
+})
+
+describe('isUsableCredit', () => {
+  it.each([
+    { scenario: 'no credit', credit: null, expected: false },
+    { scenario: 'trial credit before its end', credit: { type: 'trial', originalEnd: new Date(FIXED_NOW.getTime() + DAY_MS) }, expected: true },
+    { scenario: 'trial credit after its end', credit: { type: 'trial', originalEnd: new Date(FIXED_NOW.getTime() - DAY_MS) }, expected: false },
+    { scenario: 'paid credit after its end', credit: { type: 'paid', originalEnd: new Date(FIXED_NOW.getTime() - DAY_MS) }, expected: false },
+    { scenario: 'trial credit with no end', credit: { type: 'trial', originalEnd: null }, expected: false },
+    { scenario: 'paid credit with no end', credit: { type: 'paid', originalEnd: null }, expected: true },
+  ])('$scenario → $expected', ({ credit, expected }) => {
+    expect(isUsableCredit(credit, FIXED_NOW)).toBe(expected)
   })
 })

@@ -10,6 +10,8 @@ export interface DeletionCreditSubscription {
   billingCycle: string | null
   trialEndsAt: Date | null
   currentPeriodEnd: Date | null
+  /** True when the plan costs nothing (see isFreeSubscription): a free plan carries over as trial time. */
+  isFree?: boolean
 }
 
 export interface DeletionCredit {
@@ -40,7 +42,9 @@ export function computeDeletionCredit(
     subscription.currentPeriodEnd
   ) {
     endDate = new Date(subscription.currentPeriodEnd)
-    type = 'paid'
+    // An admin-reactivated trial runs 'active' on the zero-price tier: that time was never
+    // paid for, so it carries over as trial time, never as a paid credit.
+    type = subscription.isFree ? 'trial' : 'paid'
   } else {
     return null
   }
@@ -55,4 +59,18 @@ export function computeDeletionCredit(
     remainingDays,
     originalEnd: endDate,
   }
+}
+
+/**
+ * Whether a stored credit can still build a company. A credit ends where the deleted plan
+ * ended: once that date has passed it carries nothing over, and a trial credit without an
+ * end date never counts.
+ */
+export function isUsableCredit(
+  credit: { type: string; originalEnd: Date | string | null } | null | undefined,
+  now: Date,
+): boolean {
+  if (!credit) return false
+  if (!credit.originalEnd) return credit.type !== 'trial'
+  return new Date(credit.originalEnd).getTime() > now.getTime()
 }

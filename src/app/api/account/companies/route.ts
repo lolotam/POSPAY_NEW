@@ -15,7 +15,10 @@ import { deleteTenantFiles } from '@/lib/files/storage'
 import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
-import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
+import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
+import { isFreeSubscription } from '@/lib/billing/pricing'
+import { tierNameToPlan } from '@/lib/billing/activate-company'
+import { hasUsableCredit } from '@/lib/billing/usable-credit'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -243,9 +246,13 @@ export async function POST(request: NextRequest) {
 
     const hasExistingCompanies = existingMemberships.length > 0
 
-    // Flow B: User already has companies, or has used its free trial and chose a paid
-    // plan → require payment (create pending company)
-    if (hasExistingCompanies || (account.trialUsedAt && tierId)) {
+    // Flow B: User already has companies, or has used its free trial, holds no usable
+    // credit and chose a paid plan → require payment (create pending company). A usable
+    // credit is always spent first (Flow A), whatever tier the form sent.
+    const accountHasUsableCredit = !hasExistingCompanies && account.trialUsedAt
+      ? await hasUsableCredit(accountId, new Date())
+      : false
+    if (hasExistingCompanies || (account.trialUsedAt && tierId && !accountHasUsableCredit)) {
       if (!tierId) {
         return NextResponse.json({ error: 'Pricing tier is required for additional companies' }, { status: 400 })
       }
@@ -345,7 +352,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Lock and check for unused subscription credits (FOR UPDATE prevents double-spend)
-      const [latestCredit] = await tx
+      const unspentCredits = await tx
         .select()
         .from(accountSubscriptionCredits)
         .where(
@@ -356,15 +363,10 @@ export async function POST(request: NextRequest) {
         )
         .orderBy(desc(accountSubscriptionCredits.createdAt))
         .for('update')
-        .limit(1)
 
-      // A trial credit whose original end has passed carries nothing over: the trial is
-      // spent, so the request falls through to the one-trial-per-account check.
-      const unusedCredit =
-        latestCredit?.type === 'trial' &&
-        (!latestCredit.originalEnd || new Date(latestCredit.originalEnd).getTime() <= now.getTime())
-          ? undefined
-          : latestCredit
+      // The newest credit that still carries time. One whose original end has passed carries
+      // nothing, so with none left the request falls through to the one-trial check.
+      const unusedCredit = unspentCredits.find((credit) => isUsableCredit(credit, now))
 
       // Determine subscription parameters based on credit or default free plan
       let subscriptionTierId: string
@@ -373,6 +375,7 @@ export async function POST(request: NextRequest) {
       let periodEnd: Date
       let tenantPlan: 'trial' | 'basic' | 'standard' | 'premium'
       let trialEndsAt: Date | null = null
+      let periodStart = now
       let consumesTrial = false
 
       if (unusedCredit) {
@@ -380,6 +383,19 @@ export async function POST(request: NextRequest) {
         subscriptionBillingCycle = unusedCredit.billingCycle
         periodEnd = new Date()
         periodEnd.setDate(periodEnd.getDate() + unusedCredit.remainingDays)
+        // The credit ends where the deleted plan ended: remainingDays is rounded up to whole
+        // days, so rebuilding from it would add up to a day on every delete and recreate.
+        if (unusedCredit.originalEnd) {
+          periodEnd = new Date(unusedCredit.originalEnd)
+        }
+        if (unusedCredit.type === 'paid') {
+          // The period keeps its full length (one billing cycle before its end), so a later plan
+          // change prorates the days left against the whole cycle, not against those days alone.
+          periodStart = new Date(periodEnd)
+          if (subscriptionBillingCycle === 'yearly') periodStart.setFullYear(periodStart.getFullYear() - 1)
+          else periodStart.setMonth(periodStart.getMonth() - 1)
+          if (periodStart.getTime() > now.getTime()) periodStart = now
+        }
         // A company built from a credit has had its free company already.
         consumesTrial = true
 
@@ -388,12 +404,11 @@ export async function POST(request: NextRequest) {
             where: eq(pricingTiers.id, unusedCredit.tierId),
           })
           subscriptionStatus = 'active'
-          tenantPlan = (creditTier?.name as typeof tenantPlan) || 'standard'
+          // Tier names (starter, professional, ...) are not plan enum values: map them
+          tenantPlan = tierNameToPlan(creditTier?.name)
         } else {
           // Time left on a deleted company's free trial: the new company carries on the
           // same trial clock and locks when it runs out.
-          // The trial keeps its original end: deleting and recreating never extends it.
-          if (unusedCredit.originalEnd) periodEnd = new Date(unusedCredit.originalEnd)
           subscriptionStatus = 'trial'
           tenantPlan = 'trial'
           trialEndsAt = periodEnd
@@ -445,7 +460,7 @@ export async function POST(request: NextRequest) {
         tierId: subscriptionTierId,
         status: subscriptionStatus,
         trialEndsAt,
-        currentPeriodStart: now,
+        currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
         billingCycle: subscriptionBillingCycle,
       })
@@ -595,10 +610,14 @@ export async function DELETE(request: NextRequest) {
       // AC4: read the subscription and write the credit in the same transaction as the deletes,
       // so a failed delete rolls the credit back and the credit is computed from the locked row.
       const subRes = await adminClient.query(
-        `SELECT id, status, tier_id, billing_cycle,
-                trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
-                current_period_end AT TIME ZONE 'UTC' AS current_period_end
-         FROM subscriptions WHERE tenant_id = $1 FOR UPDATE`,
+        `SELECT s.id, s.status, s.tier_id, s.billing_cycle,
+                s.subscribed_price_monthly, s.subscribed_price_yearly,
+                t.price_monthly AS tier_price_monthly, t.price_yearly AS tier_price_yearly,
+                s.trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
+                s.current_period_end AT TIME ZONE 'UTC' AS current_period_end
+         FROM subscriptions s
+         LEFT JOIN pricing_tiers t ON t.id = s.tier_id
+         WHERE s.tenant_id = $1 FOR UPDATE OF s`,
         [tenantId]
       )
       const subscriptionRow = subRes.rows[0] as {
@@ -606,6 +625,10 @@ export async function DELETE(request: NextRequest) {
         status: string
         tier_id: string | null
         billing_cycle: string | null
+        subscribed_price_monthly: string | null
+        subscribed_price_yearly: string | null
+        tier_price_monthly: string | null
+        tier_price_yearly: string | null
         trial_ends_at: Date | null
         current_period_end: Date | null
       } | undefined
@@ -617,6 +640,17 @@ export async function DELETE(request: NextRequest) {
           billingCycle: subscriptionRow.billing_cycle,
           trialEndsAt: subscriptionRow.trial_ends_at,
           currentPeriodEnd: subscriptionRow.current_period_end,
+          isFree: isFreeSubscription(
+            {
+              status: subscriptionRow.status,
+              subscribedPriceMonthly: subscriptionRow.subscribed_price_monthly,
+              subscribedPriceYearly: subscriptionRow.subscribed_price_yearly,
+            },
+            subscriptionRow.tier_price_monthly === null && subscriptionRow.tier_price_yearly === null
+              ? null
+              : { priceMonthly: subscriptionRow.tier_price_monthly, priceYearly: subscriptionRow.tier_price_yearly },
+            subscriptionRow.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
+          ),
         }, new Date())
 
         if (credit) {

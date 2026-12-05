@@ -7,6 +7,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { sysUpdateSubscriptionSchema } from '@/lib/validation/schemas/sys-control'
 import { idParamSchema } from '@/lib/validation/schemas/common'
+import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 
 export async function PUT(
   request: NextRequest,
@@ -61,6 +62,8 @@ export async function PUT(
       auditDetails.statusChange = { from: subscription.status, to: 'active' }
 
       await db.transaction(async (tx) => {
+        // Lock order: subscription row first, then tenant (same as extend and the cron)
+        await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
 
@@ -71,6 +74,9 @@ export async function PUT(
             lockedAt: null,
             lockedReason: null,
             deletionScheduledAt: null,
+            // The reactivated plan runs to the new period end; a stale expiry would keep
+            // the company login refusing an unlocked company.
+            planExpiresAt: newEnd,
           })
           .where(eq(tenants.id, subscription.tenantId))
 
@@ -87,13 +93,19 @@ export async function PUT(
           .set(updateData)
           .where(eq(subscriptions.id, id))
       })
-    } else if (lock) {
-      updateData.status = 'locked'
+    } else if (lock || status === 'locked' || status === 'cancelled') {
+      // Setting the status to locked or cancelled locks the company too: a subscription
+      // marked locked/cancelled on an active tenant matches no cron step and would stay open.
+      const newStatus = status === 'cancelled' ? 'cancelled' : 'locked'
+      const effectiveLockReason = lockReason || (newStatus === 'cancelled' ? 'subscription_cancelled' : 'admin_action')
+      updateData.status = newStatus
       auditDetails.action = 'lock'
-      auditDetails.lockReason = lockReason || 'admin_action'
-      auditDetails.statusChange = { from: subscription.status, to: 'locked' }
+      auditDetails.lockReason = effectiveLockReason
+      auditDetails.statusChange = { from: subscription.status, to: newStatus }
 
       await db.transaction(async (tx) => {
+        // Lock order: subscription row first, then tenant (same as extend and the cron)
+        await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
 
@@ -101,7 +113,7 @@ export async function PUT(
           .set({
             status: 'locked',
             lockedAt: new Date(),
-            lockedReason: lockReason || 'admin_action',
+            lockedReason: effectiveLockReason,
             deletionScheduledAt: null,
           })
           .where(eq(tenants.id, subscription.tenantId))
@@ -109,7 +121,7 @@ export async function PUT(
         await tx.insert(lockoutEvents).values({
           tenantId: subscription.tenantId,
           eventType: 'locked',
-          details: { lockedBy: 'admin', adminId: session.superAdminId, reason: lockReason || 'admin_action' },
+          details: { lockedBy: 'admin', adminId: session.superAdminId, reason: effectiveLockReason },
           notificationSent: false,
         })
 
@@ -123,6 +135,9 @@ export async function PUT(
 
       // Extend subscription period (legacy: extendMonths)
       const monthsToAdjust = adjustMonths ?? (extendMonths && extendMonths > 0 ? extendMonths : null)
+
+      let clearTenantLock = false
+      let statusOnlyPlanExpiry: Date | null | undefined
 
       if (setEndDate) {
         // Set exact end date
@@ -149,16 +164,7 @@ export async function PUT(
           updateData.currentPeriodStart = now
           auditDetails.reactivated = true
 
-          if (subscription.status === 'locked') {
-            await db.update(tenants)
-              .set({
-                status: 'active',
-                lockedAt: null,
-                lockedReason: null,
-                deletionScheduledAt: null,
-              })
-              .where(eq(tenants.id, subscription.tenantId))
-          }
+          clearTenantLock = ['locked', 'cancelled'].includes(subscription.status)
         }
       } else if (monthsToAdjust !== null && monthsToAdjust !== undefined && monthsToAdjust !== 0) {
         const now = new Date()
@@ -193,17 +199,8 @@ export async function PUT(
           updateData.currentPeriodStart = now
           auditDetails.reactivated = true
 
-          // Also clear lockout on tenant if it was locked
-          if (subscription.status === 'locked') {
-            await db.update(tenants)
-              .set({
-                status: 'active',
-                lockedAt: null,
-                lockedReason: null,
-                deletionScheduledAt: null,
-              })
-              .where(eq(tenants.id, subscription.tenantId))
-          }
+          // A locked or cancelled subscription locked the tenant too; reactivating clears it
+          clearTenantLock = ['locked', 'cancelled'].includes(subscription.status)
         }
       }
 
@@ -211,6 +208,12 @@ export async function PUT(
       if (status) {
         auditDetails.statusChange = { from: subscription.status, to: status }
         updateData.status = status
+        // Status alone keeps the company in step: active/trial reopen a locked or cancelled
+        // one, and the plan expiry follows the status (a trial carries none).
+        if (['locked', 'cancelled'].includes(subscription.status)) clearTenantLock = true
+        if (!updateData.currentPeriodEnd) {
+          statusOnlyPlanExpiry = planExpiresAtFor(status, subscription.currentPeriodEnd)
+        }
       }
 
       // Storage overrides
@@ -223,13 +226,52 @@ export async function PUT(
         auditDetails.overrideFileStorageBytes = overrideFileStorageBytes
       }
 
-      await db.update(subscriptions)
-        .set(updateData)
-        .where(eq(subscriptions.id, id))
+      // One transaction: the subscription, the tenant's plan expiry and its lock move together.
+      // The row is locked and re-checked first, so a renewal that landed after the read above
+      // is never overwritten with an end computed from the old period.
+      const stale = await db.transaction(async (tx) => {
+        const [current] = await tx.select({
+          status: subscriptions.status,
+          currentPeriodEnd: subscriptions.currentPeriodEnd,
+        }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
+        if (
+          !current ||
+          current.status !== subscription.status ||
+          (current.currentPeriodEnd?.getTime() ?? null) !== (subscription.currentPeriodEnd?.getTime() ?? null)
+        ) {
+          return true
+        }
+
+        await tx.update(subscriptions)
+          .set(updateData)
+          .where(eq(subscriptions.id, id))
+
+        const tenantUpdate: Partial<typeof tenants.$inferInsert> = {}
+        // A new period end moves the tenant's plan expiry with it (the company login checks it)
+        if (updateData.currentPeriodEnd) {
+          tenantUpdate.planExpiresAt = planExpiresAtFor(
+            (updateData.status as string | undefined) ?? subscription.status,
+            updateData.currentPeriodEnd as Date,
+          )
+        }
+        if (statusOnlyPlanExpiry !== undefined) {
+          tenantUpdate.planExpiresAt = statusOnlyPlanExpiry
+        }
+        if (clearTenantLock) {
+          Object.assign(tenantUpdate, { status: 'active', lockedAt: null, lockedReason: null, deletionScheduledAt: null })
+        }
+        if (Object.keys(tenantUpdate).length > 0) {
+          await tx.update(tenants).set(tenantUpdate).where(eq(tenants.id, subscription.tenantId))
+        }
+        return false
+      })
+      if (stale) {
+        return NextResponse.json({ error: 'Subscription changed meanwhile; reload and try again' }, { status: 409 })
+      }
     }
 
     // Audit log
-    if (unlock || lock) {
+    if (unlock || lock || status === 'locked' || status === 'cancelled') {
       await adminAudit.update(session.superAdminId, 'subscription', id, auditDetails)
     } else if (adjustMonths || setEndDate || extendMonths) {
       await adminAudit.extend(session.superAdminId, 'subscription', id, auditDetails)

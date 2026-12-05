@@ -136,6 +136,7 @@ jest.mock('@/lib/admin', () => ({
 import { POST as createCompany } from '@/app/api/account/companies/route'
 import { POST as enforceSubscriptions } from '@/app/api/cron/enforce-subscriptions/route'
 import { PUT as updateSubscription } from '@/app/api/sys-control/subscriptions/[id]/route'
+import { GET as getPreferences } from '@/app/api/account/preferences/route'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -414,5 +415,156 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     const bystanderRow = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, bystander) })
     expect(ownerRow?.trialUsedAt).not.toBeNull()
     expect(bystanderRow?.trialUsedAt).toBeNull()
+  })
+
+  it('moves the plan expiry to the new period end when a super admin unlocks or extends', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('expiry-admin')).status).toBe(201)
+    const { tenant, subscription } = await loadCompany('expiry-admin')
+    // A stale expiry in the past is what blocked logins on a reactivated company
+    await testDb.update(schema.tenants)
+      .set({ planExpiresAt: new Date(Date.now() - 40 * DAY_MS) })
+      .where(eq(schema.tenants.id, tenant!.id))
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { lock: true }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { unlock: true }), params)).status).toBe(200)
+    let state = await loadCompany('expiry-admin')
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { adjustMonths: 2 }), params)).status).toBe(200)
+    state = await loadCompany('expiry-admin')
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+    expect(state.tenant?.planExpiresAt?.getTime() ?? 0).toBeGreaterThan(Date.now() + 50 * DAY_MS)
+  })
+
+  it.each([
+    { status: 'locked', reason: 'admin_action' },
+    { status: 'cancelled', reason: 'subscription_cancelled' },
+  ])('setting the status to $status without the lock action locks the company', async ({ status, reason }) => {
+    sessionAccountId = await createAccount()
+    const slug = `status-${status}`
+    expect((await createFirstCompany(slug)).status).toBe(201)
+    const { subscription } = await loadCompany(slug)
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+
+    const res = await updateSubscription(
+      buildJsonRequest(url, 'PUT', { status }),
+      { params: Promise.resolve({ id: subscription!.id }) },
+    )
+    expect(res.status).toBe(200)
+
+    const state = await loadCompany(slug)
+    expect(state.subscription?.status).toBe(status)
+    expect(state.tenant?.status).toBe('locked')
+    expect(state.tenant?.lockedReason).toBe(reason)
+    expect(state.tenant?.deletionScheduledAt).toBeNull()
+  })
+
+  it('tells the account screen whether the free trial is used', async () => {
+    sessionAccountId = await createAccount()
+    expect((await (await getPreferences()).json()).trialUsed).toBe(false)
+
+    expect((await createFirstCompany('prefs-trial')).status).toBe(201)
+    expect((await (await getPreferences()).json()).trialUsed).toBe(true)
+  })
+
+  it('reactivating a cancelled subscription by extending it unlocks the company', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('cancel-extend')).status).toBe(201)
+    const { subscription } = await loadCompany('cancel-extend')
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'cancelled' }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { adjustMonths: 1 }), params)).status).toBe(200)
+
+    const state = await loadCompany('cancel-extend')
+    expect(state.subscription?.status).toBe('active')
+    expect(state.tenant?.status).toBe('active')
+    expect(state.tenant?.lockedReason).toBeNull()
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+  })
+
+  it('spends a usable credit before asking a trial-used account to pay, whatever tier the form sent', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId,
+      tierId: paidTier!.id,
+      billingCycle: 'monthly',
+      type: 'paid',
+      remainingDays: 12,
+      originalEnd: new Date(Date.now() + 12 * DAY_MS),
+    })
+    const prefs = await (await getPreferences()).json()
+    expect(prefs.trialUsed).toBe(true)
+    expect(prefs.hasUsableCredit).toBe(true)
+
+    const res = await createCompany(
+      buildJsonRequest('http://localhost/api/account/companies', 'POST', {
+        name: 'Credit Store',
+        slug: 'credit-before-pay',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'DD/MM/YYYY',
+        timeFormat: '12h',
+        tierId: paidTier!.id,
+        billingCycle: 'monthly',
+      })
+    )
+    expect(res.status).toBe(201)
+
+    const { subscription } = await loadCompany('credit-before-pay')
+    expect(subscription?.status).toBe('active')
+    const left = (subscription?.currentPeriodEnd?.getTime() ?? 0) - Date.now()
+    expect(left).toBeGreaterThan(11 * DAY_MS)
+    expect(left).toBeLessThan(13 * DAY_MS)
+    const pending = await testDb.query.pendingCompanies.findFirst({
+      where: eq(schema.pendingCompanies.slug, 'credit-before-pay'),
+    })
+    expect(pending).toBeUndefined()
+  })
+
+  it('uses an older credit that still carries time when the newest one has expired', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'yearly', type: 'paid',
+      remainingDays: 200, originalEnd: new Date(Date.now() + 200 * DAY_MS),
+      createdAt: new Date(Date.now() - 10 * DAY_MS),
+    })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'monthly', type: 'paid',
+      remainingDays: 3, originalEnd: new Date(Date.now() - DAY_MS),
+    })
+
+    expect((await createFirstCompany('older-credit')).status).toBe(201)
+    const { subscription } = await loadCompany('older-credit')
+    const left = (subscription?.currentPeriodEnd?.getTime() ?? 0) - Date.now()
+    expect(left).toBeGreaterThan(199 * DAY_MS)
+    // The period keeps a full yearly length, so prorating counts the days left against a year
+    const length = (subscription?.currentPeriodEnd?.getTime() ?? 0) - (subscription?.currentPeriodStart?.getTime() ?? 0)
+    expect(length).toBeGreaterThan(360 * DAY_MS)
+  })
+
+  it('setting the status back to active reopens a locked company', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('status-reopen')).status).toBe(201)
+    const { subscription } = await loadCompany('status-reopen')
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'locked' }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'active' }), params)).status).toBe(200)
+
+    const state = await loadCompany('status-reopen')
+    expect(state.subscription?.status).toBe('active')
+    expect(state.tenant?.status).toBe('active')
+    // Read back and written again through the test driver's timestamp-without-time-zone
+    // round trip, so compare within a day rather than to the millisecond
+    const drift = Math.abs((state.tenant?.planExpiresAt?.getTime() ?? 0) - (state.subscription?.currentPeriodEnd?.getTime() ?? 0))
+    expect(drift).toBeLessThan(DAY_MS)
   })
 })

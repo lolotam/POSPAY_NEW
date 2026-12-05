@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { validateBody } from '@/lib/validation/helpers'
 import { updatePreferencesSchema } from '@/lib/validation/schemas/account'
 
@@ -29,6 +30,10 @@ export async function GET() {
       dateFormat: account.dateFormat,
       currency: account.currency,
       theme: account.theme,
+      // The account has had its one free trial, so a new company needs a paid plan
+      trialUsed: account.trialUsedAt !== null,
+      // An unspent credit still builds the next company without a new payment
+      hasUsableCredit: await hasUsableCredit(account.id, new Date()),
       notifications: {
         email: account.notifyEmail,
         billing: account.notifyBilling,

@@ -65,8 +65,8 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-jest.mock('@/lib/auth', () => ({
-  auth: jest.fn(),
+jest.mock('@/lib/auth/account-auth', () => ({
+  accountAuth: jest.fn(),
 }))
 
 jest.mock('@/lib/payhere', () => ({
@@ -75,7 +75,7 @@ jest.mock('@/lib/payhere', () => ({
 }))
 
 import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
-import { auth } from '@/lib/auth'
+import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'

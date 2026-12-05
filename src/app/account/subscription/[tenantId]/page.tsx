@@ -240,7 +240,8 @@ export default function SubscriptionPage({
 
           // Redirect to PayHere checkout (validate domain to prevent open redirect)
           const PAYHERE_DOMAINS = ['payhere.lk', 'sandbox.payhere.lk', 'www.payhere.lk']
-          if (checkoutData.checkoutUrl) {
+          // PayHere needs the signed fields POSTed: a plain redirect is only for a bare URL
+          if (checkoutData.checkoutUrl && !checkoutData.params) {
             try {
               const checkoutHost = new URL(checkoutData.checkoutUrl).hostname
               if (!PAYHERE_DOMAINS.includes(checkoutHost)) {

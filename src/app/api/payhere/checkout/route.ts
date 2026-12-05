@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/lib/auth'
+import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { accounts, subscriptions, payhereTransactions, pricingTiers, pendingCompanies } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'

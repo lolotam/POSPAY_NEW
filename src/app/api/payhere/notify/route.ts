@@ -8,6 +8,7 @@ import { isFreeSubscription } from '@/lib/billing/pricing'
 import { logError } from '@/lib/ai/error-logger'
 import { activateCompanyFromPending } from '@/lib/billing/activate-company'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 
 // POST /api/payhere/notify - PayHere webhook (server-to-server)
 // This is called by PayHere's servers, not by the user's browser
@@ -373,13 +374,14 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
     .set(updateData)
     .where(eq(subscriptions.id, subscription.id))
 
-  // Unlock tenant if locked
+  // Unlock tenant if locked, and move its plan expiry to the new period end
   await tx.update(tenants)
     .set({
       status: 'active',
       lockedAt: null,
       lockedReason: null,
       deletionScheduledAt: null,
+      planExpiresAt: planExpiresAtFor('active', updateData.currentPeriodEnd ?? subscription.currentPeriodEnd),
       updatedAt: now,
     })
     .where(eq(tenants.id, subscription.tenantId))
