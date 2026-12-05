@@ -51,22 +51,16 @@ export async function PUT(
     // flip the status with a conditional update. Concurrent approvals serialize on the row lock, so the
     // second request sees a non-pending row and is rejected instead of activating twice.
     //
-    // Lock order is tenant, then subscription, then deposit, the same as the company DELETE (which
-    // locks the tenant and the subscription and then detaches its deposits), so the two cannot
-    // deadlock.
+    // Lock order: subscription, then deposit, then (on renewal) tenant: the subscription-first
+    // order the subscription cron and the admin subscription edit use. The subscription lock is
+    // taken before the deposit's so a company delete, which detaches deposits after locking the
+    // subscription, cannot cross the deposit lock in the other order.
     const outcome = await db.transaction(async (tx) => {
       const [peek] = await tx
         .select({ subscriptionId: paymentDeposits.subscriptionId })
         .from(paymentDeposits)
         .where(eq(paymentDeposits.id, id))
       if (peek?.subscriptionId) {
-        const [owner] = await tx.select({ tenantId: subscriptions.tenantId }).from(subscriptions)
-          .where(eq(subscriptions.id, peek.subscriptionId))
-        if (owner?.tenantId) {
-          await tx.select({ id: tenants.id }).from(tenants)
-            .where(eq(tenants.id, owner.tenantId))
-            .for('update')
-        }
         await tx.select({ id: subscriptions.id }).from(subscriptions)
           .where(eq(subscriptions.id, peek.subscriptionId))
           .for('update')

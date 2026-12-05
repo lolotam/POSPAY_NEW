@@ -1264,7 +1264,12 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
 
     await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '20.000', currency: 'KWD', statusCode: '0' }))
     // A late success has nothing to apply to: it is left for manual review, not marked paid
+    ;(logError as jest.Mock).mockClear()
     await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '20.000', currency: 'KWD', statusCode: '2' }))
+    expect(logError).toHaveBeenCalledWith(
+      'api/payhere/notify',
+      expect.objectContaining({ message: expect.stringContaining('manual review') }),
+    )
 
     const txRow = await testDb.query.payhereTransactions.findFirst({
       where: eq(schema.payhereTransactions.orderId, orderId),

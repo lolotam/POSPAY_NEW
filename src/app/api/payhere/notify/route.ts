@@ -129,7 +129,18 @@ export async function POST(request: NextRequest) {
         ))
         .returning({ id: payhereTransactions.id })
 
-      if (!won) return null
+      if (!won) {
+        // The row moved under us. If its company was deleted in between, a success still has to
+        // reach manual review rather than vanish behind the 200 below.
+        if (status === 'success') {
+          const [current] = await tx.select({ subscriptionId: payhereTransactions.subscriptionId, pendingCompanyId: payhereTransactions.pendingCompanyId })
+            .from(payhereTransactions).where(eq(payhereTransactions.id, transaction.id))
+          if (current && !current.subscriptionId && !current.pendingCompanyId) {
+            logError('api/payhere/notify', new Error(`success notification for cancelled or detached order ${orderId}: manual review`))
+          }
+        }
+        return null
+      }
       if (status !== 'success') return { subscriptionId: null }
       return applySubscriptionPayment(tx, transaction)
     })

@@ -32,9 +32,8 @@ import { eq, sql } from 'drizzle-orm'
 
 export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
   await db.transaction(async (tx) => {
-    // Lock order: tenant, then its subscriptions, before any billing row (the same order as the
-    // company DELETE route and deposit approval), so a concurrent approval cannot deadlock.
-    await tx.execute(sql`SELECT id FROM tenants WHERE id = ${tenantId} FOR UPDATE`)
+    // Lock the subscriptions before any billing row, as deposit approval does (subscription,
+    // then deposit), so a concurrent approval cannot deadlock with the detach below.
     await tx.execute(sql`SELECT id FROM subscriptions WHERE tenant_id = ${tenantId} FOR UPDATE`)
 
     // 1. Inspection data
