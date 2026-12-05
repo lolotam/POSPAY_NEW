@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { pricingTiers } from '@/lib/db/schema'
@@ -25,7 +26,7 @@ export async function GET() {
         displayName: t.displayName,
         priceMonthly: Number(t.priceMonthly), // Convert Decimal to Number
         priceYearly: Number(t.priceYearly),   // Convert Decimal to Number
-        currency: t.currency || 'LKR',         // Include currency field
+        currency: t.currency || PLATFORM_BILLING_CURRENCY,         // Include currency field
         maxUsers: t.maxUsers,
         maxSalesMonthly: t.maxSalesMonthly,
         maxDatabaseBytes: t.maxDatabaseBytes,

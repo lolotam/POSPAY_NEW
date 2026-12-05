@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { emailSchema, shortTextSchema, uuidSchema } from './common'
 
 // ==================== AUTH ====================
@@ -75,7 +76,7 @@ export const sysCreatePricingTierSchema = z.object({
   displayName: shortTextSchema,
   priceMonthly: z.coerce.number().min(0).optional(),
   priceYearly: z.coerce.number().min(0).optional(),
-  currency: z.string().min(2).max(10).default('LKR'),
+  currency: z.literal(PLATFORM_BILLING_CURRENCY).default(PLATFORM_BILLING_CURRENCY),
   maxUsers: z.coerce.number().int().min(1).optional(),
   maxSalesMonthly: z.coerce.number().int().min(1).optional(),
   maxDatabaseBytes: z.coerce.number().int().min(0).optional(),
@@ -89,7 +90,7 @@ export const sysUpdatePricingTierSchema = z.object({
   displayName: z.string().trim().min(1).max(255).optional(),
   priceMonthly: z.coerce.number().min(0).optional(),
   priceYearly: z.coerce.number().min(0).optional(),
-  currency: z.string().min(2).max(10).optional(),
+  currency: z.literal(PLATFORM_BILLING_CURRENCY).optional(),
   maxUsers: z.coerce.number().int().min(1).optional(),
   maxSalesMonthly: z.coerce.number().int().min(1).optional(),
   maxDatabaseBytes: z.coerce.number().int().min(0).optional(),

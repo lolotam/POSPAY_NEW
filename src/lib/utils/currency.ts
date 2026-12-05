@@ -71,6 +71,11 @@ const FALLBACK_RATES: Record<string, number> = {
   CHF: 0.88,
   MXN: 17.2,
   SAR: 3.75,
+  // Gulf currencies (USD pegs; KWD is basket-managed, so its figure is approximate)
+  KWD: 0.307,
+  BHD: 0.376,
+  OMR: 0.3845,
+  QAR: 3.64,
   NPR: 133,
   KES: 155,
 }

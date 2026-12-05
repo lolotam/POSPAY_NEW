@@ -59,10 +59,10 @@ export const DEFAULT_TIMEZONE: string = 'Asia/Kuwait'
  *
  * It is deliberately independent of a company's display currency (owner decision 1.4):
  * a company may display KWD while its wallet is denominated in this currency, so the
- * wallet label must never follow a display preference. It stays LKR until the billing
- * rework (owner decision 1.1, D6).
+ * wallet label must never follow a display preference. It is KWD for every account
+ * (D6-1, owner decision 2026-12-05); it was LKR before migration 0134.
  */
-export const PLATFORM_BILLING_CURRENCY: string = 'LKR'
+export const PLATFORM_BILLING_CURRENCY: string = 'KWD'
 
 /** Whether the code is one of the supported currencies. Exact, case-sensitive match. */
 export function isSupportedCurrency(code: string): code is CurrencyCode {

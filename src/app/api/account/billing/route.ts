@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { accounts, tenants, subscriptions, pricingTiers, billingInvoices } from '@/lib/db/schema'
@@ -19,7 +20,7 @@ export async function GET() {
     const account = await db.query.accounts.findFirst({
       where: eq(accounts.id, session.user.accountId),
     })
-    const userCurrency = account?.currency || 'LKR'
+    const userCurrency = account?.currency || PLATFORM_BILLING_CURRENCY
 
     // Get all active companies where user is the billing account
     const companies = await db
@@ -56,7 +57,7 @@ export async function GET() {
         tenantName: c.tenant.name,
         tierName: c.tier.displayName,
         priceMonthly: billingCycle === 'yearly' ? effectivePrice / 12 : effectivePrice,
-        tierCurrency: c.tier.currency || 'LKR',
+        tierCurrency: c.tier.currency || PLATFORM_BILLING_CURRENCY,
         status: c.subscription.status,
         trialEndsAt: c.subscription.trialEndsAt,
         grandfathered,
@@ -87,7 +88,7 @@ export async function GET() {
         subtotal,
         discount,
         total,
-        currency: 'LKR',
+        currency: PLATFORM_BILLING_CURRENCY,
       },
       lineItems,
       userCurrency,

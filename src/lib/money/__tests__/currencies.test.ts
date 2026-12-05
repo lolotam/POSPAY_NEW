@@ -35,8 +35,8 @@ describe('defaults', () => {
   })
 
   it('bills the platform in one fixed currency, independent of the display preference', () => {
-    expect(PLATFORM_BILLING_CURRENCY).toBe('LKR')
-    expect(isSupportedCurrency(PLATFORM_BILLING_CURRENCY)).toBe(false)
+    expect(PLATFORM_BILLING_CURRENCY).toBe('KWD')
+    expect(currencyDecimals(PLATFORM_BILLING_CURRENCY)).toBe(3)
   })
 })
 
@@ -47,7 +47,7 @@ describe('isSupportedCurrency', () => {
 
   it.each([
     { code: 'kwd', why: 'the match is case-sensitive' },
-    { code: 'LKR', why: 'the platform billing currency is not a company currency' },
+    { code: 'LKR', why: 'the old platform billing currency is not a company currency' },
     { code: 'USD', why: 'only the GCC currencies are supported' },
     { code: '', why: 'an empty code is not a currency' },
   ])('rejects $code ($why)', ({ code }) => {

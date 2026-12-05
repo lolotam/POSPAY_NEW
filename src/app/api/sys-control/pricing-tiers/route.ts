@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { db } from '@/lib/db'
 import { pricingTiers, subscriptions } from '@/lib/db/schema'
 import { asc, eq, count, sql } from 'drizzle-orm'
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest) {
         displayName,
         priceMonthly: priceMonthly != null ? String(priceMonthly) : null,
         priceYearly: priceYearly != null ? String(priceYearly) : (priceMonthly != null ? String(priceMonthly * 10) : null),
-        currency: currency || 'LKR',
+        currency: currency || PLATFORM_BILLING_CURRENCY,
         maxUsers: maxUsers || null,
         maxSalesMonthly: maxSalesMonthly || null,
         maxDatabaseBytes: maxDatabaseBytes || null,

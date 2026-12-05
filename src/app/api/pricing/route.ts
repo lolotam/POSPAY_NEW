@@ -4,11 +4,12 @@ import { pricingTiers } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { convertCurrencyAmount } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 // GET /api/pricing?currency=USD - Get pricing tiers with optional currency conversion
 export async function GET(request: NextRequest) {
   try {
-    const targetCurrency = request.nextUrl.searchParams.get('currency') || 'LKR'
+    const targetCurrency = request.nextUrl.searchParams.get('currency') || PLATFORM_BILLING_CURRENCY
 
     const tiers = await db.query.pricingTiers.findMany({
       where: eq(pricingTiers.isActive, true),
@@ -22,27 +23,31 @@ export async function GET(request: NextRequest) {
 
         let convertedMonthly = priceMonthly
         let convertedYearly = priceYearly
+        // When a conversion fails the base price is returned, so it must keep the base label.
+        let convertedCurrency = PLATFORM_BILLING_CURRENCY
 
-        if (targetCurrency !== 'LKR' && priceMonthly > 0) {
-          const cm = await convertCurrencyAmount(priceMonthly, 'LKR', targetCurrency)
-          if (cm !== null) convertedMonthly = cm
-
-          const cy = await convertCurrencyAmount(priceYearly, 'LKR', targetCurrency)
-          if (cy !== null) convertedYearly = cy
+        if (targetCurrency !== PLATFORM_BILLING_CURRENCY && priceMonthly > 0) {
+          const cm = await convertCurrencyAmount(priceMonthly, PLATFORM_BILLING_CURRENCY, targetCurrency)
+          const cy = await convertCurrencyAmount(priceYearly, PLATFORM_BILLING_CURRENCY, targetCurrency)
+          if (cm !== null && cy !== null) {
+            convertedMonthly = cm
+            convertedYearly = cy
+            convertedCurrency = targetCurrency
+          }
         }
 
         return {
           id: tier.id,
           name: tier.name,
           displayName: tier.displayName,
-          priceLKR: {
+          priceBase: {
             monthly: priceMonthly,
             yearly: priceYearly,
           },
           priceConverted: {
             monthly: convertedMonthly,
             yearly: convertedYearly,
-            currency: targetCurrency,
+            currency: convertedCurrency,
           },
           maxDatabaseBytes: tier.maxDatabaseBytes,
           maxFileStorageBytes: tier.maxFileStorageBytes,
@@ -53,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       tiers: tiersWithConversion,
-      baseCurrency: 'LKR',
+      baseCurrency: PLATFORM_BILLING_CURRENCY,
       displayCurrency: targetCurrency,
     })
   } catch (error) {

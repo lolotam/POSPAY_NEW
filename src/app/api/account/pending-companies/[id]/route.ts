@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import { pendingCompanies, pricingTiers } from '@/lib/db/schema'
@@ -64,7 +65,7 @@ export async function GET(
         displayName: p.tier.displayName,
         priceMonthly: Number(p.tier.priceMonthly),
         priceYearly: Number(p.tier.priceYearly),
-        currency: p.tier.currency || 'LKR',
+        currency: p.tier.currency || PLATFORM_BILLING_CURRENCY,
       },
       billingCycle: p.pendingCompany.billingCycle,
     })

@@ -264,7 +264,7 @@ export const pricingTiers = pgTable('pricing_tiers', {
   displayName: varchar('display_name', { length: 100 }).notNull(),
   priceMonthly: decimal('price_monthly', { precision: 14, scale: 3 }),
   priceYearly: decimal('price_yearly', { precision: 14, scale: 3 }),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'), // ISO 4217 currency code
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217 currency code
   maxUsers: integer('max_users'),
   maxSalesMonthly: integer('max_sales_monthly'),
   maxDatabaseBytes: bigint('max_database_bytes', { mode: 'number' }),
@@ -475,7 +475,7 @@ export const paymentDeposits = pgTable('payment_deposits', {
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   subscriptionId: uuid('subscription_id').references(() => subscriptions.id),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   bankReference: varchar('bank_reference', { length: 100 }), // Bank transaction reference
   depositDate: date('deposit_date').notNull(), // When user made the deposit
   receiptUrl: text('receipt_url'), // Uploaded receipt image
@@ -530,7 +530,7 @@ export const creditTransactions = pgTable('credit_transactions', {
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   type: varchar('type', { length: 10 }).notNull(), // 'credit' or 'debit'
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   description: text('description').notNull(),
   balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   // Reference to payment deposit if this was from a bank deposit
@@ -4955,7 +4955,7 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   orderId: varchar('order_id', { length: 100 }).notNull().unique('payhere_transactions_order_id_key'),
   payherePaymentId: varchar('payhere_payment_id', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
-  currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
+  currency: varchar('currency', { length: 3 }).notNull().default('KWD'),
   status: payhereTransactionStatusEnum('status').notNull().default('pending'),
   paymentMethod: varchar('payment_method', { length: 50 }),
   description: text('description'),
