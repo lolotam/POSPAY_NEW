@@ -161,14 +161,14 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
           <h3 className="font-medium">SMS Notifications</h3>
           <p className="text-sm text-pp-fg-muted">Send SMS messages to customers</p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer">
+        <label className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 cursor-pointer">
           <input
             type="checkbox"
             checked={settings.isEnabled}
             onChange={(e) => setSettings({ ...settings, isEnabled: e.target.checked })}
             className="sr-only peer"
           />
-          <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
+          <div className="relative w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
         </label>
       </div>
 

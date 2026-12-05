@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 let currentPathname = '/c/acme/chat'
@@ -32,8 +32,23 @@ import ChatPage from '@/app/c/[slug]/chat/page'
 import { ChatHub } from '@/components/chat/ChatHub'
 import { useChatStore, type ChatConversation, type ChatMessage } from '@/lib/stores/chat-store'
 
+// jsdom lacks Web Animations API, CSS.supports, ResizeObserver and element visibility, which the ui-sdk Modal uses.
 beforeAll(() => {
+  Element.prototype.getAnimations = () => []
   Element.prototype.scrollIntoView = jest.fn()
+  HTMLElement.prototype.checkVisibility = function checkVisibility() {
+    if (this.closest('[hidden]')) return false
+    const style = getComputedStyle(this)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+  global.CSS = { ...(global.CSS || {}), supports: () => false } as typeof CSS
+  if (typeof global.ResizeObserver === 'undefined') {
+    global.ResizeObserver = class ResizeObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
   if (!globalThis.crypto?.randomUUID) {
     Object.defineProperty(globalThis, 'crypto', {
       value: {
@@ -130,6 +145,9 @@ function createFetchMock() {
           createdAt: '2026-12-05T11:55:00',
         }),
       } as Response
+    }
+    if (url === '/api/chat/conversations' && init?.method === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ conversationId: 'conv-1' }) } as Response
     }
     if (url === '/api/users?all=true') {
       return {
@@ -260,9 +278,6 @@ describe('ChatPage and ChatHub', () => {
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0))
-    })
     await user.click(fab)
 
     await user.click(await screen.findByRole('button', { name: /Team Chat/ }))
@@ -286,21 +301,44 @@ describe('ChatPage and ChatHub', () => {
   })
 
   it('opens NewChatModal from ChatHub staff list header', async () => {
-    currentPathname = '/c/acme/dashboard'
     const user = userEvent.setup({ delay: null })
+    expect(within(await openHubNewChat(user)).getByRole('heading', { name: 'New Chat' })).toBeInTheDocument()
+  })
+
+  async function openHubNewChat(user: ReturnType<typeof userEvent.setup>) {
+    currentPathname = '/c/acme/dashboard'
     render(<ChatHub />)
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai/status'))
+    await user.click(await screen.findByRole('button', { name: 'Open chat' }))
+    await user.click(await screen.findByRole('button', { name: /Team Chat/ }))
+    await user.click(await screen.findByRole('button', { name: 'New chat' }))
+    return screen.findByRole('dialog')
+  }
+
+  it('creates a direct chat from ChatHub NewChatModal, opens it and keeps the hub open', async () => {
+    const user = userEvent.setup({ delay: null })
+    const dialog = await openHubNewChat(user)
+    await user.click(await within(dialog).findByRole('button', { name: /Omar Hassan/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Start Conversation' }))
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
+      expect(global.fetch).toHaveBeenCalledWith('/api/chat/conversations', expect.objectContaining({ method: 'POST' }))
     })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0))
+    const post = (global.fetch as jest.Mock).mock.calls.find(([u, i]) => u === '/api/chat/conversations' && i?.method === 'POST')
+    expect(JSON.parse(post[1].body)).toEqual(expect.objectContaining({ type: 'direct', participantIds: ['user-2'] }))
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith('/api/chat/conversations/conv-1/messages?limit=50')
     })
-    await user.click(screen.getByRole('button', { name: 'Open chat' }))
-    await user.click(await screen.findByRole('button', { name: /Team Chat/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByPlaceholderText(/Type a message/i)).toBeInTheDocument()
+  })
 
-    await user.click(screen.getByTitle('New chat'))
-    expect(await screen.findByRole('heading', { name: 'New Chat' })).toBeInTheDocument()
+  it('closes only NewChatModal on Escape and leaves ChatHub open', async () => {
+    const user = userEvent.setup({ delay: null })
+    await openHubNewChat(user)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeInTheDocument()
   })
 
   it('sends AI prompt to POST /api/ai/chat from ChatHub AI Assistant panel', async () => {
@@ -310,9 +348,6 @@ describe('ChatPage and ChatHub', () => {
 
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledWith('/api/ai/status')
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0))
     })
 
     await user.click(screen.getByRole('button', { name: 'Open chat' }))

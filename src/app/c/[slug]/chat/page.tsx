@@ -63,9 +63,9 @@ export default function ChatPage() {
   return (
     <div className="h-[calc(100dvh-5rem)] flex flex-col md:flex-row rounded-md overflow-hidden border border-pp-border bg-pp-surface">
       {/* Left panel - Conversation list */}
-      <div className="w-full md:w-80 max-h-[42%] md:max-h-none border-b md:border-b-0 md:border-e border-pp-border flex flex-col bg-pp-surface-2 shrink-0">
+      <div className="w-full md:w-80 max-h-[42%] md:max-h-none border-b md:border-b-0 md:border-e border-pp-border flex flex-col min-h-0 overflow-hidden bg-pp-surface-2 shrink-0">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border shrink-0">
           <div className="flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-pp-primary" />
             <h1 className="font-semibold text-pp-fg">Chat</h1>
@@ -92,11 +92,11 @@ export default function ChatPage() {
       </div>
 
       {/* Right panel - Active chat */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {activeConversation ? (
           <>
             {/* Chat header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium shrink-0 ${
                   activeConversation.type === 'group' ? 'bg-pp-primary text-pp-primary-fg' : 'bg-pp-surface-3 text-pp-fg'

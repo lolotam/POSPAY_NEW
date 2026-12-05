@@ -27,7 +27,7 @@ export function AIConsentModal({
         {/* Header */}
         <div className="flex items-start gap-3 p-4 rounded-md bg-pp-accent-soft border border-pp-accent">
           <Sparkles className="w-5 h-5 text-pp-accent mt-0.5 shrink-0" />
-          <div className="text-sm text-pp-accent">
+          <div className="text-sm text-pp-accent-soft-fg">
             AI features include a chat assistant, business insights, smart suggestions during setup, letterhead generation, and error analysis.
           </div>
         </div>
@@ -63,7 +63,7 @@ export function AIConsentModal({
         {/* Privacy link */}
         <div className="text-sm text-pp-fg-muted">
           For full details, see our{' '}
-          <Link href="/privacy" target="_blank" className="text-pp-accent hover:underline inline-flex items-center gap-1">
+          <Link href="/privacy" target="_blank" className="text-pp-accent-soft-fg hover:underline inline-flex items-center gap-1 min-h-[44px] xl:min-h-0">
             Privacy Policy <ExternalLink className="w-3 h-3" />
           </Link>
         </div>

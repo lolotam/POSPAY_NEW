@@ -46,7 +46,7 @@ export function MessageInput({ onSend, disabled = false, placeholder = 'Type a m
   }
 
   return (
-    <div className="flex items-end gap-2 px-3 py-2 border-t border-pp-border bg-pp-surface">
+    <div className="flex items-end gap-2 px-3 py-2 border-t border-pp-border bg-pp-surface shrink-0">
       <textarea
         ref={textareaRef}
         value={content}

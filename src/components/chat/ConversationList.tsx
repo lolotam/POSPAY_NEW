@@ -22,20 +22,24 @@ function getInitials(name: string | null) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-// User-picked group avatar data colours, not theme tokens.
+// User-picked group avatar data colours, not theme tokens. fg keeps the icon readable on each.
 export const GROUP_COLORS = [
-  { value: 'blue', label: 'Blue', hex: '#3b82f6' },
-  { value: 'green', label: 'Green', hex: '#22c55e' },
-  { value: 'purple', label: 'Purple', hex: '#a855f7' },
-  { value: 'orange', label: 'Orange', hex: '#f97316' },
-  { value: 'pink', label: 'Pink', hex: '#ec4899' },
-  { value: 'teal', label: 'Teal', hex: '#14b8a6' },
-  { value: 'red', label: 'Red', hex: '#ef4444' },
-  { value: 'indigo', label: 'Indigo', hex: '#6366f1' },
+  { value: 'blue', label: 'Blue', hex: '#3b82f6', fg: '#ffffff' },
+  { value: 'green', label: 'Green', hex: '#22c55e', fg: '#111827' },
+  { value: 'purple', label: 'Purple', hex: '#a855f7', fg: '#ffffff' },
+  { value: 'orange', label: 'Orange', hex: '#f97316', fg: '#111827' },
+  { value: 'pink', label: 'Pink', hex: '#ec4899', fg: '#ffffff' },
+  { value: 'teal', label: 'Teal', hex: '#14b8a6', fg: '#111827' },
+  { value: 'red', label: 'Red', hex: '#ef4444', fg: '#ffffff' },
+  { value: 'indigo', label: 'Indigo', hex: '#6366f1', fg: '#ffffff' },
 ] as const
 
 export const GROUP_COLOR_HEX: Record<string, string> = Object.fromEntries(
   GROUP_COLORS.map(c => [c.value, c.hex])
+)
+
+export const GROUP_COLOR_FG: Record<string, string> = Object.fromEntries(
+  GROUP_COLORS.map(c => [c.value, c.fg])
 )
 
 interface ConversationListProps {
@@ -68,7 +72,7 @@ export function ConversationList({
   }, [conversations, search])
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col flex-1 min-h-0 h-full">
       {showSearch && (
         <div className="px-3 py-2 border-b border-pp-border">
           <div className="relative">
@@ -110,12 +114,12 @@ export function ConversationList({
                 <div
                   className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium ${
                     convo.type === 'group'
-                      ? 'dark text-pp-fg'
+                      ? ''
                       : 'bg-pp-surface-3 text-pp-fg'
                   }`}
                   style={
                     convo.type === 'group'
-                      ? { backgroundColor: GROUP_COLOR_HEX[convo.avatarColor || 'blue'] || GROUP_COLOR_HEX.blue }
+                      ? { backgroundColor: GROUP_COLOR_HEX[convo.avatarColor || 'blue'] || GROUP_COLOR_HEX.blue, color: GROUP_COLOR_FG[convo.avatarColor || 'blue'] || GROUP_COLOR_FG.blue }
                       : undefined
                   }
                 >

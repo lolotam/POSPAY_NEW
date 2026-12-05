@@ -206,7 +206,7 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center">
+                <div className="mt-4 flex items-center min-h-[44px] xl:min-h-0">
                   <input
                     type="checkbox"
                     id={`default-${index}`}
@@ -214,7 +214,7 @@ export function StepBankAccounts({ data, onChange, onNext, onBack }: StepBankAcc
                     onChange={(e) => updateAccount(index, 'isDefault', e.target.checked)}
                     className="h-4 w-4 text-pp-primary focus:ring-pp-ring border-pp-border rounded"
                   />
-                  <label htmlFor={`default-${index}`} className="ms-2 block text-sm text-pp-fg-soft">
+                  <label htmlFor={`default-${index}`} className="ms-2 flex items-center min-h-[44px] xl:min-h-0 text-sm text-pp-fg-soft cursor-pointer">
                     Set as default account for payments and receipts
                   </label>
                 </div>

@@ -120,7 +120,7 @@ export function StepNotifications({ data, businessType, onChange, onNext, onBack
                   className={`min-h-[44px] xl:min-h-0 py-2.5 px-3 rounded border text-sm font-medium transition-colors ${
                     smsProvider === opt.value
                       ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
-                      : 'border-pp-border text-pp-fg-soft hover:border-pp-border'
+                      : 'border-pp-border text-pp-fg-soft hover:border-pp-border-strong'
                   }`}
                 >
                   {opt.label}

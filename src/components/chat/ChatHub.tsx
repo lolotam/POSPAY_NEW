@@ -60,7 +60,7 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
           <a
             key={`p-${lineIdx}-${partIdx++}`}
             href={href}
-            className="text-pp-accent hover:text-pp-accent underline underline-offset-2"
+            className="text-pp-accent-soft-fg hover:text-pp-accent underline underline-offset-2"
             target={url.startsWith('http') ? '_blank' : undefined}
             rel={url.startsWith('http') ? 'noopener noreferrer' : undefined}
           >
@@ -79,7 +79,7 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
       } else if (first.type === 'code') {
         const [fullMatch, codeText] = first.match!
         parts.push(
-          <code key={`p-${lineIdx}-${partIdx++}`} className="bg-[var(--pp-overlay)] px-1 py-0.5 rounded text-xs font-mono">
+          <code key={`p-${lineIdx}-${partIdx++}`} className="bg-pp-surface-3 px-1 py-0.5 rounded text-xs font-mono">
             {codeText}
           </code>
         )
@@ -203,7 +203,8 @@ export function ChatHub() {
 
   // Click outside to close
   useEffect(() => {
-    if (view === 'closed') return
+    // The new-chat modal renders in a portal outside the hub; leave the hub open while it is up.
+    if (view === 'closed' || showNewChat) return
     function handleClickOutside(e: MouseEvent) {
       if (hubRef.current && !hubRef.current.contains(e.target as Node)) {
         setView('closed')
@@ -211,17 +212,17 @@ export function ChatHub() {
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [view])
+  }, [view, showNewChat])
 
   // ESC to close
   useEffect(() => {
-    if (view === 'closed') return
+    if (view === 'closed' || showNewChat) return
     function handleEsc(e: KeyboardEvent) {
       if (e.key === 'Escape') setView('closed')
     }
     document.addEventListener('keydown', handleEsc)
     return () => document.removeEventListener('keydown', handleEsc)
-  }, [view])
+  }, [view, showNewChat])
 
   // Sync: Navbar chatStore.widgetOpen → open staff panel
   useEffect(() => {
@@ -363,7 +364,7 @@ export function ChatHub() {
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-medium text-pp-fg">AI Assistant</span>
-                  <span className="text-[10px] bg-pp-accent-soft text-pp-accent px-1.5 py-0.5 rounded-full font-medium">Beta</span>
+                  <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">Beta</span>
                 </div>
                 <p className="text-xs text-pp-fg-muted">Ask about your data</p>
               </div>
@@ -589,7 +590,7 @@ export function ChatHub() {
                         key={q}
                         type="button"
                         onClick={() => sendAiMessage(q)}
-                        className="block w-full min-h-[44px] xl:min-h-0 text-start text-xs px-3 py-2 rounded bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-accent-soft hover:text-pp-accent transition-colors"
+                        className="block w-full min-h-[44px] xl:min-h-0 text-start text-xs px-3 py-2 rounded bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg transition-colors"
                       >
                         {q}
                       </button>
@@ -668,7 +669,7 @@ export function ChatHub() {
             type="button"
             onClick={handleFabClick}
             className={cn(
-              'relative w-11 h-11 rounded-full shadow-pp-lg flex items-center justify-center transition-all duration-200 text-pp-primary-fg',
+              'relative min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-11 xl:h-11 rounded-full shadow-pp-lg flex items-center justify-center transition-all duration-200 text-pp-primary-fg',
               view === 'closed'
                 ? 'bg-gradient-to-br from-pp-primary to-pp-accent hover:shadow-pp-lg hover:scale-105 active:scale-95'
                 : 'bg-pp-fg-soft hover:bg-pp-fg'

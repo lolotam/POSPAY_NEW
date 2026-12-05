@@ -127,7 +127,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
               size="sm"
               onClick={handleAIRewrite}
               disabled={aiRewriting || !title.trim()}
-              className="h-auto min-h-[44px] xl:min-h-0 gap-1.5 text-xs bg-pp-accent-soft text-pp-accent hover:bg-pp-accent-soft hover:text-pp-accent"
+              className="h-auto min-h-[44px] xl:min-h-0 gap-1.5 text-xs bg-pp-accent-soft text-pp-accent-soft-fg hover:bg-pp-accent-soft hover:text-pp-accent-soft-fg"
             >
               {aiRewriting ? (
                 <Loader2 size={12} className="animate-spin" />
@@ -163,9 +163,9 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
           <div className="p-3 bg-pp-accent-soft border border-pp-accent rounded">
             <div className="flex items-center gap-1.5 mb-1">
               <Sparkles size={14} className="text-pp-accent" />
-              <span className="text-xs font-semibold text-pp-accent">AI Analysis</span>
+              <span className="text-xs font-semibold text-pp-accent-soft-fg">AI Analysis</span>
             </div>
-            <p className="text-sm text-pp-accent">{aiAnalysis}</p>
+            <p className="text-sm text-pp-accent-soft-fg">{aiAnalysis}</p>
           </div>
         )}
 
@@ -180,7 +180,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
                 className={`min-h-[44px] xl:min-h-0 px-3 py-2 text-sm rounded border text-start transition-colors ${
                   severity === opt.value
                     ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
-                    : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2'
+                    : 'border-pp-border hover:border-pp-border-strong hover:bg-pp-surface-2'
                 }`}
               >
                 <span className="font-medium">{opt.label}</span>

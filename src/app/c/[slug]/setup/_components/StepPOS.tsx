@@ -106,7 +106,7 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
               className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                 data.paymentMethods.includes(pm.method)
                   ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
-                  : 'border-pp-border hover:border-pp-border text-pp-fg-soft'
+                  : 'border-pp-border hover:border-pp-border-strong text-pp-fg-soft'
               }`}
             >
               <input
@@ -154,7 +154,7 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
                 className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                   data.receiptFormat === fmt.value
                     ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
-                    : 'border-pp-border hover:border-pp-border text-pp-fg-soft'
+                    : 'border-pp-border hover:border-pp-border-strong text-pp-fg-soft'
                 }`}
               >
                 <input

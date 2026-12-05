@@ -30,11 +30,11 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
               {/* Connecting line */}
               {index < steps.length - 1 && (
                 <div
-                  className="absolute start-[18px] top-[42px] w-[2px] rounded-full bg-pp-surface-3/80"
+                  className="absolute start-[21px] top-[48px] xl:start-[18px] xl:top-[42px] w-[2px] rounded-full bg-pp-surface-3/80"
                   style={{ height: 'calc(100% - 12px)' }}
                 >
                   <motion.div
-                    className="w-full rounded-full bg-gradient-to-b from-pp-success to-pp-success"
+                    className="w-full rounded-full bg-pp-success"
                     initial={{ height: 0 }}
                     animate={{ height: isCompleted ? '100%' : '0%' }}
                     transition={{ duration: 0.5, delay: 0.2 }}
@@ -50,9 +50,9 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
                 aria-label={`Step ${index + 1}: ${step.label}`}
                 className={`relative z-10 min-w-[44px] min-h-[44px] xl:min-w-0 xl:min-h-0 xl:w-[38px] xl:h-[38px] rounded-xl flex items-center justify-center text-xs font-bold transition-all duration-300 flex-shrink-0 ${
                   isCompleted
-                    ? 'bg-gradient-to-br from-pp-success to-pp-success text-pp-primary-fg shadow-pp-sm hover:shadow-pp-md'
+                    ? 'bg-pp-success text-pp-primary-fg shadow-pp-sm hover:shadow-pp-md'
                     : isCurrent
-                    ? 'bg-gradient-to-br from-pp-primary to-pp-primary text-pp-primary-fg shadow-pp-md ring-[3px] ring-pp-ring'
+                    ? 'bg-pp-primary text-pp-primary-fg shadow-pp-md ring-[3px] ring-pp-ring'
                     : isClickable
                     ? 'bg-pp-surface-2 text-pp-fg-muted hover:bg-pp-surface-3 cursor-pointer'
                     : 'bg-pp-surface-2/60 text-pp-fg-muted cursor-not-allowed'
@@ -118,9 +118,9 @@ export function StepRail({ steps, currentStep, onStepClick }: StepRailProps) {
               <motion.div
                 className={`h-full rounded-full ${
                   index < currentStep
-                    ? 'bg-gradient-to-r from-pp-success to-pp-success'
+                    ? 'bg-pp-success'
                     : index === currentStep
-                    ? 'bg-gradient-to-r from-pp-primary to-pp-primary'
+                    ? 'bg-pp-primary'
                     : ''
                 }`}
                 initial={false}

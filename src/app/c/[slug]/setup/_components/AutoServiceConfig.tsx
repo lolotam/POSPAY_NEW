@@ -185,7 +185,7 @@ export function AutoServiceConfig({ data, onChange, currency, suggestions, sugge
               className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
                 data.selectedCategories.includes(cat.name)
                   ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
-                  : 'border-pp-border hover:border-pp-border'
+                  : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
               <input

@@ -310,7 +310,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           initial={{ scale: 0, rotate: -180 }}
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-          className="w-24 h-24 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl flex items-center justify-center mb-8 shadow-pp-lg"
+          className="w-24 h-24 bg-pp-success-soft rounded-3xl flex items-center justify-center mb-8 shadow-pp-lg"
         >
           <CheckCircle size={48} className="text-pp-success" />
         </motion.div>
@@ -343,7 +343,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             /* eslint-disable-next-line @next/next/no-img-element */
             <img src={companyInfo.logoUrl} alt="" className="h-9 w-9 rounded-lg object-contain flex-shrink-0 ring-1 ring-pp-ring" />
           ) : (
-            <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-pp-primary to-pp-primary flex items-center justify-center flex-shrink-0">
+            <div className="h-9 w-9 rounded-lg bg-pp-primary flex items-center justify-center flex-shrink-0">
               <span className="text-pp-primary-fg text-sm font-bold">{(companyInfo?.name || 'C')[0]}</span>
             </div>
           )}
@@ -363,6 +363,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
               variant="ghost"
               size="icon"
               onClick={() => setShowAI(!showAI)}
+              title={showAI ? 'Close AI Assistant' : 'AI Assistant'}
               aria-label={showAI ? 'Close AI Assistant' : 'AI Assistant'}
               className={`h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg ${
                 showAI
@@ -378,6 +379,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
             variant="ghost"
             size="icon"
             onClick={toggleMute}
+            title={isMuted ? 'Unmute sounds' : 'Mute sounds'}
             aria-label={isMuted ? 'Unmute sounds' : 'Mute sounds'}
             className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted"
           >

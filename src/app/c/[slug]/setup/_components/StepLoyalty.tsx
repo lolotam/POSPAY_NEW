@@ -25,7 +25,7 @@ const DEFAULT_TIERS = [
 const TIER_COLORS: Record<string, string> = {
   Bronze: 'text-pp-warning bg-pp-warning-soft border-pp-warning',
   Silver: 'text-pp-fg-soft bg-pp-surface-2 border-pp-border',
-  Gold: 'text-pp-gold bg-pp-warning-soft border-pp-gold',
+  Gold: 'text-pp-accent-soft-fg bg-pp-accent-soft border-pp-accent',
   Platinum: 'text-pp-info bg-pp-info-soft border-pp-info',
 }
 
@@ -178,7 +178,7 @@ export function StepLoyalty({ data, companyName, currency, onChange, onNext, onB
                     className={`p-3 rounded border ${TIER_COLORS[tier.name] || 'border-pp-border'}`}
                   >
                     <p className="font-semibold text-sm mb-2">{tier.name}</p>
-                    <div className="space-y-1 text-xs opacity-80">
+                    <div className="space-y-1 text-xs">
                       <p>{tier.minPoints}+ points</p>
                       <p>{tier.earnRate}x earn rate</p>
                       <p>{tier.redeemRate}x redeem rate</p>

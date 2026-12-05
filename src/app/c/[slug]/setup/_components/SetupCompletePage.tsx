@@ -12,11 +12,11 @@ export function SetupCompletePage({ slug }: SetupCompletePageProps) {
       <div className="text-center max-w-md">
         {/* Success Icon */}
         <div className="relative mx-auto mb-8 w-24 h-24">
-          <div className="absolute inset-0 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl rotate-6" />
-          <div className="relative w-24 h-24 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl flex items-center justify-center shadow-pp-lg">
+          <div className="absolute inset-0 bg-pp-success-soft rounded-3xl rotate-6" />
+          <div className="relative w-24 h-24 bg-pp-success-soft rounded-3xl flex items-center justify-center shadow-pp-lg">
             <CheckCircle size={44} className="text-pp-success" />
           </div>
-          <div className="absolute -top-1 -end-1 w-6 h-6 bg-gradient-to-br from-pp-warning to-pp-warning rounded-lg flex items-center justify-center shadow-pp-sm">
+          <div className="absolute -top-1 -end-1 w-6 h-6 bg-pp-warning rounded-lg flex items-center justify-center shadow-pp-sm">
             <Sparkles size={12} className="text-pp-primary-fg" />
           </div>
         </div>
@@ -32,14 +32,14 @@ export function SetupCompletePage({ slug }: SetupCompletePageProps) {
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <a
             href={`/c/${slug}/dashboard`}
-            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-gradient-to-r from-pp-primary to-pp-primary text-pp-primary-fg rounded-xl hover:from-pp-primary-hover hover:to-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm"
+            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 bg-pp-primary text-pp-primary-fg rounded-xl hover:from-pp-primary-hover hover:to-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm"
           >
             Go to Dashboard
             <ArrowRight size={16} className="rtl:-scale-x-100" />
           </a>
           <a
             href="/account/companies"
-            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 border border-pp-border text-pp-fg-soft rounded-xl hover:bg-pp-surface-2 hover:border-pp-border transition-all duration-200 font-medium text-sm"
+            className="inline-flex items-center justify-center min-h-[44px] xl:min-h-0 gap-2 px-6 py-3 border border-pp-border text-pp-fg-soft rounded-xl hover:bg-pp-surface-2 hover:border-pp-border-strong transition-all duration-200 font-medium text-sm"
           >
             <Building2 size={16} />
             All Companies

@@ -97,7 +97,7 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
 
       {/* Owner Card */}
       <div className="rounded-xl border border-pp-success bg-gradient-to-r from-pp-success-soft to-pp-surface p-4 flex items-center gap-3">
-        <div className="w-10 h-10 bg-gradient-to-br from-pp-success to-pp-success rounded-xl flex items-center justify-center flex-shrink-0 shadow-pp-sm">
+        <div className="w-10 h-10 bg-pp-success rounded-xl flex items-center justify-center flex-shrink-0 shadow-pp-sm">
           <User size={18} className="text-pp-primary-fg" />
         </div>
         <div className="min-w-0 flex-1">

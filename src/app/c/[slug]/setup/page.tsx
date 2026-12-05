@@ -38,7 +38,7 @@ export default async function SetupPage({ params }: PageProps) {
           <p className="text-pp-fg-soft mb-6">
             Unable to load setup wizard. Please check your database connection and try again.
           </p>
-          <div className="text-xs text-pp-fg-muted bg-pp-surface-2 p-4 rounded font-mono">
+          <div className="text-xs text-pp-fg-muted bg-pp-surface border border-pp-border p-4 rounded font-mono">
             {error instanceof Error ? error.message : 'Unknown error'}
           </div>
         </div>

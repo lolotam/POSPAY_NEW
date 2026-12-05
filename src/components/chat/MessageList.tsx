@@ -78,7 +78,7 @@ export function MessageList({
   }
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+    <div ref={containerRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-1">
       {/* Load more button */}
       {hasMore && (
         <div className="text-center py-2">

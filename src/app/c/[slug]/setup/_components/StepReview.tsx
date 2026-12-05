@@ -123,7 +123,7 @@ export function StepReview({ data, companyInfo }: StepReviewProps) {
               {data.defaultLaborRate !== undefined && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 sm:gap-2">
                   <div className="text-pp-fg-muted">Default Labor Rate:</div>
-                  <div className="font-medium"><bdi>{data.defaultLaborRate}</bdi>/hr</div>
+                  <div className="font-medium"><bdi dir="ltr">{data.defaultLaborRate}/hr</bdi></div>
                 </div>
               )}
             </>

@@ -350,7 +350,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
                       setTransferring(false)
                     }
                   }}
-                  className="w-full h-auto min-h-[48px] gap-3 text-pp-md font-medium bg-pp-accent-soft text-pp-accent-soft-fg border-pp-accent/40 hover:bg-pp-accent-soft hover:border-pp-accent active:bg-pp-accent-soft dark:bg-pp-accent-soft dark:text-pp-accent-soft-fg dark:border-pp-accent/40 dark:hover:bg-pp-accent-soft dark:active:bg-pp-accent-soft"
+                  className="w-full h-auto min-h-[48px] gap-3 text-pp-md font-medium bg-pp-accent-soft text-pp-accent-soft-fg border-pp-accent/40 hover:bg-pp-accent-soft hover:border-pp-accent active:bg-pp-accent-soft"
                 >
                   {transferring ? (
                     <>
