@@ -5,8 +5,10 @@
  * of the corresponding column in the migrated PostgreSQL catalog
  * (`information_schema.columns.is_nullable`).
  *
- * Stage B aligned schema.ts with all 47 database-nullable columns from
- * docs/pospay/specs/snapshot-repair-drift.txt so `npm run db:generate` stays clean.
+ * Stage B updated the database via migration 0135 (owner decision A) to match
+ * the 47 `.notNull()` columns already declared in schema.ts, using the drift
+ * inventory in docs/pospay/specs/snapshot-repair-drift.txt so `npm run db:generate`
+ * stays clean.
  */
 
 import fs from 'node:fs'
