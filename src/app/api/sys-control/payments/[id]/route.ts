@@ -50,7 +50,20 @@ export async function PUT(
     // Claim the deposit atomically: lock the row, re-check it is still pending, run activation, then
     // flip the status with a conditional update. Concurrent approvals serialize on the row lock, so the
     // second request sees a non-pending row and is rejected instead of activating twice.
+    //
+    // Lock order is subscription first, then deposit, the same as the company DELETE (which locks
+    // the subscription and then detaches its deposits), so the two cannot deadlock.
     const outcome = await db.transaction(async (tx) => {
+      const [peek] = await tx
+        .select({ subscriptionId: paymentDeposits.subscriptionId })
+        .from(paymentDeposits)
+        .where(eq(paymentDeposits.id, id))
+      if (peek?.subscriptionId) {
+        await tx.select({ id: subscriptions.id }).from(subscriptions)
+          .where(eq(subscriptions.id, peek.subscriptionId))
+          .for('update')
+      }
+
       const [payment] = await tx
         .select()
         .from(paymentDeposits)
@@ -174,6 +187,16 @@ export async function PUT(
             paymentDepositId: payment.id,
           })
           walletCredited = true
+        }
+        // Case 4: no longer linked to anything (its company was deleted): approving it would
+        // record money with no effect, so it is left for manual settlement
+        else {
+          return {
+            error: NextResponse.json({
+              error: 'This deposit is no longer linked to a subscription or a pending company; settle it manually',
+              code: 'DEPOSIT_DETACHED',
+            }, { status: 409 }),
+          }
         }
       }
 

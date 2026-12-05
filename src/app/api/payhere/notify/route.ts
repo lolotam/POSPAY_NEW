@@ -122,6 +122,11 @@ export async function POST(request: NextRequest) {
           // Re-checked here, not only on the earlier read: a checkout cancelled in between
           // (by migration 0134, say) stays cancelled.
           notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+          // A checkout detached from a deleted company is never made pending again: a pending
+          // row would hold wallet credit for a plan that no longer exists.
+          status === 'pending'
+            ? sql`(${payhereTransactions.subscriptionId} IS NOT NULL OR ${payhereTransactions.pendingCompanyId} IS NOT NULL)`
+            : undefined,
         ))
         .returning({ id: payhereTransactions.id })
 

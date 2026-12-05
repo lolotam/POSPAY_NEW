@@ -1251,6 +1251,25 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(Number(account?.walletBalance)).toBe(100)
   })
 
+  it('a pending notification does not reopen a failed checkout detached from a deleted company', async () => {
+    const orderId = 'ORD-DETACHED-FAILED'
+    await testDb.insert(schema.payhereTransactions).values({
+      accountId: ACCOUNT_ID,
+      orderId,
+      amount: '20.000',
+      currency: 'KWD',
+      status: 'failed',
+      walletCreditApplied: '5.000',
+    })
+
+    await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '20.000', currency: 'KWD', statusCode: '0' }))
+
+    const txRow = await testDb.query.payhereTransactions.findFirst({
+      where: eq(schema.payhereTransactions.orderId, orderId),
+    })
+    expect(txRow?.status).toBe('failed')
+  })
+
   // AC2 (owner decision 2026-12-02): switch at renewal
   describe('AC2 scheduled billing cycle renewal', () => {
     it('renewal success notification applies transaction billingCycle and clears pendingBillingCycle', async () => {

@@ -466,4 +466,38 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const ledger = await testDb.select().from(schema.creditTransactions)
     expect(ledger).toHaveLength(0)
   })
+
+  test('PUT approve refuses a wallet deposit in another currency and credits nothing', async () => {
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID, accountId: ACCOUNT_ID, amount: '5.000', currency: 'USD',
+      depositDate: '2026-12-01', periodMonths: 0, isWalletDeposit: true, status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(res!.status).toBe(400)
+    const deposit = await testDb.query.paymentDeposits.findFirst({ where: eq(schema.paymentDeposits.id, DEPOSIT_ID) })
+    expect(deposit?.status).toBe('pending')
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(account?.walletBalance).toBe('0.000')
+  })
+
+  test('PUT approve refuses a deposit detached from its deleted company and leaves it pending', async () => {
+    // What deleting the company leaves behind: a subscription deposit with no subscription
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID, accountId: ACCOUNT_ID, amount: '20.000', currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01', periodMonths: 1, isWalletDeposit: false, status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(res!.status).toBe(409)
+    expect(((await res!.json()) as { code?: string }).code).toBe('DEPOSIT_DETACHED')
+    const deposit = await testDb.query.paymentDeposits.findFirst({ where: eq(schema.paymentDeposits.id, DEPOSIT_ID) })
+    expect(deposit?.status).toBe('pending')
+  })
 })
