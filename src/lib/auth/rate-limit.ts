@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { sql } from 'drizzle-orm'
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   maxAttempts: number
   windowMs: number
   category: string

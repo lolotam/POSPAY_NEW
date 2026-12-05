@@ -83,12 +83,35 @@ import { GET as getPublicPricing } from '@/app/api/pricing/route'
 
 const READ_LIMIT = 120
 
+// Each route uses its own IP so the two tests never share one bucket.
 function planRequest() {
-  return new NextRequest('http://localhost/api/plan', { method: 'GET' })
+  return new NextRequest('http://localhost/api/plan', {
+    method: 'GET',
+    headers: { 'x-forwarded-for': '198.51.100.10' },
+  })
 }
 
 function pricingRequest() {
+  return new NextRequest('http://localhost/api/pricing', {
+    method: 'GET',
+    headers: { 'x-forwarded-for': '198.51.100.20' },
+  })
+}
+
+// A request without any IP header, so the client IP cannot be resolved.
+function planRequestWithoutIp() {
+  return new NextRequest('http://localhost/api/plan', { method: 'GET' })
+}
+
+function pricingRequestWithoutIp() {
   return new NextRequest('http://localhost/api/pricing', { method: 'GET' })
+}
+
+async function countUnknownRows(): Promise<number> {
+  const result = await pglite.query(
+    "SELECT key FROM rate_limit_attempts WHERE key = 'unknown' AND category = 'public_price_read'"
+  )
+  return result.rows.length
 }
 
 describe('public price read endpoints are rate limited per IP (PGlite)', () => {
@@ -150,5 +173,23 @@ describe('public price read endpoints are rate limited per IP (PGlite)', () => {
     const blocked = await getPublicPricing(pricingRequest())
     expect(blocked.status).toBe(429)
     expect(await blocked.json()).toEqual({ error: 'Too many requests. Please try again later.' })
+  })
+
+  it('GET /api/plan keeps serving when the client IP is unknown', async () => {
+    for (let i = 0; i < READ_LIMIT + 5; i++) {
+      const res = await getPublicPlan(planRequestWithoutIp())
+      expect(res.status).toBe(200)
+    }
+
+    expect(await countUnknownRows()).toBe(0)
+  })
+
+  it('GET /api/pricing keeps serving when the client IP is unknown', async () => {
+    for (let i = 0; i < READ_LIMIT + 5; i++) {
+      const res = await getPublicPricing(pricingRequestWithoutIp())
+      expect(res.status).toBe(200)
+    }
+
+    expect(await countUnknownRows()).toBe(0)
   })
 })

@@ -3,20 +3,15 @@ import { convertCurrencyAmount } from '@/lib/utils/currency'
 import { logError } from '@/lib/ai/error-logger'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { getCurrentPlan } from '@/lib/billing/plan'
-import { checkRateLimit, recordRateLimitAttempt, PUBLIC_PRICE_READ_RATE_LIMIT } from '@/lib/auth/rate-limit'
-import { getClientIp } from '@/lib/http/client-ip'
+import { PUBLIC_PRICE_READ_RATE_LIMIT } from '@/lib/auth/rate-limit'
+import { limitPublicRead } from '@/lib/auth/public-read-limit'
 
 // GET /api/pricing?currency=USD - Get the single subscription plan with optional currency conversion
 export async function GET(request: NextRequest) {
   try {
     // Rate limit by IP, the price list is public but the read still costs a query.
-    const ip = getClientIp((name) => request.headers.get(name)) || 'unknown'
-    const rateLimitResult = await checkRateLimit(ip, PUBLIC_PRICE_READ_RATE_LIMIT)
-    if (rateLimitResult.limited) {
-      return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
-    }
-
-    await recordRateLimitAttempt(ip, PUBLIC_PRICE_READ_RATE_LIMIT)
+    const limited = await limitPublicRead(request, PUBLIC_PRICE_READ_RATE_LIMIT)
+    if (limited) return limited
 
     const targetCurrency = request.nextUrl.searchParams.get('currency') || PLATFORM_BILLING_CURRENCY
 

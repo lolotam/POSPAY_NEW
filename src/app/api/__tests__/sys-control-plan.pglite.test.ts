@@ -466,7 +466,12 @@ describe('Admin & public plan APIs (PGlite)', () => {
       mockValidateAdminSession.mockResolvedValue(null)
       expect(publicPlanDynamic).toBe('force-dynamic')
 
-      const res = await getPublicPlan()
+      const res = await getPublicPlan(
+        new NextRequest('http://localhost/api/plan', {
+          method: 'GET',
+          headers: { 'x-forwarded-for': '198.51.100.30' },
+        })
+      )
       expect(res.status).toBe(200)
       expect(res.headers.get('cache-control')).toBe('no-store')
 
