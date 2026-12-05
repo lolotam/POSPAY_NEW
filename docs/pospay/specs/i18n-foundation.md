@@ -242,7 +242,21 @@ Also out of scope: the landing dictionaries, and any locale in URLs.
   - The four CI gates are green.
   - The responsive check passes on the four widths in both directions.
 
-## Open choices for the owner
+## Decisions (2026-12-05)
+
+Recorded from the owner on PR #81; C was a technical call by the PM.
+
+| Choice | Decision | Effect on this spec |
+|---|---|---|
+| A | A1: Arabic is the product default | Step 4 of the resolution order is `ar`. |
+| B | B2: no company default language | Resolution order is cookie, then account preference, then product default. No migration, no `schema.ts` change. Company users without an account and signed-out company pages use the cookie, else `ar`. |
+| C | C1: head script before paint plus `AppLocale` | The landing site stays static; the root layout does not read cookies. |
+| D | D1: Latin digits in Arabic | `intlLocale` for `ar` is `ar-KW-u-nu-latn` (wired into formatting in 2.7). |
+| E | E1: Arabic and English only | The six other picker entries are removed; validation is `z.enum(["ar","en"])`. |
+
+The choices below are kept as the record of what was offered.
+
+## Open choices for the owner (decided)
 
 Option 1 in each is the recommendation.
 
