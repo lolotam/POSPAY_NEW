@@ -97,3 +97,7 @@ ALTER FUNCTION public.update_tenant_usage_count() SET search_path = public, pg_t
 -- REFERENCES. TRUNCATE ignores RLS, even FORCE ROW LEVEL SECURITY, so a tenant session could
 -- empty another tenant's rows. No app path needs these on any table.
 REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM app_user;
+--> statement-breakpoint
+-- Databases upgraded from PostgreSQL 14 or older can still let PUBLIC create objects in
+-- schema public, which would defeat the pinned search_path of the SECURITY DEFINER functions.
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;

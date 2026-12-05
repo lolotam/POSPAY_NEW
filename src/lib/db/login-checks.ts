@@ -14,8 +14,19 @@ export const TENANT_LOGIN_CHECK = `SELECT
   ) AS reaches_owner
 FROM pg_catalog.pg_roles r WHERE pg_has_role(session_user, r.oid, 'MEMBER')`
 
-const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls
+const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls,
+  has_function_privilege(session_user, 'public.update_all_tenant_storage()', 'EXECUTE') AS can_run_storage_job
 FROM pg_catalog.pg_roles r WHERE r.rolname = session_user`
+
+// The tenant check runs the same setup a tenant transaction does, so it proves the login can
+// actually enter the role the app uses. There is no tenant to scope to here, so the tenant id
+// is the nil uuid: it only has to be a valid uuid for set_config.
+const NIL_TENANT_ID = '00000000-0000-0000-0000-000000000000'
+
+// Same rule as tenant-context: the role name is interpolated into SET LOCAL ROLE, so it is
+// restricted to identifiers and to PostgreSQL's 63 byte role name limit.
+const VALID_ROLE_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+const MAX_ROLE_NAME_LENGTH = 63
 
 /** Throws unless the connection's login cannot leave RLS. */
 export async function assertUnprivilegedLogin(client: Pick<PoolClient, 'query'>): Promise<void> {
@@ -31,8 +42,17 @@ export async function assertUnprivilegedLogin(client: Pick<PoolClient, 'query'>)
 /**
  * Production startup check (WSR-004): the two URLs must be two different logins, the tenant
  * login must pass assertUnprivilegedLogin, and the privileged login must bypass RLS, because
- * withoutTenant reads tables under FORCE ROW LEVEL SECURITY. Compares the logins the database
- * reports, not the URL text. Does nothing outside production.
+ * withoutTenant reads tables under FORCE ROW LEVEL SECURITY.
+ *
+ * The tenant check runs the same setup a tenant transaction does (BEGIN, app.tenant_id,
+ * SET LOCAL ROLE DATABASE_APP_ROLE) and rolls it back, so the login is proven to work under
+ * the role the app actually uses, not only to look unprivileged from the outside.
+ *
+ * The privileged check also requires the login to be allowed to run
+ * update_all_tenant_storage(), the storage job, because EXECUTE on that function was revoked
+ * from PUBLIC and app_user.
+ *
+ * Compares the logins the database reports, not the URL text. Does nothing outside production.
  */
 export async function verifyDatabaseLogins(): Promise<void> {
   if (process.env.NODE_ENV !== 'production') return
@@ -40,20 +60,49 @@ export async function verifyDatabaseLogins(): Promise<void> {
   const tenantClient = await getTenantPool().connect()
   let tenantLogin: string
   try {
+    await tenantClient.query('BEGIN')
+    await tenantClient.query(`SELECT set_config('app.tenant_id', $1, true)`, [NIL_TENANT_ID])
+
+    const appRole = process.env.DATABASE_APP_ROLE
+    if (!appRole) {
+      throw new Error('DATABASE_APP_ROLE must be set in production')
+    }
+    if (!VALID_ROLE_PATTERN.test(appRole) || appRole.length > MAX_ROLE_NAME_LENGTH) {
+      throw new Error(`Invalid DATABASE_APP_ROLE: "${appRole}". Must be alphanumeric/underscores only.`)
+    }
+    await tenantClient.query(`SET LOCAL ROLE ${appRole}`)
+
     tenantLogin = (await tenantClient.query<{ login: string }>('SELECT session_user AS login')).rows[0].login
     await assertUnprivilegedLogin(tenantClient)
   } finally {
-    tenantClient.release()
+    let rolledBack = true
+    try {
+      await tenantClient.query('ROLLBACK')
+    } catch {
+      rolledBack = false
+    }
+    // A client that could not roll back is destroyed instead of going back to the pool.
+    tenantClient.release(!rolledBack)
   }
 
   const privilegedClient = await getSharedPool().connect()
   try {
-    const [privileged] = (await privilegedClient.query<{ login: string; bypasses_rls: boolean }>(PRIVILEGED_LOGIN_CHECK)).rows
+    const [privileged] = (
+      await privilegedClient.query<{ login: string; bypasses_rls: boolean; can_run_storage_job: boolean }>(
+        PRIVILEGED_LOGIN_CHECK
+      )
+    ).rows
     if (!privileged || privileged.bypasses_rls !== true) {
       throw new Error('The DATABASE_PRIVILEGED_URL login must be a superuser or have BYPASSRLS.')
     }
     if (privileged.login === tenantLogin) {
       throw new Error(`DATABASE_URL and DATABASE_PRIVILEGED_URL both log in as "${tenantLogin}"; they must be different logins.`)
+    }
+    if (privileged.can_run_storage_job !== true) {
+      throw new Error(
+        `The DATABASE_PRIVILEGED_URL login "${privileged.login}" cannot run update_all_tenant_storage(), so the storage job would fail. ` +
+          `Run: GRANT EXECUTE ON FUNCTION public.update_all_tenant_storage() TO ${privileged.login};`
+      )
     }
   } finally {
     privilegedClient.release()

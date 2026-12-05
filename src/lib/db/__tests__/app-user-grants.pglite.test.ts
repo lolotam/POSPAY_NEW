@@ -73,14 +73,29 @@ describe('app_user write grants (WSR-005)', () => {
     expect(actual).toEqual(expected)
   })
 
-  it('holds no TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE ignores RLS)', async () => {
-    const res = await pglite.query<{ table_name: string; privilege_type: string }>(`
-      SELECT table_name, privilege_type FROM information_schema.role_table_grants
-      WHERE grantee = 'app_user' AND table_schema = 'public'
-        AND privilege_type IN ('TRUNCATE', 'TRIGGER', 'REFERENCES')
-      ORDER BY 1, 2`)
+  it('holds no effective TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE ignores RLS)', async () => {
+    const res = await pglite.query<{ role_name: string; table_name: string; privilege_type: string }>(`
+      SELECT r.role_name, t.table_name, p.privilege_type
+      FROM (VALUES ('app_user'), ('pospay_tenant')) AS r(role_name)
+      CROSS JOIN information_schema.tables t
+      CROSS JOIN (VALUES ('TRUNCATE'), ('TRIGGER'), ('REFERENCES')) AS p(privilege_type)
+      WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'
+        AND has_table_privilege(r.role_name::name, format('public.%I', t.table_name), p.privilege_type)
+      ORDER BY 1, 2, 3`)
 
     expect(res.rows).toEqual([])
+  })
+
+  it('gives neither app_user nor pospay_tenant CREATE on schema public', async () => {
+    const res = await pglite.query<{ role_name: string; can_create: boolean }>(`
+      SELECT r.role_name, has_schema_privilege(r.role_name::name, 'public', 'CREATE') AS can_create
+      FROM (VALUES ('app_user'), ('pospay_tenant')) AS r(role_name)
+      ORDER BY 1`)
+
+    expect(res.rows).toEqual([
+      { role_name: 'app_user', can_create: false },
+      { role_name: 'pospay_tenant', can_create: false },
+    ])
   })
 
   it('lets only the privileged login call SECURITY DEFINER functions, each with a pinned search_path', async () => {
