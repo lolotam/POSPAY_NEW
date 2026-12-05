@@ -24,8 +24,8 @@ export function AISuggestionChip({
 }: AISuggestionChipProps) {
   if (loading) {
     return (
-      <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5 flex items-center gap-1">
-        <Sparkles size={12} className="animate-pulse text-blue-400" />
+      <p className="text-xs text-pp-fg-muted mt-1.5 flex items-center gap-1">
+        <Sparkles size={12} className="animate-pulse text-pp-primary" />
         Loading suggestions...
       </p>
     )
@@ -42,7 +42,7 @@ export function AISuggestionChip({
       className="mt-1.5"
     >
       <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full border border-blue-200 dark:border-blue-800">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium bg-pp-info-soft text-pp-primary rounded-full border border-pp-primary">
           <Sparkles size={10} className="animate-sparkle" />
           AI suggests: {label}
         </span>
@@ -51,7 +51,7 @@ export function AISuggestionChip({
           onClick={onApply}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-          className="text-xs text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-200 font-medium underline underline-offset-2 transition-colors"
+          className="text-xs text-pp-primary hover:text-pp-info font-medium underline underline-offset-2 transition-colors"
         >
           Apply
         </motion.button>
@@ -59,7 +59,7 @@ export function AISuggestionChip({
           <button
             type="button"
             onClick={onDismiss}
-            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+            className="text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
           >
             <X size={14} />
           </button>
@@ -70,7 +70,7 @@ export function AISuggestionChip({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.15 }}
-          className="text-xs text-gray-500 dark:text-gray-400 mt-1"
+          className="text-xs text-pp-fg-muted mt-1"
         >
           {reason}
         </motion.p>
@@ -100,9 +100,9 @@ export function AISuggestionBanner({
 }: AISuggestionBannerProps) {
   if (loading) {
     return (
-      <div className="mb-4 p-3 rounded border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/20">
-        <p className="text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
-          <Sparkles size={12} className="animate-pulse text-blue-400" />
+      <div className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50">
+        <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
+          <Sparkles size={12} className="animate-pulse text-pp-primary" />
           Loading AI suggestions...
         </p>
       </div>
@@ -117,19 +117,19 @@ export function AISuggestionBanner({
       animate={{ opacity: 1, height: 'auto' }}
       exit={{ opacity: 0, height: 0 }}
       transition={{ duration: 0.3 }}
-      className="mb-4 p-3 rounded border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/20"
+      className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-300 flex items-center gap-1.5 mb-1.5">
+          <p className="text-xs font-medium text-pp-primary flex items-center gap-1.5 mb-1.5">
             <Sparkles size={12} className="animate-sparkle" />
             AI suggests {items.length} {itemLabel}
           </p>
-          <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed">
+          <p className="text-xs text-pp-fg-soft leading-relaxed">
             {items.join(', ')}
           </p>
           {reason && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 italic">{reason}</p>
+            <p className="text-xs text-pp-fg-muted mt-1 italic">{reason}</p>
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -138,7 +138,7 @@ export function AISuggestionBanner({
             onClick={onApplyAll}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className="px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-100 dark:bg-blue-800/50 hover:bg-blue-200 dark:hover:bg-blue-800 rounded-md transition-colors"
+            className="px-2.5 py-1 text-xs font-medium text-pp-primary bg-pp-info-soft hover:bg-pp-info-soft rounded-md transition-colors"
           >
             Apply All
           </motion.button>
@@ -146,7 +146,7 @@ export function AISuggestionBanner({
             <button
               type="button"
               onClick={onDismiss}
-              className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+              className="p-1 text-pp-fg-muted hover:text-pp-fg-soft transition-colors"
             >
               <X size={14} />
             </button>
@@ -167,9 +167,9 @@ interface AISuggestionTipProps {
 export function AISuggestionTip({ tip, loading }: AISuggestionTipProps) {
   if (loading) {
     return (
-      <div className="mb-4 p-3 rounded border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/20">
-        <p className="text-xs text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
-          <Sparkles size={12} className="animate-pulse text-blue-400" />
+      <div className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50">
+        <p className="text-xs text-pp-fg-muted flex items-center gap-1.5">
+          <Sparkles size={12} className="animate-pulse text-pp-primary" />
           Loading tips...
         </p>
       </div>
@@ -183,9 +183,9 @@ export function AISuggestionTip({ tip, loading }: AISuggestionTipProps) {
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3 }}
-      className="mb-4 p-3 rounded border border-blue-100 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/20"
+      className="mb-4 p-3 rounded border border-pp-primary bg-pp-info-soft/50"
     >
-      <p className="text-xs text-blue-700 dark:text-blue-300 flex items-start gap-1.5">
+      <p className="text-xs text-pp-primary flex items-start gap-1.5">
         <Sparkles size={12} className="shrink-0 mt-0.5 animate-sparkle" />
         <span>{tip}</span>
       </p>

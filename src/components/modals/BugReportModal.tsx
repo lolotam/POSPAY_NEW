@@ -109,9 +109,9 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Report a Bug" size="md">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-start gap-3 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded">
-          <Bug className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" size={20} />
-          <p className="text-sm text-blue-700 dark:text-blue-300">
+        <div className="flex items-start gap-3 p-3 bg-pp-info-soft border border-pp-primary rounded">
+          <Bug className="text-pp-primary shrink-0 mt-0.5" size={20} />
+          <p className="text-sm text-pp-primary">
             Help us improve by reporting bugs you encounter. Your report will be reviewed by the system administrator.
           </p>
         </div>
@@ -123,7 +123,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
               type="button"
               onClick={handleAIRewrite}
               disabled={aiRewriting || !title.trim()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-900/30 dark:text-purple-300 dark:hover:bg-purple-900/50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-pp-accent-soft text-pp-accent hover:bg-pp-accent-soft disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {aiRewriting ? (
                 <Loader2 size={12} className="animate-spin" />
@@ -137,7 +137,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-600"
+            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             placeholder="Brief summary of the issue..."
             required
             autoFocus
@@ -149,7 +149,7 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-600"
+            className="w-full px-3 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             placeholder="What happened? What were you trying to do? Steps to reproduce..."
             rows={5}
           />
@@ -157,12 +157,12 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
 
         {/* AI Analysis */}
         {aiAnalysis && (
-          <div className="p-3 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded">
+          <div className="p-3 bg-pp-accent-soft border border-pp-accent rounded">
             <div className="flex items-center gap-1.5 mb-1">
-              <Sparkles size={14} className="text-purple-600 dark:text-purple-400" />
-              <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">AI Analysis</span>
+              <Sparkles size={14} className="text-pp-accent" />
+              <span className="text-xs font-semibold text-pp-accent">AI Analysis</span>
             </div>
-            <p className="text-sm text-purple-700 dark:text-purple-300">{aiAnalysis}</p>
+            <p className="text-sm text-pp-accent">{aiAnalysis}</p>
           </div>
         )}
 
@@ -174,36 +174,36 @@ export function BugReportModal({ isOpen, onClose }: BugReportModalProps) {
                 key={opt.label}
                 type="button"
                 onClick={() => setSeverity(opt.value)}
-                className={`px-3 py-2 text-sm rounded border text-left transition-colors ${
+                className={`px-3 py-2 text-sm rounded border text-start transition-colors ${
                   severity === opt.value
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300'
-                    : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'
+                    ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                    : 'border-pp-border hover:border-pp-border hover:bg-pp-surface-2'
                 }`}
               >
                 <span className="font-medium">{opt.label}</span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{opt.description}</span>
+                <span className="block text-xs text-pp-fg-muted mt-0.5">{opt.description}</span>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="text-xs text-gray-500 dark:text-gray-400">
+        <div className="text-xs text-pp-fg-muted">
           Page: {currentUrl}
         </div>
 
-        <div className="flex justify-end gap-2 pt-4 border-t dark:border-gray-700">
+        <div className="flex justify-end gap-2 pt-4 border-t">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="px-4 py-2 border rounded hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-50"
+            className="px-4 py-2 border rounded hover:bg-pp-surface-2 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={!title.trim() || submitting}
-            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+            className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 flex items-center gap-2"
           >
             <Send size={14} />
             {submitting ? 'Submitting...' : 'Submit Report'}

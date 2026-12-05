@@ -58,7 +58,7 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
           <a
             key={`p-${lineIdx}-${partIdx++}`}
             href={href}
-            className="text-purple-400 hover:text-purple-300 underline underline-offset-2"
+            className="text-pp-accent hover:text-pp-accent underline underline-offset-2"
             target={url.startsWith('http') ? '_blank' : undefined}
             rel={url.startsWith('http') ? 'noopener noreferrer' : undefined}
           >
@@ -77,7 +77,7 @@ function renderAiMarkdown(text: string, slugPrefix: string): React.ReactNode[] {
       } else if (first.type === 'code') {
         const [fullMatch, codeText] = first.match!
         parts.push(
-          <code key={`p-${lineIdx}-${partIdx++}`} className="bg-black/30 px-1 py-0.5 rounded text-xs font-mono">
+          <code key={`p-${lineIdx}-${partIdx++}`} className="bg-[var(--pp-overlay)] px-1 py-0.5 rounded text-xs font-mono">
             {codeText}
           </code>
         )
@@ -344,45 +344,45 @@ export function ChatHub() {
 
   return (
     <>
-      <div ref={hubRef} className="fixed bottom-5 right-5 z-40">
+      <div ref={hubRef} className="fixed bottom-5 end-5 z-40">
 
         {/* ── Speed Dial Menu ────────────────────────────────── */}
         {view === 'menu' && (
-          <div className="absolute bottom-14 right-0 flex flex-col gap-2 w-56">
+          <div className="absolute bottom-14 end-0 flex flex-col gap-2 w-56">
             {/* AI Assistant (top, farther from FAB) */}
             <button
               type="button"
               onClick={() => setView('ai')}
-              className="speed-dial-item animate-speed-dial-in flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:shadow-xl hover:scale-[1.02] transition-all text-left"
+              className="speed-dial-item animate-speed-dial-in flex items-center gap-3 px-4 py-3 rounded-xl shadow-pp-lg bg-pp-surface border border-pp-border hover:shadow-pp-lg hover:scale-[1.02] transition-all text-start"
             >
-              <div className="w-9 h-9 rounded-full bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center shrink-0">
-                <Bot size={18} className="text-purple-600 dark:text-purple-400" />
+              <div className="w-9 h-9 rounded-full bg-pp-accent-soft flex items-center justify-center shrink-0">
+                <Bot size={18} className="text-pp-accent" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium text-gray-900 dark:text-white">AI Assistant</span>
-                  <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 px-1.5 py-0.5 rounded-full font-medium">Beta</span>
+                  <span className="text-sm font-medium text-pp-fg">AI Assistant</span>
+                  <span className="text-[10px] bg-pp-accent-soft text-pp-accent px-1.5 py-0.5 rounded-full font-medium">Beta</span>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Ask about your data</p>
+                <p className="text-xs text-pp-fg-muted">Ask about your data</p>
               </div>
             </button>
             {/* Team Chat (bottom, closer to FAB) */}
             <button
               type="button"
               onClick={() => setView('staff')}
-              className="speed-dial-item animate-speed-dial-in flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:shadow-xl hover:scale-[1.02] transition-all text-left"
+              className="speed-dial-item animate-speed-dial-in flex items-center gap-3 px-4 py-3 rounded-xl shadow-pp-lg bg-pp-surface border border-pp-border hover:shadow-pp-lg hover:scale-[1.02] transition-all text-start"
             >
-              <div className="relative w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center shrink-0">
-                <MessageCircle size={18} className="text-blue-600 dark:text-blue-400" />
+              <div className="relative w-9 h-9 rounded-full bg-pp-info-soft flex items-center justify-center shrink-0">
+                <MessageCircle size={18} className="text-pp-primary" />
                 {totalUnreadCount > 0 && (
-                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                  <span className="absolute -top-0.5 -end-0.5 w-4 h-4 bg-pp-danger text-pp-primary-fg text-[9px] font-bold rounded-full flex items-center justify-center">
                     {totalUnreadCount > 9 ? '9+' : totalUnreadCount}
                   </span>
                 )}
               </div>
               <div className="min-w-0">
-                <span className="text-sm font-medium text-gray-900 dark:text-white">Team Chat</span>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <span className="text-sm font-medium text-pp-fg">Team Chat</span>
+                <p className="text-xs text-pp-fg-muted">
                   {totalUnreadCount > 0
                     ? `${totalUnreadCount} unread message${totalUnreadCount > 1 ? 's' : ''}`
                     : 'Chat with your team'}
@@ -394,20 +394,20 @@ export function ChatHub() {
 
         {/* ── Staff Chat Panel ───────────────────────────────── */}
         {view === 'staff' && (
-          <div className="absolute bottom-14 right-0 w-[380px] h-[550px] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 flex flex-col overflow-hidden animate-chat-panel">
+          <div className="absolute bottom-14 end-0 w-[380px] h-[550px] bg-pp-surface rounded-2xl shadow-pp-lg border border-pp-border flex flex-col overflow-hidden animate-chat-panel">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-pp-border bg-pp-surface-2">
               {staffView === 'chat' && activeConversation ? (
                 <>
                   <div className="flex items-center gap-2 min-w-0">
-                    <button type="button" onClick={handleStaffBack} className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded shrink-0">
-                      <ArrowLeft className="w-4 h-4 text-gray-500" />
+                    <button type="button" onClick={handleStaffBack} className="p-1 hover:bg-pp-surface-3 rounded shrink-0">
+                      <ArrowLeft className="w-4 h-4 text-pp-fg-muted" />
                     </button>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                      <p className="text-sm font-semibold text-pp-fg truncate">
                         {activeConversation.name}
                       </p>
-                      <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                      <p className="text-[11px] text-pp-fg-muted">
                         {activeConversation.type === 'group'
                           ? `${activeConversation.participants.filter(p => p.userId !== userId).length + 1} members`
                           : activeConversation.participants.find(p => p.userId !== userId)?.role || ''
@@ -420,61 +420,61 @@ export function ChatHub() {
                       <button
                         type="button"
                         onClick={() => setView('ai')}
-                        className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                        className="p-1.5 hover:bg-pp-surface-3 rounded"
                         title="Switch to AI Assistant"
                       >
-                        <Bot size={14} className="text-purple-500" />
+                        <Bot size={14} className="text-pp-accent" />
                       </button>
                     )}
                     <Link
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                      className="p-1.5 hover:bg-pp-surface-3 rounded"
                       title="Open full view"
                     >
-                      <Maximize2 className="w-3.5 h-3.5 text-gray-500" />
+                      <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
                   </div>
                 </>
               ) : (
                 <>
                   <div className="flex items-center gap-2">
-                    <MessageCircle className="w-4 h-4 text-blue-600" />
-                    <span className="text-sm font-semibold text-gray-900 dark:text-white">Team Chat</span>
+                    <MessageCircle className="w-4 h-4 text-pp-primary" />
+                    <span className="text-sm font-semibold text-pp-fg">Team Chat</span>
                   </div>
                   <div className="flex items-center gap-1">
                     {aiEnabled && (
                       <button
                         type="button"
                         onClick={() => setView('ai')}
-                        className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                        className="p-1.5 hover:bg-pp-surface-3 rounded"
                         title="Switch to AI Assistant"
                       >
-                        <Bot size={14} className="text-purple-500" />
+                        <Bot size={14} className="text-pp-accent" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => setShowNewChat(true)}
-                      className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                      className="p-1.5 hover:bg-pp-surface-3 rounded"
                       title="New chat"
                     >
-                      <Plus className="w-4 h-4 text-gray-500" />
+                      <Plus className="w-4 h-4 text-pp-fg-muted" />
                     </button>
                     <Link
                       href={`/c/${tenantSlug}/chat`}
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                      className="p-1.5 hover:bg-pp-surface-3 rounded"
                       title="Open full view"
                     >
-                      <Maximize2 className="w-3.5 h-3.5 text-gray-500" />
+                      <Maximize2 className="w-3.5 h-3.5 text-pp-fg-muted" />
                     </Link>
                     <button
                       type="button"
                       onClick={() => setView('closed')}
-                      className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded"
+                      className="p-1.5 hover:bg-pp-surface-3 rounded"
                     >
-                      <X className="w-4 h-4 text-gray-500" />
+                      <X className="w-4 h-4 text-pp-fg-muted" />
                     </button>
                   </div>
                 </>
@@ -506,32 +506,32 @@ export function ChatHub() {
 
         {/* ── AI Chat Panel ──────────────────────────────────── */}
         {view === 'ai' && (
-          <div className="absolute bottom-14 right-0 w-[380px] h-[550px] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-chat-panel">
+          <div className="absolute bottom-14 end-0 w-[380px] h-[550px] bg-pp-surface border border-pp-border rounded-2xl shadow-pp-lg flex flex-col overflow-hidden animate-chat-panel">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-purple-600 text-white rounded-t-2xl">
+            <div className="flex items-center justify-between px-4 py-3 bg-pp-accent text-pp-primary-fg rounded-t-2xl">
               <div className="flex items-center gap-2">
                 <Bot size={18} />
                 <span className="font-medium text-sm">PosPay AI</span>
-                <span className="text-[10px] bg-purple-500 px-1.5 py-0.5 rounded-full">Beta</span>
+                <span className="text-[10px] bg-pp-accent px-1.5 py-0.5 rounded-full">Beta</span>
               </div>
               <div className="flex items-center gap-1">
                 {/* Switch to Team Chat */}
                 <button
                   type="button"
                   onClick={() => setView('staff')}
-                  className="relative p-1 hover:bg-purple-500 rounded transition-colors"
+                  className="relative p-1 hover:bg-pp-accent rounded transition-colors"
                   title="Switch to Team Chat"
                 >
                   <MessageCircle size={14} />
                   {totalUnreadCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 bg-red-400 rounded-full border border-purple-600" />
+                    <span className="absolute -top-0.5 -end-0.5 w-3 h-3 bg-pp-danger rounded-full border border-pp-accent" />
                   )}
                 </button>
                 {aiMessages.length > 0 && (
                   <button
                     type="button"
                     onClick={clearAiChat}
-                    className="p-1 hover:bg-purple-500 rounded transition-colors"
+                    className="p-1 hover:bg-pp-accent rounded transition-colors"
                     title="Clear chat"
                   >
                     <Trash2 size={14} />
@@ -540,7 +540,7 @@ export function ChatHub() {
                 <button
                   type="button"
                   onClick={() => setView('closed')}
-                  className="p-1 hover:bg-purple-500 rounded transition-colors"
+                  className="p-1 hover:bg-pp-accent rounded transition-colors"
                 >
                   <X size={16} />
                 </button>
@@ -551,11 +551,11 @@ export function ChatHub() {
             <div className="flex-1 overflow-y-auto p-3 space-y-3">
               {aiMessages.length === 0 && (
                 <div className="text-center py-8">
-                  <Sparkles size={32} className="mx-auto text-purple-300 mb-3" />
-                  <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <Sparkles size={32} className="mx-auto text-pp-accent mb-3" />
+                  <p className="text-sm font-medium text-pp-fg-soft">
                     Hi! I&apos;m your AI assistant.
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  <p className="text-xs text-pp-fg-muted mt-1">
                     Ask me about your data, find pages, or get help with tasks.
                   </p>
                   <div className="mt-4 space-y-1.5">
@@ -564,7 +564,7 @@ export function ChatHub() {
                         key={q}
                         type="button"
                         onClick={() => sendAiMessage(q)}
-                        className="block w-full text-left text-xs px-3 py-2 rounded bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-purple-50 dark:hover:bg-purple-900/20 hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+                        className="block w-full text-start text-xs px-3 py-2 rounded bg-pp-surface-2 text-pp-fg-soft hover:bg-pp-accent-soft hover:text-pp-accent transition-colors"
                       >
                         {q}
                       </button>
@@ -581,8 +581,8 @@ export function ChatHub() {
                   <div
                     className={`max-w-[85%] rounded px-3 py-2 text-sm ${
                       msg.role === 'user'
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200'
+                        ? 'bg-pp-accent text-pp-primary-fg'
+                        : 'bg-pp-surface-2 text-pp-fg'
                     }`}
                   >
                     <div className="whitespace-pre-wrap break-words leading-relaxed">
@@ -597,9 +597,9 @@ export function ChatHub() {
 
               {aiLoading && (
                 <div className="flex justify-start">
-                  <div className="bg-gray-100 dark:bg-gray-700 rounded px-3 py-2 flex items-center gap-2">
-                    <Loader2 size={14} className="animate-spin text-purple-500" />
-                    <span className="text-xs text-gray-500 dark:text-gray-400">Thinking...</span>
+                  <div className="bg-pp-surface-2 rounded px-3 py-2 flex items-center gap-2">
+                    <Loader2 size={14} className="animate-spin text-pp-accent" />
+                    <span className="text-xs text-pp-fg-muted">Thinking...</span>
                   </div>
                 </div>
               )}
@@ -608,7 +608,7 @@ export function ChatHub() {
             </div>
 
             {/* Input */}
-            <div className="border-t border-gray-200 dark:border-gray-700 px-3 py-2.5">
+            <div className="border-t border-pp-border px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <input
                   ref={aiInputRef}
@@ -617,7 +617,7 @@ export function ChatHub() {
                   onChange={e => setAiInput(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAiMessage() } }}
                   placeholder="Ask anything..."
-                  className="flex-1 text-sm px-3 py-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                  className="flex-1 text-sm px-3 py-2 rounded border border-pp-border bg-pp-surface text-pp-fg placeholder-pp-fg-muted focus:outline-none focus:ring-2 focus:ring-pp-ring focus:border-transparent"
                   disabled={aiLoading}
                   maxLength={2000}
                 />
@@ -625,7 +625,7 @@ export function ChatHub() {
                   type="button"
                   onClick={() => sendAiMessage()}
                   disabled={!aiInput.trim() || aiLoading}
-                  className="p-2 rounded bg-purple-600 text-white hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  className="p-2 rounded bg-pp-accent text-pp-primary-fg hover:bg-pp-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   <Send size={16} />
                 </button>
@@ -640,10 +640,10 @@ export function ChatHub() {
             type="button"
             onClick={handleFabClick}
             className={cn(
-              'relative w-11 h-11 rounded-full shadow-lg flex items-center justify-center transition-all duration-200 text-white',
+              'relative w-11 h-11 rounded-full shadow-pp-lg flex items-center justify-center transition-all duration-200 text-pp-primary-fg',
               view === 'closed'
-                ? 'bg-gradient-to-br from-blue-500 to-purple-600 hover:shadow-xl hover:scale-105 active:scale-95'
-                : 'bg-gray-700 dark:bg-gray-600 hover:bg-gray-600 dark:hover:bg-gray-500'
+                ? 'bg-gradient-to-br from-pp-primary to-pp-accent hover:shadow-pp-lg hover:scale-105 active:scale-95'
+                : 'bg-pp-fg hover:bg-pp-fg'
             )}
             aria-label={view === 'closed' ? 'Open chat' : 'Close chat menu'}
           >
@@ -653,7 +653,7 @@ export function ChatHub() {
 
             {/* Unread badge */}
             {view === 'closed' && totalUnreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-scale-in">
+              <span className="absolute -top-1 -end-1 w-5 h-5 bg-pp-danger text-pp-primary-fg text-[10px] font-bold rounded-full flex items-center justify-center animate-scale-in">
                 {totalUnreadCount > 9 ? '9+' : totalUnreadCount}
               </span>
             )}

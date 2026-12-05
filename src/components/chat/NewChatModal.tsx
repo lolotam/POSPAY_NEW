@@ -11,14 +11,14 @@ interface StaffUser {
 }
 
 const GROUP_COLORS = [
-  { value: 'blue', label: 'Blue', class: 'bg-blue-500' },
-  { value: 'green', label: 'Green', class: 'bg-green-500' },
-  { value: 'purple', label: 'Purple', class: 'bg-purple-500' },
-  { value: 'orange', label: 'Orange', class: 'bg-orange-500' },
-  { value: 'pink', label: 'Pink', class: 'bg-pink-500' },
-  { value: 'teal', label: 'Teal', class: 'bg-teal-500' },
-  { value: 'red', label: 'Red', class: 'bg-red-500' },
-  { value: 'indigo', label: 'Indigo', class: 'bg-indigo-500' },
+  { value: 'blue', label: 'Blue', class: 'bg-pp-primary' },
+  { value: 'green', label: 'Green', class: 'bg-pp-success' },
+  { value: 'purple', label: 'Purple', class: 'bg-pp-accent' },
+  { value: 'orange', label: 'Orange', class: 'bg-pp-warning' },
+  { value: 'pink', label: 'Pink', class: 'bg-pp-accent' },
+  { value: 'teal', label: 'Teal', class: 'bg-pp-info' },
+  { value: 'red', label: 'Red', class: 'bg-pp-danger' },
+  { value: 'indigo', label: 'Indigo', class: 'bg-pp-primary' },
 ]
 
 interface NewChatModalProps {
@@ -119,13 +119,13 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 dark:bg-black/70 flex items-center justify-center z-[60]" onClick={onClose}>
-      <div className="bg-white dark:bg-gray-800 rounded-md w-full max-w-md mx-4 max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-[var(--pp-overlay)] flex items-center justify-center z-[60]" onClick={onClose}>
+      <div className="bg-pp-surface rounded-md w-full max-w-md mx-4 max-h-[80dvh] flex flex-col" onClick={e => e.stopPropagation()}>
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700">
-          <h3 className="font-semibold text-gray-900 dark:text-white">New Chat</h3>
-          <button onClick={onClose} className="p-1.5 hover:bg-gray-100 dark:hover:bg-gray-700 rounded">
-            <X className="w-4 h-4 text-gray-500" />
+        <div className="flex items-center justify-between px-4 py-3 border-b border-pp-border">
+          <h3 className="font-semibold text-pp-fg">New Chat</h3>
+          <button onClick={onClose} className="p-1.5 hover:bg-pp-surface-2 rounded">
+            <X className="w-4 h-4 text-pp-fg-muted" />
           </button>
         </div>
 
@@ -135,8 +135,8 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
             onClick={() => { setType('direct'); setSelectedUsers([]) }}
             className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded transition-colors ${
               type === 'direct'
-                ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                ? 'bg-pp-info-soft text-pp-primary'
+                : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
           >
             <MessageCircle className="w-4 h-4" /> Direct Message
@@ -145,8 +145,8 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
             onClick={() => { setType('group'); setSelectedUsers([]) }}
             className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded transition-colors ${
               type === 'group'
-                ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                : 'text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700'
+                ? 'bg-pp-info-soft text-pp-primary'
+                : 'text-pp-fg-muted hover:bg-pp-surface-2'
             }`}
           >
             <Users className="w-4 h-4" /> Group Chat
@@ -161,15 +161,15 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
               value={groupName}
               onChange={e => setGroupName(e.target.value)}
               placeholder="Group name..."
-              className="w-full px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white focus:ring-1 focus:ring-blue-500"
+              className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:ring-1 focus:ring-pp-ring"
             />
             <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-500 dark:text-gray-400">Color:</span>
+              <span className="text-xs text-pp-fg-muted">Color:</span>
               {GROUP_COLORS.map(c => (
                 <button
                   key={c.value}
                   onClick={() => setGroupColor(c.value)}
-                  className={`w-6 h-6 rounded-full ${c.class} ${groupColor === c.value ? 'ring-2 ring-offset-2 ring-blue-500 dark:ring-offset-gray-800' : ''}`}
+                  className={`w-6 h-6 rounded-full ${c.class} ${groupColor === c.value ? 'ring-2 ring-offset-2 ring-pp-ring' : ''}`}
                 />
               ))}
             </div>
@@ -180,9 +180,9 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
         {selectedUsers.length > 0 && (
           <div className="px-4 pt-2 flex flex-wrap gap-1">
             {selectedUsers.map(u => (
-              <span key={u.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 text-xs rounded-full">
+              <span key={u.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-pp-info-soft text-pp-primary text-xs rounded-full">
                 {u.fullName || u.email}
-                <button onClick={() => toggleUser(u)} className="hover:text-blue-900">
+                <button onClick={() => toggleUser(u)} className="hover:text-pp-info">
                   <X className="w-3 h-3" />
                 </button>
               </span>
@@ -193,13 +193,13 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
         {/* Search */}
         <div className="px-4 pt-3">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-pp-fg-muted" />
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search staff..."
-              className="w-full pl-8 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white focus:ring-1 focus:ring-blue-500"
+              className="w-full ps-8 pe-3 py-2 text-sm border border-pp-border rounded focus:ring-1 focus:ring-pp-ring"
             />
           </div>
         </div>
@@ -208,7 +208,7 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
         <div className="flex-1 overflow-y-auto px-4 py-2 space-y-0.5 min-h-0 max-h-60">
           {loadingUsers ? (
             <div className="flex items-center justify-center py-6">
-              <Loader2 className="w-5 h-5 animate-spin text-gray-400" />
+              <Loader2 className="w-5 h-5 animate-spin text-pp-fg-muted" />
             </div>
           ) : (
             filteredUsers.map(user => {
@@ -219,22 +219,22 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
                   onClick={() => toggleUser(user)}
                   className={`w-full flex items-center gap-3 px-3 py-2 rounded transition-colors ${
                     isSelected
-                      ? 'bg-blue-50 dark:bg-blue-900/20'
-                      : 'hover:bg-gray-50 dark:hover:bg-gray-700'
+                      ? 'bg-pp-info-soft'
+                      : 'hover:bg-pp-surface-2'
                   }`}
                 >
-                  <div className="w-8 h-8 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center text-xs font-medium text-gray-600 dark:text-gray-300">
+                  <div className="w-8 h-8 rounded-full bg-pp-surface-3 flex items-center justify-center text-xs font-medium text-pp-fg-soft">
                     {(user.fullName || user.email)[0].toUpperCase()}
                   </div>
-                  <div className="flex-1 text-left min-w-0">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
+                  <div className="flex-1 text-start min-w-0">
+                    <p className="text-sm font-medium text-pp-fg truncate">
                       {user.fullName || user.email}
                     </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 capitalize">{user.role}</p>
+                    <p className="text-xs text-pp-fg-muted capitalize">{user.role}</p>
                   </div>
                   {isSelected && (
-                    <div className="w-5 h-5 rounded-full bg-blue-600 flex items-center justify-center">
-                      <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <div className="w-5 h-5 rounded-full bg-pp-primary flex items-center justify-center">
+                      <svg className="w-3 h-3 text-pp-primary-fg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                       </svg>
                     </div>
@@ -246,14 +246,14 @@ export function NewChatModal({ isOpen, onClose, onCreated, currentUserId }: NewC
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+        <div className="px-4 py-3 border-t border-pp-border">
           {error && (
-            <p className="text-sm text-red-600 dark:text-red-400 mb-2">{error}</p>
+            <p className="text-sm text-pp-danger mb-2">{error}</p>
           )}
           <button
             onClick={handleCreate}
             disabled={creating || selectedUsers.length === 0 || (type === 'group' && !groupName.trim())}
-            className="w-full py-2 bg-blue-600 text-white text-sm font-medium rounded hover:bg-blue-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
+            className="w-full py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 transition-colors flex items-center justify-center gap-2"
           >
             {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
             {type === 'direct' ? 'Start Conversation' : 'Create Group'}

@@ -131,7 +131,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
         <div>
           <Label>Channel</Label>
           <select
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+            className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
             value={formData.channel}
             onChange={(e) => setFormData({ ...formData, channel: e.target.value as NotificationChannel })}
           >
@@ -148,7 +148,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               type="checkbox"
               checked={formData.isAutoTrigger}
               onChange={(e) => setFormData({ ...formData, isAutoTrigger: e.target.checked })}
-              className="rounded border-gray-300"
+              className="rounded border-pp-border"
             />
             <span className="text-sm">Auto-send on trigger event</span>
           </label>
@@ -157,7 +157,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
             <div>
               <Label>Trigger Event</Label>
               <select
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+                className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
                 value={formData.triggerEvent || ''}
                 onChange={(e) => setFormData({ ...formData, triggerEvent: e.target.value || null })}
               >
@@ -200,12 +200,12 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
           <div>
             <Label>SMS Content</Label>
             {previewMode ? (
-              <div className="mt-1 p-3 bg-gray-50 rounded-md text-sm whitespace-pre-wrap">
+              <div className="mt-1 p-3 bg-pp-surface-2 rounded-md text-sm whitespace-pre-wrap">
                 {getPreviewContent(formData.smsContent || '')}
               </div>
             ) : (
               <textarea
-                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+                className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
                 rows={4}
                 value={formData.smsContent || ''}
                 onChange={(e) => setFormData({ ...formData, smsContent: e.target.value })}
@@ -213,10 +213,10 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
                 placeholder="Hi {{customer_first_name}}, your appointment is scheduled for {{appointment_datetime}}."
               />
             )}
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-pp-fg-muted mt-1">
               {formData.smsContent?.length || 0} characters
               {formData.smsContent && formData.smsContent.length > 160 && (
-                <span className="text-amber-600">
+                <span className="text-pp-warning">
                   {' '}
                   ({Math.ceil(formData.smsContent.length / 153)} SMS segments)
                 </span>
@@ -231,7 +231,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
             <div>
               <Label>Email Subject</Label>
               {previewMode ? (
-                <div className="mt-1 p-3 bg-gray-50 rounded-md text-sm">
+                <div className="mt-1 p-3 bg-pp-surface-2 rounded-md text-sm">
                   {getPreviewContent(formData.emailSubject || '')}
                 </div>
               ) : (
@@ -248,12 +248,12 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
               <Label>Email Body (HTML)</Label>
               {previewMode ? (
                 <div
-                  className="mt-1 p-3 bg-gray-50 rounded-md text-sm prose prose-sm max-w-none"
+                  className="mt-1 p-3 bg-pp-surface-2 rounded-md text-sm prose prose-sm max-w-none"
                   dangerouslySetInnerHTML={{ __html: sanitizeHtml(getPreviewContent(formData.emailBody || '')) }}
                 />
               ) : (
                 <textarea
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border font-mono"
+                  className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border font-mono"
                   rows={8}
                   value={formData.emailBody || ''}
                   onChange={(e) => setFormData({ ...formData, emailBody: e.target.value })}
@@ -271,7 +271,7 @@ export function TemplateEditor({ isOpen, onClose, template, onSave }: TemplateEd
             type="checkbox"
             checked={formData.isActive}
             onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-            className="rounded border-gray-300"
+            className="rounded border-pp-border"
           />
           <span className="text-sm">Template is active</span>
         </label>

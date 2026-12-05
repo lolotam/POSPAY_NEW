@@ -108,10 +108,10 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
     <div className="space-y-5">
       {/* Step Header */}
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           Warehouses
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Set up your storage locations. You can add up to 5 warehouses.
         </p>
       </div>
@@ -140,14 +140,14 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
             transition={{ duration: 0.2 }}
             className={`rounded-xl border p-4 transition-all duration-200 ${
               warehouse.isDefault
-                ? 'border-blue-200 dark:border-blue-800/60 bg-gradient-to-r from-blue-50/80 to-white dark:from-blue-950/20 dark:to-slate-800/40 shadow-sm shadow-blue-500/5'
-                : 'border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40'
+                ? 'border-pp-primary bg-gradient-to-r from-pp-info-soft to-pp-surface shadow-pp-sm shadow-blue-500/5'
+                : 'border-pp-border bg-pp-surface'
             }`}
           >
             {/* Header row */}
             <div className="flex items-start gap-3">
-              <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-orange-50 dark:bg-orange-900/30 flex-shrink-0 mt-0.5">
-                <Warehouse size={16} className="text-orange-600 dark:text-orange-400" />
+              <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-pp-warning-soft flex-shrink-0 mt-0.5">
+                <Warehouse size={16} className="text-pp-warning" />
               </div>
               <div className="flex-1 grid grid-cols-2 gap-3">
                 <FormField label="Name" required>
@@ -170,14 +170,14 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
 
               <div className="flex items-center gap-1 pt-1">
                 {warehouse.isDefault ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pp-info-soft text-pp-primary">
                     <Star size={10} fill="currentColor" />
                     Default
                   </span>
                 ) : (
                   <button
                     onClick={() => setDefault(index)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-gray-400 dark:text-gray-500 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-all"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft transition-all"
                     title="Set as default"
                   >
                     <Star size={10} />
@@ -185,7 +185,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                 )}
                 <button
                   onClick={() => toggleExpanded(index)}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-all"
+                  className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all"
                   title={expandedIdx === index ? 'Hide details' : 'Show details'}
                 >
                   {expandedIdx === index ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
@@ -193,7 +193,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
                 <button
                   onClick={() => removeWarehouse(index)}
                   disabled={warehouses.length <= 1}
-                  className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all disabled:opacity-20 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-400"
+                  className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft transition-all disabled:opacity-20 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-pp-fg-muted"
                   title="Remove warehouse"
                 >
                   <Trash2 size={16} />
@@ -203,7 +203,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
 
             {/* Collapsible details */}
             {expandedIdx === index && (
-              <div className="mt-4 pt-4 border-t border-gray-100 dark:border-gray-700/40 space-y-3 ml-12">
+              <div className="mt-4 pt-4 border-t border-pp-border space-y-3 ms-12">
                 <FormField label="Address">
                   <FormTextarea
                     value={warehouse.address || ''}
@@ -241,7 +241,7 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
         <button
           onClick={addWarehouse}
           disabled={warehouses.length >= 5}
-          className="flex items-center gap-2 py-3 border-2 border-dashed border-gray-200 dark:border-gray-700/50 rounded-xl text-sm text-gray-400 dark:text-gray-500 hover:border-blue-300 hover:text-blue-600 dark:hover:border-blue-700 dark:hover:text-blue-400 transition-all w-full justify-center disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:text-gray-400"
+          className="flex items-center gap-2 py-3 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary transition-all w-full justify-center disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:border-pp-border disabled:hover:text-pp-fg-muted"
         >
           <Plus size={16} />
           Add Warehouse
@@ -249,9 +249,9 @@ export function StepWarehouses({ data, companySlug, businessType, country, count
       </div>
 
       {/* Tip */}
-      <div className="flex items-start gap-2.5 px-4 py-3 bg-gray-50/80 dark:bg-slate-800/30 rounded-lg border border-gray-100 dark:border-gray-700/30">
-        <MapPin size={14} className="text-gray-400 dark:text-gray-500 flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+      <div className="flex items-start gap-2.5 px-4 py-3 bg-pp-surface-2/80 rounded-lg border border-pp-border">
+        <MapPin size={14} className="text-pp-fg-muted flex-shrink-0 mt-0.5" />
+        <p className="text-xs text-pp-fg-muted">
           Warehouse address and contact details will appear on letterheads and printed documents.
         </p>
       </div>

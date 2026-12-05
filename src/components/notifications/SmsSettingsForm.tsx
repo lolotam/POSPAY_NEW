@@ -159,7 +159,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
       <div className="flex items-center justify-between">
         <div>
           <h3 className="font-medium">SMS Notifications</h3>
-          <p className="text-sm text-gray-500">Send SMS messages to customers</p>
+          <p className="text-sm text-pp-fg-muted">Send SMS messages to customers</p>
         </div>
         <label className="relative inline-flex items-center cursor-pointer">
           <input
@@ -168,7 +168,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             onChange={(e) => setSettings({ ...settings, isEnabled: e.target.checked })}
             className="sr-only peer"
           />
-          <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
+          <div className="w-11 h-6 bg-pp-surface-3 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-pp-ring rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-pp-surface after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-pp-surface after:border-pp-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-pp-primary"></div>
         </label>
       </div>
 
@@ -216,17 +216,17 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
           </div>
           <div className="border rounded-md overflow-hidden">
             <table className="w-full text-sm">
-              <thead className="bg-gray-50">
+              <thead className="bg-pp-surface-2">
                 <tr>
-                  <th className="px-3 py-2 text-left font-medium text-gray-500">Parameter</th>
-                  <th className="px-3 py-2 text-left font-medium text-gray-500">Value</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">Parameter</th>
+                  <th className="px-3 py-2 text-start font-medium text-pp-fg-muted">Value</th>
                   <th className="px-3 py-2 w-10"></th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {(settings.genericStaticParams?.length || 0) === 0 ? (
                   <tr>
-                    <td colSpan={3} className="px-3 py-4 text-center text-gray-500">
+                    <td colSpan={3} className="px-3 py-4 text-center text-pp-fg-muted">
                       No parameters. Click &quot;Add Row&quot; to add API credentials.
                     </td>
                   </tr>
@@ -253,7 +253,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
                         <button
                           type="button"
                           onClick={() => removeStaticParam(i)}
-                          className="text-red-500 hover:text-red-700 text-lg"
+                          className="text-pp-danger hover:text-pp-danger text-lg"
                         >
                           &times;
                         </button>
@@ -273,7 +273,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
             id="usePost"
             checked={settings.genericMethod === 'POST'}
             onChange={(e) => setSettings({ ...settings, genericMethod: e.target.checked ? 'POST' : 'GET' })}
-            className="rounded border-gray-300"
+            className="rounded border-pp-border"
           />
           <Label htmlFor="usePost" className="mb-0 cursor-pointer">Use POST</Label>
         </div>
@@ -322,7 +322,7 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
         </div>
 
         {testResult && (
-          <div className={`p-3 rounded-md ${testResult.success ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
+          <div className={`p-3 rounded-md ${testResult.success ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-danger-soft text-pp-danger'}`}>
             {testResult.message}
           </div>
         )}
@@ -330,12 +330,12 @@ export function SmsSettingsForm({ onSave }: SmsSettingsFormProps) {
 
       {/* Save Status */}
       {saveError && (
-        <div className="p-3 rounded-md bg-red-50 text-red-800">
+        <div className="p-3 rounded-md bg-pp-danger-soft text-pp-danger">
           {saveError}
         </div>
       )}
       {saveSuccess && (
-        <div className="p-3 rounded-md bg-green-50 text-green-800">
+        <div className="p-3 rounded-md bg-pp-success-soft text-pp-success">
           Settings saved successfully!
         </div>
       )}

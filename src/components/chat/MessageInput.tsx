@@ -45,7 +45,7 @@ export function MessageInput({ onSend, disabled = false, placeholder = 'Type a m
   }
 
   return (
-    <div className="flex items-end gap-2 px-3 py-2 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+    <div className="flex items-end gap-2 px-3 py-2 border-t border-pp-border bg-pp-surface">
       <textarea
         ref={textareaRef}
         value={content}
@@ -54,12 +54,12 @@ export function MessageInput({ onSend, disabled = false, placeholder = 'Type a m
         placeholder={placeholder}
         disabled={disabled}
         rows={1}
-        className="flex-1 px-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white focus:ring-1 focus:ring-blue-500 focus:border-transparent resize-none disabled:opacity-50"
+        className="flex-1 px-3 py-2 text-sm border border-pp-border rounded-md focus:ring-1 focus:ring-pp-ring focus:border-transparent resize-none disabled:opacity-50"
       />
       <button
         onClick={handleSend}
         disabled={sending || !content.trim() || disabled}
-        className="p-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 transition-colors shrink-0"
+        className="p-2 bg-pp-primary text-pp-primary-fg rounded-md hover:bg-pp-primary-hover disabled:opacity-50 transition-colors shrink-0"
       >
         {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
       </button>

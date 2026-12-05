@@ -69,18 +69,18 @@ export function StepEmployees({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Employees & HR Setup</h2>
-        <p className="text-gray-600 dark:text-gray-400 mt-2">
+        <h2 className="text-2xl font-bold text-pp-fg">Employees & HR Setup</h2>
+        <p className="text-pp-fg-soft mt-2">
           Configure your employee structure, payroll, and leave policies.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-4">
-          <div className="bg-gray-50 dark:bg-slate-700/50 p-4 rounded border">
+          <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
-              <Building2 className="h-5 w-5 text-blue-600" />
-              <h3 className="font-semibold text-gray-900 dark:text-white">Employee Structure</h3>
+              <Building2 className="h-5 w-5 text-pp-primary" />
+              <h3 className="font-semibold text-pp-fg">Employee Structure</h3>
             </div>
             <div className="space-y-3">
               <label className="flex items-center gap-3 cursor-pointer">
@@ -90,11 +90,11 @@ export function StepEmployees({
                   value="basic"
                   checked={employeeStructure === 'basic'}
                   onChange={(e) => handleEmployeeStructureChange(e.target.value)}
-                  className="h-4 w-4 text-blue-600"
+                  className="h-4 w-4 text-pp-primary"
                 />
                 <div>
                   <div className="font-medium">Basic</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">
+                  <div className="text-sm text-pp-fg-muted">
                     Simple hierarchy with Admin, Manager, and Staff roles
                   </div>
                 </div>
@@ -106,11 +106,11 @@ export function StepEmployees({
                   value="advanced"
                   checked={employeeStructure === 'advanced'}
                   onChange={(e) => handleEmployeeStructureChange(e.target.value)}
-                  className="h-4 w-4 text-blue-600"
+                  className="h-4 w-4 text-pp-primary"
                 />
                 <div>
                   <div className="font-medium">Advanced</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">
+                  <div className="text-sm text-pp-fg-muted">
                     Multiple departments, custom roles, and permissions
                   </div>
                 </div>
@@ -122,11 +122,11 @@ export function StepEmployees({
                   value="none"
                   checked={employeeStructure === 'none'}
                   onChange={(e) => handleEmployeeStructureChange(e.target.value)}
-                  className="h-4 w-4 text-blue-600"
+                  className="h-4 w-4 text-pp-primary"
                 />
                 <div>
                   <div className="font-medium">Skip for now</div>
-                  <div className="text-sm text-gray-500 dark:text-gray-400">
+                  <div className="text-sm text-pp-fg-muted">
                     Set up employees later
                   </div>
                 </div>
@@ -134,16 +134,16 @@ export function StepEmployees({
             </div>
           </div>
 
-          <div className="bg-gray-50 dark:bg-slate-700/50 p-4 rounded border">
+          <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
-              <Banknote className="h-5 w-5 text-green-600" />
-              <h3 className="font-semibold text-gray-900 dark:text-white">Salary Structure</h3>
+              <Banknote className="h-5 w-5 text-pp-success" />
+              <h3 className="font-semibold text-pp-fg">Salary Structure</h3>
             </div>
             <select
               value={salaryStructure}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               onChange={(e) => setSalaryStructure(e.target.value as any)}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-slate-700"
+              className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
             >
               <option value="fixed">Fixed Salary Only</option>
               <option value="commission">Commission Only</option>
@@ -153,10 +153,10 @@ export function StepEmployees({
         </div>
 
         <div className="space-y-4">
-          <div className="bg-gray-50 dark:bg-slate-700/50 p-4 rounded border">
+          <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
-              <Calendar className="h-5 w-5 text-purple-600" />
-              <h3 className="font-semibold text-gray-900 dark:text-white">Payroll Cycle</h3>
+              <Calendar className="h-5 w-5 text-pp-accent" />
+              <h3 className="font-semibold text-pp-fg">Payroll Cycle</h3>
             </div>
             <div className="space-y-3">
               {['weekly', 'biweekly', 'monthly'].map((cycle) => (
@@ -168,7 +168,7 @@ export function StepEmployees({
                     checked={payrollCycle === cycle}
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     onChange={(e) => setPayrollCycle(e.target.value as any)}
-                    className="h-4 w-4 text-blue-600"
+                    className="h-4 w-4 text-pp-primary"
                   />
                   <div>
                     <div className="font-medium capitalize">{cycle}</div>
@@ -178,16 +178,16 @@ export function StepEmployees({
             </div>
           </div>
 
-          <div className="bg-gray-50 dark:bg-slate-700/50 p-4 rounded border">
+          <div className="bg-pp-surface-2 p-4 rounded border">
             <div className="flex items-center gap-3 mb-3">
-              <Users className="h-5 w-5 text-amber-600" />
-              <h3 className="font-semibold text-gray-900 dark:text-white">Leave Policy</h3>
+              <Users className="h-5 w-5 text-pp-warning" />
+              <h3 className="font-semibold text-pp-fg">Leave Policy</h3>
             </div>
             <select
               value={leavePolicy}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               onChange={(e) => setLeavePolicy(e.target.value as any)}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-slate-700"
+              className="w-full px-3 py-2 border border-pp-border rounded bg-pp-surface"
             >
               <option value="minimal">Minimal (10 days/year)</option>
               <option value="standard">Standard (20 days/year)</option>
@@ -201,14 +201,14 @@ export function StepEmployees({
         <button
           type="button"
           onClick={onBack}
-          className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700"
+          className="px-6 py-2.5 border border-pp-border rounded text-pp-fg-soft hover:bg-pp-surface-2"
         >
           Back
         </button>
         <button
           type="button"
           onClick={handleNext}
-          className="px-6 py-2.5 bg-blue-600 text-white rounded hover:bg-blue-700"
+          className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover"
         >
           Next: Sales Commissions
         </button>

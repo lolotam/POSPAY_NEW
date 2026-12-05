@@ -33,10 +33,10 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
                   disabled={!isClickable}
                   className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium transition-all ${
                     isCompleted
-                      ? 'bg-green-500 text-white hover:bg-green-600'
+                      ? 'bg-pp-success text-pp-primary-fg hover:bg-pp-success'
                       : isCurrent
-                      ? 'bg-blue-600 text-white ring-4 ring-blue-100'
-                      : 'bg-gray-200 text-gray-500'
+                      ? 'bg-pp-primary text-pp-primary-fg ring-4 ring-pp-ring'
+                      : 'bg-pp-surface-3 text-pp-fg-muted'
                   } ${isClickable ? 'cursor-pointer' : 'cursor-not-allowed'}`}
                 >
                   {isCompleted ? <Check size={16} /> : index + 1}
@@ -44,18 +44,18 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
                 <span
                   className={`text-xs mt-2 font-medium ${
                     isCompleted || isCurrent
-                      ? 'text-gray-900'
-                      : 'text-gray-500'
+                      ? 'text-pp-fg'
+                      : 'text-pp-fg-muted'
                   }`}
                 >
                   {step.label}
                 </span>
-                <span className="text-xs text-gray-500 mt-1">{step.title}</span>
+                <span className="text-xs text-pp-fg-muted mt-1">{step.title}</span>
               </div>
               {index < steps.length - 1 && (
                 <div
                   className={`flex-1 h-1 mx-4 -mt-5 ${
-                    isCompleted ? 'bg-green-500' : 'bg-gray-200'
+                    isCompleted ? 'bg-pp-success' : 'bg-pp-surface-3'
                   }`}
                 />
               )}
@@ -68,26 +68,26 @@ export function StepProgress({ steps, currentStep, onStepClick }: StepProgressPr
       <div className="md:hidden">
         <div className="flex items-center justify-between mb-2">
           <div>
-            <span className="text-sm font-medium text-gray-500">
+            <span className="text-sm font-medium text-pp-fg-muted">
               Step {currentStep + 1} of {steps.length}
             </span>
-            <h3 className="text-lg font-semibold text-gray-900">
+            <h3 className="text-lg font-semibold text-pp-fg">
               {steps[currentStep]?.title}
             </h3>
           </div>
-          <div className="text-right">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+          <div className="text-end">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-pp-info-soft text-pp-info">
               {steps[currentStep]?.label}
             </span>
           </div>
         </div>
-        <div className="w-full bg-gray-200 rounded-full h-2">
+        <div className="w-full bg-pp-surface-3 rounded-full h-2">
           <div
-            className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+            className="bg-pp-primary h-2 rounded-full transition-all duration-300"
             style={{ width: `${((currentStep + 1) / steps.length) * 100}%` }}
           />
         </div>
-        <div className="flex justify-between mt-2 text-xs text-gray-500">
+        <div className="flex justify-between mt-2 text-xs text-pp-fg-muted">
           {steps.map((step, index) => (
             <button
               key={step.id}

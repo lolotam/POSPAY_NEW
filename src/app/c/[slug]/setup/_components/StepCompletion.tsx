@@ -140,13 +140,13 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
     return (
       <div className="text-center">
         <div className="mb-8">
-          <div className="w-20 h-20 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mx-auto mb-4">
-            <RotateCcw size={40} className="text-red-600 dark:text-red-400" />
+          <div className="w-20 h-20 rounded-full bg-pp-danger-soft flex items-center justify-center mx-auto mb-4">
+            <RotateCcw size={40} className="text-pp-danger" />
           </div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+          <h2 className="text-xl font-bold text-pp-fg">
             Setup Failed
           </h2>
-          <p className="text-gray-500 dark:text-gray-400 mt-2">
+          <p className="text-pp-fg-muted mt-2">
             {error}
           </p>
         </div>
@@ -156,7 +156,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
             <button
               type="button"
               onClick={onBack}
-              className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors font-medium flex items-center gap-2"
+              className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium flex items-center gap-2"
             >
               <ArrowLeft size={16} />
               Go Back
@@ -166,7 +166,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
             <button
               type="button"
               onClick={onRetry}
-              className="px-6 py-2.5 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors font-medium flex items-center gap-2"
+              className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium flex items-center gap-2"
             >
               <RotateCcw size={16} />
               Try Again
@@ -182,16 +182,16 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
       {!completed ? (
         <>
           <div className="mb-8">
-            <Loader2 size={48} className="mx-auto text-blue-600 animate-spin mb-4" />
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+            <Loader2 size={48} className="mx-auto text-pp-primary animate-spin mb-4" />
+            <h2 className="text-xl font-bold text-pp-fg">
               Setting up your business...
             </h2>
-            <p className="text-gray-500 dark:text-gray-400 mt-1">
+            <p className="text-pp-fg-muted mt-1">
               This will only take a moment.
             </p>
           </div>
 
-          <div className="max-w-md mx-auto text-left space-y-3">
+          <div className="max-w-md mx-auto text-start space-y-3">
             {progressSteps.map((step, index) => (
               <div
                 key={`step-${index}-${step.label}`}
@@ -200,13 +200,13 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
                 }`}
               >
                 {step.done ? (
-                  <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                    <Check size={14} className="text-white" />
+                  <div className="w-6 h-6 rounded-full bg-pp-success flex items-center justify-center flex-shrink-0">
+                    <Check size={14} className="text-pp-primary-fg" />
                   </div>
                 ) : (
-                  <div className="w-6 h-6 rounded-full border-2 border-gray-300 dark:border-gray-600 flex-shrink-0" />
+                  <div className="w-6 h-6 rounded-full border-2 border-pp-border flex-shrink-0" />
                 )}
-                <span className={`text-sm ${step.done ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`}>
+                <span className={`text-sm ${step.done ? 'text-pp-fg' : 'text-pp-fg-muted'}`}>
                   {step.label}
                 </span>
               </div>
@@ -216,24 +216,24 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
       ) : (
         <>
           <div className="mb-8">
-            <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mx-auto mb-4">
-              <PartyPopper size={40} className="text-green-600 dark:text-green-400" />
+            <div className="w-20 h-20 rounded-full bg-pp-success-soft flex items-center justify-center mx-auto mb-4">
+              <PartyPopper size={40} className="text-pp-success" />
             </div>
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+            <h2 className="text-2xl font-bold text-pp-fg">
               You&apos;re all set!
             </h2>
-            <p className="text-gray-500 dark:text-gray-400 mt-2">
+            <p className="text-pp-fg-muted mt-2">
               Your business has been configured and is ready to use.
             </p>
           </div>
 
-          <div className="max-w-md mx-auto text-left space-y-2 mb-8">
+          <div className="max-w-md mx-auto text-start space-y-2 mb-8">
             {progressSteps.map((step, index) => (
               <div key={`done-${index}-${step.label}`} className="flex items-center gap-3">
-                <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                  <Check size={14} className="text-white" />
+                <div className="w-6 h-6 rounded-full bg-pp-success flex items-center justify-center flex-shrink-0">
+                  <Check size={14} className="text-pp-primary-fg" />
                 </div>
-                <span className="text-sm text-gray-700 dark:text-gray-300">
+                <span className="text-sm text-pp-fg-soft">
                   {step.label.replace('...', '')}
                 </span>
               </div>
@@ -243,7 +243,7 @@ export function StepCompletion({ completing, completed, error, wizardData, busin
           <button
             type="button"
             onClick={onGoToDashboard}
-            className="px-8 py-3 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors font-medium text-lg"
+            className="px-8 py-3 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium text-lg"
           >
             Go to Dashboard
           </button>

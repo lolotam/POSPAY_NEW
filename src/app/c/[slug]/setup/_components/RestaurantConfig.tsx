@@ -93,18 +93,18 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
 
       {/* Table areas */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+        <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">
           Table Areas
         </label>
         <div className="flex flex-wrap gap-2 mb-2">
           {(data.tableAreas || []).map((area) => (
             <span
               key={area}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 rounded text-sm border border-blue-200 dark:border-blue-800"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-pp-info-soft text-pp-primary rounded text-sm border border-pp-primary"
             >
               {area}
               {(data.tableAreas || []).length > 1 && (
-                <button onClick={() => removeArea(area)} className="hover:text-blue-900 dark:hover:text-blue-100">
+                <button onClick={() => removeArea(area)} className="hover:text-pp-info">
                   <X size={14} />
                 </button>
               )}
@@ -122,19 +122,19 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
           <button
             onClick={addArea}
             disabled={!newArea.trim()}
-            className="px-3 py-2 bg-gray-100 dark:bg-slate-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-slate-500 transition-colors disabled:opacity-50"
+            className="px-3 py-2 bg-pp-surface-2 text-pp-fg-soft rounded hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
             <Plus size={18} />
           </button>
         </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+        <p className="text-xs text-pp-fg-muted mt-1">
           Tables will be distributed evenly across areas (e.g. T1-T4 in Main Hall, T5-T7 in Outdoor).
         </p>
       </div>
 
       {/* Menu categories */}
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+        <label className="block text-sm font-medium text-pp-fg-soft mb-3">
           Menu Categories
         </label>
 
@@ -159,15 +159,15 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
               key={cat.name}
               className={`flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
                 data.selectedCategories.includes(cat.name)
-                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
-                  : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                  ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                  : 'border-pp-border hover:border-pp-border'
               }`}
             >
               <input
                 type="checkbox"
                 checked={data.selectedCategories.includes(cat.name)}
                 onChange={() => toggleCategory(cat.name)}
-                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
               <span className="text-sm">{cat.name}</span>
             </label>
@@ -200,7 +200,7 @@ export function RestaurantConfig({ data, onChange, suggestions, suggestionsLoadi
               }
             }}
             disabled={!customCategory.trim()}
-            className="px-3 py-2 bg-gray-100 dark:bg-slate-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-slate-500 transition-colors disabled:opacity-50"
+            className="px-3 py-2 bg-pp-surface-2 text-pp-fg-soft rounded hover:bg-pp-surface-3 transition-colors disabled:opacity-50"
           >
             <Plus size={18} />
           </button>

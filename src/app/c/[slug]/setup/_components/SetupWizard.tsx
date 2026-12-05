@@ -291,10 +291,10 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   // Full-page loading
   if (isLoading) {
     return (
-      <div className="h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900">
+      <div className="h-screen flex items-center justify-center bg-pp-surface-2">
         <div className="text-center">
-          <Loader2 className="h-10 w-10 animate-spin text-blue-600 mx-auto mb-4" />
-          <p className="text-gray-600 dark:text-gray-400">Loading setup wizard...</p>
+          <Loader2 className="h-10 w-10 animate-spin text-pp-primary mx-auto mb-4" />
+          <p className="text-pp-fg-soft">Loading setup wizard...</p>
         </div>
       </div>
     )
@@ -303,21 +303,21 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   // Completion overlay
   if (isCompleted) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-gray-50 via-white to-green-50/40 dark:from-slate-900 dark:via-slate-900 dark:to-emerald-950/20 relative overflow-hidden">
+      <div className="h-screen flex flex-col items-center justify-center bg-gradient-to-br from-pp-surface-2 via-pp-surface to-pp-success-soft relative overflow-hidden">
         <Confetti active={true} />
         <motion.div
           initial={{ scale: 0, rotate: -180 }}
           animate={{ scale: 1, rotate: 0 }}
           transition={{ type: 'spring', stiffness: 200, damping: 15 }}
-          className="w-24 h-24 bg-gradient-to-br from-green-100 to-emerald-100 dark:from-green-900/30 dark:to-emerald-900/20 rounded-3xl flex items-center justify-center mb-8 shadow-lg shadow-green-500/10"
+          className="w-24 h-24 bg-gradient-to-br from-pp-success-soft to-pp-success-soft rounded-3xl flex items-center justify-center mb-8 shadow-pp-lg shadow-green-500/10"
         >
-          <CheckCircle size={48} className="text-green-600 dark:text-green-400" />
+          <CheckCircle size={48} className="text-pp-success" />
         </motion.div>
         <motion.h1
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
-          className="text-3xl font-bold text-gray-900 dark:text-white mb-3 tracking-tight"
+          className="text-3xl font-bold text-pp-fg mb-3 tracking-tight"
         >
           Your company is ready!
         </motion.h1>
@@ -325,7 +325,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.6 }}
-          className="text-gray-400 dark:text-gray-500 text-sm"
+          className="text-pp-fg-muted text-sm"
         >
           Redirecting to your dashboard...
         </motion.p>
@@ -334,23 +334,23 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gradient-to-br from-gray-50 via-slate-50 to-blue-50/30 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 overflow-hidden">
+    <div className="h-screen flex flex-col bg-gradient-to-br from-pp-surface-2 via-pp-surface-2 to-pp-info-soft overflow-hidden">
       {/* Header */}
-      <header className="h-16 flex-shrink-0 border-b border-gray-200/60 dark:border-gray-700/50 bg-white/70 dark:bg-slate-800/70 backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
+      <header className="h-16 flex-shrink-0 border-b border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
         <div className="flex items-center gap-3 min-w-0">
           {companyInfo?.logoUrl ? (
             /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={companyInfo.logoUrl} alt="" className="h-9 w-9 rounded-lg object-contain flex-shrink-0 ring-1 ring-gray-200 dark:ring-gray-700" />
+            <img src={companyInfo.logoUrl} alt="" className="h-9 w-9 rounded-lg object-contain flex-shrink-0 ring-1 ring-pp-ring" />
           ) : (
-            <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center flex-shrink-0">
-              <span className="text-white text-sm font-bold">{(companyInfo?.name || 'C')[0]}</span>
+            <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-pp-primary to-pp-primary flex items-center justify-center flex-shrink-0">
+              <span className="text-pp-primary-fg text-sm font-bold">{(companyInfo?.name || 'C')[0]}</span>
             </div>
           )}
           <div className="min-w-0">
-            <h1 className="text-sm font-semibold text-gray-900 dark:text-white truncate tracking-tight">
+            <h1 className="text-sm font-semibold text-pp-fg truncate tracking-tight">
               {companyInfo?.name || 'Your Company'}
             </h1>
-            <p className="text-[11px] text-gray-400 dark:text-gray-500 hidden sm:block">
+            <p className="text-[11px] text-pp-fg-muted hidden sm:block">
               Company Setup Wizard
             </p>
           </div>
@@ -361,8 +361,8 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
               onClick={() => setShowAI(!showAI)}
               className={`p-2 rounded-lg transition-all duration-200 ${
                 showAI
-                  ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 shadow-sm'
-                  : 'text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-slate-700'
+                  ? 'text-pp-primary bg-pp-info-soft shadow-pp-sm'
+                  : 'text-pp-fg-muted hover:text-pp-primary hover:bg-pp-surface-2'
               }`}
               title={showAI ? 'Close AI Assistant' : 'AI Assistant'}
             >
@@ -371,14 +371,14 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           )}
           <button
             onClick={toggleMute}
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 transition-all duration-200"
+            className="p-2 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all duration-200"
             title={isMuted ? 'Unmute sounds' : 'Mute sounds'}
           >
             {isMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
           <button
             onClick={handleReset}
-            className="p-2 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-700 transition-all duration-200"
+            className="p-2 rounded-lg text-pp-fg-muted hover:text-pp-fg-soft hover:bg-pp-surface-2 transition-all duration-200"
             title="Reset setup"
           >
             <RotateCcw size={14} />
@@ -387,14 +387,14 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       </header>
 
       {/* Mobile progress */}
-      <div className="lg:hidden border-b border-gray-200/60 dark:border-gray-700/50 bg-white/70 dark:bg-slate-800/70 backdrop-blur-sm">
+      <div className="lg:hidden border-b border-pp-border bg-pp-surface backdrop-blur-sm">
         <StepRail steps={steps} currentStep={currentStep} onStepClick={handleStepClick} />
       </div>
 
       {/* Main content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Desktop step rail */}
-        <aside className="hidden lg:flex flex-col w-64 flex-shrink-0 border-r border-gray-200/60 dark:border-gray-700/50 bg-gradient-to-b from-white via-white to-slate-50/80 dark:from-slate-800 dark:via-slate-800/90 dark:to-slate-900 p-5 pt-8 overflow-y-auto">
+        <aside className="hidden lg:flex flex-col w-64 flex-shrink-0 border-e border-pp-border bg-gradient-to-b from-pp-surface via-pp-surface to-pp-surface-2 p-5 pt-8 overflow-y-auto">
           <StepRail steps={steps} currentStep={currentStep} onStepClick={handleStepClick} />
         </aside>
 
@@ -407,9 +407,9 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
                 initial={{ opacity: 0, y: -40 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -40 }}
-                className="absolute top-0 left-0 right-0 z-20 mx-4 lg:mx-8 mt-4"
+                className="absolute top-0 start-0 end-0 z-20 mx-4 lg:mx-8 mt-4"
               >
-                <div className="p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-700 dark:text-red-300 shadow-sm">
+                <div className="p-3 bg-pp-danger-soft border border-pp-danger rounded-lg text-sm text-pp-danger shadow-pp-sm">
                   {error}
                 </div>
               </motion.div>
@@ -437,11 +437,11 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
       </div>
 
       {/* Footer */}
-      <footer className="h-[72px] flex-shrink-0 border-t border-gray-200/60 dark:border-gray-700/50 bg-white/70 dark:bg-slate-800/70 backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
+      <footer className="h-[72px] flex-shrink-0 border-t border-pp-border bg-pp-surface backdrop-blur-md px-4 lg:px-8 flex items-center justify-between">
         <button
           onClick={handleBack}
           disabled={currentStep === 0 || isCompleting}
-          className="flex items-center gap-2 px-5 py-2.5 border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-700 hover:border-gray-300 transition-all duration-200 font-medium text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 px-5 py-2.5 border border-pp-border text-pp-fg-soft rounded-lg hover:bg-pp-surface-2 hover:border-pp-border transition-all duration-200 font-medium text-sm disabled:opacity-30 disabled:cursor-not-allowed"
         >
           <ArrowLeft size={15} />
           Back
@@ -451,7 +451,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           <button
             onClick={handleCompleteSetup}
             disabled={isCompleting}
-            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-lg hover:from-green-700 hover:to-emerald-700 transition-all duration-200 font-semibold text-sm shadow-sm shadow-green-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
+            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-pp-success to-pp-success text-pp-primary-fg rounded-lg hover:from-pp-success hover:to-pp-success transition-all duration-200 font-semibold text-sm shadow-pp-sm shadow-green-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
           >
             {isCompleting ? (
               <>
@@ -469,7 +469,7 @@ export function SetupWizard({ companySlug }: SetupWizardProps) {
           <button
             onClick={handleNext}
             disabled={isCompleting}
-            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 font-semibold text-sm shadow-sm shadow-blue-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
+            className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-pp-primary to-pp-primary text-pp-primary-fg rounded-lg hover:from-pp-primary-hover hover:to-pp-primary-hover transition-all duration-200 font-semibold text-sm shadow-pp-sm shadow-blue-500/20 disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
           >
             Continue
             <ArrowRight size={15} />

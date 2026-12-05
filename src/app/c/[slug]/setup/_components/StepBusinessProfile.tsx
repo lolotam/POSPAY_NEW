@@ -47,8 +47,8 @@ function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplat
   if (!hasChildren) {
     return (
       <div className="flex items-center gap-1.5 py-0.5" style={{ paddingLeft: `${depth * 16}px` }}>
-        <FileText size={12} className="text-gray-400 dark:text-gray-500 flex-shrink-0" />
-        <span className="text-xs text-gray-700 dark:text-gray-300 truncate">{label}</span>
+        <FileText size={12} className="text-pp-fg-muted flex-shrink-0" />
+        <span className="text-xs text-pp-fg-soft truncate">{label}</span>
       </div>
     )
   }
@@ -58,18 +58,18 @@ function CoATreeNode({ account, numbered, depth = 0 }: { account: AccountTemplat
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1.5 py-0.5 w-full text-left hover:bg-gray-100 dark:hover:bg-slate-700/50 rounded transition-colors"
+        className="flex items-center gap-1.5 py-0.5 w-full text-start hover:bg-pp-surface-2 rounded transition-colors"
         style={{ paddingLeft: `${depth * 16}px` }}
       >
         {expanded
-          ? <ChevronDown size={12} className="text-gray-400 flex-shrink-0" />
-          : <ChevronRight size={12} className="text-gray-400 flex-shrink-0" />
+          ? <ChevronDown size={12} className="text-pp-fg-muted flex-shrink-0" />
+          : <ChevronRight size={12} className="text-pp-fg-muted flex-shrink-0" />
         }
         {expanded
-          ? <FolderOpen size={12} className="text-blue-500 flex-shrink-0" />
-          : <Folder size={12} className="text-blue-500 flex-shrink-0" />
+          ? <FolderOpen size={12} className="text-pp-primary flex-shrink-0" />
+          : <Folder size={12} className="text-pp-primary flex-shrink-0" />
         }
-        <span className="text-xs font-medium text-gray-900 dark:text-white truncate">{label}</span>
+        <span className="text-xs font-medium text-pp-fg truncate">{label}</span>
       </button>
       {expanded && account.children?.map((child) => (
         <CoATreeNode key={child.accountNumber} account={child} numbered={numbered} depth={depth + 1} />
@@ -209,24 +209,24 @@ export function StepBusinessProfile({
     <div className="space-y-5">
       {/* Step Header */}
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           Business Profile
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Configure the core settings for your business.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Company Branding Section */}
-        <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+        <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-violet-50 dark:bg-violet-900/30">
-              <Building2 size={16} className="text-violet-600 dark:text-violet-400" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-accent-soft">
+              <Building2 size={16} className="text-pp-accent" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Company Branding</h3>
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">Logo for invoices, receipts, and reports</p>
+              <h3 className="text-sm font-semibold text-pp-fg">Company Branding</h3>
+              <p className="text-[11px] text-pp-fg-muted">Logo for invoices, receipts, and reports</p>
             </div>
           </div>
           <LogoUpload
@@ -240,14 +240,14 @@ export function StepBusinessProfile({
         </div>
 
         {/* Fiscal Year Section */}
-        <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+        <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-900/30">
-              <Calendar size={16} className="text-amber-600 dark:text-amber-400" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-warning-soft">
+              <Calendar size={16} className="text-pp-warning" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Fiscal Year</h3>
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">End date is auto-calculated (12 months)</p>
+              <h3 className="text-sm font-semibold text-pp-fg">Fiscal Year</h3>
+              <p className="text-[11px] text-pp-fg-muted">End date is auto-calculated (12 months)</p>
             </div>
           </div>
           <FormField label="Start Date" required>
@@ -261,13 +261,13 @@ export function StepBusinessProfile({
           </FormField>
           {data.fiscalYearStart && fiscalYearEnd && (
             <div className="mt-3 grid grid-cols-2 gap-3">
-              <div className="px-3 py-2.5 bg-gray-50 dark:bg-slate-800/60 rounded-lg">
-                <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 font-medium">Period</div>
-                <div className="text-sm font-semibold text-gray-900 dark:text-white mt-0.5">{fiscalYearName}</div>
+              <div className="px-3 py-2.5 bg-pp-surface-2 rounded-lg">
+                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">Period</div>
+                <div className="text-sm font-semibold text-pp-fg mt-0.5">{fiscalYearName}</div>
               </div>
-              <div className="px-3 py-2.5 bg-gray-50 dark:bg-slate-800/60 rounded-lg">
-                <div className="text-[10px] uppercase tracking-wider text-gray-400 dark:text-gray-500 font-medium">Ends</div>
-                <div className="text-sm font-semibold text-gray-900 dark:text-white mt-0.5">
+              <div className="px-3 py-2.5 bg-pp-surface-2 rounded-lg">
+                <div className="text-[10px] uppercase tracking-wider text-pp-fg-muted font-medium">Ends</div>
+                <div className="text-sm font-semibold text-pp-fg mt-0.5">
                   {new Date(fiscalYearEnd).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                 </div>
               </div>
@@ -277,14 +277,14 @@ export function StepBusinessProfile({
       </div>
 
       {/* Accounting Settings Section */}
-      <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+      <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
         <div className="flex items-center gap-3 mb-4">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/30">
-            <DollarSign size={16} className="text-blue-600 dark:text-blue-400" />
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-info-soft">
+            <DollarSign size={16} className="text-pp-primary" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Accounting Settings</h3>
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">Currency and chart of accounts configuration</p>
+            <h3 className="text-sm font-semibold text-pp-fg">Accounting Settings</h3>
+            <p className="text-[11px] text-pp-fg-muted">Currency and chart of accounts configuration</p>
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -325,19 +325,19 @@ export function StepBusinessProfile({
       </div>
 
       {/* Chart of Accounts Preview */}
-      <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+      <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-900/30">
-              <BookOpen size={16} className="text-emerald-600 dark:text-emerald-400" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-success-soft">
+              <BookOpen size={16} className="text-pp-success" />
             </div>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Chart of Accounts Preview</h3>
+            <h3 className="text-sm font-semibold text-pp-fg">Chart of Accounts Preview</h3>
           </div>
-          <span className="text-xs text-gray-400 dark:text-gray-500 font-medium bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded-md">
+          <span className="text-xs text-pp-fg-muted font-medium bg-pp-surface-2 px-2 py-1 rounded-md">
             {totalAccounts} accounts
           </span>
         </div>
-        <div className="bg-gray-50/80 dark:bg-slate-800/60 rounded-lg border border-gray-100 dark:border-gray-700/40 p-3 max-h-56 overflow-y-auto">
+        <div className="bg-pp-surface-2/80 rounded-lg border border-pp-border p-3 max-h-56 overflow-y-auto">
           {coaTree.map((root) => (
             <CoATreeNode key={root.accountNumber} account={root} numbered={coaTemplate === 'numbered'} />
           ))}

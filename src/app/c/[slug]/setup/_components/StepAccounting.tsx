@@ -127,16 +127,16 @@ export function StepAccounting({ data, companySlug, businessType, country, count
     <div className="space-y-5">
       {/* Step Header */}
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           Accounting Setup
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Configure cost centers and bank accounts for your business.
         </p>
       </div>
 
       {/* Tab Bar — Pill Style */}
-      <div className="inline-flex p-1 bg-gray-100/80 dark:bg-gray-800/60 rounded-xl gap-1">
+      <div className="inline-flex p-1 bg-pp-surface-2/80 rounded-xl gap-1">
         {TABS.map((tab) => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
@@ -148,8 +148,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
               onClick={() => handleTabClick(tab.id)}
               className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg transition-all duration-200 relative ${
                 isActive
-                  ? 'bg-white dark:bg-slate-700 text-gray-900 dark:text-white shadow-sm'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'bg-pp-surface text-pp-fg shadow-pp-sm'
+                  : 'text-pp-fg-muted hover:text-pp-fg-soft'
               }`}
             >
               <Icon size={15} />
@@ -157,14 +157,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
               {tabBadges[tab.id] > 0 && (
                 <span className={`inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold ${
                   isActive
-                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
-                    : 'bg-gray-200/80 text-gray-500 dark:bg-gray-700 dark:text-gray-400'
+                    ? 'bg-pp-info-soft text-pp-primary'
+                    : 'bg-pp-surface-3/80 text-pp-fg-muted'
                 }`}>
                   {tabBadges[tab.id]}
                 </span>
               )}
               {isUnvisited && !isActive && (
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+                <span className="absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full bg-pp-primary animate-pulse" />
               )}
             </button>
           )
@@ -181,14 +181,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
           transition={{ duration: 0.2 }}
         >
           {activeTab === 'cost-centers' && (
-            <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+            <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
               <div className="flex items-center gap-3 mb-4">
-                <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/30">
-                  <Landmark size={16} className="text-indigo-600 dark:text-indigo-400" />
+                <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-info-soft">
+                  <Landmark size={16} className="text-pp-primary" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Cost Centers</h3>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500">Organize expenses by department or location</p>
+                  <h3 className="text-sm font-semibold text-pp-fg">Cost Centers</h3>
+                  <p className="text-[11px] text-pp-fg-muted">Organize expenses by department or location</p>
                 </div>
               </div>
 
@@ -218,8 +218,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                       onClick={() => setDefaultCostCenter(name)}
                       className={`p-1.5 rounded-lg transition-all ${
                         defaultCostCenter === name && name.trim()
-                          ? 'text-blue-600 dark:text-blue-400'
-                          : 'text-gray-300 dark:text-gray-600 hover:text-blue-400'
+                          ? 'text-pp-primary'
+                          : 'text-pp-fg-muted hover:text-pp-primary'
                       }`}
                       title={defaultCostCenter === name ? 'Default' : 'Set as default'}
                     >
@@ -235,7 +235,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                       type="button"
                       onClick={() => removeCostCenter(index)}
                       disabled={costCenters.length <= 1}
-                      className="p-2 rounded-lg text-gray-300 group-hover:text-gray-400 hover:!text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-20 disabled:cursor-not-allowed transition-all"
+                      className="p-2 rounded-lg text-pp-fg-muted group-hover:text-pp-fg-muted hover:!text-pp-danger hover:bg-pp-danger-soft disabled:opacity-20 disabled:cursor-not-allowed transition-all"
                       title="Remove"
                     >
                       <X size={15} />
@@ -246,7 +246,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   type="button"
                   onClick={addCostCenter}
                   disabled={costCenters.length >= 10}
-                  className="w-full py-2.5 border-2 border-dashed border-gray-200 dark:border-gray-700/50 rounded-xl text-sm text-gray-400 dark:text-gray-500 hover:border-blue-300 hover:text-blue-600 dark:hover:border-blue-700 dark:hover:text-blue-400 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                  className="w-full py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
                 >
                   <Plus size={14} />
                   Add Cost Center
@@ -255,7 +255,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
 
               {/* Reminder to check other tab */}
               {!visitedTabs.has('bank-accounts') && (
-                <div className="mt-4 p-3 bg-blue-50/60 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800/50 rounded-lg text-sm text-blue-600 dark:text-blue-300 flex items-center gap-2.5">
+                <div className="mt-4 p-3 bg-pp-info-soft/60 border border-pp-primary rounded-lg text-sm text-pp-primary flex items-center gap-2.5">
                   <Info size={15} className="flex-shrink-0" />
                   <span>
                     Remember to configure your <strong>Bank Accounts</strong> in the tab above.
@@ -266,14 +266,14 @@ export function StepAccounting({ data, companySlug, businessType, country, count
           )}
 
           {activeTab === 'bank-accounts' && (
-            <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+            <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
               <div className="flex items-center gap-3 mb-4">
-                <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-900/30">
-                  <Building2 size={16} className="text-teal-600 dark:text-teal-400" />
+                <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-info-soft">
+                  <Building2 size={16} className="text-pp-info" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Bank Accounts</h3>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500">Connect your business bank accounts</p>
+                  <h3 className="text-sm font-semibold text-pp-fg">Bank Accounts</h3>
+                  <p className="text-[11px] text-pp-fg-muted">Connect your business bank accounts</p>
                 </div>
               </div>
 
@@ -283,8 +283,8 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                     key={index}
                     className={`rounded-xl border p-4 transition-all duration-200 ${
                       account.isDefault
-                        ? 'border-blue-200 dark:border-blue-800/60 bg-gradient-to-r from-blue-50/60 to-transparent dark:from-blue-950/20 dark:to-transparent'
-                        : 'border-gray-200/60 dark:border-gray-700/40 bg-gray-50/40 dark:bg-slate-800/30'
+                        ? 'border-pp-primary bg-gradient-to-r from-pp-info-soft to-transparent'
+                        : 'border-pp-border bg-pp-surface-2/40'
                     }`}
                   >
                     <div className="flex items-start gap-3">
@@ -314,7 +314,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                       </div>
                       <div className="flex items-center gap-1 pt-1">
                         {account.isDefault ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-pp-info-soft text-pp-primary">
                             <Star size={10} fill="currentColor" />
                             Default
                           </span>
@@ -322,7 +322,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                           <button
                             type="button"
                             onClick={() => setBankAccountDefault(index)}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-all"
+                            className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-primary hover:bg-pp-info-soft transition-all"
                             title="Set as default"
                           >
                             <Star size={12} />
@@ -331,7 +331,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                         <button
                           type="button"
                           onClick={() => removeBankAccount(index)}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all"
+                          className="p-1.5 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft transition-all"
                           title="Remove"
                         >
                           <X size={15} />
@@ -344,7 +344,7 @@ export function StepAccounting({ data, companySlug, businessType, country, count
                   type="button"
                   onClick={addBankAccount}
                   disabled={bankAccounts.length >= 5}
-                  className="w-full py-2.5 border-2 border-dashed border-gray-200 dark:border-gray-700/50 rounded-xl text-sm text-gray-400 dark:text-gray-500 hover:border-blue-300 hover:text-blue-600 dark:hover:border-blue-700 dark:hover:text-blue-400 disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
+                  className="w-full py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-2"
                 >
                   <Plus size={14} />
                   Add Bank Account
@@ -356,13 +356,13 @@ export function StepAccounting({ data, companySlug, businessType, country, count
       </AnimatePresence>
 
       {/* Modes of Payment info */}
-      <div className="flex items-start gap-3 px-4 py-3 bg-blue-50/60 dark:bg-blue-900/15 border border-blue-100 dark:border-blue-800/40 rounded-xl">
-        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex-shrink-0">
-          <CreditCard size={14} className="text-blue-600 dark:text-blue-400" />
+      <div className="flex items-start gap-3 px-4 py-3 bg-pp-info-soft/60 border border-pp-primary rounded-xl">
+        <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-info-soft flex-shrink-0">
+          <CreditCard size={14} className="text-pp-primary" />
         </div>
         <div>
-          <p className="text-sm font-medium text-blue-800 dark:text-blue-300">Modes of Payment</p>
-          <p className="text-xs text-blue-600/80 dark:text-blue-400/80 mt-0.5 leading-relaxed">
+          <p className="text-sm font-medium text-pp-info">Modes of Payment</p>
+          <p className="text-xs text-pp-primary mt-0.5 leading-relaxed">
             4 standard modes (Cash, Bank Transfer, Credit Card, Cheque) will be created automatically during setup, linked to your Chart of Accounts.
           </p>
         </div>

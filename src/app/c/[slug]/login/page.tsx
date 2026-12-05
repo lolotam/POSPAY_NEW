@@ -46,7 +46,7 @@ function CompanyLogo({
     .slice(0, 2)
 
   const bgClass = variant === 'dark'
-    ? 'bg-white/10 border-white/20 text-white'
+    ? 'bg-pp-surface border-pp-surface text-pp-primary-fg'
     : 'bg-pp-surface-2 border-pp-border text-pp-fg'
 
   return (
@@ -237,7 +237,7 @@ function CompanyLoginForm({ slug }: { slug: string }) {
   return (
     <div className="min-h-dvh flex flex-col lg:flex-row bg-pp-bg text-pp-fg">
       {/* Brand panel (desktop): ink band with the PosPay mark and the company */}
-      <aside className="hidden lg:flex lg:w-[46%] xl:w-1/2 relative overflow-hidden bg-[#182033] text-white">
+      <aside className="hidden lg:flex lg:w-[46%] xl:w-1/2 relative overflow-hidden bg-[#182033] text-pp-primary-fg">
         <div
           aria-hidden="true"
           className="absolute inset-0 opacity-[0.06]"
@@ -253,14 +253,14 @@ function CompanyLoginForm({ slug }: { slug: string }) {
           <div className="flex flex-col items-start animate-auth-fade-in max-w-md">
             <CompanyLogo logoUrl={companyLogo} name={displayName} size={88} variant="dark" />
             <h1 className="text-pp-2xl xl:text-pp-3xl font-bold mt-6 leading-tight">{displayName}</h1>
-            <p className="text-pp-md mt-2 text-white/75">Business Portal</p>
-            <span className="mt-5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 border border-white/15 text-pp-sm">
+            <p className="text-pp-md mt-2 text-pp-primary-fg">Business Portal</p>
+            <span className="mt-5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-pp-surface border border-pp-surface text-pp-sm">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-pp-accent" />
               <span className="capitalize">{businessLabel}</span>
             </span>
           </div>
 
-          <p className="text-white/60 text-pp-sm animate-auth-fade-in">
+          <p className="text-pp-primary-fg text-pp-sm animate-auth-fade-in">
             Need access? Ask your company administrator to invite you.
           </p>
         </div>

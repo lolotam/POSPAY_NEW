@@ -280,7 +280,7 @@ export function SendMessageModal({
 
           {/* Customer Picker */}
           {showCustomerPicker && (
-            <div className="mt-2 p-3 bg-gray-50 rounded-md">
+            <div className="mt-2 p-3 bg-pp-surface-2 rounded-md">
               <Input
                 value={customerSearch}
                 onChange={(e) => {
@@ -290,10 +290,10 @@ export function SendMessageModal({
                 placeholder="Search customers by name or phone..."
               />
               {loadingCustomers && (
-                <p className="text-sm text-gray-500 mt-2">Searching...</p>
+                <p className="text-sm text-pp-fg-muted mt-2">Searching...</p>
               )}
               {customers.length > 0 && (
-                <div className="mt-2 max-h-[150px] overflow-y-auto divide-y border rounded-md bg-white">
+                <div className="mt-2 max-h-[150px] overflow-y-auto divide-y border rounded-md bg-pp-surface">
                   {customers.map((c) => {
                     const contact = channel === 'email' ? c.email : c.phone
                     const hasContact = !!contact
@@ -302,10 +302,10 @@ export function SendMessageModal({
                         key={c.id}
                         onClick={() => hasContact && addCustomerAsRecipient(c)}
                         disabled={!hasContact}
-                        className={`w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${!hasContact ? 'opacity-50 cursor-not-allowed' : ''}`}
+                        className={`w-full text-start px-3 py-2 text-sm hover:bg-pp-surface-2 ${!hasContact ? 'opacity-50 cursor-not-allowed' : ''}`}
                       >
                         <div className="font-medium">{c.name}</div>
-                        <div className="text-gray-500 text-xs">
+                        <div className="text-pp-fg-muted text-xs">
                           {contact || `No ${channel === 'email' ? 'email' : 'phone'}`}
                         </div>
                       </button>
@@ -322,13 +322,13 @@ export function SendMessageModal({
                 <span
                   key={i}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-sm ${
-                    r.type === 'customer' ? 'bg-blue-100' : 'bg-gray-100'
+                    r.type === 'customer' ? 'bg-pp-info-soft' : 'bg-pp-surface-2'
                   }`}
                 >
                   {r.name ? `${r.name} (${r.contact})` : r.contact}
                   <button
                     onClick={() => removeRecipient(i)}
-                    className="text-gray-500 hover:text-red-500"
+                    className="text-pp-fg-muted hover:text-pp-danger"
                   >
                     &times;
                   </button>
@@ -344,7 +344,7 @@ export function SendMessageModal({
             type="checkbox"
             checked={useTemplate}
             onChange={(e) => setUseTemplate(e.target.checked)}
-            className="rounded border-gray-300"
+            className="rounded border-pp-border"
           />
           <span className="text-sm">Use template</span>
         </label>
@@ -354,7 +354,7 @@ export function SendMessageModal({
           <div>
             <Label>Template</Label>
             <select
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+              className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
               value={selectedTemplateId}
               onChange={(e) => setSelectedTemplateId(e.target.value)}
             >
@@ -375,13 +375,13 @@ export function SendMessageModal({
               <div>
                 <Label>SMS Message</Label>
                 <textarea
-                  className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+                  className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
                   rows={3}
                   value={smsContent}
                   onChange={(e) => setSmsContent(e.target.value)}
                   placeholder="Enter your message..."
                 />
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="text-xs text-pp-fg-muted mt-1">
                   {smsContent.length} / 160 characters
                 </p>
               </div>
@@ -401,7 +401,7 @@ export function SendMessageModal({
                 <div>
                   <Label>Email Body</Label>
                   <textarea
-                    className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+                    className="mt-1 block w-full rounded-md border-pp-border shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-sm px-3 py-2 border"
                     rows={6}
                     value={emailBody}
                     onChange={(e) => setEmailBody(e.target.value)}
@@ -417,7 +417,7 @@ export function SendMessageModal({
         {result && (
           <div
             className={`p-3 rounded-md ${
-              result.success ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
+              result.success ? 'bg-pp-success-soft text-pp-success' : 'bg-pp-danger-soft text-pp-danger'
             }`}
           >
             {result.success ? (

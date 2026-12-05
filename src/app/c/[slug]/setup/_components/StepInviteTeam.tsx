@@ -69,11 +69,11 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
   return (
     <div>
       <div className="mb-6">
-        <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-          <Users size={24} className="text-blue-600" />
+        <h2 className="text-xl font-bold text-pp-fg flex items-center gap-2">
+          <Users size={24} className="text-pp-primary" />
           Invite Your Team
         </h2>
-        <p className="text-gray-500 dark:text-gray-400 mt-1">
+        <p className="text-pp-fg-muted mt-1">
           Add team members to get started together. You can always invite more later.
         </p>
       </div>
@@ -89,12 +89,12 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
               value={invite.email}
               onChange={(e) => updateInvite(index, 'email', e.target.value)}
               placeholder="team@example.com"
-              className="flex-1 px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-slate-700 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="flex-1 px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             />
             <select
               value={invite.role}
               onChange={(e) => updateInvite(index, 'role', e.target.value)}
-              className="px-3 py-2.5 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-slate-700 text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              className="px-3 py-2.5 border border-pp-border rounded bg-pp-surface text-sm text-pp-fg focus:ring-2 focus:ring-pp-ring focus:border-transparent"
             >
               {roles.map((role) => (
                 <option key={role.value} value={role.value}>
@@ -104,7 +104,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
             </select>
             <button
               onClick={() => removeInvite(index)}
-              className="p-2 text-gray-400 hover:text-red-500 transition-colors"
+              className="p-2 text-pp-fg-muted hover:text-pp-danger transition-colors"
             >
               <Trash2 size={18} />
             </button>
@@ -114,7 +114,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
         {invites.length < 5 && (
           <button
             onClick={addInvite}
-            className="flex items-center gap-2 px-4 py-2.5 border border-dashed border-gray-300 dark:border-gray-600 rounded text-sm text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors w-full justify-center"
+            className="flex items-center gap-2 px-4 py-2.5 border border-dashed border-pp-border rounded text-sm text-pp-fg-soft hover:border-pp-primary hover:text-pp-primary transition-colors w-full justify-center"
           >
             <Plus size={18} />
             Add team member
@@ -122,7 +122,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
         )}
 
         {invites.length === 0 && (
-          <div className="text-center py-8 text-gray-500 dark:text-gray-400">
+          <div className="text-center py-8 text-pp-fg-muted">
             <Users size={40} className="mx-auto mb-3 opacity-30" />
             <p className="text-sm">No team members added yet.</p>
             <p className="text-xs mt-1">You can skip this step and invite people later.</p>
@@ -133,7 +133,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
       <div className="mt-8 flex justify-between">
         <button
           onClick={onBack}
-          className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors font-medium"
+          className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium"
         >
           Back
         </button>
@@ -141,7 +141,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
           {!hasValidInvites && (
             <button
               onClick={onNext}
-              className="px-6 py-2.5 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors font-medium flex items-center gap-2"
+              className="px-6 py-2.5 border border-pp-border text-pp-fg-soft rounded hover:bg-pp-surface-2 transition-colors font-medium flex items-center gap-2"
             >
               <SkipForward size={18} />
               Skip
@@ -149,7 +149,7 @@ export function StepInviteTeam({ data, businessType, companySlug, onChange, onNe
           )}
           <button
             onClick={onNext}
-            className="px-6 py-2.5 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors font-medium"
+            className="px-6 py-2.5 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors font-medium"
           >
             {hasValidInvites ? 'Complete Setup' : 'Skip & Complete'}
           </button>
