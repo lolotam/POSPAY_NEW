@@ -97,7 +97,8 @@ function findPageRoutes(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) return findPageRoutes(full)
-    if (entry !== 'page.tsx') return []
+    // Every extension Next.js accepts for a page file, so a page.ts or page.jsx cannot slip past.
+    if (!/^page\.(tsx|ts|jsx|js)$/.test(entry)) return []
     return [relative(PROTECTED_DIR, dir).split(sep).join('/')]
   })
 }
