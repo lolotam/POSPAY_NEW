@@ -1,0 +1,228 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { AIInsightsWidget } from '@/components/dashboard/AIInsightsWidget'
+
+const ENABLED_INSIGHTS_RESPONSE = {
+  enabled: true,
+  insights: [
+    {
+      title: 'Revenue Up 18%',
+      description: 'Weekly sales are trending higher than last week.',
+      type: 'trend' as const,
+      trend: 'up' as const,
+    },
+    {
+      title: 'Low Stock Alert',
+      description: '3 items are below reorder point.',
+      type: 'alert' as const,
+      trend: 'down' as const,
+    },
+    {
+      title: 'Bundle Opportunity',
+      description: 'Customers frequently buy filters with motor oil.',
+      type: 'opportunity' as const,
+      trend: 'stable' as const,
+    },
+    {
+      title: 'Peak Hours',
+      description: 'Most orders arrive between 4 PM and 7 PM.',
+      type: 'info' as const,
+    },
+  ],
+  generatedAt: '2026-12-05T10:30:00Z',
+}
+
+describe('AIInsightsWidget', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    global.fetch = jest.fn()
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+  })
+
+  it('shows loading state on mount, fetches /api/ai/insights, and renders insights with timestamp', async () => {
+    let resolveFetch!: (value: Response) => void
+    ;(global.fetch as jest.Mock).mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+
+    render(<AIInsightsWidget />)
+
+    expect(screen.getByRole('heading', { level: 3, name: 'AI Insights' })).toBeInTheDocument()
+    expect(screen.getByText('Analyzing your business data...')).toBeInTheDocument()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(global.fetch).toHaveBeenCalledWith('/api/ai/insights')
+
+    resolveFetch({
+      ok: true,
+      status: 200,
+      json: async () => ENABLED_INSIGHTS_RESPONSE,
+    } as Response)
+
+    expect(await screen.findByText('Revenue Up 18%')).toBeInTheDocument()
+    expect(screen.queryByText('Analyzing your business data...')).not.toBeInTheDocument()
+    expect(screen.getByText('AI')).toBeInTheDocument()
+    expect(screen.getByText('Weekly sales are trending higher than last week.')).toBeInTheDocument()
+    expect(screen.getByText('Low Stock Alert')).toBeInTheDocument()
+    expect(screen.getByText('3 items are below reorder point.')).toBeInTheDocument()
+    expect(screen.getByText('Bundle Opportunity')).toBeInTheDocument()
+    expect(screen.getByText('Customers frequently buy filters with motor oil.')).toBeInTheDocument()
+    expect(screen.getByText('Peak Hours')).toBeInTheDocument()
+    expect(screen.getByText('Most orders arrive between 4 PM and 7 PM.')).toBeInTheDocument()
+    expect(
+      screen.getByText(`Updated ${new Date('2026-12-05T10:30:00Z').toLocaleTimeString()}`),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Powered by AI')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Refresh insights' })).toBeEnabled()
+  })
+
+  it('renders unconfigured state with server message or default fallback when AI is disabled', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        enabled: false,
+        insights: [],
+        message: 'Configure AI provider in settings to unlock insights.',
+      }),
+    } as Response)
+
+    const { unmount } = render(<AIInsightsWidget />)
+
+    expect(
+      await screen.findByText('Configure AI provider in settings to unlock insights.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'AI Insights' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Refresh insights' })).not.toBeInTheDocument()
+    unmount()
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        enabled: false,
+        insights: [],
+      }),
+    } as Response)
+
+    render(<AIInsightsWidget />)
+
+    expect(await screen.findByText('AI features are not configured.')).toBeInTheDocument()
+  })
+
+  it('renders empty state when AI is enabled but insights array is empty', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        enabled: true,
+        insights: [],
+      }),
+    } as Response)
+
+    render(<AIInsightsWidget />)
+
+    expect(
+      await screen.findByText('Not enough data yet for insights. Keep using the system!'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Refresh insights' })).toBeEnabled()
+    expect(screen.queryByText('Powered by AI')).not.toBeInTheDocument()
+  })
+
+  it('handles non-OK API responses and network errors on initial load gracefully', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'Internal Server Error' }),
+    } as Response)
+
+    const { unmount } = render(<AIInsightsWidget />)
+
+    expect(await screen.findByText('AI features are not configured.')).toBeInTheDocument()
+    expect(screen.queryByText('Analyzing your business data...')).not.toBeInTheDocument()
+    unmount()
+    ;(global.fetch as jest.Mock).mockRejectedValueOnce(new Error('Network down'))
+
+    render(<AIInsightsWidget />)
+
+    expect(await screen.findByText('AI features are not configured.')).toBeInTheDocument()
+    expect(screen.queryByText('Analyzing your business data...')).not.toBeInTheDocument()
+  })
+
+  it('refreshes insights on button click, disables while in flight, and keeps prior insights on refresh failure', async () => {
+    const user = userEvent.setup({ delay: null })
+    let resolveRefresh!: (value: Response) => void
+
+    ;(global.fetch as jest.Mock)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          enabled: true,
+          insights: [
+            {
+              title: 'Initial Insight',
+              description: 'First pass summary.',
+              type: 'info',
+            },
+          ],
+        }),
+      } as Response)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRefresh = resolve
+          }),
+      )
+      .mockRejectedValueOnce(new Error('Refresh failed'))
+
+    render(<AIInsightsWidget />)
+
+    expect(await screen.findByText('Initial Insight')).toBeInTheDocument()
+    const refreshBtn = screen.getByRole('button', { name: 'Refresh insights' })
+    expect(refreshBtn).toBeEnabled()
+
+    await user.click(refreshBtn)
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    })
+    expect(global.fetch).toHaveBeenNthCalledWith(2, '/api/ai/insights')
+    expect(refreshBtn).toBeDisabled()
+
+    resolveRefresh({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        enabled: true,
+        insights: [
+          {
+            title: 'Refreshed Insight',
+            description: 'Updated sales guidance.',
+            type: 'opportunity',
+            trend: 'up',
+          },
+        ],
+      }),
+    } as Response)
+
+    expect(await screen.findByText('Refreshed Insight')).toBeInTheDocument()
+    expect(screen.queryByText('Initial Insight')).not.toBeInTheDocument()
+    expect(refreshBtn).toBeEnabled()
+
+    // Failing a subsequent refresh preserves already-loaded insights and re-enables the button
+    await user.click(refreshBtn)
+
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledTimes(3)
+      expect(refreshBtn).toBeEnabled()
+    })
+    expect(screen.getByText('Refreshed Insight')).toBeInTheDocument()
+  })
+})

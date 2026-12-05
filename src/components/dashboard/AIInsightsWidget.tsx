@@ -6,6 +6,7 @@ import {
   AlertTriangle, Lightbulb, BarChart3, Info,
   RefreshCw, Loader2,
 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 interface Insight {
   title: string
@@ -37,10 +38,10 @@ const typeIcons = {
 }
 
 const typeColors = {
-  trend: 'text-blue-500 bg-blue-50 dark:bg-blue-900/20',
-  alert: 'text-amber-500 bg-amber-50 dark:bg-amber-900/20',
-  opportunity: 'text-green-500 bg-green-50 dark:bg-green-900/20',
-  info: 'text-gray-500 bg-gray-50 dark:bg-gray-800',
+  trend: 'text-pp-info bg-pp-info-soft',
+  alert: 'text-pp-warning bg-pp-warning-soft',
+  opportunity: 'text-pp-success bg-pp-success-soft',
+  info: 'text-pp-fg-muted bg-pp-surface-2',
 }
 
 const trendIcons = {
@@ -76,14 +77,14 @@ export function AIInsightsWidget() {
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
-          <Sparkles size={18} className="text-purple-500" />
-          <h3 className="font-semibold text-gray-900 dark:text-white">AI Insights</h3>
+          <Sparkles size={18} className="text-pp-accent" />
+          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
         </div>
         <div className="flex items-center justify-center py-6">
-          <Loader2 size={20} className="animate-spin text-purple-400" />
-          <span className="ml-2 text-sm text-gray-400">Analyzing your business data...</span>
+          <Loader2 size={20} className="animate-spin text-pp-accent" />
+          <span className="ms-2 text-sm text-pp-fg-muted">Analyzing your business data...</span>
         </div>
       </div>
     )
@@ -91,12 +92,12 @@ export function AIInsightsWidget() {
 
   if (!data || !data.enabled) {
     return (
-      <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
+      <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
         <div className="flex items-center gap-2 mb-3">
-          <Sparkles size={18} className="text-gray-400" />
-          <h3 className="font-semibold text-gray-900 dark:text-white">AI Insights</h3>
+          <Sparkles size={18} className="text-pp-fg-muted" />
+          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
         </div>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-sm text-pp-fg-muted">
           {data?.message || 'AI features are not configured.'}
         </p>
       </div>
@@ -104,28 +105,31 @@ export function AIInsightsWidget() {
   }
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Sparkles size={18} className="text-purple-500" />
-          <h3 className="font-semibold text-gray-900 dark:text-white">AI Insights</h3>
-          <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 px-1.5 py-0.5 rounded-full font-medium">
+    <div className="bg-pp-surface rounded-pp-lg border border-pp-border p-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          <Sparkles size={18} className="text-pp-accent shrink-0" />
+          <h3 className="font-semibold text-pp-fg">AI Insights</h3>
+          <span className="text-[10px] bg-pp-accent-soft text-pp-accent-soft-fg px-1.5 py-0.5 rounded-full font-medium">
             AI
           </span>
         </div>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon"
           onClick={() => fetchInsights(true)}
           disabled={refreshing}
-          className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded transition-colors"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:ring-pp-ring focus-visible:ring-offset-pp-surface rounded-pp-md"
           title="Refresh insights"
+          aria-label="Refresh insights"
         >
           <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-        </button>
+        </Button>
       </div>
 
       {data.insights.length === 0 ? (
-        <p className="text-sm text-gray-500 dark:text-gray-400 py-4 text-center">
+        <p className="text-sm text-pp-fg-muted py-4 text-center">
           Not enough data yet for insights. Keep using the system!
         </p>
       ) : (
@@ -138,28 +142,28 @@ export function AIInsightsWidget() {
             return (
               <div
                 key={i}
-                className="flex items-start gap-2.5 p-2.5 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50 transition-colors"
+                className="flex items-start gap-2.5 p-2.5 rounded-pp-md hover:bg-pp-surface-2 transition-colors"
               >
-                <div className={`p-1.5 rounded-md flex-shrink-0 ${colorClass}`}>
+                <div className={`p-1.5 rounded-pp-md flex-shrink-0 ${colorClass}`}>
                   <TypeIcon size={14} />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-medium text-gray-900 dark:text-white">
+                    <span className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
                       {insight.title}
                     </span>
                     {TrendIcon && (
                       <TrendIcon
                         size={14}
-                        className={
-                          insight.trend === 'up' ? 'text-green-500' :
-                          insight.trend === 'down' ? 'text-red-500' :
-                          'text-gray-400'
-                        }
+                        className={`shrink-0 ${
+                          insight.trend === 'up' ? 'text-pp-success' :
+                          insight.trend === 'down' ? 'text-pp-danger' :
+                          'text-pp-fg-muted'
+                        }`}
                       />
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
                     {insight.description}
                   </p>
                 </div>
@@ -170,11 +174,11 @@ export function AIInsightsWidget() {
       )}
 
       {data.generatedAt && (
-        <div className="mt-3 pt-2 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between">
-          <span className="text-[10px] text-gray-400">
+        <div className="mt-3 pt-2 border-t border-pp-border flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[10px] text-pp-fg-muted">
             Updated {new Date(data.generatedAt).toLocaleTimeString()}
           </span>
-          <span className="text-[10px] text-purple-400 flex items-center gap-1">
+          <span className="text-[10px] text-pp-accent flex items-center gap-1">
             <Sparkles size={9} /> Powered by AI
           </span>
         </div>
