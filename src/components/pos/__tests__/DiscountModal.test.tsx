@@ -78,7 +78,7 @@ describe('DiscountModal', () => {
     await user.type(reasonInput, '  Loyal customer  ')
 
     expect(screen.getByText('Discount Amount')).toBeInTheDocument()
-    expect(screen.getByText('KWD 0.800')).toBeInTheDocument()
+    expect(await screen.findByText('KWD 0.800')).toBeInTheDocument()
     expect(screen.getByText('10% of KWD 8.000')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Apply' }))

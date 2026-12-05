@@ -381,14 +381,14 @@ describe('TenantShell', () => {
     })
 
     it('closes the tablet overlay and removes inert when pathname changes', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: true, xl: false })
       const { container, rerender } = renderShell()
 
       const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
       await user.click(toggleBtn)
 
-      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(await screen.findByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
 
       mockUsePathname.mockReturnValue('/c/acme/stock')
@@ -403,14 +403,14 @@ describe('TenantShell', () => {
     })
 
     it('closes the tablet overlay and removes inert when query changes', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: true, xl: false })
       const { container, rerender } = renderShell()
 
       const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
       await user.click(toggleBtn)
 
-      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(await screen.findByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
 
       mockUseSearchParams.mockReturnValue(new URLSearchParams('filter=low-stock'))
@@ -425,14 +425,14 @@ describe('TenantShell', () => {
     })
 
     it('closes the tablet overlay and removes inert when crossing a breakpoint', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: true, xl: false })
       const { container } = renderShell()
 
       const toggleBtn = screen.getAllByRole('button', { name: 'Toggle navigation' })[0]
       await user.click(toggleBtn)
 
-      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(await screen.findByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
 
       act(() => {
@@ -470,7 +470,7 @@ describe('TenantShell', () => {
         },
       ],
     ])('closes the phone drawer when the %s changes', async (_trigger, change) => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: false, xl: false })
       const { rerender } = renderShell()
 
@@ -492,7 +492,7 @@ describe('TenantShell', () => {
     })
 
     it('focuses the real search input on Ctrl+K when tablet overlay is open and keeps opener focus only on Escape', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: true, xl: false })
       const { container } = renderShell()
 
@@ -501,14 +501,14 @@ describe('TenantShell', () => {
 
       // Escape dismisses the overlay and returns focus to its opener.
       await user.click(toggleBtn)
-      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(await screen.findByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       fireEvent.keyDown(document, { key: 'Escape' })
       expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
       expect(document.activeElement).toBe(toggleBtn)
 
       // Ctrl+K closes the overlay, lifts inert, and keeps focus on the search input.
       await user.click(toggleBtn)
-      expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
+      expect(await screen.findByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       expect(container.querySelector('main')?.parentElement).toHaveAttribute('inert')
 
       fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
@@ -521,7 +521,7 @@ describe('TenantShell', () => {
     })
 
     it('returns focus to the phone Search button when Escape hides the expanded search field', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: false, xl: false })
       renderShell()
 
@@ -540,7 +540,7 @@ describe('TenantShell', () => {
     })
 
     it('closes an open shell menu before opening the legacy BugReportModal', async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ delay: null })
       viewport = createMatchMediaController({ md: false, xl: false })
       renderShell()
 

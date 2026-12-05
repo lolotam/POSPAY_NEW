@@ -162,7 +162,7 @@ describe('SupplierFormModal', () => {
     await user.paste('Kuwait Auto Parts')
 
     await user.click(screen.getByRole('button', { name: 'Contact' }))
-    await user.click(screen.getByPlaceholderText('supplier@example.com'))
+    await user.click(await screen.findByPlaceholderText('supplier@example.com'))
     await user.paste('orders@kwparts.test')
     await user.click(screen.getByPlaceholderText('+94 77 123 4567'))
     await user.paste('+965 2222 3333')
@@ -170,7 +170,7 @@ describe('SupplierFormModal', () => {
     await user.paste('Shuwaikh Industrial 1')
 
     await user.click(screen.getByRole('button', { name: 'Tax & Billing' }))
-    await user.click(screen.getByPlaceholderText('Tax registration number'))
+    await user.click(await screen.findByPlaceholderText('Tax registration number'))
     await user.paste('KW-VAT-100')
 
     const taxCheckbox = screen.getByRole('checkbox', { name: 'Tax Inclusive Pricing' })
@@ -248,7 +248,7 @@ describe('SupplierFormModal', () => {
     expect(screen.getByRole('checkbox', { name: 'Inactive' })).not.toBeChecked()
 
     await user.click(screen.getByRole('button', { name: 'Tax & Billing' }))
-    const taxCheckbox = screen.getByRole('checkbox', { name: 'Tax Inclusive Pricing' })
+    const taxCheckbox = await screen.findByRole('checkbox', { name: 'Tax Inclusive Pricing' })
     expect(taxCheckbox).toBeChecked()
     await user.click(taxCheckbox)
     expect(taxCheckbox).not.toBeChecked()

@@ -75,6 +75,11 @@ function createFetchMock() {
   })
 }
 
+// Under a parallel full-suite run this file spends ~40 s in jsdom; opening two Base UI selects
+// plus typing notes can exceed the 1 s findBy default and jest's 5 s test limit. Scoped here only.
+const SLOW_UI_TIMEOUT = { timeout: 5000 }
+const SLOW_TEST_MS = 20000
+
 describe('StockTransferFormModal', () => {
   const originalFetch = global.fetch
 
@@ -102,16 +107,16 @@ describe('StockTransferFormModal', () => {
     await waitFor(() => {
       expect(fromSelect).not.toBeDisabled()
       expect(toSelect).not.toBeDisabled()
-    })
+    }, SLOW_UI_TIMEOUT)
 
     const submitBtn = screen.getByRole('button', { name: 'Create & Add Items' })
     expect(submitBtn).toBeDisabled()
 
     await user.click(fromSelect)
-    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }))
+    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }, SLOW_UI_TIMEOUT))
 
     await user.click(toSelect)
-    await user.click(await screen.findByRole('option', { name: /Branch Store/ }))
+    await user.click(await screen.findByRole('option', { name: /Branch Store/ }, SLOW_UI_TIMEOUT))
 
     await user.type(
       screen.getByPlaceholderText('Reason for transfer, special instructions, etc...'),
@@ -143,7 +148,7 @@ describe('StockTransferFormModal', () => {
     expect(onSaved).toHaveBeenCalledWith({ id: 'tr-1', transferNo: 'TR-0001' })
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(mockPush).toHaveBeenCalledWith('/c/test-shop/stock-transfers/tr-1')
-  })
+  }, SLOW_TEST_MS)
 
   it('shows warning and disables submit when fromWarehouseId equals toWarehouseId', async () => {
     const user = userEvent.setup({ delay: null })
@@ -157,17 +162,17 @@ describe('StockTransferFormModal', () => {
 
     await waitFor(() => {
       expect(fromSelect).not.toBeDisabled()
-    })
+    }, SLOW_UI_TIMEOUT)
 
     await user.click(fromSelect)
-    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }))
+    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }, SLOW_UI_TIMEOUT))
 
     await user.click(toSelect)
-    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }))
+    await user.click(await screen.findByRole('option', { name: /Main Warehouse/ }, SLOW_UI_TIMEOUT))
 
-    expect(screen.getByText('Source and destination warehouses must be different.')).toBeInTheDocument()
+    expect(await screen.findByText('Source and destination warehouses must be different.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create & Add Items' })).toBeDisabled()
-  })
+  }, SLOW_TEST_MS)
 
   it('calls onClose when Cancel is clicked', async () => {
     const user = userEvent.setup({ delay: null })
