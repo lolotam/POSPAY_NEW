@@ -101,3 +101,17 @@ REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM app_use
 -- Databases upgraded from PostgreSQL 14 or older can still let PUBLIC create objects in
 -- schema public, which would defeat the pinned search_path of the SECURITY DEFINER functions.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+--> statement-breakpoint
+-- The REVOKE above only warns when the migrating login does not own schema public, so PUBLIC can
+-- keep CREATE and the pinned search_path of the SECURITY DEFINER functions stops protecting them.
+-- Read the real ACL and fail the migration instead of continuing with a weak schema.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
+    WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE'
+  ) THEN
+    RAISE EXCEPTION 'PUBLIC still has CREATE on schema public, so the pinned search_path of the SECURITY DEFINER functions can be defeated. Run "REVOKE CREATE ON SCHEMA public FROM PUBLIC;" as the owner of schema public (or a superuser) and re-run the migrations.';
+  END IF;
+END $$;

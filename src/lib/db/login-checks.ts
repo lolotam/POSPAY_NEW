@@ -14,7 +14,10 @@ export const TENANT_LOGIN_CHECK = `SELECT
   ) AS reaches_owner
 FROM pg_catalog.pg_roles r WHERE pg_has_role(session_user, r.oid, 'MEMBER')`
 
-const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls,
+// current_user is read as well: a connection that sets a role (connection option or
+// ALTER ROLE ... SET role) runs as another role, so the checks below pass while the calls fail
+// with 42501. The privileged connection must run as its own login.
+const PRIVILEGED_LOGIN_CHECK = `SELECT session_user AS login, current_user AS current_role, (r.rolsuper OR r.rolbypassrls) AS bypasses_rls,
   has_function_privilege(session_user, 'public.update_all_tenant_storage()', 'EXECUTE') AS can_run_storage_job
 FROM pg_catalog.pg_roles r WHERE r.rolname = session_user`
 
@@ -88,10 +91,15 @@ export async function verifyDatabaseLogins(): Promise<void> {
   const privilegedClient = await getSharedPool().connect()
   try {
     const [privileged] = (
-      await privilegedClient.query<{ login: string; bypasses_rls: boolean; can_run_storage_job: boolean }>(
+      await privilegedClient.query<{ login: string; current_role: string; bypasses_rls: boolean; can_run_storage_job: boolean }>(
         PRIVILEGED_LOGIN_CHECK
       )
     ).rows
+    if (privileged && privileged.current_role && privileged.current_role !== privileged.login) {
+      throw new Error(
+        `DATABASE_PRIVILEGED_URL connection runs as role ${privileged.current_role}, not its login ${privileged.login}; remove the role setting.`
+      )
+    }
     if (!privileged || privileged.bypasses_rls !== true) {
       throw new Error('The DATABASE_PRIVILEGED_URL login must be a superuser or have BYPASSRLS.')
     }

@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import fs from 'node:fs'
+import path from 'node:path'
 import type { PGlite as PGliteType } from '@electric-sql/pglite'
 import { createMigratedPglite } from '../test-support/replay-migrations'
 
@@ -59,6 +61,19 @@ async function appUserWrites(table: string): Promise<string[]> {
   return granted.sort()
 }
 
+/** The DO block of migration 0138 that refuses to let PUBLIC keep CREATE on schema public. */
+function schemaPublicGuardStatement(): string {
+  const file = path.join(process.cwd(), 'drizzle', '0138_tenant_login_and_app_user_grants.sql')
+  const statements = fs
+    .readFileSync(file, 'utf8')
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const guard = statements.find((s) => s.includes('DO $$') && s.includes('grantee = 0'))
+  if (!guard) throw new Error('No schema public guard DO block found in migration 0138')
+  return guard
+}
+
 describe('app_user write grants (WSR-005)', () => {
   it('writes only the platform and RLS-exempt tables that tenant routes need', async () => {
     const actual: Record<string, string[]> = {}
@@ -113,6 +128,20 @@ describe('app_user write grants (WSR-005)', () => {
     for (const fn of res.rows) {
       expect({ sig: fn.sig, app_exec: fn.app_exec, public_exec: fn.public_exec }).toEqual({ sig: fn.sig, app_exec: false, public_exec: false })
       expect({ sig: fn.sig, config: fn.config }).toEqual({ sig: fn.sig, config: ['search_path=public, pg_temp'] })
+    }
+  })
+
+  it('refuses to continue when PUBLIC still has CREATE on schema public', async () => {
+    const guard = schemaPublicGuardStatement()
+
+    await pglite.exec('GRANT CREATE ON SCHEMA public TO PUBLIC;')
+    try {
+      await expect(pglite.exec(guard)).rejects.toThrow(/REVOKE CREATE ON SCHEMA public FROM PUBLIC/)
+
+      await pglite.exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
+      await expect(pglite.exec(guard)).resolves.toBeDefined()
+    } finally {
+      await pglite.exec('REVOKE CREATE ON SCHEMA public FROM PUBLIC;')
     }
   })
 

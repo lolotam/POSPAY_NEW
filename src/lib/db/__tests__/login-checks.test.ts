@@ -31,8 +31,8 @@ function tenantAnswers(login: string, check: { escalates: boolean; reaches_owner
   }
 }
 
-function privilegedAnswers(login: string, bypasses_rls = true, can_run_storage_job = true) {
-  return (): Rows => [{ login, bypasses_rls, can_run_storage_job }]
+function privilegedAnswers(login: string, bypasses_rls = true, can_run_storage_job = true, current_role = login) {
+  return (): Rows => [{ login, current_role, bypasses_rls, can_run_storage_job }]
 }
 
 const SAFE = { escalates: false, reaches_owner: false }
@@ -101,6 +101,15 @@ describe('verifyDatabaseLogins (WSR-004)', () => {
 
     await expect(verifyDatabaseLogins()).rejects.toThrow(/DATABASE_URL login can become/)
     expect(mockTenant.release).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a privileged connection that runs as another role', async () => {
+    mockTenant = fakePool(tenantAnswers('pospay_tenant', SAFE))
+    mockPrivileged = fakePool(privilegedAnswers('postgres', true, true, 'app_user'))
+
+    await expect(verifyDatabaseLogins()).rejects.toThrow(
+      /DATABASE_PRIVILEGED_URL connection runs as role app_user, not its login postgres; remove the role setting/
+    )
   })
 
   it('refuses a privileged login that cannot bypass RLS', async () => {
