@@ -59,8 +59,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       tiers: tiersWithConversion,
       baseCurrency: PLATFORM_BILLING_CURRENCY,
-      // The requested currency only when every tier was converted into it
-      displayCurrency: tiersWithConversion.every((t) => t.priceConverted.currency === targetCurrency)
+      // The requested currency only when every paid tier was converted into it
+      displayCurrency: tiersWithConversion
+        .filter((t) => t.priceBase.monthly > 0)
+        .every((t) => t.priceConverted.currency === targetCurrency)
         ? targetCurrency
         : PLATFORM_BILLING_CURRENCY,
     })

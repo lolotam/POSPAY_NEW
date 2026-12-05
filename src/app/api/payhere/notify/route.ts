@@ -138,7 +138,14 @@ export async function POST(request: NextRequest) {
       broadcastAccountChange(transaction.accountId, 'account-wallet', 'updated', transaction.accountId)
     }
 
-    if (status === 'success') await activatePendingCompany(transaction)
+    // Activate only from a payment the database records as successful: a checkout cancelled
+    // between the read above and the transition (by migration 0134, say) must not activate.
+    if (status === 'success') {
+      const [current] = await db.select({ status: payhereTransactions.status })
+        .from(payhereTransactions)
+        .where(eq(payhereTransactions.id, transaction.id))
+      if (current?.status === 'success') await activatePendingCompany(transaction)
+    }
 
     return NextResponse.json({ status: 'ok' })
   } catch (error) {

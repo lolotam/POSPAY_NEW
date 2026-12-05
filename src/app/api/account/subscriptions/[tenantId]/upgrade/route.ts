@@ -17,6 +17,10 @@ import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { upgradeSubscriptionSchema } from '@/lib/validation/schemas/account'
 import { z } from 'zod'
+import { PLATFORM_BILLING_CURRENCY, currencyDecimals } from '@/lib/money/currencies'
+
+// Wallet amounts are kept to the billing currency's decimals (3 for KWD)
+const BILLING_DECIMALS = currencyDecimals(PLATFORM_BILLING_CURRENCY)
 
 class WalletError extends Error {
   constructor(
@@ -260,7 +264,7 @@ export async function POST(
         if (freeWallet < proration.amountDue) return { paidFromWallet: false as const, freeWallet }
 
         // Wallet covers the full amount - debit atomically (balance check lives in the UPDATE) and apply the plan
-        const debitStr = proration.amountDue.toFixed(2)
+        const debitStr = proration.amountDue.toFixed(BILLING_DECIMALS)
 
         const [debited] = await tx.update(accounts)
           .set({ walletBalance: sql`${accounts.walletBalance} - ${debitStr}::numeric`, updatedAt: new Date() })
@@ -302,7 +306,7 @@ export async function POST(
       // wallet credit server-side and the PayHere webhook debits it only once the card payment
       // succeeds, so an abandoned/failed payment can never lose wallet funds.
       const walletCredit = walletOutcome.freeWallet
-      const paymentNeeded = Math.round((proration.amountDue - walletCredit) * 100) / 100
+      const paymentNeeded = Number((proration.amountDue - walletCredit).toFixed(BILLING_DECIMALS))
 
       // Return info for PayHere checkout (informational: checkout re-derives amount, tier and wallet credit)
       return NextResponse.json({
@@ -317,7 +321,7 @@ export async function POST(
 
     // DOWNGRADE: amountDue < 0 - credit the difference to wallet atomically
     const creditAmount = Math.abs(proration.amountDue)
-    const creditStr = creditAmount.toFixed(2)
+    const creditStr = creditAmount.toFixed(BILLING_DECIMALS)
 
     const newBalance = await db.transaction(async (tx) => {
       // Lock order: account first, then subscription (same as checkout and the PayHere webhook)
