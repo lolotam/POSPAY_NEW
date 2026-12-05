@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import Link from 'next/link'
@@ -19,10 +20,6 @@ import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { formatItemLabel, buildItemSearchOption, type SearchableItem } from '@/lib/utils/item-display'
 import { LinkField, LinkFieldOption } from '@/components/ui/link-field'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-
-const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash', card: 'Card', bank_transfer: 'Bank Transfer', credit: 'Credit', gift_card: 'Gift Card',
-}
 
 interface SaleItemData {
   id: string
@@ -108,19 +105,26 @@ interface WarehouseData {
   name: string
 }
 
-const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
-  pending: { label: 'Pending', color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
-  partial: { label: 'Partial', color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
-  completed: { label: 'Paid', color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
-  void: { label: 'Void', color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
-}
-
 export default function SalesInvoiceDetailPage() {
+  const t = useTranslations('sales')
   const params = useParams()
   const id = params.id as string
   const router = useRouter()
   const { tenantSlug, businessType, currency } = useCompany()
   const isCreateMode = id === 'new'
+  const paymentMethodLabels: Record<string, string> = {
+    cash: t('paymentMethods.cash'),
+    card: t('paymentMethods.card'),
+    bank_transfer: t('paymentMethods.bankTransfer'),
+    credit: t('paymentMethods.credit'),
+    gift_card: t('paymentMethods.giftCard'),
+  }
+  const statusConfig: Record<string, { label: string; color: string; bgColor: string; dotColor: string }> = {
+    pending: { label: t('salesInvoice.statusPending'), color: 'text-pp-warning', bgColor: 'bg-pp-warning-soft border-pp-warning', dotColor: 'bg-pp-warning' },
+    partial: { label: t('salesInvoice.statusPartial'), color: 'text-pp-info', bgColor: 'bg-pp-info-soft border-pp-info', dotColor: 'bg-pp-info' },
+    completed: { label: t('salesInvoice.statusPaid'), color: 'text-pp-success', bgColor: 'bg-pp-success-soft border-pp-success', dotColor: 'bg-pp-success' },
+    void: { label: t('salesInvoice.statusVoid'), color: 'text-pp-fg-soft', bgColor: 'bg-pp-surface-2 border-pp-border', dotColor: 'bg-pp-border-strong' },
+  }
 
   const [sale, setSale] = useState<SaleData | null>(null)
   const [loading, setLoading] = useState(!isCreateMode)
@@ -197,16 +201,16 @@ export default function SalesInvoiceDetailPage() {
           }
         }
       } else {
-        toast.error('Failed to load sales invoice')
+        toast.error(t('salesInvoice.failedToLoad'))
         router.push(tenantSlug ? `/c/${tenantSlug}/sales` : '/sales')
       }
     } catch (error) {
       console.error('Error fetching sale:', error)
-      toast.error('Failed to load sales invoice')
+      toast.error(t('salesInvoice.failedToLoad'))
     } finally {
       setLoading(false)
     }
-  }, [id, router, tenantSlug])
+  }, [id, router, tenantSlug, t])
 
   // Fetch refunds for this sale
   const fetchRefunds = useCallback(async () => {
@@ -272,29 +276,32 @@ export default function SalesInvoiceDetailPage() {
       if (!res.ok) return []
       const result = await res.json()
       const data: SearchableItem[] = Array.isArray(result) ? result : (result.data || [])
-      return data.map((item) => buildItemSearchOption(item, businessType, { showStock: true }))
+      return data.map((item) => buildItemSearchOption(item, businessType, {
+        showStock: true,
+        stockLabel: () => t('itemSearch.available'),
+      }))
     } catch {
       return []
     }
-  }, [businessType, createFormData.warehouseId, sale?.warehouseId])
+  }, [businessType, createFormData.warehouseId, sale?.warehouseId, t])
 
   // Create invoice
   async function handleCreate() {
     if (saving) return
     if (!createFormData.customerId) {
-      toast.error('Please select a customer')
+      toast.error(t('salesInvoice.selectCustomerError'))
       return
     }
     if (!createFormData.warehouseId) {
-      toast.error('Please select a warehouse')
+      toast.error(t('salesInvoice.selectWarehouseError'))
       return
     }
     if (editingItems.length === 0) {
-      toast.error('Please add at least one item')
+      toast.error(t('salesInvoice.addItemError'))
       return
     }
     if (costCenters.length > 0 && !createFormData.costCenterId) {
-      toast.error('Please select a cost center')
+      toast.error(t('salesInvoice.selectCostCenterError'))
       return
     }
 
@@ -332,15 +339,15 @@ export default function SalesInvoiceDetailPage() {
 
       if (res.ok) {
         const savedSale = await res.json()
-        toast.success(`Invoice ${savedSale.invoiceNo} created`)
+        toast.success(t('salesInvoice.invoiceCreated', { invoiceNo: savedSale.invoiceNo }))
         router.replace(tenantSlug ? `/c/${tenantSlug}/sales/${savedSale.id}` : `/sales/${savedSale.id}`)
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to create invoice')
+        toast.error(data.error || t('salesInvoice.failedToCreateInvoice'))
       }
     } catch (err) {
       console.error('Error creating invoice:', err)
-      toast.error('Failed to create invoice')
+      toast.error(t('salesInvoice.failedToCreateInvoice'))
     } finally {
       setSaving(false)
     }
@@ -357,15 +364,15 @@ export default function SalesInvoiceDetailPage() {
         body: JSON.stringify({ voidReason: reason }),
       })
       if (res.ok) {
-        toast.success('Invoice voided')
+        toast.success(t('salesInvoice.invoiceVoided'))
         setShowVoidModal(false)
         fetchSale()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to void invoice')
+        toast.error(data.error || t('salesInvoice.failedToVoidInvoice'))
       }
     } catch {
-      toast.error('Failed to void invoice')
+      toast.error(t('salesInvoice.failedToVoidInvoice'))
     } finally {
       setProcessing(false)
     }
@@ -502,7 +509,7 @@ export default function SalesInvoiceDetailPage() {
   const grandTotal = subtotal - totalDiscount + totalTax
 
   if (loading) {
-    return <PageLoading text="Loading sales invoice..." />
+    return <PageLoading text={t('salesInvoice.loading')} />
   }
 
   // ==================== CREATE MODE ====================
@@ -516,19 +523,19 @@ export default function SalesInvoiceDetailPage() {
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-            <span className="text-pp-fg-muted">Selling</span>
+            <span className="text-pp-fg-muted">{t('salesInvoice.breadcrumbSelling')}</span>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
             <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
-              Sales Invoice
+              {t('salesInvoice.breadcrumbSales')}
             </Link>
             <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-            <span className="text-pp-fg font-medium">New</span>
+            <span className="text-pp-fg font-medium">{t('salesInvoice.breadcrumbNew')}</span>
           </div>
         </div>
 
         {/* Header */}
         <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
-          <h1 className="text-xl font-semibold text-pp-fg">New Sales Invoice</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('salesInvoice.newTitle')}</h1>
         </div>
 
         {/* Form */}
@@ -536,61 +543,61 @@ export default function SalesInvoiceDetailPage() {
           {/* Customer & Warehouse */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border">
-              Customer and Warehouse
+              {t('salesInvoice.customerAndWarehouse')}
             </div>
             <div className="px-4 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Customer <span className="text-pp-danger">*</span>
+                  {t('salesInvoice.customerRequired')} <span className="text-pp-danger">*</span>
                 </label>
                 <LinkField
                   fetchOptions={searchCustomers}
                   value={createFormData.customerId}
                   onChange={(value, option) => setCreateFormData({ ...createFormData, customerId: value, customerName: option?.label || '' })}
                   onCreateNew={(name) => { setPendingCustomerName(name); setShowCustomerModal(true) }}
-                  placeholder="Select Customer"
-                  createLabel="Create new customer"
+                  placeholder={t('salesInvoice.selectCustomer')}
+                  createLabel={t('salesInvoice.createNewCustomer')}
                   displayValue={createFormData.customerName}
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Warehouse <span className="text-pp-danger">*</span>
+                  {t('salesInvoice.warehouseRequired')} <span className="text-pp-danger">*</span>
                 </label>
                 <select
                   value={createFormData.warehouseId}
                   onChange={(e) => setCreateFormData({ ...createFormData, warehouseId: e.target.value })}
                   className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                 >
-                  <option value="">Select Warehouse</option>
+                  <option value="">{t('salesInvoice.selectWarehouse')}</option>
                   {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
                 </select>
               </div>
               {costCenters.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                    Cost Center <span className="text-pp-danger">*</span>
+                    {t('salesInvoice.costCenterRequired')} <span className="text-pp-danger">*</span>
                   </label>
                   <select
                     value={createFormData.costCenterId}
                     onChange={(e) => setCreateFormData({ ...createFormData, costCenterId: e.target.value })}
                     className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   >
-                    <option value="">Select Cost Center</option>
+                    <option value="">{t('salesInvoice.selectCostCenter')}</option>
                     {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
                   </select>
                 </div>
               )}
               <div className={costCenters.length > 0 ? '' : 'md:col-span-2'}>
                 <label className="block text-xs font-medium text-pp-fg-muted uppercase mb-1">
-                  Notes
+                  {t('salesInvoice.notesLabel')}
                 </label>
                 <textarea
                   value={createFormData.notes}
                   onChange={(e) => setCreateFormData({ ...createFormData, notes: e.target.value })}
                   className="w-full px-3 py-2 border border-pp-border rounded-md focus:outline-none focus:ring-2 focus:ring-pp-ring text-sm"
                   rows={2}
-                  placeholder="Add notes..."
+                  placeholder={t('salesInvoice.notesPlaceholder')}
                 />
               </div>
             </div>
@@ -599,18 +606,18 @@ export default function SalesInvoiceDetailPage() {
           {/* Items */}
           <div className="bg-pp-surface rounded border border-pp-border mb-4">
             <div className="px-4 py-3 font-medium text-pp-fg border-b border-pp-border flex items-center gap-2">
-              <Package size={16} /> Items ({editingItems.length})
+              <Package size={16} /> {t('salesInvoice.itemsTitle', { countText: String(editingItems.length) })}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-pp-surface-2">
                   <tr>
                     <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Disc</th>
-                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
+                    <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.discount')}</th>
+                    <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                     <th className="w-10"></th>
                   </tr>
                 </thead>
@@ -624,8 +631,8 @@ export default function SalesInvoiceDetailPage() {
                           value={item.itemId}
                           onChange={(value, option) => handleItemChange(index, 'itemId', value, option)}
                           onCreateNew={(name) => { setItemInitialName(name); setPendingItemRowIndex(index); setShowItemModal(true) }}
-                          placeholder="Search items..."
-                          createLabel="Create new item"
+                          placeholder={t('salesInvoice.searchItems')}
+                          createLabel={t('salesInvoice.createNewItem')}
                           displayValue={formatItemLabel({ name: item.itemName, barcode: item.itemBarcode, sku: item.itemSku, oemPartNumber: item.itemPartNumber }, businessType)}
                         />
                       </td>
@@ -681,7 +688,7 @@ export default function SalesInvoiceDetailPage() {
                   className="flex items-center gap-1.5 text-sm text-pp-primary hover:text-pp-primary"
                 >
                   <Plus size={14} />
-                  Add Row
+                  {t('salesInvoice.addRow')}
                 </button>
               </div>
 
@@ -690,27 +697,27 @@ export default function SalesInvoiceDetailPage() {
                 <div className="flex justify-end">
                   <div className="w-64 space-y-1">
                     <div className="flex justify-between text-sm">
-                      <span className="text-pp-fg-muted">Total Qty</span>
+                      <span className="text-pp-fg-muted">{t('salesInvoice.totalQty')}</span>
                       <span className="font-medium">{totalQty}</span>
                     </div>
                     <div className="flex justify-between text-sm">
-                      <span className="text-pp-fg-muted">Subtotal</span>
+                      <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
                       <span>{displayMoney(subtotal, currency)}</span>
                     </div>
                     {totalDiscount > 0 && (
                       <div className="flex justify-between text-sm text-pp-danger">
-                        <span>Discount</span>
+                        <span>{t('salesInvoice.discount')}</span>
                         <span>-{displayMoney(totalDiscount, currency)}</span>
                       </div>
                     )}
                     {totalTax > 0 && (
                       <div className="flex justify-between text-sm">
-                        <span className="text-pp-fg-muted">Tax</span>
+                        <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                         <span>{displayMoney(totalTax, currency)}</span>
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
-                      <span>Grand Total</span>
+                      <span>{t('salesInvoice.grandTotal')}</span>
                       <span>{displayMoney(grandTotal, currency)}</span>
                     </div>
                   </div>
@@ -724,15 +731,15 @@ export default function SalesInvoiceDetailPage() {
             <button
               onClick={() => {
                 if (!createFormData.customerId) {
-                  toast.error('Please select a customer')
+                  toast.error(t('salesInvoice.selectCustomerError'))
                   return
                 }
                 if (!createFormData.warehouseId) {
-                  toast.error('Please select a warehouse')
+                  toast.error(t('salesInvoice.selectWarehouseError'))
                   return
                 }
                 if (editingItems.length === 0) {
-                  toast.error('Please add at least one item')
+                  toast.error(t('salesInvoice.addItemError'))
                   return
                 }
                 setShowCreateConfirm(true)
@@ -740,13 +747,13 @@ export default function SalesInvoiceDetailPage() {
               disabled={saving || editingItems.length === 0}
               className="px-4 py-2 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
-              {saving ? 'Creating...' : 'Create Invoice'}
+              {saving ? t('common.creating') : t('salesInvoice.createInvoice')}
             </button>
             <Link
               href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'}
               className="px-4 py-2 border border-pp-border text-pp-fg-soft text-sm font-medium rounded hover:bg-pp-surface-2 transition-colors"
             >
-              Cancel
+              {t('salesInvoice.cancel')}
             </Link>
           </div>
         </div>
@@ -774,9 +781,9 @@ export default function SalesInvoiceDetailPage() {
           isOpen={showCreateConfirm}
           onClose={() => setShowCreateConfirm(false)}
           onConfirm={() => { setShowCreateConfirm(false); handleCreate() }}
-          title="Create Sales Invoice"
-          message={`This will create an invoice for ${displayMoney(grandTotal, currency)} and deduct stock from the selected warehouse. Continue?`}
-          confirmText="Create Invoice"
+          title={t('salesInvoice.confirmTitle')}
+          message={t('salesInvoice.confirmMessage', { amount: displayMoney(grandTotal, currency) })}
+          confirmText={t('salesInvoice.createInvoice')}
           variant="warning"
           processing={saving}
         />
@@ -786,7 +793,7 @@ export default function SalesInvoiceDetailPage() {
 
   // ==================== VIEW MODE ====================
   if (!sale) {
-    return <div className="text-center py-8 text-pp-fg-muted">Sales invoice not found</div>
+    return <div className="text-center py-8 text-pp-fg-muted">{t('salesInvoice.notFound')}</div>
   }
 
   const status = statusConfig[sale.status] || statusConfig.pending
@@ -817,7 +824,7 @@ export default function SalesInvoiceDetailPage() {
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
           </Link>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
-          <span className="text-pp-fg-muted">Selling</span>
+          <span className="text-pp-fg-muted">{t('salesInvoice.breadcrumbSelling')}</span>
           <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
           <Link href={tenantSlug ? `/c/${tenantSlug}/sales` : '/sales'} className="hover:text-pp-primary">
             Sales Invoice
@@ -831,13 +838,13 @@ export default function SalesInvoiceDetailPage() {
       <div className="bg-pp-surface border-b border-pp-border px-6 py-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <h1 className="text-xl font-semibold text-pp-fg">{sale.invoiceNo}</h1>
+            <h1 className="text-xl font-semibold text-pp-fg"><bdi dir="ltr">{sale.invoiceNo}</bdi></h1>
             <span className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border ${status.bgColor} ${status.color}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${status.dotColor}`} />
               {status.label}
             </span>
             {sale.isReturn && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">Return</span>
+              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-pp-danger-soft text-pp-danger">{t('salesInvoice.returnBadge')}</span>
             )}
             {sale.salesOrderId && linkedOrderNo && (
               <Link
@@ -858,13 +865,13 @@ export default function SalesInvoiceDetailPage() {
               className="min-h-[44px] xl:min-h-0 px-4 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors flex items-center gap-1.5"
             >
               <Plus size={14} />
-              Add Payment
+              {t('salesInvoice.addPayment')}
             </button>
           )}
           {canPay && !sale.customerId && (
-            <div className="flex items-center gap-1.5 px-4 py-1.5 bg-pp-surface-2 text-pp-fg-muted text-sm rounded cursor-not-allowed" title="Assign a customer to record payment">
+            <div className="flex items-center gap-1.5 px-4 py-1.5 bg-pp-surface-2 text-pp-fg-muted text-sm rounded cursor-not-allowed" title={t('salesInvoice.assignCustomerTitle')}>
               <Info size={14} />
-              Assign customer to add payment
+              {t('salesInvoice.assignCustomerHint')}
             </div>
           )}
           {canVoid && (
@@ -877,7 +884,7 @@ export default function SalesInvoiceDetailPage() {
             </button>
           )}
           {isVoid && (
-            <span className="text-sm text-pp-fg-muted">This invoice is voided and read-only.</span>
+            <span className="text-sm text-pp-fg-muted">{t('salesInvoice.voidedReadOnly')}</span>
           )}
         </div>
       </div>
@@ -892,7 +899,7 @@ export default function SalesInvoiceDetailPage() {
               onClick={() => toggleSection('items')}
               className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
             >
-              <span className="flex items-center gap-2"><Package size={16} /> Items ({sale.items.length})</span>
+              <span className="flex items-center gap-2"><Package size={16} /> {t('salesInvoice.itemsTitle', { countText: String(sale.items.length) })}</span>
               {sectionsOpen.items ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
             </button>
             {sectionsOpen.items && (
@@ -901,10 +908,10 @@ export default function SalesInvoiceDetailPage() {
                   <thead className="bg-pp-surface-2">
                     <tr>
                       <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-8">#</th>
-                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Qty</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Rate</th>
-                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Amount</th>
+                      <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('common.item')}</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('common.qty')}</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.rate')}</th>
+                      <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('common.amount')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-pp-border">
@@ -929,32 +936,32 @@ export default function SalesInvoiceDetailPage() {
                   <div className="flex justify-end">
                     <div className="w-64 space-y-1">
                       <div className="flex justify-between text-sm">
-                        <span className="text-pp-fg-muted">Subtotal</span>
+                        <span className="text-pp-fg-muted">{t('salesInvoice.subtotal')}</span>
                         <span>{displayMoney(parseFloat(sale.subtotal), currency)}</span>
                       </div>
                       {parseFloat(sale.discountAmount) > 0 && (
                         <div className="flex justify-between text-sm text-pp-danger">
-                          <span>Discount</span>
+                          <span>{t('salesInvoice.discount')}</span>
                           <span>-{displayMoney(parseFloat(sale.discountAmount), currency)}</span>
                         </div>
                       )}
                       {parseFloat(sale.taxAmount) > 0 && (
                         <div className="flex justify-between text-sm">
-                          <span className="text-pp-fg-muted">Tax</span>
+                          <span className="text-pp-fg-muted">{t('salesInvoice.tax')}</span>
                           <span>{displayMoney(parseFloat(sale.taxAmount), currency)}</span>
                         </div>
                       )}
                       <div className="flex justify-between text-sm font-semibold text-pp-fg border-t pt-1">
-                        <span>Total</span>
+                        <span>{t('salesInvoice.summaryTotal')}</span>
                         <span>{displayMoney(parseFloat(sale.total), currency)}</span>
                       </div>
                       <div className="flex justify-between text-sm text-pp-success">
-                        <span>Paid</span>
+                        <span>{t('salesInvoice.paid')}</span>
                         <span>{displayMoney(computedTotalPaid, currency)}</span>
                       </div>
                       {balanceDue > 0.01 && (
                         <div className="flex justify-between text-sm font-medium text-pp-warning">
-                          <span>Balance Due</span>
+                          <span>{t('salesInvoice.summaryBalanceDue')}</span>
                           <span>{displayMoney(balanceDue, currency)}</span>
                         </div>
                       )}
@@ -972,7 +979,7 @@ export default function SalesInvoiceDetailPage() {
                 onClick={() => toggleSection('payments')}
                 className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
-                <span className="flex items-center gap-2"><CreditCard size={16} /> Payments ({sale.payments.filter(p => !p.voidedAt).length + paymentEntriesData.length + jeAllocationsData.length})</span>
+                <span className="flex items-center gap-2"><CreditCard size={16} /> {t('salesInvoice.paymentsTitle', { countText: String(sale.payments.filter(p => !p.voidedAt).length + paymentEntriesData.length + jeAllocationsData.length) })}</span>
                 {sectionsOpen.payments ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {sectionsOpen.payments && (
@@ -990,7 +997,7 @@ export default function SalesInvoiceDetailPage() {
                         </span>
                         <span className="text-xs text-pp-fg-muted">{formatDate(payment.createdAt)}</span>
                         {payment.voidedAt && (
-                          <span className="px-1.5 py-0.5 rounded text-xs bg-pp-surface-2 text-pp-fg-muted">Voided</span>
+                          <span className="px-1.5 py-0.5 rounded text-xs bg-pp-surface-2 text-pp-fg-muted">{t('salesInvoice.voidedBadge')}</span>
                         )}
                       </div>
                       <span className="font-medium">{displayMoney(parseFloat(payment.amount), currency)}</span>
@@ -1001,7 +1008,7 @@ export default function SalesInvoiceDetailPage() {
                     <div key={pe.id} className="px-4 py-3 flex justify-between items-center">
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-info-soft text-pp-primary">
-                          Payment Entry
+                          {t('salesInvoice.paymentEntry')}
                         </span>
                         <Link
                           href={`/c/${tenantSlug}/accounting/payment-entries/${pe.paymentEntryId}`}
@@ -1019,7 +1026,7 @@ export default function SalesInvoiceDetailPage() {
                     <div key={je.id} className="px-4 py-3 flex justify-between items-center">
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-0.5 rounded text-xs font-medium bg-pp-accent-soft text-pp-accent">
-                          Journal Entry
+                          {t('salesInvoice.journalEntry')}
                         </span>
                         <span className="text-xs text-pp-accent">{je.entryNumber}</span>
                         <span className="text-xs text-pp-fg-muted">{formatDate(je.postingDate)}</span>
@@ -1039,7 +1046,7 @@ export default function SalesInvoiceDetailPage() {
                 onClick={() => toggleSection('refunds')}
                 className="min-h-[44px] xl:min-h-0 w-full px-4 py-3 flex items-center justify-between font-medium text-pp-fg border-b border-pp-border"
               >
-                <span className="flex items-center gap-2"><RotateCcw size={16} /> Refunds ({refundsData.length})</span>
+                <span className="flex items-center gap-2"><RotateCcw size={16} /> {t('salesInvoice.refundsTitle', { countText: String(refundsData.length) })}</span>
                 {sectionsOpen.refunds ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {sectionsOpen.refunds && (
@@ -1048,11 +1055,11 @@ export default function SalesInvoiceDetailPage() {
                     <table className="w-full text-sm">
                       <thead className="bg-pp-surface-2">
                         <tr>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Date</th>
-                          <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Amount</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Method</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Reason</th>
-                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Processed By</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundDate')}</th>
+                          <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundAmount')}</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundMethod')}</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundReason')}</th>
+                          <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('salesInvoice.refundProcessedBy')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-pp-border">
@@ -1089,7 +1096,7 @@ export default function SalesInvoiceDetailPage() {
                   <div className="px-4 py-3 border-t border-pp-border bg-pp-danger-soft">
                     <div className="flex justify-end">
                       <div className="flex justify-between w-64 text-sm font-semibold">
-                        <span className="text-pp-danger">Total Refunded</span>
+                        <span className="text-pp-danger">{t('salesInvoice.totalRefunded')}</span>
                         <span className="text-pp-danger">
                           -{displayMoney(refundsData.reduce((sum, r) => sum + parseFloat(r.amount), 0), currency)}
                         </span>
@@ -1104,16 +1111,16 @@ export default function SalesInvoiceDetailPage() {
           {/* Void Info */}
           {isVoid && sale.voidReason && (
             <div className="bg-pp-danger-soft rounded border border-pp-danger px-4 py-3">
-              <p className="text-sm font-medium text-pp-danger">Void Reason</p>
+              <p className="text-sm font-medium text-pp-danger">{t('salesInvoice.voidReason')}</p>
               <p className="text-sm text-pp-danger mt-1">{sale.voidReason}</p>
-              {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">Voided on {formatDate(sale.voidedAt)}</p>}
+              {sale.voidedAt && <p className="text-xs text-pp-danger mt-1">{t('salesInvoice.voidedOn', { date: formatDate(sale.voidedAt) })}</p>}
             </div>
           )}
 
           {/* Notes */}
           {sale.notes && (
             <div className="bg-pp-surface rounded border border-pp-border px-4 py-3">
-              <p className="text-xs font-medium text-pp-fg-muted uppercase mb-1">Notes</p>
+              <p className="text-xs font-medium text-pp-fg-muted uppercase mb-1">{t('salesInvoice.notesLabel')}</p>
               <p className="text-sm text-pp-fg">{sale.notes}</p>
             </div>
           )}
@@ -1123,20 +1130,20 @@ export default function SalesInvoiceDetailPage() {
         <div className="w-full lg:w-72 space-y-4 flex-shrink-0">
           <div className="bg-pp-surface rounded border border-pp-border p-4 space-y-3">
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Customer</span>
-              <span className="text-pp-fg">{sale.customerName || sale.customer?.name || 'Walk-in'}</span>
+              <span className="text-pp-fg-muted">{t('salesInvoice.summaryCustomer')}</span>
+              <span className="text-pp-fg">{sale.customerName || sale.customer?.name || t('common.walkIn')}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Created by</span>
-              <span className="text-pp-fg">{sale.user?.fullName || 'Unknown'}</span>
+              <span className="text-pp-fg-muted">{t('salesInvoice.createdBy')}</span>
+              <span className="text-pp-fg">{sale.user?.fullName || t('common.unknown')}</span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-pp-fg-muted">Created on</span>
+              <span className="text-pp-fg-muted">{t('salesInvoice.createdOn')}</span>
               <span className="text-pp-fg">{formatDate(sale.createdAt)}</span>
             </div>
             {sale.costCenterId && costCenters.length > 0 && (
               <div className="flex justify-between text-sm">
-                <span className="text-pp-fg-muted">Cost Center</span>
+                <span className="text-pp-fg-muted">{t('salesInvoice.costCenter')}</span>
                 <span className="text-pp-fg">
                   {costCenters.find(cc => cc.id === sale.costCenterId)?.name || '-'}
                 </span>
@@ -1144,7 +1151,7 @@ export default function SalesInvoiceDetailPage() {
             )}
             {sale.salesOrderId && linkedOrderNo && (
               <div className="flex justify-between text-sm">
-                <span className="text-pp-fg-muted">Sales Order</span>
+                <span className="text-pp-fg-muted">{t('salesInvoice.salesOrder')}</span>
                 <Link
                   href={tenantSlug ? `/c/${tenantSlug}/sales-orders/${sale.salesOrderId}` : `/sales-orders/${sale.salesOrderId}`}
                   className="text-pp-primary hover:underline"
@@ -1155,12 +1162,12 @@ export default function SalesInvoiceDetailPage() {
             )}
             <hr className="border-pp-border" />
             <div className="flex justify-between text-sm font-semibold">
-              <span className="text-pp-fg">Total</span>
+              <span className="text-pp-fg">{t('salesInvoice.summaryTotal')}</span>
               <span className="text-pp-fg">{displayMoney(parseFloat(sale.total), currency)}</span>
             </div>
             {balanceDue > 0.01 && (
               <div className="flex justify-between text-sm font-semibold text-pp-warning">
-                <span>Balance Due</span>
+                <span>{t('salesInvoice.summaryBalanceDue')}</span>
                 <span>{displayMoney(balanceDue, currency)}</span>
               </div>
             )}
@@ -1180,8 +1187,8 @@ export default function SalesInvoiceDetailPage() {
         isOpen={showVoidModal}
         onClose={() => setShowVoidModal(false)}
         onConfirm={handleVoid}
-        title="Void Invoice"
-        itemName={`Invoice ${sale.invoiceNo}`}
+        title={t('salesInvoice.voidInvoiceTitle')}
+        itemName={t('salesInvoice.voidInvoiceItem', { invoiceNo: sale.invoiceNo })}
         processing={processing}
         documentType="sales_invoice"
       />

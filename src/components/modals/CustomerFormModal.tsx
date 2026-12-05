@@ -1,13 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Modal } from '@/components/ui/modal'
 import { FormInput, FormSelect, FormTextarea, FormLabel } from '@/components/ui/form-elements'
 import { toast } from '@/components/ui/toast'
 import { User, Phone, MapPin, Building2, FileText } from 'lucide-react'
-import { useTerminology } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 
 interface Customer {
@@ -98,9 +98,24 @@ type TabType = 'basic' | 'contact' | 'address' | 'business' | 'notes'
 
 export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, initialName = '' }: CustomerFormModalProps) {
   const { currency } = useCurrency()
-  const t = useTerminology()
+  const t = useTranslations('sales')
   const company = useCompanyOptional()
-  const isAutoService = company?.businessType === 'auto_service' || company?.businessType === 'dealership'
+  const businessType = company?.businessType
+  const isAutoService = businessType === 'auto_service' || businessType === 'dealership'
+  // The business-type customer terms keep the English contract of
+  // `src/lib/terminology.ts` and are translated at this render site.
+  const customerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.customer')
+      : businessType === 'supermarket' ? t('business.supermarket.customer')
+        : businessType === 'auto_service' ? t('business.auto_service.customer')
+          : businessType === 'dealership' ? t('business.dealership.customer')
+            : t('business.retail.customer')
+  const newCustomerTerm =
+    businessType === 'restaurant' ? t('business.restaurant.newCustomer')
+      : businessType === 'supermarket' ? t('business.supermarket.newCustomer')
+        : businessType === 'auto_service' ? t('business.auto_service.newCustomer')
+          : businessType === 'dealership' ? t('business.dealership.newCustomer')
+            : t('business.retail.newCustomer')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [activeTab, setActiveTab] = useState<TabType>('basic')
@@ -188,7 +203,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
     }
 
     if (!name) {
-      setError('Please enter a name')
+      setError(t('customerForm.nameRequired'))
       return
     }
 
@@ -213,30 +228,30 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
 
       if (res.ok) {
         const customer = await res.json()
-        toast.success(editCustomer ? `${t.customer} updated` : `${t.customer} created`)
+        toast.success(editCustomer ? t('customerForm.updated', { customer: customerTerm }) : t('customerForm.created', { customer: customerTerm }))
         onSaved(customer)
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to save customer')
+        setError(data.error || t('customerForm.failedToSave'))
       }
     } catch {
-      setError('Failed to save customer')
+      setError(t('customerForm.failedToSave'))
     } finally {
       setSaving(false)
     }
   }
 
   const tabs: { key: TabType; label: string; icon: React.ReactNode }[] = [
-    { key: 'basic', label: 'Basic', icon: <User size={16} /> },
-    { key: 'contact', label: 'Contact', icon: <Phone size={16} /> },
-    { key: 'address', label: 'Address', icon: <MapPin size={16} /> },
-    { key: 'business', label: 'Business', icon: <Building2 size={16} /> },
-    { key: 'notes', label: 'Notes', icon: <FileText size={16} /> },
+    { key: 'basic', label: t('customerForm.tabBasic'), icon: <User size={16} /> },
+    { key: 'contact', label: t('customerForm.tabContact'), icon: <Phone size={16} /> },
+    { key: 'address', label: t('customerForm.tabAddress'), icon: <MapPin size={16} /> },
+    { key: 'business', label: t('customerForm.tabBusiness'), icon: <Building2 size={16} /> },
+    { key: 'notes', label: t('customerForm.tabNotes'), icon: <FileText size={16} /> },
   ]
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title={editCustomer ? `Edit ${t.customer}` : t.newCustomer} size="2xl">
+    <Modal isOpen={isOpen} onClose={handleClose} title={editCustomer ? t('customerForm.editTitle', { customer: customerTerm }) : newCustomerTerm} size="2xl">
       <form onSubmit={handleSubmit} className="flex flex-col h-full">
         {error && (
           <div className="p-3 mb-4 bg-pp-danger-soft text-pp-danger rounded-pp-sm text-sm">
@@ -266,19 +281,19 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
-                  <FormLabel>Type</FormLabel>
+                  <FormLabel>{t('customerForm.typeLabel')}</FormLabel>
                   <FormSelect
                     value={formData.businessType}
                     onChange={(e) => setFormData({ ...formData, businessType: e.target.value as 'individual' | 'company' })}
                   >
-                    <option value="individual">Individual</option>
-                    <option value="company">Company</option>
+                    <option value="individual">{t('customerForm.individual')}</option>
+                    <option value="company">{t('customerForm.company')}</option>
                   </FormSelect>
                 </div>
                 {formData.businessType === 'individual' ? (
                   <>
                     <div>
-                      <FormLabel required>First Name</FormLabel>
+                      <FormLabel required>{t('customerForm.firstName')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.firstName}
@@ -287,7 +302,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>Last Name</FormLabel>
+                      <FormLabel>{t('customerForm.lastName')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.lastName}
@@ -295,7 +310,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>Birthday</FormLabel>
+                      <FormLabel>{t('customerForm.birthday')}</FormLabel>
                       <FormInput
                         type="date"
                         value={formData.birthday}
@@ -305,7 +320,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                   </>
                 ) : (
                   <div className="md:col-span-3">
-                    <FormLabel required>Company Name</FormLabel>
+                    <FormLabel required>{t('customerForm.companyName')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.companyName}
@@ -317,18 +332,18 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <FormLabel>Customer Type</FormLabel>
+                  <FormLabel>{t('customerForm.customerType')}</FormLabel>
                   <FormSelect
                     value={formData.customerType}
                     onChange={(e) => setFormData({ ...formData, customerType: e.target.value as 'retail' | 'wholesale' | 'vip' })}
                   >
-                    <option value="retail">Retail</option>
-                    <option value="wholesale">Wholesale</option>
-                    <option value="vip">VIP</option>
+                    <option value="retail">{t('customerForm.typeRetail')}</option>
+                    <option value="wholesale">{t('customerForm.typeWholesale')}</option>
+                    <option value="vip">{t('customerForm.typeVip')}</option>
                   </FormSelect>
                 </div>
                 <div>
-                  <FormLabel>Tax ID / VAT</FormLabel>
+                  <FormLabel>{t('customerForm.taxId')}</FormLabel>
                   <FormInput
                     type="text"
                     value={formData.taxId}
@@ -353,7 +368,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
           {activeTab === 'contact' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <FormLabel>Email</FormLabel>
+                <FormLabel>{t('customerForm.email')}</FormLabel>
                 <FormInput
                   type="email"
                   value={formData.email}
@@ -361,7 +376,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 />
               </div>
               <div>
-                <FormLabel>Phone</FormLabel>
+                <FormLabel>{t('customerForm.phone')}</FormLabel>
                 <FormInput
                   type="tel"
                   value={formData.phone}
@@ -369,7 +384,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 />
               </div>
               <div>
-                <FormLabel>Mobile Phone</FormLabel>
+                <FormLabel>{t('customerForm.mobilePhone')}</FormLabel>
                 <FormInput
                   type="tel"
                   value={formData.mobilePhone}
@@ -377,7 +392,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 />
               </div>
               <div>
-                <FormLabel>Alternate Phone</FormLabel>
+                <FormLabel>{t('customerForm.alternatePhone')}</FormLabel>
                 <FormInput
                   type="tel"
                   value={formData.alternatePhone}
@@ -385,12 +400,12 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 />
               </div>
               <div className="md:col-span-2">
-                <FormLabel>Referral Source</FormLabel>
+                <FormLabel>{t('customerForm.referralSource')}</FormLabel>
                 <FormInput
                   type="text"
                   value={formData.referralSource}
                   onChange={(e) => setFormData({ ...formData, referralSource: e.target.value })}
-                  placeholder="How did they find you?"
+                  placeholder={t('customerForm.referralPlaceholder')}
                 />
               </div>
               <div className="md:col-span-2">
@@ -401,7 +416,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     onChange={(e) => setFormData({ ...formData, marketingOptIn: e.target.checked })}
                     className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm font-medium text-pp-fg-soft">Opted in for marketing communications</span>
+                  <span className="text-sm font-medium text-pp-fg-soft">{t('customerForm.marketingOptIn')}</span>
                 </label>
               </div>
             </div>
@@ -412,10 +427,10 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
             <div className="space-y-6">
               {/* Primary Address */}
               <div>
-                <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide mb-3">Primary Address</h3>
+                <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide mb-3">{t('customerForm.primaryAddress')}</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <FormLabel>Address Line 1</FormLabel>
+                    <FormLabel>{t('customerForm.addressLine1')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.addressLine1}
@@ -423,7 +438,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     />
                   </div>
                   <div>
-                    <FormLabel>Address Line 2</FormLabel>
+                    <FormLabel>{t('customerForm.addressLine2')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.addressLine2}
@@ -431,7 +446,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     />
                   </div>
                   <div>
-                    <FormLabel>City</FormLabel>
+                    <FormLabel>{t('customerForm.city')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.city}
@@ -439,7 +454,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     />
                   </div>
                   <div>
-                    <FormLabel>State/Province</FormLabel>
+                    <FormLabel>{t('customerForm.stateProvince')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.state}
@@ -447,7 +462,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     />
                   </div>
                   <div>
-                    <FormLabel>Postal Code</FormLabel>
+                    <FormLabel>{t('customerForm.postalCode')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.postalCode}
@@ -455,7 +470,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     />
                   </div>
                   <div>
-                    <FormLabel>Country</FormLabel>
+                    <FormLabel>{t('customerForm.country')}</FormLabel>
                     <FormInput
                       type="text"
                       value={formData.country}
@@ -468,7 +483,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
               {/* Billing Address */}
               <div>
                 <div className="flex items-center gap-3 mb-3">
-                  <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide">Billing Address</h3>
+                  <h3 className="text-xs font-semibold text-pp-fg-muted uppercase tracking-wide">{t('customerForm.billingAddress')}</h3>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -476,13 +491,13 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       onChange={(e) => setFormData({ ...formData, useSameBillingAddress: e.target.checked })}
                       className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                     />
-                    <span className="text-sm text-pp-fg-soft">Same as primary</span>
+                    <span className="text-sm text-pp-fg-soft">{t('customerForm.sameAsPrimary')}</span>
                   </label>
                 </div>
                 {!formData.useSameBillingAddress && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <FormLabel>Address Line 1</FormLabel>
+                      <FormLabel>{t('customerForm.addressLine1')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingAddressLine1}
@@ -490,7 +505,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>Address Line 2</FormLabel>
+                      <FormLabel>{t('customerForm.addressLine2')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingAddressLine2}
@@ -498,7 +513,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>City</FormLabel>
+                      <FormLabel>{t('customerForm.city')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingCity}
@@ -506,7 +521,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>State/Province</FormLabel>
+                      <FormLabel>{t('customerForm.stateProvince')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingState}
@@ -514,7 +529,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>Postal Code</FormLabel>
+                      <FormLabel>{t('customerForm.postalCode')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingPostalCode}
@@ -522,7 +537,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                       />
                     </div>
                     <div>
-                      <FormLabel>Country</FormLabel>
+                      <FormLabel>{t('customerForm.country')}</FormLabel>
                       <FormInput
                         type="text"
                         value={formData.billingCountry}
@@ -539,7 +554,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
           {activeTab === 'business' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <FormLabel>Credit Limit</FormLabel>
+                <FormLabel>{t('customerForm.creditLimit')}</FormLabel>
                 <FormInput
                   type="number"
                   step={moneyInputStep(currency)}
@@ -548,41 +563,41 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                 />
               </div>
               <div>
-                <FormLabel>Payment Terms</FormLabel>
+                <FormLabel>{t('customerForm.paymentTerms')}</FormLabel>
                 <FormSelect
                   value={formData.paymentTerms}
                   onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
                 >
-                  <option value="">Select...</option>
-                  <option value="COD">COD (Cash on Delivery)</option>
-                  <option value="Due on Receipt">Due on Receipt</option>
-                  <option value="Net 7">Net 7</option>
-                  <option value="Net 15">Net 15</option>
-                  <option value="Net 30">Net 30</option>
-                  <option value="Net 60">Net 60</option>
+                  <option value="">{t('common.selectEllipsis')}</option>
+                  <option value="COD">{t('customerForm.paymentTermsCod')}</option>
+                  <option value="Due on Receipt">{t('customerForm.paymentTermsDueOnReceipt')}</option>
+                  <option value="Net 7">{t('customerForm.paymentTermsNet7')}</option>
+                  <option value="Net 15">{t('customerForm.paymentTermsNet15')}</option>
+                  <option value="Net 30">{t('customerForm.paymentTermsNet30')}</option>
+                  <option value="Net 60">{t('customerForm.paymentTermsNet60')}</option>
                 </FormSelect>
               </div>
               <div>
-                <FormLabel>Default Payment Method</FormLabel>
+                <FormLabel>{t('customerForm.defaultPaymentMethod')}</FormLabel>
                 <FormSelect
                   value={formData.defaultPaymentMethod}
                   onChange={(e) => setFormData({ ...formData, defaultPaymentMethod: e.target.value })}
                 >
-                  <option value="">Select...</option>
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="credit">Store Credit</option>
-                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="">{t('common.selectEllipsis')}</option>
+                  <option value="cash">{t('customerForm.paymentMethodCash')}</option>
+                  <option value="card">{t('customerForm.paymentMethodCard')}</option>
+                  <option value="credit">{t('customerForm.paymentMethodStoreCredit')}</option>
+                  <option value="bank_transfer">{t('customerForm.paymentMethodBankTransfer')}</option>
                 </FormSelect>
               </div>
               {paymentTemplates.length > 0 && (
                 <div>
-                  <FormLabel>Payment Terms Template</FormLabel>
+                  <FormLabel>{t('customerForm.paymentTermsTemplate')}</FormLabel>
                   <FormSelect
                     value={formData.paymentTermsTemplateId}
                     onChange={(e) => setFormData({ ...formData, paymentTermsTemplateId: e.target.value })}
                   >
-                    <option value="">Select...</option>
+                    <option value="">{t('common.selectEllipsis')}</option>
                     {paymentTemplates.map((tpl) => (
                       <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
                     ))}
@@ -597,7 +612,7 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
                     onChange={(e) => setFormData({ ...formData, taxExempt: e.target.checked })}
                     className="w-4 h-4 rounded-pp-sm border-pp-border text-pp-primary focus:ring-pp-ring"
                   />
-                  <span className="text-sm font-medium text-pp-fg-soft">Tax Exempt</span>
+                  <span className="text-sm font-medium text-pp-fg-soft">{t('customerForm.taxExempt')}</span>
                 </label>
               </div>
             </div>
@@ -607,21 +622,21 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
           {activeTab === 'notes' && (
             <div className="space-y-4">
               <div>
-                <FormLabel>General Notes</FormLabel>
+                <FormLabel>{t('customerForm.generalNotes')}</FormLabel>
                 <FormTextarea
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                   rows={4}
-                  placeholder="General notes about this customer..."
+                  placeholder={t('customerForm.generalNotesPlaceholder')}
                 />
               </div>
               <div>
-                <FormLabel>Special Instructions</FormLabel>
+                <FormLabel>{t('customerForm.specialInstructions')}</FormLabel>
                 <FormTextarea
                   value={formData.specialInstructions}
                   onChange={(e) => setFormData({ ...formData, specialInstructions: e.target.value })}
                   rows={4}
-                  placeholder="Special handling instructions, preferences, etc..."
+                  placeholder={t('customerForm.specialInstructionsPlaceholder')}
                 />
               </div>
             </div>
@@ -635,14 +650,14 @@ export function CustomerFormModal({ isOpen, onClose, onSaved, editCustomer, init
             onClick={handleClose}
             className="px-4 py-2 border rounded-pp-sm hover:bg-pp-surface-2 border-pp-border text-pp-fg-soft"
           >
-            Cancel
+            {t('customerForm.cancel')}
           </button>
           <button
             type="submit"
             disabled={saving}
             className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50"
           >
-            {saving ? 'Saving...' : editCustomer ? `Update ${t.customer}` : `Create ${t.customer}`}
+            {saving ? t('customerForm.saving') : editCustomer ? t('customerForm.update', { customer: customerTerm }) : t('customerForm.createCustomer', { customer: customerTerm })}
           </button>
         </div>
       </form>

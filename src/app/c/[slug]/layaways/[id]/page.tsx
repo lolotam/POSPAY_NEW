@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, use, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { moneyInputStep } from '@/lib/money'
 import { displayMoney, moneyText } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
@@ -18,14 +19,6 @@ import { DetailPageActions, type ActionConfig } from '@/components/ui/detail-pag
 import { useCompany } from '@/components/providers/CompanyContextProvider'
 import { useCurrency } from '@/hooks/useCurrency'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
-
-const paymentMethodLabels: Record<string, string> = {
-  cash: 'Cash',
-  card: 'Card',
-  bank_transfer: 'Bank Transfer',
-  credit: 'Credit',
-  gift_card: 'Gift Card',
-}
 
 interface LayawayItem {
   id: string
@@ -79,19 +72,26 @@ const statusColors: Record<string, string> = {
   forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  active: 'Active',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  forfeited: 'Forfeited',
-}
-
 export default function LayawayDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = useTranslations('sales')
   const { id } = use(params)
   const router = useRouter()
   const { currency: currencyCode } = useCurrency()
   const { tenantSlug } = useCompany()
   const { fDate, fDateTime } = useDateFormat()
+  const paymentMethodLabels: Record<string, string> = {
+    cash: t('paymentMethods.cash'),
+    card: t('paymentMethods.card'),
+    bank_transfer: t('paymentMethods.bankTransfer'),
+    credit: t('paymentMethods.credit'),
+    gift_card: t('paymentMethods.giftCard'),
+  }
+  const statusLabels: Record<string, string> = {
+    active: t('statuses.active'),
+    completed: t('statuses.completed'),
+    cancelled: t('statuses.cancelled'),
+    forfeited: t('statuses.forfeited'),
+  }
 
   const [layaway, setLayaway] = useState<LayawayDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -146,13 +146,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
 
     const amount = parseFloat(paymentData.amount)
     if (amount <= 0) {
-      setAlertModal({ open: true, title: 'Invalid Amount', message: 'Please enter a valid payment amount', variant: 'warning' })
+      setAlertModal({ open: true, title: t('layawayDetail.invalidAmount'), message: t('layawayDetail.enterValidAmount'), variant: 'warning' })
       return
     }
 
     const balanceDue = parseFloat(layaway.balanceDue)
     if (amount > balanceDue + 0.01) {
-      setAlertModal({ open: true, title: 'Amount Exceeds Balance', message: `Payment amount cannot exceed remaining balance of ${currencyCode} ${displayMoney(balanceDue, currencyCode)}`, variant: 'warning' })
+      setAlertModal({ open: true, title: t('layawayDetail.amountExceedsBalance'), message: t('layawayDetail.exceedsBalanceMessage', { currency: currencyCode, amount: displayMoney(balanceDue, currencyCode) }), variant: 'warning' })
       return
     }
 
@@ -169,20 +169,20 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
         setShowPaymentModal(false)
         setPaymentData({ amount: '', method: 'cash', reference: '' })
         setAlertModal({
-          open: true, title: 'Payment Added',
+          open: true, title: t('layawayDetail.paymentAdded'),
           message: data.autoCompleted
-            ? 'Payment recorded. Layaway is now fully paid and ready for completion.'
-            : `Payment of ${currencyCode} ${displayMoney(amount, currencyCode)} recorded successfully.`,
+            ? t('layawayDetail.paymentRecordedComplete')
+            : t('layawayDetail.paymentRecorded', { currency: currencyCode, amount: displayMoney(amount, currencyCode) }),
           variant: 'success',
         })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: 'Payment Failed', message: error.error || 'Failed to add payment', variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.paymentFailed'), message: error.error || t('layawayDetail.failedToAddPayment'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error adding payment:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'An error occurred while processing the payment', variant: 'error' })
+      setAlertModal({ open: true, title: t('layawayDetail.error'), message: t('layawayDetail.paymentError'), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -193,11 +193,11 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
     const res = await fetch(`/api/layaways/${id}/complete`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
     if (res.ok) {
       const data = await res.json()
-      setAlertModal({ open: true, title: 'Layaway Completed', message: `Layaway has been completed and converted to sale ${data.sale.invoiceNo}`, variant: 'success' })
+      setAlertModal({ open: true, title: t('layawayDetail.layawayCompleted'), message: t('layawayDetail.completedMessage', { invoiceNo: data.sale.invoiceNo }), variant: 'success' })
       fetchLayaway()
     } else {
       const error = await res.json()
-      setAlertModal({ open: true, title: 'Completion Failed', message: error.error || 'Failed to complete layaway', variant: 'error' })
+      setAlertModal({ open: true, title: t('layawayDetail.completionFailed'), message: error.error || t('layawayDetail.failedToComplete'), variant: 'error' })
     }
   }
 
@@ -214,15 +214,24 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
         const data = await res.json()
         setShowForfeitModal(false)
         setForfeitData({ refundPercentage: 0, refundToCredit: true, reason: '' })
-        setAlertModal({ open: true, title: 'Layaway Forfeited', message: `Layaway forfeited. ${data.summary.refundProcessed ? `Refund of ${currencyCode} ${data.summary.refundAmount} added to customer credit.` : 'No refund processed.'}`, variant: 'success' })
+        setAlertModal({
+          open: true,
+          title: t('layawayDetail.layawayForfeited'),
+          message: t('layawayDetail.forfeitedMessage', {
+            refund: data.summary.refundProcessed
+              ? t('layawayDetail.refundProcessed', { currency: currencyCode, amount: data.summary.refundAmount })
+              : t('layawayDetail.noRefundProcessed'),
+          }),
+          variant: 'success',
+        })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: 'Forfeit Failed', message: error.error || 'Failed to forfeit layaway', variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.forfeitFailed'), message: error.error || t('layawayDetail.failedToForfeit'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error forfeiting layaway:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'An error occurred while forfeiting the layaway', variant: 'error' })
+      setAlertModal({ open: true, title: t('layawayDetail.error'), message: t('layawayDetail.forfeitureError'), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -239,15 +248,15 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       })
       if (res.ok) {
         setShowCancelModal(false)
-        setAlertModal({ open: true, title: 'Layaway Cancelled', message: 'Layaway has been cancelled successfully.', variant: 'success' })
+        setAlertModal({ open: true, title: t('layawayDetail.layawayCancelled'), message: t('layawayDetail.cancelledMessage'), variant: 'success' })
         fetchLayaway()
       } else {
         const error = await res.json()
-        setAlertModal({ open: true, title: 'Cancellation Failed', message: error.error || 'Failed to cancel layaway', variant: 'error' })
+        setAlertModal({ open: true, title: t('layawayDetail.cancellationFailed'), message: error.error || t('layawayDetail.failedToCancel'), variant: 'error' })
       }
     } catch (error) {
       console.error('Error cancelling layaway:', error)
-      setAlertModal({ open: true, title: 'Error', message: 'An error occurred while cancelling the layaway', variant: 'error' })
+      setAlertModal({ open: true, title: t('layawayDetail.error'), message: t('layawayDetail.cancellationError'), variant: 'error' })
     } finally {
       setProcessing(false)
     }
@@ -260,13 +269,13 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
     return new Date(layaway.dueDate) < new Date()
   }
 
-  if (loading) return <PageLoading text="Loading layaway..." />
+  if (loading) return <PageLoading text={t('layawayDetail.loading')} />
 
   if (!layaway) {
     return (
       <div className="text-center py-8">
-        <p className="text-pp-fg-muted">Layaway not found</p>
-        <Link href={`/c/${tenantSlug}/layaways`} className="text-pp-primary hover:underline mt-2 inline-block">Back to Layaways</Link>
+        <p className="text-pp-fg-muted">{t('layawayDetail.notFound')}</p>
+        <Link href={`/c/${tenantSlug}/layaways`} className="text-pp-primary hover:underline mt-2 inline-block">{t('layawayDetail.backToLayaways')}</Link>
       </div>
     )
   }
@@ -278,17 +287,17 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
   return (
     <div>
       <div className="flex items-center gap-4 mb-6">
-        <Link href={`/c/${tenantSlug}/layaways`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded-pp-sm" aria-label="Back to layaways">
+        <Link href={`/c/${tenantSlug}/layaways`} className="min-h-[44px] xl:min-h-0 min-w-[44px] xl:min-w-0 inline-flex items-center justify-center p-2 hover:bg-pp-surface-2 rounded-pp-sm" aria-label={t('layawayDetail.backAria')}>
           <ArrowLeft size={20} className="text-pp-fg-soft rtl:-scale-x-100" aria-hidden="true" />
         </Link>
         <div className="flex-1">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-pp-fg">{layaway.layawayNo}</h1>
+            <h1 className="text-2xl font-bold text-pp-fg"><bdi dir="ltr">{layaway.layawayNo}</bdi></h1>
             <span className={`px-3 py-1 text-sm font-medium rounded-full ${statusColors[layaway.status]}`}>{statusLabels[layaway.status]}</span>
-            {isOverdue() && <span className="px-3 py-1 text-sm font-medium rounded-full bg-pp-danger-soft text-pp-danger">Overdue</span>}
+            {isOverdue() && <span className="px-3 py-1 text-sm font-medium rounded-full bg-pp-danger-soft text-pp-danger">{t('layawayDetail.overdue')}</span>}
           </div>
           <p className="text-sm text-pp-fg-muted mt-1">
-            Created {fDateTime(layaway.createdAt)}{layaway.createdByName && ` by ${layaway.createdByName}`}
+            {t('layawayDetail.createdAt', { date: fDateTime(layaway.createdAt) })}{layaway.createdByName && ` ${t('layawayDetail.createdBy', { name: layaway.createdByName })}`}
           </p>
         </div>
       </div>
@@ -296,33 +305,33 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <div className="bg-pp-surface rounded-pp-sm border border-pp-border p-4">
-            <h2 className="text-lg font-semibold mb-3 flex items-center gap-2 text-pp-fg"><User size={20} className="text-pp-fg-muted" /> Customer</h2>
+            <h2 className="text-lg font-semibold mb-3 flex items-center gap-2 text-pp-fg"><User size={20} className="text-pp-fg-muted" /> {t('layawayDetail.customerSection')}</h2>
             <div className="grid grid-cols-2 gap-4 text-sm">
-              <div><span className="text-pp-fg-muted">Name:</span><p className="font-medium text-pp-fg">{layaway.customerName || 'Unknown'}</p></div>
-              {layaway.customerPhone && <div><span className="text-pp-fg-muted">Phone:</span><p className="font-medium text-pp-fg">{layaway.customerPhone}</p></div>}
-              {layaway.customerEmail && <div><span className="text-pp-fg-muted">Email:</span><p className="font-medium text-pp-fg">{layaway.customerEmail}</p></div>}
-              {layaway.dueDate && <div><span className="text-pp-fg-muted">Due Date:</span><p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ' (Overdue)'}</p></div>}
+              <div><span className="text-pp-fg-muted">{t('layawayDetail.nameLabel')}</span><p className="font-medium text-pp-fg">{layaway.customerName || t('common.unknown')}</p></div>
+              {layaway.customerPhone && <div><span className="text-pp-fg-muted">{t('layawayDetail.phoneLabel')}</span><p className="font-medium text-pp-fg"><bdi dir="ltr">{layaway.customerPhone}</bdi></p></div>}
+              {layaway.customerEmail && <div><span className="text-pp-fg-muted">{t('layawayDetail.emailLabel')}</span><p className="font-medium text-pp-fg"><bdi dir="ltr">{layaway.customerEmail}</bdi></p></div>}
+              {layaway.dueDate && <div><span className="text-pp-fg-muted">{t('layawayDetail.dueDateLabel')}</span><p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p></div>}
             </div>
           </div>
 
           <div className="bg-pp-surface rounded-pp-sm border border-pp-border">
             <div className="p-4 border-b border-pp-border">
-              <h2 className="text-lg font-semibold flex items-center gap-2 text-pp-fg"><Package size={20} className="text-pp-fg-muted" /> Items ({layaway.items.length})</h2>
+              <h2 className="text-lg font-semibold flex items-center gap-2 text-pp-fg"><Package size={20} className="text-pp-fg-muted" /> {t('layawayDetail.itemsTitle', { countText: String(layaway.items.length) })}</h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-pp-surface-2">
                   <tr>
-                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">Item</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Qty</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Price</th>
-                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">Total</th>
+                    <th className="px-4 py-2 text-start text-sm font-medium text-pp-fg-soft">{t('common.item')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.qty')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.price')}</th>
+                    <th className="px-4 py-2 text-end text-sm font-medium text-pp-fg-soft">{t('common.total')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {layaway.items.map((item) => (
                     <tr key={item.id} className="border-t border-pp-border">
-                      <td className="px-4 py-3"><p className="font-medium text-pp-fg">{item.itemName}</p>{item.itemSku && <p className="text-xs text-pp-fg-muted">{item.itemSku}</p>}</td>
+                      <td className="px-4 py-3"><p className="font-medium text-pp-fg">{item.itemName}</p>{item.itemSku && <p className="text-xs text-pp-fg-muted"><bdi dir="ltr">{item.itemSku}</bdi></p>}</td>
                       <td className="px-4 py-3 text-end text-pp-fg">{parseFloat(item.quantity).toFixed(0)}</td>
                       <td className="px-4 py-3 text-end text-pp-fg">{currencyCode} {displayMoney(parseFloat(item.unitPrice), currencyCode)}</td>
                       <td className="px-4 py-3 text-end font-medium text-pp-fg">{currencyCode} {displayMoney(parseFloat(item.total), currencyCode)}</td>
@@ -335,10 +344,10 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
 
           <div className="bg-pp-surface rounded-pp-sm border border-pp-border">
             <div className="p-4 border-b border-pp-border">
-              <h2 className="text-lg font-semibold flex items-center gap-2 text-pp-fg"><Receipt size={20} className="text-pp-fg-muted" /> Payments ({layaway.payments.length})</h2>
+              <h2 className="text-lg font-semibold flex items-center gap-2 text-pp-fg"><Receipt size={20} className="text-pp-fg-muted" /> {t('layawayDetail.paymentsTitle', { countText: String(layaway.payments.length) })}</h2>
             </div>
             {layaway.payments.length === 0 ? (
-              <div className="p-4 text-center text-pp-fg-muted">No payments recorded</div>
+              <div className="p-4 text-center text-pp-fg-muted">{t('layawayDetail.noPayments')}</div>
             ) : (
               <div className="divide-y divide-pp-border">
                 {layaway.payments.map((payment) => (
@@ -359,10 +368,10 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
 
           {(layaway.notes || layaway.cancellationReason) && (
             <div className="bg-pp-surface rounded-pp-sm border border-pp-border p-4">
-              {layaway.notes && <div className="mb-4"><h3 className="font-medium text-pp-fg-soft mb-1">Notes</h3><p className="text-pp-fg-soft">{layaway.notes}</p></div>}
+              {layaway.notes && <div className="mb-4"><h3 className="font-medium text-pp-fg-soft mb-1">{t('layawayDetail.notesSection')}</h3><p className="text-pp-fg-soft">{layaway.notes}</p></div>}
               {layaway.cancellationReason && (
                 <div className="border-s-4 border-pp-danger ps-3">
-                  <h3 className="font-medium text-pp-danger mb-1">{layaway.status === 'forfeited' ? 'Forfeit Reason' : 'Cancellation Reason'}</h3>
+                  <h3 className="font-medium text-pp-danger mb-1">{layaway.status === 'forfeited' ? t('layawayDetail.forfeitReason') : t('layawayDetail.cancellationReason')}</h3>
                   <p className="text-pp-fg-soft">{layaway.cancellationReason}</p>
                   {layaway.cancelledAt && <p className="text-xs text-pp-fg-muted mt-1">{fDateTime(layaway.cancelledAt)}</p>}
                 </div>
@@ -373,20 +382,20 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
 
         <div className="space-y-6">
           <div className="bg-pp-surface rounded-pp-sm border border-pp-border p-4">
-            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2 text-pp-fg"><CreditCard size={20} className="text-pp-fg-muted" /> Summary</h2>
+            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2 text-pp-fg"><CreditCard size={20} className="text-pp-fg-muted" /> {t('layawayDetail.summary')}</h2>
             <div className="space-y-3">
-              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">Subtotal:</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.subtotal), currencyCode)}</span></div>
-              {parseFloat(layaway.taxAmount) > 0 && <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">Tax:</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.taxAmount), currencyCode)}</span></div>}
-              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3"><span className="text-pp-fg">Total:</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}</span></div>
-              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">Initial Deposit:</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.depositAmount), currencyCode)}</span></div>
-              <div className="flex justify-between text-sm text-pp-success"><span>Total Paid:</span><span>{currencyCode} {displayMoney(paidAmount, currencyCode)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.subtotalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.subtotal), currencyCode)}</span></div>
+              {parseFloat(layaway.taxAmount) > 0 && <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.taxLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.taxAmount), currencyCode)}</span></div>}
+              <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3"><span className="text-pp-fg">{t('layawayDetail.totalLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}</span></div>
+              <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.depositLabel')}</span><span className="text-pp-fg">{currencyCode} {displayMoney(parseFloat(layaway.depositAmount), currencyCode)}</span></div>
+              <div className="flex justify-between text-sm text-pp-success"><span>{t('layawayDetail.totalPaidLabel')}</span><span>{currencyCode} {displayMoney(paidAmount, currencyCode)}</span></div>
               <div className="flex justify-between text-lg font-bold border-t border-pp-border pt-3">
-                <span className={balanceDue > 0 ? 'text-pp-warning' : 'text-pp-success'}>Balance Due:</span>
+                <span className={balanceDue > 0 ? 'text-pp-warning' : 'text-pp-success'}>{t('layawayDetail.balanceDueLabel')}</span>
                 <span className={balanceDue > 0 ? 'text-pp-warning' : 'text-pp-success'}>{currencyCode} {moneyText(balanceDue, currencyCode)}</span>
               </div>
             </div>
             <div className="mt-4">
-              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>Payment Progress</span><span>{Math.round((paidAmount / parseFloat(layaway.total)) * 100)}%</span></div>
+              <div className="flex justify-between text-xs text-pp-fg-muted mb-1"><span>{t('layawayDetail.paymentProgress')}</span><span>{Math.round((paidAmount / parseFloat(layaway.total)) * 100)}%</span></div>
               <div className="w-full bg-pp-surface-3 rounded-full h-2">
                 <div className="bg-pp-success h-2 rounded-full transition-all" style={{ width: `${Math.min(100, (paidAmount / parseFloat(layaway.total)) * 100)}%` }} />
               </div>
@@ -398,8 +407,8 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
               <div className="flex items-center gap-2">
                 <Calendar size={20} className={isOverdue() ? 'text-pp-danger' : 'text-pp-fg-muted'} />
                 <div>
-                  <p className="text-sm text-pp-fg-muted">Due Date</p>
-                  <p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ' (Overdue)'}</p>
+                  <p className="text-sm text-pp-fg-muted">{t('layawayDetail.dueDate')}</p>
+                  <p className={`font-medium ${isOverdue() ? 'text-pp-danger' : 'text-pp-fg'}`}>{fDate(layaway.dueDate)}{isOverdue() && ` ${t('layawayDetail.overdue')}`}</p>
                 </div>
               </div>
             </div>
@@ -408,69 +417,69 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
       </div>
 
       {/* Add Payment Modal */}
-      <Modal isOpen={showPaymentModal} onClose={() => { setShowPaymentModal(false); setPaymentData({ amount: '', method: 'cash', reference: '' }) }} title="Add Payment" size="md">
+      <Modal isOpen={showPaymentModal} onClose={() => { setShowPaymentModal(false); setPaymentData({ amount: '', method: 'cash', reference: '' }) }} title={t('layawayDetail.addPaymentTitle')} size="md">
         <div className="space-y-4">
           <div className="bg-pp-surface-2 rounded-pp-sm p-3">
-            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">Balance Due:</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.balanceDueLabel')}</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney(balanceDue, currencyCode)}</span></div>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-2 text-pp-fg">Payment Method</label>
+            <label className="block text-sm font-medium mb-2 text-pp-fg">{t('layawayDetail.paymentMethod')}</label>
             <div className="grid grid-cols-3 gap-2">
               {(['cash', 'card', 'bank_transfer'] as const).map((method) => (
                 <button key={method} type="button" onClick={() => setPaymentData(prev => ({ ...prev, method }))}
                   className={`flex flex-col items-center gap-1 p-3 rounded-pp-sm border-2 transition-colors ${paymentData.method === method ? (method === 'cash' ? 'border-pp-success bg-pp-success-soft text-pp-success' : method === 'card' ? 'border-pp-info bg-pp-info-soft text-pp-info' : 'border-pp-accent bg-pp-accent-soft text-pp-accent-soft-fg') : 'border-pp-border hover:border-pp-border-strong'}`}>
                   {method === 'cash' ? <Banknote size={24} /> : method === 'card' ? <CreditCard size={24} /> : <Building2 size={24} />}
-                  <span className="text-sm font-medium">{method === 'bank_transfer' ? 'Transfer' : method.charAt(0).toUpperCase() + method.slice(1)}</span>
+                  <span className="text-sm font-medium">{method === 'bank_transfer' ? t('paymentMethods.transfer') : method === 'cash' ? t('paymentMethods.cash') : t('paymentMethods.card')}</span>
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 text-pp-fg">Amount</label>
+            <label className="block text-sm font-medium mb-1 text-pp-fg">{t('layawayDetail.amountLabel')}</label>
             <input type="number" step={moneyInputStep(currencyCode)} value={paymentData.amount} onChange={(e) => setPaymentData(prev => ({ ...prev, amount: e.target.value }))} className="w-full px-3 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg text-lg" placeholder={moneyText(0, currencyCode)} />
             <div className="flex gap-2 mt-2">
-              <button type="button" onClick={() => setPaymentData(prev => ({ ...prev, amount: displayMoney(balanceDue, currencyCode) }))} className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3">Full Balance</button>
+              <button type="button" onClick={() => setPaymentData(prev => ({ ...prev, amount: displayMoney(balanceDue, currencyCode) }))} className="px-3 py-1 text-sm bg-pp-surface-2 rounded-pp-sm hover:bg-pp-surface-3">{t('layawayDetail.fullBalance')}</button>
             </div>
           </div>
           {paymentData.method !== 'cash' && (
             <div>
-              <label className="block text-sm font-medium mb-1 text-pp-fg">Reference</label>
-              <input type="text" value={paymentData.reference} onChange={(e) => setPaymentData(prev => ({ ...prev, reference: e.target.value }))} className="w-full px-3 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg" placeholder={paymentData.method === 'card' ? 'Last 4 digits' : 'Transaction ID'} />
+              <label className="block text-sm font-medium mb-1 text-pp-fg">{t('layawayDetail.referenceLabel')}</label>
+              <input type="text" value={paymentData.reference} onChange={(e) => setPaymentData(prev => ({ ...prev, reference: e.target.value }))} className="w-full px-3 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg" placeholder={paymentData.method === 'card' ? t('layawayDetail.last4Digits') : t('layawayDetail.transactionId')} />
             </div>
           )}
         </div>
         <div className="flex gap-2 mt-6">
-          <button onClick={() => { setShowPaymentModal(false); setPaymentData({ amount: '', method: 'cash', reference: '' }) }} disabled={processing} className="flex-1 px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg">Cancel</button>
-          <button onClick={handleAddPayment} disabled={processing || !paymentData.amount} className="flex-1 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50">{processing ? 'Processing...' : 'Add Payment'}</button>
+          <button onClick={() => { setShowPaymentModal(false); setPaymentData({ amount: '', method: 'cash', reference: '' }) }} disabled={processing} className="flex-1 px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg">{t('layawayDetail.cancel')}</button>
+          <button onClick={handleAddPayment} disabled={processing || !paymentData.amount} className="flex-1 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded-pp-sm hover:bg-pp-primary-hover disabled:opacity-50">{processing ? t('common.processing') : t('layawayDetail.addPayment')}</button>
         </div>
       </Modal>
 
-      <Modal isOpen={showForfeitModal} onClose={() => { setShowForfeitModal(false); setForfeitData({ refundPercentage: 0, refundToCredit: true, reason: '' }) }} title="Forfeit Layaway" size="md">
+      <Modal isOpen={showForfeitModal} onClose={() => { setShowForfeitModal(false); setForfeitData({ refundPercentage: 0, refundToCredit: true, reason: '' }) }} title={t('layawayDetail.forfeitTitle')} size="md">
         <div className="space-y-4">
           <div className="bg-pp-warning-soft border border-pp-warning rounded-pp-sm p-3">
-            <p className="text-sm text-pp-warning">Customer has paid {currencyCode} {displayMoney(paidAmount, currencyCode)}. You can choose to refund a percentage of this amount.</p>
+            <p className="text-sm text-pp-warning">{t('layawayDetail.forfeitHint', { currency: currencyCode, amount: displayMoney(paidAmount, currencyCode) })}</p>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 text-pp-fg">Refund Percentage</label>
+            <label className="block text-sm font-medium mb-1 text-pp-fg">{t('layawayDetail.refundPercentage')}</label>
             <div className="flex items-center gap-2">
               <input type="range" min="0" max="100" value={forfeitData.refundPercentage} onChange={(e) => setForfeitData(prev => ({ ...prev, refundPercentage: parseInt(e.target.value) }))} className="flex-1" />
               <span className="w-16 text-end font-medium text-pp-fg">{forfeitData.refundPercentage}%</span>
             </div>
-            <div className="flex justify-between text-sm mt-2"><span className="text-pp-fg-muted">Refund Amount:</span><span className="font-medium text-pp-success">{currencyCode} {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode)}</span></div>
-            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">Forfeited Amount:</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode)}</span></div>
+            <div className="flex justify-between text-sm mt-2"><span className="text-pp-fg-muted">{t('layawayDetail.refundAmount')}</span><span className="font-medium text-pp-success">{currencyCode} {displayMoney((paidAmount * forfeitData.refundPercentage / 100), currencyCode)}</span></div>
+            <div className="flex justify-between text-sm"><span className="text-pp-fg-muted">{t('layawayDetail.forfeitedAmount')}</span><span className="font-medium text-pp-warning">{currencyCode} {displayMoney((paidAmount * (100 - forfeitData.refundPercentage) / 100), currencyCode)}</span></div>
           </div>
           <div className="flex items-center gap-2">
             <input type="checkbox" id="refundToCredit" checked={forfeitData.refundToCredit} onChange={(e) => setForfeitData(prev => ({ ...prev, refundToCredit: e.target.checked }))} className="rounded-pp-sm border-pp-border" />
-            <label htmlFor="refundToCredit" className="text-sm text-pp-fg">Add refund to customer credit balance</label>
+            <label htmlFor="refundToCredit" className="text-sm text-pp-fg">{t('layawayDetail.refundToCredit')}</label>
           </div>
           <div>
-            <label className="block text-sm font-medium mb-1 text-pp-fg">Reason (Optional)</label>
-            <textarea value={forfeitData.reason} onChange={(e) => setForfeitData(prev => ({ ...prev, reason: e.target.value }))} className="w-full px-3 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg" rows={3} placeholder="Enter reason for forfeiture..." />
+            <label className="block text-sm font-medium mb-1 text-pp-fg">{t('layawayDetail.reasonOptional')}</label>
+            <textarea value={forfeitData.reason} onChange={(e) => setForfeitData(prev => ({ ...prev, reason: e.target.value }))} className="w-full px-3 py-2 border border-pp-border rounded-pp-sm focus:outline-none focus:ring-2 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg" rows={3} placeholder={t('layawayDetail.forfeitReasonPlaceholder')} />
           </div>
         </div>
         <div className="flex gap-2 mt-6">
-          <button onClick={() => { setShowForfeitModal(false); setForfeitData({ refundPercentage: 0, refundToCredit: true, reason: '' }) }} disabled={processing} className="flex-1 px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg">Cancel</button>
-          <button onClick={handleForfeit} disabled={processing} className="flex-1 px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50">{processing ? 'Processing...' : 'Forfeit Layaway'}</button>
+          <button onClick={() => { setShowForfeitModal(false); setForfeitData({ refundPercentage: 0, refundToCredit: true, reason: '' }) }} disabled={processing} className="flex-1 px-4 py-2 border border-pp-border rounded-pp-sm hover:bg-pp-surface-2 text-pp-fg">{t('layawayDetail.cancel')}</button>
+          <button onClick={handleForfeit} disabled={processing} className="flex-1 px-4 py-2 bg-pp-warning text-pp-primary-fg rounded-pp-sm hover:opacity-90 disabled:opacity-50">{processing ? t('common.processing') : t('layawayDetail.forfeitSubmit')}</button>
         </div>
       </Modal>
 
@@ -479,7 +488,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
         if (layaway.status === 'active') {
           a.push({
             key: 'cancel',
-            label: 'Cancel',
+            label: t('layawayDetail.cancel'),
             icon: <Ban className="w-4 h-4" />,
             variant: 'danger',
             position: 'left',
@@ -487,7 +496,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           })
           a.push({
             key: 'forfeit',
-            label: 'Forfeit',
+            label: t('layawayDetail.forfeit'),
             icon: <AlertTriangle className="w-4 h-4" />,
             variant: 'warning',
             position: 'left',
@@ -495,7 +504,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           })
           a.push({
             key: 'payment',
-            label: 'Add Payment',
+            label: t('layawayDetail.addPayment'),
             icon: <Plus className="w-4 h-4" />,
             variant: 'primary',
             onClick: () => { setPaymentData(prev => ({ ...prev, amount: moneyText(balanceDue, currencyCode) })); setShowPaymentModal(true) },
@@ -503,15 +512,15 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
           if (isFullyPaid) {
             a.push({
               key: 'complete',
-              label: 'Complete',
+              label: t('layawayDetail.complete'),
               icon: <CheckCircle className="w-4 h-4" />,
               variant: 'success',
               onClick: handleComplete,
               confirmation: {
-                title: 'Complete Layaway',
-                message: `This will convert layaway ${layaway.layawayNo} to a sale and release the items to the customer. This action cannot be undone.`,
+                title: t('layawayDetail.completeTitle'),
+                message: t('layawayDetail.completeMessage', { layawayNo: layaway.layawayNo }),
                 variant: 'success',
-                confirmText: 'Complete Layaway',
+                confirmText: t('layawayDetail.completeConfirmText'),
               },
             })
           }
@@ -525,7 +534,7 @@ export default function LayawayDetailPage({ params }: { params: Promise<{ id: st
         entityType="layaway"
       />
 
-      <CancellationReasonModal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} onConfirm={handleCancel} title="Cancel Layaway" itemName={`Layaway ${layaway.layawayNo}`} processing={processing} documentType="sales_order" />
+      <CancellationReasonModal isOpen={showCancelModal} onClose={() => setShowCancelModal(false)} onConfirm={handleCancel} title={t('layawayDetail.cancelLayawayTitle')} itemName={t('layawayDetail.cancelLayawayItem', { layawayNo: layaway.layawayNo })} processing={processing} documentType="sales_order" />
       <AlertModal isOpen={alertModal.open} onClose={() => setAlertModal(prev => ({ ...prev, open: false }))} title={alertModal.title} message={alertModal.message} variant={alertModal.variant} />
     </div>
   )

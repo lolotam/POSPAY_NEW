@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { DollarSign, TrendingUp, RotateCcw, Clock } from 'lucide-react'
 import { InfoCard } from '@/components/ui/section-card'
 import { useRealtimeData } from '@/hooks'
@@ -34,6 +35,7 @@ interface DashboardStats {
 }
 
 export function SalesDashboard() {
+  const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
 
   function formatAmount(amount: number): string {
@@ -71,27 +73,27 @@ export function SalesDashboard() {
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
       <InfoCard
-        title="Today's Sales"
+        title={t('dashboard.todaySales')}
         value={formatAmount(stats.today.netSales)}
-        subtitle={`${stats.today.transactionCount} transaction${stats.today.transactionCount !== 1 ? 's' : ''}`}
+        subtitle={t('dashboard.transactions', { count: stats.today.transactionCount, countText: String(stats.today.transactionCount) })}
         icon={<DollarSign size={20} />}
       />
       <InfoCard
-        title="This Week"
+        title={t('dashboard.thisWeek')}
         value={formatAmount(stats.week.netSales)}
-        subtitle={`${stats.week.transactionCount} transaction${stats.week.transactionCount !== 1 ? 's' : ''}`}
+        subtitle={t('dashboard.transactions', { count: stats.week.transactionCount, countText: String(stats.week.transactionCount) })}
         icon={<TrendingUp size={20} />}
       />
       <InfoCard
-        title="Returns Today"
+        title={t('dashboard.returnsToday')}
         value={formatAmount(stats.today.totalReturns)}
-        subtitle={`${stats.today.returnCount} return${stats.today.returnCount !== 1 ? 's' : ''}`}
+        subtitle={t('dashboard.returns', { count: stats.today.returnCount, countText: String(stats.today.returnCount) })}
         icon={<RotateCcw size={20} />}
       />
       <InfoCard
-        title="Pending Payments"
+        title={t('dashboard.pendingPayments')}
         value={String(stats.today.pendingCount)}
-        subtitle="Awaiting payment"
+        subtitle={t('dashboard.awaitingPayment')}
         icon={<Clock size={20} />}
       />
     </div>

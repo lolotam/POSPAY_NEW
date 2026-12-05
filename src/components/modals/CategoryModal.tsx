@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,6 +14,7 @@ interface CategoryModalProps {
 }
 
 export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: CategoryModalProps) {
+  const t = useTranslations('sales')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [formData, setFormData] = useState({
@@ -44,10 +46,10 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
         handleClose()
       } else {
         const data = await res.json()
-        setError(data.error || 'Failed to create category')
+        setError(data.error || t('categoryModal.failedToCreate'))
       }
     } catch {
-      setError('Failed to create category')
+      setError(t('categoryModal.failedToCreate'))
     } finally {
       setSaving(false)
     }
@@ -60,7 +62,7 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="New Category" size="sm">
+    <Modal isOpen={isOpen} onClose={handleClose} title={t('categoryModal.title')} size="sm">
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <div className="p-3 bg-pp-danger-soft text-pp-danger rounded text-sm">
@@ -69,13 +71,13 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
         )}
 
         <div>
-          <label className="block text-sm font-medium mb-1">Category Name *</label>
+          <label className="block text-sm font-medium mb-1">{t('categoryModal.name')}</label>
           <Input
             type="text"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             className="h-auto min-h-[44px] xl:min-h-0 w-full px-3 py-2 border-pp-border bg-pp-surface text-pp-fg rounded focus-visible:ring-2 focus-visible:ring-pp-ring text-[16px] sm:text-[16px] md:text-sm dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
-            placeholder="e.g., Engine Parts, Brake Parts, Accessories"
+            placeholder={t('categoryModal.namePlaceholder')}
             required
             autoFocus
           />
@@ -88,14 +90,14 @@ export function CategoryModal({ isOpen, onClose, onCreated, initialName = '' }: 
             onClick={handleClose}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-surface border-pp-border text-pp-fg-soft hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
           >
-            Cancel
+            {t('categoryModal.cancel')}
           </Button>
           <Button
             type="submit"
             disabled={saving}
             className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 bg-pp-primary text-pp-primary-fg hover:bg-pp-primary-hover active:bg-pp-primary-hover"
           >
-            {saving ? 'Creating...' : 'Create Category'}
+            {saving ? t('categoryModal.creating') : t('categoryModal.createCategory')}
           </Button>
         </div>
       </form>

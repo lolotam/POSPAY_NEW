@@ -129,6 +129,11 @@ export interface FieldProps {
   href?: string
   onClick?: () => void
   copyable?: boolean
+  /**
+   * Isolates a string value in its own direction (e.g. "ltr" for phones and
+   * codes). The copied value stays the raw string.
+   */
+  valueDir?: 'ltr' | 'rtl'
 }
 
 export function Field({
@@ -141,6 +146,7 @@ export function Field({
   href,
   onClick,
   copyable,
+  valueDir,
 }: FieldProps) {
   const t = useTranslations('ui')
   const [copied, setCopied] = useState(false)
@@ -158,13 +164,16 @@ export function Field({
       return <span className="text-pp-fg-muted">-</span>
     }
 
+    const shownValue =
+      valueDir && typeof value === 'string' ? <bdi dir={valueDir}>{value}</bdi> : value
+
     if (href) {
       return (
         <a
           href={href}
           className="text-pp-accent hover:opacity-80 hover:underline"
         >
-          {value}
+          {shownValue}
         </a>
       )
     }
@@ -176,12 +185,12 @@ export function Field({
           onClick={onClick}
           className="text-pp-accent hover:opacity-80 hover:underline text-start min-h-[44px] xl:min-h-0"
         >
-          {value}
+          {shownValue}
         </button>
       )
     }
 
-    return <>{value}</>
+    return <>{shownValue}</>
   }
 
   return (

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -40,40 +41,6 @@ interface Warehouse {
   name: string
 }
 
-// ERPNext-style status configuration
-const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string }> = {
-  draft: {
-    label: 'Draft',
-    color: 'text-pp-danger',
-    bgColor: 'bg-pp-danger-soft',
-    borderColor: 'border-s-pp-danger',
-  },
-  confirmed: {
-    label: 'Confirmed',
-    color: 'text-pp-primary',
-    bgColor: 'bg-pp-info-soft',
-    borderColor: 'border-s-pp-primary',
-  },
-  partially_fulfilled: {
-    label: 'Partially Fulfilled',
-    color: 'text-pp-warning',
-    bgColor: 'bg-pp-warning-soft',
-    borderColor: 'border-s-pp-warning',
-  },
-  fulfilled: {
-    label: 'Fulfilled',
-    color: 'text-pp-success',
-    bgColor: 'bg-pp-success-soft',
-    borderColor: 'border-s-pp-success',
-  },
-  cancelled: {
-    label: 'Cancelled',
-    color: 'text-pp-fg-soft',
-    bgColor: 'bg-pp-surface-2',
-    borderColor: 'border-s-pp-border-strong',
-  },
-}
-
 function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: string; sortOrder: string }) {
   if (sortField !== field) {
     return <ArrowUpDown size={14} className="text-pp-fg-muted" />
@@ -84,9 +51,44 @@ function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: s
 }
 
 export default function SalesOrdersPage() {
+  const t = useTranslations('sales')
   const router = useRouter()
   const { tenantSlug, currency } = useCompany()
   const { showExportDialog, openExport, closeExport } = useExport()
+
+  // ERPNext-style status configuration
+  const statusConfig: Record<string, { label: string; color: string; bgColor: string; borderColor: string }> = {
+    draft: {
+      label: t('statuses.draft'),
+      color: 'text-pp-danger',
+      bgColor: 'bg-pp-danger-soft',
+      borderColor: 'border-s-pp-danger',
+    },
+    confirmed: {
+      label: t('statuses.confirmed'),
+      color: 'text-pp-primary',
+      bgColor: 'bg-pp-info-soft',
+      borderColor: 'border-s-pp-primary',
+    },
+    partially_fulfilled: {
+      label: t('statuses.partiallyFulfilled'),
+      color: 'text-pp-warning',
+      bgColor: 'bg-pp-warning-soft',
+      borderColor: 'border-s-pp-warning',
+    },
+    fulfilled: {
+      label: t('statuses.fulfilled'),
+      color: 'text-pp-success',
+      bgColor: 'bg-pp-success-soft',
+      borderColor: 'border-s-pp-success',
+    },
+    cancelled: {
+      label: t('statuses.cancelled'),
+      color: 'text-pp-fg-soft',
+      bgColor: 'bg-pp-surface-2',
+      borderColor: 'border-s-pp-border-strong',
+    },
+  }
 
   // Filters state
   const [statusFilter, setStatusFilter] = useState('')
@@ -209,7 +211,7 @@ export default function SalesOrdersPage() {
   const hasSelection = selectedIds.size > 0
 
   if (loading && orders.length === 0) {
-    return <PageLoading text="Loading sales orders..." />
+    return <PageLoading text={t('salesOrderList.loading')} />
   }
 
   return (
@@ -220,23 +222,23 @@ export default function SalesOrdersPage() {
           <Link href={tenantSlug ? `/c/${tenantSlug}/dashboard` : '/dashboard'} className="hover:text-pp-primary">
             <Home size={14} />
           </Link>
-          <ChevronRight size={14} />
-          <span className="text-pp-fg-muted">Selling</span>
-          <ChevronRight size={14} />
-          <span className="text-pp-fg font-medium">Sales Order</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+          <span className="text-pp-fg-muted">{t('salesOrderList.breadcrumbSelling')}</span>
+          <ChevronRight size={14} className="rtl:-scale-x-100" aria-hidden="true" />
+          <span className="text-pp-fg font-medium">{t('salesOrderList.breadcrumbOrder')}</span>
         </div>
       </div>
 
       {/* Title Bar */}
       <div className="px-4 py-3 bg-pp-surface border-b border-pp-border">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-pp-fg">Sales Order</h1>
+          <h1 className="text-xl font-semibold text-pp-fg">{t('salesOrderList.title')}</h1>
           <button
             onClick={() => router.push(tenantSlug ? `/c/${tenantSlug}/sales-orders/new` : '/sales-orders/new')}
             className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 bg-pp-primary text-pp-primary-fg text-sm font-medium rounded hover:bg-pp-primary-hover transition-colors"
           >
             <Plus size={16} />
-            Add Sales Order
+            {t('salesOrderList.addOrder')}
           </button>
         </div>
       </div>
@@ -245,7 +247,7 @@ export default function SalesOrdersPage() {
       {hasSelection && (
         <div className="px-4 py-2 bg-pp-primary text-pp-primary-fg flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <span className="font-medium">{selectedIds.size} item{selectedIds.size > 1 ? 's' : ''} selected</span>
+            <span className="font-medium">{t('salesOrderList.itemsSelected', { count: selectedIds.size, countText: String(selectedIds.size) })}</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="relative">
@@ -253,27 +255,27 @@ export default function SalesOrdersPage() {
                 onClick={() => setShowActionsMenu(!showActionsMenu)}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-pp-surface hover:bg-pp-surface rounded text-sm transition-colors"
               >
-                Actions
+                {t('salesOrderList.actions')}
                 <ChevronDown size={14} />
               </button>
               {showActionsMenu && (
                 <div className="absolute end-0 top-full mt-1 w-48 bg-pp-surface rounded shadow-pp-lg border border-pp-border py-1 z-50">
                   <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Edit3 size={14} />
-                    Edit
+                    {t('salesOrderList.edit')}
                   </button>
                   <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Printer size={14} />
-                    Print
+                    {t('salesOrderList.print')}
                   </button>
                   <button className="w-full px-4 py-2 text-start text-sm text-pp-fg-soft hover:bg-pp-surface-2 flex items-center gap-2">
                     <Download size={14} />
-                    Export
+                    {t('salesOrderList.export')}
                   </button>
                   <hr className="my-1 border-pp-border" />
                   <button className="w-full px-4 py-2 text-start text-sm text-pp-danger hover:bg-pp-danger-soft flex items-center gap-2">
                     <Trash2 size={14} />
-                    Delete
+                    {t('salesOrderList.delete')}
                   </button>
                 </div>
               )}
@@ -297,14 +299,14 @@ export default function SalesOrdersPage() {
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
             >
               <RefreshCw size={14} />
-              Refresh
+              {t('salesOrderList.refresh')}
             </button>
             <button
               onClick={openExport}
               className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 px-3 py-1.5 text-sm text-pp-fg-soft hover:bg-pp-surface-2 rounded transition-colors"
             >
               <Download size={14} />
-              Export
+              {t('salesOrderList.export')}
             </button>
           </div>
 
@@ -312,7 +314,7 @@ export default function SalesOrdersPage() {
             <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 text-pp-fg-muted" size={16} />
             <input
               type="text"
-              placeholder="Order No, Customer..."
+              placeholder={t('salesOrderList.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full ps-9 pe-4 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring focus:border-pp-primary"
@@ -329,7 +331,7 @@ export default function SalesOrdersPage() {
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Statuses</option>
+            <option value="">{t('salesOrderList.allStatuses')}</option>
             {Object.entries(statusConfig).map(([status, config]) => (
               <option key={status} value={status}>{config.label}</option>
             ))}
@@ -339,7 +341,7 @@ export default function SalesOrdersPage() {
             onChange={(e) => setWarehouseFilter(e.target.value)}
             className="px-3 py-1.5 text-sm border border-pp-border rounded focus:outline-none focus:ring-1 focus:ring-pp-ring"
           >
-            <option value="">All Warehouses</option>
+            <option value="">{t('salesOrderList.allWarehouses')}</option>
             {warehouses.map((warehouse) => (
               <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>
             ))}
@@ -369,24 +371,24 @@ export default function SalesOrdersPage() {
                 onClick={() => handleSort('orderNo')}
                 className="min-h-[44px] xl:min-h-0 flex-1 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
-                Name
+                {t('salesOrderList.nameColumn')}
                 <SortIcon field="orderNo" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <button
                 onClick={() => handleSort('status')}
                 className="min-h-[44px] xl:min-h-0 w-44 px-4 py-3 flex items-center gap-1 hover:bg-pp-surface-2 transition-colors text-start"
               >
-                Status
+                {t('salesOrderList.statusColumn')}
                 <SortIcon field="status" sortField={sortField} sortOrder={sortOrder} />
               </button>
               <div className="w-48 px-4 py-3 text-start">
-                Customer
+                {t('salesOrderList.customerColumn')}
               </div>
               <button
                 onClick={() => handleSort('total')}
                 className="w-32 px-4 py-3 flex items-center gap-1 justify-end hover:bg-pp-surface-2 transition-colors text-end"
               >
-                Grand Total
+                {t('salesOrderList.grandTotalColumn')}
                 <SortIcon field="total" sortField={sortField} sortOrder={sortOrder} />
               </button>
             </div>
@@ -401,9 +403,9 @@ export default function SalesOrdersPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                 </div>
-                <h3 className="text-lg font-medium text-pp-fg mb-1">No Sales Orders</h3>
+                <h3 className="text-lg font-medium text-pp-fg mb-1">{t('salesOrderList.emptyTitle')}</h3>
                 <p className="text-sm text-pp-fg-muted mb-4">
-                  {search || hasFilters ? 'No orders match your search criteria' : 'Get started by creating your first sales order'}
+                  {search || hasFilters ? t('salesOrderList.emptyMatch') : t('salesOrderList.emptyHint')}
                 </p>
                 {!search && !hasFilters && (
                   <button
@@ -411,14 +413,14 @@ export default function SalesOrdersPage() {
                     className="min-h-[44px] xl:min-h-0 flex items-center gap-2 px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover transition-colors"
                   >
                     <Plus size={18} />
-                    Create Sales Order
+                    {t('salesOrderList.createOrder')}
                   </button>
                 )}
               </div>
             ) : (
               orders.map((order) => {
                 const status = statusConfig[order.status] || {
-                  label: order.status || 'Unknown',
+                  label: order.status || t('salesOrderList.unknownStatus'),
                   color: 'text-pp-fg-soft',
                   bgColor: 'bg-pp-surface-2',
                   borderColor: 'border-s-pp-border-strong',
@@ -454,7 +456,7 @@ export default function SalesOrdersPage() {
                         </button>
                         <div>
                           <span className="text-sm font-medium text-pp-primary hover:underline">
-                            {order.orderNo}
+                            <bdi dir="ltr">{order.orderNo}</bdi>
                           </span>
                           <div className="text-xs text-pp-fg-muted">
                             {formatDate(order.createdAt)}
@@ -477,7 +479,7 @@ export default function SalesOrdersPage() {
                     </div>
                     <div className="w-48 px-4 py-3">
                       <span className="text-sm text-pp-fg truncate block">
-                        {order.customerName || 'Walk-in'}
+                        {order.customerName || t('salesOrderList.walkIn')}
                       </span>
                     </div>
                     <div className="w-32 px-4 py-3 text-end">
@@ -495,7 +497,11 @@ export default function SalesOrdersPage() {
           {orders.length > 0 && (
             <div className="bg-pp-surface border-t border-pp-border px-4 py-2 flex items-center justify-between">
               <div className="text-sm text-pp-fg-muted">
-                Showing {((pagination.page - 1) * pagination.pageSize) + 1} - {Math.min(pagination.page * pagination.pageSize, pagination.total)} of {pagination.total}
+                {t('salesOrderList.showing', {
+                  from: ((pagination.page - 1) * pagination.pageSize) + 1,
+                  to: Math.min(pagination.page * pagination.pageSize, pagination.total),
+                  total: pagination.total,
+                })}
               </div>
               <div className="flex items-center gap-4">
                 <select
@@ -513,7 +519,7 @@ export default function SalesOrdersPage() {
                     disabled={pagination.page <= 1}
                     className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    ←
+                    <span className="rtl:-scale-x-100">←</span>
                   </button>
                   {Array.from({ length: Math.min(pagination.totalPages, 5) }, (_, i) => {
                     const pageNum = i + 1
@@ -536,7 +542,7 @@ export default function SalesOrdersPage() {
                     disabled={pagination.page >= pagination.totalPages}
                     className="px-3 py-1 text-sm border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    →
+                    <span className="rtl:-scale-x-100">→</span>
                   </button>
                 </div>
               </div>

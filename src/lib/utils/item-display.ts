@@ -65,15 +65,19 @@ export interface SearchableItem extends ItemDisplayFields {
 /**
  * Build a search option for item select dropdowns.
  * Includes stock info and all item data for form population.
+ *
+ * `stockLabel` localises the stock word only. Without it the English default
+ * stays, so callers outside the sales namespace keep their current label.
  */
 export function buildItemSearchOption(
   item: SearchableItem,
   businessType?: string | null,
-  options?: { showStock?: boolean; useCostPrice?: boolean }
+  options?: { showStock?: boolean; useCostPrice?: boolean; stockLabel?: (count: number) => string }
 ): { value: string; label: string; data: Record<string, unknown> } {
   const label = formatItemLabel(item, businessType)
-  const stockSuffix = options?.showStock && item.availableStock
-    ? ` (${parseFloat(item.availableStock).toFixed(0)} avail)`
+  const stockCount = options?.showStock && item.availableStock ? parseFloat(item.availableStock) : null
+  const stockSuffix = stockCount !== null
+    ? ` (${stockCount.toFixed(0)} ${options?.stockLabel ? options.stockLabel(stockCount) : 'avail'})`
     : ''
 
   return {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { Modal } from '@/components/ui/modal'
 import { FileText, AlertCircle } from 'lucide-react'
 
@@ -40,6 +41,7 @@ export function CreateSalesInvoiceModal({
   items,
   costCenters = [],
 }: CreateSalesInvoiceModalProps) {
+  const t = useTranslations('sales')
   const [fulfilledQtys, setFulfilledQtys] = useState<Record<string, number>>({})
   const [notes, setNotes] = useState('')
   const [costCenterId, setCostCenterId] = useState('')
@@ -92,15 +94,15 @@ export function CreateSalesInvoiceModal({
   const canSubmit = hasValidQtys && !hasOverfill && (!requireCostCenter || costCenterId)
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Create Sales Invoice - ${orderNo}`} size="lg">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('invoiceModal.title', { orderNo })} size="lg">
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Info banner */}
         <div className="flex items-start gap-3 p-4 bg-pp-info-soft border border-pp-primary rounded">
           <FileText className="text-pp-primary shrink-0 mt-0.5" size={24} />
           <div>
-            <p className="text-pp-info font-semibold">Create Sales Invoice</p>
+            <p className="text-pp-info font-semibold">{t('invoiceModal.heading')}</p>
             <p className="text-pp-primary text-sm mt-1">
-              Select the quantities to fulfill from this sales order. A new sales invoice will be created.
+              {t('invoiceModal.body')}
             </p>
           </div>
         </div>
@@ -110,11 +112,11 @@ export function CreateSalesInvoiceModal({
           <table className="w-full text-sm">
             <thead className="bg-pp-surface-2">
               <tr>
-                <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">Item</th>
-                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Ordered</th>
-                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Fulfilled</th>
-                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">Remaining</th>
-                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">Fulfill Qty</th>
+                <th className="text-start px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase">{t('invoiceModal.itemColumn')}</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('invoiceModal.orderedColumn')}</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('invoiceModal.fulfilledColumn')}</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-24">{t('invoiceModal.remainingColumn')}</th>
+                <th className="text-end px-4 py-2 text-xs font-medium text-pp-fg-muted uppercase w-28">{t('invoiceModal.fulfillQtyColumn')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-pp-border">
@@ -143,7 +145,7 @@ export function CreateSalesInvoiceModal({
                           step="any"
                         />
                       ) : (
-                        <span className="text-pp-success text-xs font-medium">Fully fulfilled</span>
+                        <span className="text-pp-success text-xs font-medium">{t('invoiceModal.fullyFulfilled')}</span>
                       )}
                     </td>
                   </tr>
@@ -157,7 +159,7 @@ export function CreateSalesInvoiceModal({
         {requireCostCenter && (
           <div>
             <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-              Cost Center <span className="text-pp-danger">*</span>
+              {t('invoiceModal.costCenterRequired')} <span className="text-pp-danger">*</span>
             </label>
             <select
               value={costCenterId}
@@ -165,7 +167,7 @@ export function CreateSalesInvoiceModal({
               className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
               required
             >
-              <option value="">Select Cost Center</option>
+              <option value="">{t('invoiceModal.selectCostCenter')}</option>
               {costCenters.map((cc) => <option key={cc.id} value={cc.id}>{cc.name}</option>)}
             </select>
           </div>
@@ -174,14 +176,14 @@ export function CreateSalesInvoiceModal({
         {/* Notes */}
         <div>
           <label className="block text-sm font-medium text-pp-fg-soft mb-1">
-            Notes
+            {t('invoiceModal.notesLabel')}
           </label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="w-full px-3 py-2 text-sm border border-pp-border rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             rows={2}
-            placeholder="Optional notes for this invoice..."
+            placeholder={t('invoiceModal.notesPlaceholder')}
           />
         </div>
 
@@ -189,14 +191,14 @@ export function CreateSalesInvoiceModal({
         {hasOverfill && (
           <div className="flex items-center gap-2 p-3 bg-pp-danger-soft border border-pp-danger rounded text-pp-danger">
             <AlertCircle size={18} />
-            <span className="text-sm">Fulfill quantity cannot exceed remaining quantity.</span>
+            <span className="text-sm">{t('invoiceModal.overfillWarning')}</span>
           </div>
         )}
 
         {!hasValidQtys && (
           <div className="flex items-center gap-2 p-3 bg-pp-warning-soft border border-pp-warning rounded text-pp-warning">
             <AlertCircle size={18} />
-            <span className="text-sm">At least one item must have a fulfill quantity greater than 0.</span>
+            <span className="text-sm">{t('invoiceModal.noQtyWarning')}</span>
           </div>
         )}
 
@@ -208,7 +210,7 @@ export function CreateSalesInvoiceModal({
             disabled={processing}
             className="px-4 py-2 border border-pp-border rounded hover:bg-pp-surface-2 disabled:opacity-50"
           >
-            Cancel
+            {t('invoiceModal.cancel')}
           </button>
           <button
             type="submit"
@@ -216,11 +218,11 @@ export function CreateSalesInvoiceModal({
             className="px-4 py-2 bg-pp-primary text-pp-primary-fg rounded hover:bg-pp-primary-hover disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {processing ? (
-              'Creating...'
+              t('invoiceModal.creating')
             ) : (
               <>
                 <FileText size={16} />
-                Create Invoice
+                {t('invoiceModal.createInvoice')}
               </>
             )}
           </button>

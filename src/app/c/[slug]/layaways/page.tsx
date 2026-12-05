@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useMemo } from 'react'
+import { useTranslations } from 'next-intl'
 import { displayMoney } from '@/lib/utils/money-values'
 import { useRouter } from 'next/navigation'
 import { Calendar, CreditCard, X } from 'lucide-react'
-import { usePaginatedData, useTerminology, useDateFormat } from '@/hooks'
+import { usePaginatedData, useDateFormat } from '@/hooks'
 import { Pagination } from '@/components/ui/pagination'
 import { PageLoading } from '@/components/ui/loading-spinner'
 import { useCompany } from '@/components/providers/CompanyContextProvider'
@@ -38,24 +39,30 @@ const statusColors: Record<string, string> = {
   forfeited: 'bg-pp-warning-soft text-pp-warning',
 }
 
-const statusLabels: Record<string, string> = {
-  active: 'Active',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  forfeited: 'Forfeited',
-}
-
-const statusOptions: [string, string][] = [
-  ['active', 'Active'],
-  ['completed', 'Completed'],
-  ['cancelled', 'Cancelled'],
-  ['forfeited', 'Forfeited'],
-]
-
 export default function LayawaysPage() {
-  const t = useTerminology()
+  const t = useTranslations('sales')
   const { currency: currencyCode } = useCurrency()
-  const { tenantSlug } = useCompany()
+  const { tenantSlug, businessType } = useCompany()
+  // The business-type module terms keep the English contract of
+  // `src/lib/terminology.ts` and are translated at this render site.
+  const sellingModuleTerm =
+    businessType === 'restaurant' ? t('business.restaurant.sellingModule')
+      : businessType === 'supermarket' ? t('business.supermarket.sellingModule')
+        : businessType === 'auto_service' ? t('business.auto_service.sellingModule')
+          : businessType === 'dealership' ? t('business.dealership.sellingModule')
+            : t('business.retail.sellingModule')
+  const statusLabels: Record<string, string> = {
+    active: t('statuses.active'),
+    completed: t('statuses.completed'),
+    cancelled: t('statuses.cancelled'),
+    forfeited: t('statuses.forfeited'),
+  }
+  const statusOptions: [string, string][] = [
+    ['active', t('statuses.active')],
+    ['completed', t('statuses.completed')],
+    ['cancelled', t('statuses.cancelled')],
+    ['forfeited', t('statuses.forfeited')],
+  ]
   const { fDate, fDateTime } = useDateFormat()
   const router = useRouter()
   const [statusFilter, setStatusFilter] = useState<string>('')
@@ -103,21 +110,21 @@ export default function LayawaysPage() {
   }
 
   if (loading && layaways.length === 0) {
-    return <PageLoading text="Loading layaways..." />
+    return <PageLoading text={t('layaways.loading')} />
   }
 
   const hasFilters = !!statusFilter
 
   return (
     <ListPageLayout
-      module={t.sellingModule}
+      module={sellingModuleTerm}
       moduleHref="/selling"
-      title="Layaway"
-      actionButton={{ label: 'New Layaway', onClick: () => setShowCreateModal(true) }}
+      title={t('layaways.title')}
+      actionButton={{ label: t('layaways.newLayaway'), onClick: () => setShowCreateModal(true) }}
       search={search}
       setSearch={setSearch}
       onRefresh={refresh}
-      searchPlaceholder="Search by layaway number or customer..."
+      searchPlaceholder={t('layaways.searchPlaceholder')}
       filterContent={
         <>
           <select
@@ -125,7 +132,7 @@ export default function LayawaysPage() {
             onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }}
             className="px-3 py-1.5 text-sm border border-pp-border rounded-pp-sm focus:outline-none focus:ring-1 focus:ring-pp-ring bg-pp-surface-2 text-pp-fg"
           >
-            <option value="">All Statuses</option>
+            <option value="">{t('layaways.allStatuses')}</option>
             {statusOptions.map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
@@ -139,17 +146,18 @@ export default function LayawaysPage() {
       }
     >
       <div className="bg-pp-surface rounded-pp-sm border border-pp-border overflow-hidden">
+        <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="bg-pp-surface-2">
             <tr>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Layaway #</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Customer</th>
-              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Total</th>
-              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Paid</th>
-              <th className="px-4 py-3 text-end text-sm font-medium text-pp-fg-soft">Balance</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft">Status</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft hidden md:table-cell">Due Date</th>
-              <th className="px-4 py-3 text-start text-sm font-medium text-pp-fg-soft hidden lg:table-cell">Created</th>
+              <th className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.layawayNoColumn')}</th>
+              <th className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.customerColumn')}</th>
+              <th className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.totalColumn')}</th>
+              <th className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.paidColumn')}</th>
+              <th className="px-3 py-2.5 text-end text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.balanceColumn')}</th>
+              <th className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.statusColumn')}</th>
+              <th className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.dueDateColumn')}</th>
+              <th className="px-3 py-2.5 text-start text-[11px] font-medium text-pp-fg-soft whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">{t('layaways.createdColumn')}</th>
             </tr>
           </thead>
           <tbody>
@@ -157,8 +165,8 @@ export default function LayawaysPage() {
               <tr>
                 <td colSpan={8} className="px-4 py-8 text-center text-pp-fg-muted">
                   {search || hasFilters
-                    ? 'No layaways match your filters'
-                    : 'No layaways yet. Create your first layaway!'}
+                    ? t('layaways.noMatch')
+                    : t('layaways.empty')}
                 </td>
               </tr>
             ) : (
@@ -168,24 +176,24 @@ export default function LayawaysPage() {
                   onClick={() => handleRowClick(layaway.id)}
                   className="border-t border-pp-border hover:bg-pp-surface-2 cursor-pointer"
                 >
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                     <div className="flex items-center gap-2">
                       <CreditCard size={16} className="text-pp-fg-muted" />
                       <span className="font-medium text-pp-primary">
-                        {layaway.layawayNo}
+                        <bdi dir="ltr">{layaway.layawayNo}</bdi>
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-soft">
-                    {layaway.customerName || 'Unknown Customer'}
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-soft">
+                    {layaway.customerName || t('layaways.unknownCustomer')}
                   </td>
-                  <td className="px-4 py-3 text-end font-medium text-pp-fg">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end font-medium text-pp-fg">
                     {currencyCode} {displayMoney(parseFloat(layaway.total), currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-end text-pp-success">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end text-pp-success">
                     {currencyCode} {displayMoney(parseFloat(layaway.paidAmount), currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-end">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-end">
                     {parseFloat(layaway.balanceDue) > 0 ? (
                       <span className="text-pp-warning font-medium">
                         {currencyCode} {displayMoney(parseFloat(layaway.balanceDue), currencyCode)}
@@ -194,25 +202,25 @@ export default function LayawaysPage() {
                       <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                     <span className={`px-2 py-1 text-xs font-medium rounded-full ${statusColors[layaway.status]}`}>
                       {statusLabels[layaway.status]}
                     </span>
                   </td>
-                  <td className="px-4 py-3 hidden md:table-cell">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm">
                     {layaway.dueDate ? (
                       <div className="flex items-center gap-1">
                         <Calendar size={14} className="text-pp-fg-muted" />
                         <span className={`text-sm ${ layaway.status === 'active' && isOverdue(layaway.dueDate) ? 'text-pp-danger font-medium' : layaway.status === 'active' && isDueSoon(layaway.dueDate) ? 'text-pp-warning' : 'text-pp-fg-soft' }`}>
                           {fDate(layaway.dueDate)}
-                          {layaway.status === 'active' && isOverdue(layaway.dueDate) && ' (Overdue)'}
+                          {layaway.status === 'active' && isOverdue(layaway.dueDate) && ` ${t('layaways.overdue')}`}
                         </span>
                       </div>
                     ) : (
                       <span className="text-pp-fg-muted">-</span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-pp-fg-muted text-sm hidden lg:table-cell">
+                  <td className="px-3 py-2.5 text-[12px] whitespace-nowrap sm:px-4 sm:py-3 sm:text-sm text-pp-fg-muted text-sm">
                     {fDateTime(layaway.createdAt)}
                   </td>
                 </tr>
@@ -220,6 +228,7 @@ export default function LayawaysPage() {
             )}
           </tbody>
         </table>
+        </div>
 
         <Pagination
           page={pagination.page}
