@@ -526,4 +526,45 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     })
     expect(pending).toBeUndefined()
   })
+
+  it('uses an older credit that still carries time when the newest one has expired', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'yearly', type: 'paid',
+      remainingDays: 200, originalEnd: new Date(Date.now() + 200 * DAY_MS),
+      createdAt: new Date(Date.now() - 10 * DAY_MS),
+    })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'monthly', type: 'paid',
+      remainingDays: 3, originalEnd: new Date(Date.now() - DAY_MS),
+    })
+
+    expect((await createFirstCompany('older-credit')).status).toBe(201)
+    const { subscription } = await loadCompany('older-credit')
+    const left = (subscription?.currentPeriodEnd?.getTime() ?? 0) - Date.now()
+    expect(left).toBeGreaterThan(199 * DAY_MS)
+    // The period keeps a full yearly length, so prorating counts the days left against a year
+    const length = (subscription?.currentPeriodEnd?.getTime() ?? 0) - (subscription?.currentPeriodStart?.getTime() ?? 0)
+    expect(length).toBeGreaterThan(360 * DAY_MS)
+  })
+
+  it('setting the status back to active reopens a locked company', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('status-reopen')).status).toBe(201)
+    const { subscription } = await loadCompany('status-reopen')
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'locked' }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'active' }), params)).status).toBe(200)
+
+    const state = await loadCompany('status-reopen')
+    expect(state.subscription?.status).toBe('active')
+    expect(state.tenant?.status).toBe('active')
+    // Read back and written again through the test driver's timestamp-without-time-zone
+    // round trip, so compare within a day rather than to the millisecond
+    const drift = Math.abs((state.tenant?.planExpiresAt?.getTime() ?? 0) - (state.subscription?.currentPeriodEnd?.getTime() ?? 0))
+    expect(drift).toBeLessThan(DAY_MS)
+  })
 })

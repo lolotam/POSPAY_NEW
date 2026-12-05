@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { accounts, accountSubscriptionCredits } from '@/lib/db/schema'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { accounts } from '@/lib/db/schema'
+import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
-import { isUsableCredit } from '@/lib/billing/deletion-credit'
+import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { validateBody } from '@/lib/validation/helpers'
 import { updatePreferencesSchema } from '@/lib/validation/schemas/account'
 
@@ -33,14 +33,7 @@ export async function GET() {
       // The account has had its one free trial, so a new company needs a paid plan
       trialUsed: account.trialUsedAt !== null,
       // An unspent credit still builds the next company without a new payment
-      hasUsableCredit: isUsableCredit(
-        (await db.select({ type: accountSubscriptionCredits.type, originalEnd: accountSubscriptionCredits.originalEnd })
-          .from(accountSubscriptionCredits)
-          .where(and(eq(accountSubscriptionCredits.accountId, account.id), isNull(accountSubscriptionCredits.usedAt)))
-          .orderBy(desc(accountSubscriptionCredits.createdAt))
-          .limit(1))[0],
-        new Date(),
-      ),
+      hasUsableCredit: await hasUsableCredit(account.id, new Date()),
       notifications: {
         email: account.notifyEmail,
         billing: account.notifyBilling,

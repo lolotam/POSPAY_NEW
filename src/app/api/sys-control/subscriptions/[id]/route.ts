@@ -62,6 +62,8 @@ export async function PUT(
       auditDetails.statusChange = { from: subscription.status, to: 'active' }
 
       await db.transaction(async (tx) => {
+        // Lock order: subscription row first, then tenant (same as extend and the cron)
+        await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
 
@@ -102,6 +104,8 @@ export async function PUT(
       auditDetails.statusChange = { from: subscription.status, to: newStatus }
 
       await db.transaction(async (tx) => {
+        // Lock order: subscription row first, then tenant (same as extend and the cron)
+        await tx.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${subscription.tenantId}, true)`)
 
@@ -133,6 +137,7 @@ export async function PUT(
       const monthsToAdjust = adjustMonths ?? (extendMonths && extendMonths > 0 ? extendMonths : null)
 
       let clearTenantLock = false
+      let statusOnlyPlanExpiry: Date | null | undefined
 
       if (setEndDate) {
         // Set exact end date
@@ -203,6 +208,12 @@ export async function PUT(
       if (status) {
         auditDetails.statusChange = { from: subscription.status, to: status }
         updateData.status = status
+        // Status alone keeps the company in step: active/trial reopen a locked or cancelled
+        // one, and the plan expiry follows the status (a trial carries none).
+        if (['locked', 'cancelled'].includes(subscription.status)) clearTenantLock = true
+        if (!updateData.currentPeriodEnd) {
+          statusOnlyPlanExpiry = planExpiresAtFor(status, subscription.currentPeriodEnd)
+        }
       }
 
       // Storage overrides
@@ -242,6 +253,9 @@ export async function PUT(
             (updateData.status as string | undefined) ?? subscription.status,
             updateData.currentPeriodEnd as Date,
           )
+        }
+        if (statusOnlyPlanExpiry !== undefined) {
+          tenantUpdate.planExpiresAt = statusOnlyPlanExpiry
         }
         if (clearTenantLock) {
           Object.assign(tenantUpdate, { status: 'active', lockedAt: null, lockedReason: null, deletionScheduledAt: null })

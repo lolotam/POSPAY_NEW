@@ -42,7 +42,15 @@ export async function POST(request: NextRequest) {
       ))
 
     for (const trial of expiredTrials) {
-      await db.transaction(async (tx) => {
+      const locked = await db.transaction(async (tx) => {
+        // Re-check under the row lock: a payment or an admin extension that landed after the
+        // read above must not be overwritten with a lock.
+        const [current] = await tx.select({ status: subscriptions.status, trialEndsAt: subscriptions.trialEndsAt })
+          .from(subscriptions).where(eq(subscriptions.id, trial.id)).for('update')
+        if (!current || current.status !== 'trial' || !current.trialEndsAt || current.trialEndsAt >= now) {
+          return false
+        }
+
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${trial.tenantId}, true)`)
 
@@ -64,7 +72,9 @@ export async function POST(request: NextRequest) {
           details: { trialEndedAt: now.toISOString() },
           notificationSent: true,
         })
+        return true
       })
+      if (!locked) continue
 
       await db.insert(accountNotifications).values({
         accountId: trial.billingAccountId,
@@ -97,7 +107,19 @@ export async function POST(request: NextRequest) {
       ))
 
     for (const sub of expiredSubs) {
-      await db.transaction(async (tx) => {
+      const locked = await db.transaction(async (tx) => {
+        // Re-check under the row lock (see the trial step above)
+        const [current] = await tx.select({ status: subscriptions.status, currentPeriodEnd: subscriptions.currentPeriodEnd })
+          .from(subscriptions).where(eq(subscriptions.id, sub.id)).for('update')
+        if (
+          !current ||
+          !['active', 'past_due'].includes(current.status) ||
+          !current.currentPeriodEnd ||
+          current.currentPeriodEnd >= threeDaysAgo
+        ) {
+          return false
+        }
+
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${sub.tenantId}, true)`)
 
@@ -119,7 +141,9 @@ export async function POST(request: NextRequest) {
           details: { lockedAt: now.toISOString() },
           notificationSent: true,
         })
+        return true
       })
+      if (!locked) continue
 
       await db.insert(accountNotifications).values({
         accountId: sub.billingAccountId,

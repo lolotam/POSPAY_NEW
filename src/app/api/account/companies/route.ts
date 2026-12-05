@@ -18,17 +18,7 @@ import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
 import { isFreeSubscription } from '@/lib/billing/pricing'
 import { tierNameToPlan } from '@/lib/billing/activate-company'
-
-/** The account's newest unspent credit (the one a new company would use). */
-async function findLatestUnusedCredit(accountId: string) {
-  const [credit] = await db
-    .select({ type: accountSubscriptionCredits.type, originalEnd: accountSubscriptionCredits.originalEnd })
-    .from(accountSubscriptionCredits)
-    .where(and(eq(accountSubscriptionCredits.accountId, accountId), isNull(accountSubscriptionCredits.usedAt)))
-    .orderBy(desc(accountSubscriptionCredits.createdAt))
-    .limit(1)
-  return credit
-}
+import { hasUsableCredit } from '@/lib/billing/usable-credit'
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -259,10 +249,10 @@ export async function POST(request: NextRequest) {
     // Flow B: User already has companies, or has used its free trial, holds no usable
     // credit and chose a paid plan → require payment (create pending company). A usable
     // credit is always spent first (Flow A), whatever tier the form sent.
-    const hasUsableCredit = !hasExistingCompanies && account.trialUsedAt
-      ? isUsableCredit(await findLatestUnusedCredit(accountId), new Date())
+    const accountHasUsableCredit = !hasExistingCompanies && account.trialUsedAt
+      ? await hasUsableCredit(accountId, new Date())
       : false
-    if (hasExistingCompanies || (account.trialUsedAt && tierId && !hasUsableCredit)) {
+    if (hasExistingCompanies || (account.trialUsedAt && tierId && !accountHasUsableCredit)) {
       if (!tierId) {
         return NextResponse.json({ error: 'Pricing tier is required for additional companies' }, { status: 400 })
       }
@@ -362,7 +352,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Lock and check for unused subscription credits (FOR UPDATE prevents double-spend)
-      const [latestCredit] = await tx
+      const unspentCredits = await tx
         .select()
         .from(accountSubscriptionCredits)
         .where(
@@ -373,11 +363,10 @@ export async function POST(request: NextRequest) {
         )
         .orderBy(desc(accountSubscriptionCredits.createdAt))
         .for('update')
-        .limit(1)
 
-      // A credit whose original end has passed carries nothing over: the request falls
-      // through to the one-trial-per-account check.
-      const unusedCredit = isUsableCredit(latestCredit, now) ? latestCredit : undefined
+      // The newest credit that still carries time. One whose original end has passed carries
+      // nothing, so with none left the request falls through to the one-trial check.
+      const unusedCredit = unspentCredits.find((credit) => isUsableCredit(credit, now))
 
       // Determine subscription parameters based on credit or default free plan
       let subscriptionTierId: string
@@ -386,6 +375,7 @@ export async function POST(request: NextRequest) {
       let periodEnd: Date
       let tenantPlan: 'trial' | 'basic' | 'standard' | 'premium'
       let trialEndsAt: Date | null = null
+      let periodStart = now
       let consumesTrial = false
 
       if (unusedCredit) {
@@ -397,6 +387,14 @@ export async function POST(request: NextRequest) {
         // days, so rebuilding from it would add up to a day on every delete and recreate.
         if (unusedCredit.originalEnd) {
           periodEnd = new Date(unusedCredit.originalEnd)
+        }
+        if (unusedCredit.type === 'paid') {
+          // The period keeps its full length (one billing cycle before its end), so a later plan
+          // change prorates the days left against the whole cycle, not against those days alone.
+          periodStart = new Date(periodEnd)
+          if (subscriptionBillingCycle === 'yearly') periodStart.setFullYear(periodStart.getFullYear() - 1)
+          else periodStart.setMonth(periodStart.getMonth() - 1)
+          if (periodStart.getTime() > now.getTime()) periodStart = now
         }
         // A company built from a credit has had its free company already.
         consumesTrial = true
@@ -462,7 +460,7 @@ export async function POST(request: NextRequest) {
         tierId: subscriptionTierId,
         status: subscriptionStatus,
         trialEndsAt,
-        currentPeriodStart: now,
+        currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
         billingCycle: subscriptionBillingCycle,
       })
