@@ -15,8 +15,8 @@
  * "keep" list: percentages, quantities, rates and physical measures are not money.
  *
  * The generated column `pos_closing_reconciliation.difference` is checked separately:
- * it lives in the database and not in schema.ts, and its expression has to survive the
- * migration unchanged.
+ * it has to be dropped and recreated with `numeric(16,3)` during migration 0131, and
+ * its generated expression has to survive the migration unchanged.
  */
 
 import fs from 'node:fs'
