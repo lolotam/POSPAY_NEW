@@ -59,9 +59,9 @@ describe('AnalyticsConsent', () => {
   it('shows the consent banner and does not inject gtag when no consent is stored', () => {
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    const dialog = screen.getByRole('dialog')
+    const dialog = screen.getByRole('region', { name: /cookie|ملفات/i })
     expect(dialog).toBeInTheDocument()
-    expect(dialog).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
     expect(
       document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
     ).toHaveLength(0)
@@ -73,7 +73,7 @@ describe('AnalyticsConsent', () => {
 
     await user.click(screen.getByRole('button', { name: 'Accept' }))
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     expect(window.localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('granted')
 
     const scripts = document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]')
@@ -91,7 +91,7 @@ describe('AnalyticsConsent', () => {
 
     await user.click(screen.getByRole('button', { name: 'Decline' }))
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     expect(window.localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('denied')
     expect(
       document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
@@ -104,7 +104,7 @@ describe('AnalyticsConsent', () => {
 
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     const scripts = document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]')
     expect(scripts).toHaveLength(1)
     expect(scripts[0].getAttribute('src')).toBe(
@@ -118,7 +118,7 @@ describe('AnalyticsConsent', () => {
 
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
     expect(
       document.head.querySelectorAll('script[src*="googletagmanager.com/gtag/js"]'),
     ).toHaveLength(0)
@@ -130,8 +130,10 @@ describe('AnalyticsConsent', () => {
 
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    const dialog = screen.getByRole('dialog')
+    const dialog = screen.getByRole('region', { name: /cookie|ملفات/i })
     expect(dialog).toHaveAttribute('dir', 'ltr')
+    expect(dialog).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/en/privacy')
     expect(
       screen.getByText(
         'We use analytics cookies to understand how the site is used. They load only if you accept.',
@@ -146,8 +148,9 @@ describe('AnalyticsConsent', () => {
 
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    const dialog = screen.getByRole('dialog')
+    const dialog = screen.getByRole('region', { name: /cookie|ملفات/i })
     expect(dialog).toHaveAttribute('dir', 'rtl')
+    expect(dialog).toHaveAttribute('lang', 'ar')
     expect(
       screen.getByText(
         'نستخدم ملفات تعريف الارتباط التحليلية لفهم استخدام الموقع. لا يتم تحميلها إلا إذا وافقت.',
@@ -180,8 +183,8 @@ describe('AnalyticsConsent', () => {
 
     render(<AnalyticsConsent measurementId="G-TEST1234" />)
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /cookie|ملفات/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Decline' }))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
   })
 })

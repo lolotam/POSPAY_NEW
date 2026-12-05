@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { usePathname } from 'next/navigation'
-import { dirOf, localeFromPathname } from '@/components/landing/i18n/locale'
+import Link from 'next/link'
+import { dirOf, localeFromPathname, localizedHref } from '@/components/landing/i18n/locale'
 import type { LandingLocale } from '@/components/landing/i18n/types'
 import { Button } from '@/components/ui/button'
 import { readConsent, writeConsent, type AnalyticsConsentValue } from './consent-storage'
@@ -19,19 +20,23 @@ declare global {
 
 const COPY: Record<
   LandingLocale,
-  { message: string; accept: string; decline: string }
+  { label: string; message: string; accept: string; decline: string; privacy: string }
 > = {
   en: {
+    label: 'Cookie consent',
     message:
       'We use analytics cookies to understand how the site is used. They load only if you accept.',
     accept: 'Accept',
     decline: 'Decline',
+    privacy: 'Privacy policy',
   },
   ar: {
+    label: 'الموافقة على ملفات تعريف الارتباط',
     message:
       'نستخدم ملفات تعريف الارتباط التحليلية لفهم استخدام الموقع. لا يتم تحميلها إلا إذا وافقت.',
     accept: 'موافق',
     decline: 'رفض',
+    privacy: 'سياسة الخصوصية',
   },
 }
 
@@ -102,14 +107,19 @@ export function AnalyticsConsent({ measurementId }: AnalyticsConsentProps) {
 
   return (
     <div
-      role="dialog"
-      aria-live="polite"
-      aria-label={copy.message}
+      role="region"
+      aria-label={copy.label}
+      lang={locale}
       dir={dir}
       className="fixed inset-x-0 bottom-0 z-50 w-full p-3 sm:p-4"
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 rounded-lg border border-pp-border bg-pp-surface p-4 text-pp-fg shadow-lg sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm leading-relaxed text-pp-fg">{copy.message}</p>
+        <p className="text-sm leading-relaxed text-pp-fg">
+          {copy.message}{' '}
+          <Link href={localizedHref('/privacy', locale)} className="font-medium underline">
+            {copy.privacy}
+          </Link>
+        </p>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button type="button" variant="outline" onClick={handleAccept}>
             {copy.accept}
