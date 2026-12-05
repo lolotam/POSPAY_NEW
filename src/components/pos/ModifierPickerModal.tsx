@@ -21,7 +21,22 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   const [groups, setGroups] = useState<ModifierGroupForPOS[]>([])
   const [loading, setLoading] = useState(false)
   const [selections, setSelections] = useState<Record<string, Set<string>>>({}) // groupId -> set of modifierIds
+  const activeKey = isOpen && itemId ? itemId : null
+  const [prevActiveKey, setPrevActiveKey] = useState<string | null>(null)
   const requestIdRef = useRef(0)
+
+  if (activeKey !== prevActiveKey) {
+    setPrevActiveKey(activeKey)
+    if (activeKey !== null) {
+      // Clear on open, not on close: clearing on close made "No modifier groups"
+      // flash during the Modal exit animation.
+      setGroups([])
+      setSelections({})
+      setLoading(true)
+    } else if (isOpen) {
+      setLoading(false)
+    }
+  }
 
   const fetchModifierGroups = useCallback(async (signal: AbortSignal, requestId: number) => {
     if (!itemId) return
@@ -58,13 +73,12 @@ export function ModifierPickerModal({ isOpen, itemId, itemName, onClose, onConfi
   }, [itemId])
 
   useEffect(() => {
-    if (!isOpen || !itemId) return
+    if (!isOpen || !itemId) {
+      if (isOpen) setLoading(false)
+      return
+    }
     const controller = new AbortController()
     const requestId = ++requestIdRef.current
-    // Clear on open, not on close: clearing on close made "No modifier groups"
-    // flash during the Modal exit animation.
-    setGroups([])
-    setSelections({})
     fetchModifierGroups(controller.signal, requestId)
     return () => {
       // Abort and advance requestId so late responses (even if fetch ignores signal) are ignored.

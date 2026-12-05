@@ -1,3 +1,4 @@
+import { useLayoutEffect, type ReactNode } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { CompanyContextProvider, type CompanyContext } from '@/components/providers/CompanyContextProvider'
@@ -372,5 +373,201 @@ describe('ModifierPickerModal', () => {
 
     expect(signal?.aborted).toBe(true)
     expect(consoleErrorSpy).not.toHaveBeenCalled()
+  })
+
+  it('clears previous item A modifiers and shows loading on the very first render when reopening for item B', async () => {
+    const deferredA = createDeferred<Response>()
+    const deferredB = createDeferred<Response>()
+
+    const fetchMock = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>(
+      (input) => {
+        const url = String(input)
+        if (url.includes('/item-a/')) return deferredA.promise
+        if (url.includes('/item-b/')) return deferredB.promise
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      },
+    )
+    global.fetch = fetchMock
+
+    function LayoutProbe({
+      capture,
+      onLayout,
+      children,
+    }: {
+      capture: boolean
+      onLayout: () => void
+      children: ReactNode
+    }) {
+      useLayoutEffect(() => {
+        if (capture) onLayout()
+      })
+      return <>{children}</>
+    }
+
+    const onClose = jest.fn()
+    const onConfirm = jest.fn()
+    let firstFrameSnapshot: {
+      hasItemAModifier: boolean
+      hasLoading: boolean
+      isConfirmDisabled: boolean
+      fetchCalls: number
+    } | null = null
+
+    const { rerender } = render(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <LayoutProbe capture={false} onLayout={() => {}}>
+          <ModifierPickerModal
+            isOpen={true}
+            itemId="item-a"
+            itemName="Burger"
+            onClose={onClose}
+            onConfirm={onConfirm}
+          />
+        </LayoutProbe>
+      </CompanyContextProvider>,
+    )
+
+    await act(async () => {
+      deferredA.resolve(mockJsonResponse(ITEM_A_GROUPS))
+    })
+    expect(await screen.findByText('Extra cheese')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeEnabled()
+
+    rerender(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <LayoutProbe capture={false} onLayout={() => {}}>
+          <ModifierPickerModal
+            isOpen={false}
+            itemId={null}
+            itemName=""
+            onClose={onClose}
+            onConfirm={onConfirm}
+          />
+        </LayoutProbe>
+      </CompanyContextProvider>,
+    )
+
+    rerender(
+      <CompanyContextProvider value={KWD_COMPANY}>
+        <LayoutProbe
+          capture={true}
+          onLayout={() => {
+            if (firstFrameSnapshot !== null) return
+            firstFrameSnapshot = {
+              hasItemAModifier: screen.queryByText('Extra cheese') !== null,
+              hasLoading: screen.queryByText('Loading modifiers...') !== null,
+              isConfirmDisabled: screen.getByRole('button', { name: 'Add to Cart' }).hasAttribute('disabled'),
+              fetchCalls: fetchMock.mock.calls.length,
+            }
+          }}
+        >
+          <ModifierPickerModal
+            isOpen={true}
+            itemId="item-b"
+            itemName="Pizza"
+            onClose={onClose}
+            onConfirm={onConfirm}
+          />
+        </LayoutProbe>
+      </CompanyContextProvider>,
+    )
+
+    // Pre-effect first committed frame (observed in useLayoutEffect before useEffect runs)
+    expect(firstFrameSnapshot).toEqual({
+      hasItemAModifier: false,
+      hasLoading: true,
+      isConfirmDisabled: true,
+      fetchCalls: 1,
+    })
+
+    // Also verify after effects while item B is still pending
+    expect(screen.queryByText('Extra cheese')).not.toBeInTheDocument()
+    expect(screen.getByText('Loading modifiers...')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add to Cart' })).toBeDisabled()
+  })
+
+  it('ignores stale item A data when A resolves json() after switching to item B and B resolves', async () => {
+    const user = userEvent.setup({ delay: null })
+    const deferredJsonA = createDeferred<ModifierGroupForPOS[]>()
+    const jsonSpyA = jest.fn(() => deferredJsonA.promise)
+    const deferredB = createDeferred<Response>()
+
+    const fetchMock = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>(
+      (input) => {
+        const url = String(input)
+        if (url.includes('/item-a/')) {
+          return Promise.resolve({
+            ok: true,
+            json: jsonSpyA,
+          } as unknown as Response)
+        }
+        if (url.includes('/item-b/')) return deferredB.promise
+        throw new Error(`Unexpected fetch URL: ${url}`)
+      },
+    )
+    global.fetch = fetchMock
+
+    const { props, rerenderModal } = renderModal({
+      isOpen: true,
+      itemId: 'item-a',
+      itemName: 'Burger',
+    })
+
+    // Wait until A's headers have resolved and it is suspended at await res.json()
+    await waitFor(() => {
+      expect(jsonSpyA).toHaveBeenCalledTimes(1)
+    })
+
+    // Switch to B and resolve B completely
+    rerenderModal({ isOpen: true, itemId: 'item-b', itemName: 'Pizza' })
+    await act(async () => {
+      deferredB.resolve(mockJsonResponse(ITEM_B_GROUPS))
+    })
+
+    expect(await screen.findByText('Size')).toBeInTheDocument()
+    expect(screen.getByText('Large')).toBeInTheDocument()
+
+    // Now A's deferred json() resolves and must be ignored by the post-json() stale guard
+    await act(async () => {
+      deferredJsonA.resolve(ITEM_A_GROUPS)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Size')).toBeInTheDocument()
+    expect(screen.getByText('Large')).toBeInTheDocument()
+    expect(screen.queryByText('Toppings')).not.toBeInTheDocument()
+    expect(screen.queryByText('Extra cheese')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Add to Cart' }))
+    expect(props.onConfirm).toHaveBeenCalledTimes(1)
+    expect(props.onConfirm).toHaveBeenCalledWith([
+      {
+        id: 'mod-large',
+        name: 'Large',
+        price: 0.5,
+        groupId: 'group-b',
+        groupName: 'Size',
+      },
+    ])
+  })
+
+  it('clears loading state when isOpen stays true and itemId changes from pending item A to null', () => {
+    const deferredA = createDeferred<Response>()
+    const fetchMock = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>(
+      () => deferredA.promise,
+    )
+    global.fetch = fetchMock
+
+    const { rerenderModal } = renderModal({
+      isOpen: true,
+      itemId: 'item-a',
+      itemName: 'Burger',
+    })
+
+    expect(screen.getByText('Loading modifiers...')).toBeInTheDocument()
+
+    rerenderModal({ isOpen: true, itemId: null, itemName: '' })
+
+    expect(screen.queryByText('Loading modifiers...')).not.toBeInTheDocument()
   })
 })
