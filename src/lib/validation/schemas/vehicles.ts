@@ -1,5 +1,8 @@
 import { z } from 'zod'
+import { compareMoneyExact, DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
+import { IMPORT_CURRENCY_CODES } from '@/lib/dealership/import-currencies'
 import {
+  dateStringSchema,
   paginatedSearchSchema,
   paginationSchema,
   uuidSchema,
@@ -166,53 +169,114 @@ export const updateVehicleInspectionSchema = z.object({
 
 // ==================== VEHICLE IMPORTS ====================
 
+const MAX_PG_INTEGER = 2147483647
+const MAX_ENGINE_POWER_KW = 999999.99
+
+export const vehicleImportStatusValues = [
+  'pending',
+  'in_transit',
+  'at_port',
+  'customs_clearing',
+  'cleared',
+  'registered',
+] as const
+export const vehicleImportStatusSchema = z.enum(vehicleImportStatusValues)
+
+function isValidCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) return false
+  const dt = new Date(Date.UTC(year, month - 1, day))
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  )
+}
+
+const vehicleImportDateSchema = dateStringSchema
+  .refine(isValidCalendarDate, 'Date must be a valid calendar date in YYYY-MM-DD format')
+  .nullish()
+
+const engineCapacityCcSchema = z.coerce.number().int().min(0).max(MAX_PG_INTEGER)
+const enginePowerKwSchema = z.coerce
+  .number()
+  .finite()
+  .min(0)
+  .max(MAX_ENGINE_POWER_KW)
+  .refine(
+    (v) => /^\d+(?:\.\d{1,2})?$/.test(String(v)),
+    'Engine power cannot have more than 2 decimal places',
+  )
+
 // GET /api/vehicle-imports
 export const vehicleImportsListSchema = paginatedSearchSchema.extend({
-  status: z.string().max(50).optional(),
+  status: vehicleImportStatusSchema.optional(),
   vehicleInventoryId: z.string().uuid().optional(),
 })
+
+function isExactNumber(value: number): boolean {
+  try {
+    roundMoney(value, DEFAULT_CURRENCY_CODE)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const decimalOrNumberInput = z.union([
+  z
+    .string()
+    .trim()
+    .min(1, 'Value cannot be empty')
+    .max(32, 'Decimal value is too long')
+    .regex(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/, 'Amount must be a decimal number'),
+  z
+    .number()
+    .finite()
+    .refine(isExactNumber, 'Amount must be a number that can be read exactly'),
+])
+
+const cifCurrencySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .pipe(z.enum(IMPORT_CURRENCY_CODES))
 
 // POST /api/vehicle-imports
 export const createVehicleImportSchema = z.object({
   vehicleInventoryId: optionalUuid,
   supplierId: optionalUuid,
   purchaseOrderId: optionalUuid,
-  fobValue: z.coerce.number().min(0).nullish(),
-  freightCost: z.coerce.number().min(0).nullish(),
-  insuranceCost: z.coerce.number().min(0).nullish(),
-  cifValue: z.coerce.number().min(0).nullish(),
-  cifCurrency: z.string().max(10).default('USD'),
-  exchangeRate: z.coerce.number().min(0).nullish(),
-  cifValueLkr: z.coerce.number().min(0).nullish(),
-  customsImportDuty: z.coerce.number().min(0).nullish(),
-  customsImportDutyRate: z.coerce.number().min(0).nullish(),
-  surcharge: z.coerce.number().min(0).nullish(),
-  surchargeRate: z.coerce.number().min(0).nullish(),
-  exciseDuty: z.coerce.number().min(0).nullish(),
-  exciseDutyRate: z.coerce.number().min(0).nullish(),
-  luxuryTax: z.coerce.number().min(0).nullish(),
-  luxuryTaxRate: z.coerce.number().min(0).nullish(),
-  vatAmount: z.coerce.number().min(0).nullish(),
-  vatRate: z.coerce.number().min(0).nullish(),
-  palCharge: z.coerce.number().min(0).nullish(),
-  cessFee: z.coerce.number().min(0).nullish(),
-  totalTaxes: z.coerce.number().min(0).nullish(),
-  totalLandedCost: z.coerce.number().min(0).nullish(),
-  hsCode: z.string().max(50).nullish(),
-  engineCapacityCc: z.coerce.number().int().min(0).nullish(),
-  enginePowerKw: z.coerce.number().min(0).nullish(),
-  importCountry: z.string().max(100).nullish(),
+  fobValue: decimalOrNumberInput.nullish(),
+  freightCost: decimalOrNumberInput.nullish(),
+  insuranceCost: decimalOrNumberInput.nullish(),
+  cifValue: decimalOrNumberInput.nullish(),
+  cifCurrency: cifCurrencySchema.default('USD'),
+  exchangeRate: decimalOrNumberInput.nullish(),
+  cifValueLocal: decimalOrNumberInput.nullish(),
+  customsImportDuty: decimalOrNumberInput.nullish(),
+  customsImportDutyRate: decimalOrNumberInput.nullish(),
+  totalTaxes: decimalOrNumberInput.nullish(),
+  totalLandedCost: decimalOrNumberInput.nullish(),
+  hsCode: z.string().trim().max(20).nullish(),
+  engineCapacityCc: engineCapacityCcSchema.nullish(),
+  enginePowerKw: enginePowerKwSchema.nullish(),
+  importCountry: z.string().trim().max(100).nullish(),
   yearOfManufacture: z.coerce.number().int().min(1900).max(2100).nullish(),
-  billOfLadingNo: z.string().max(100).nullish(),
-  lcNo: z.string().max(100).nullish(),
-  customsDeclarationNo: z.string().max(100).nullish(),
-  portOfEntry: z.string().max(255).nullish(),
-  arrivalDate: z.string().nullish(),
-  clearanceDate: z.string().nullish(),
-  registrationNo: z.string().max(50).nullish(),
-  status: z.string().max(50).default('pending'),
+  billOfLadingNo: z.string().trim().max(100).nullish(),
+  lcNo: z.string().trim().max(100).nullish(),
+  customsDeclarationNo: z.string().trim().max(100).nullish(),
+  portOfEntry: z.string().trim().max(100).nullish(),
+  arrivalDate: vehicleImportDateSchema,
+  clearanceDate: vehicleImportDateSchema,
+  registrationNo: z.string().trim().max(50).nullish(),
+  status: vehicleImportStatusSchema.default('pending'),
   notes: z.string().max(5000).nullish(),
-  additionalCosts: z.coerce.number().min(0).nullish(),
+  additionalCosts: decimalOrNumberInput.nullish(),
   additionalCostsBreakdown: z.array(z.any()).default([]),
   documents: z.array(z.any()).default([]),
 })
@@ -222,59 +286,62 @@ export const updateVehicleImportSchema = z.object({
   vehicleInventoryId: optionalUuid,
   supplierId: optionalUuid,
   purchaseOrderId: optionalUuid,
-  fobValue: z.coerce.number().min(0).nullish(),
-  freightCost: z.coerce.number().min(0).nullish(),
-  insuranceCost: z.coerce.number().min(0).nullish(),
-  cifValue: z.coerce.number().min(0).nullish(),
-  cifCurrency: z.string().max(10).nullish(),
-  exchangeRate: z.coerce.number().min(0).nullish(),
-  cifValueLkr: z.coerce.number().min(0).nullish(),
-  customsImportDuty: z.coerce.number().min(0).nullish(),
-  customsImportDutyRate: z.coerce.number().min(0).nullish(),
-  surcharge: z.coerce.number().min(0).nullish(),
-  surchargeRate: z.coerce.number().min(0).nullish(),
-  exciseDuty: z.coerce.number().min(0).nullish(),
-  exciseDutyRate: z.coerce.number().min(0).nullish(),
-  luxuryTax: z.coerce.number().min(0).nullish(),
-  luxuryTaxRate: z.coerce.number().min(0).nullish(),
-  vatAmount: z.coerce.number().min(0).nullish(),
-  vatRate: z.coerce.number().min(0).nullish(),
-  palCharge: z.coerce.number().min(0).nullish(),
-  cessFee: z.coerce.number().min(0).nullish(),
-  totalTaxes: z.coerce.number().min(0).nullish(),
-  totalLandedCost: z.coerce.number().min(0).nullish(),
-  hsCode: z.string().max(50).nullish(),
-  engineCapacityCc: z.coerce.number().int().min(0).nullish(),
-  enginePowerKw: z.coerce.number().min(0).nullish(),
-  importCountry: z.string().max(100).nullish(),
+  fobValue: decimalOrNumberInput.nullish(),
+  freightCost: decimalOrNumberInput.nullish(),
+  insuranceCost: decimalOrNumberInput.nullish(),
+  cifValue: decimalOrNumberInput.nullish(),
+  cifCurrency: cifCurrencySchema.optional(),
+  exchangeRate: decimalOrNumberInput.nullish(),
+  cifValueLocal: decimalOrNumberInput.nullish(),
+  customsImportDuty: decimalOrNumberInput.nullish(),
+  customsImportDutyRate: decimalOrNumberInput.nullish(),
+  totalTaxes: decimalOrNumberInput.nullish(),
+  totalLandedCost: decimalOrNumberInput.nullish(),
+  hsCode: z.string().trim().max(20).nullish(),
+  engineCapacityCc: engineCapacityCcSchema.nullish(),
+  enginePowerKw: enginePowerKwSchema.nullish(),
+  importCountry: z.string().trim().max(100).nullish(),
   yearOfManufacture: z.coerce.number().int().min(1900).max(2100).nullish(),
-  billOfLadingNo: z.string().max(100).nullish(),
-  lcNo: z.string().max(100).nullish(),
-  customsDeclarationNo: z.string().max(100).nullish(),
-  portOfEntry: z.string().max(255).nullish(),
-  arrivalDate: z.string().nullish(),
-  clearanceDate: z.string().nullish(),
-  registrationNo: z.string().max(50).nullish(),
-  status: z.string().max(50).optional(),
+  billOfLadingNo: z.string().trim().max(100).nullish(),
+  lcNo: z.string().trim().max(100).nullish(),
+  customsDeclarationNo: z.string().trim().max(100).nullish(),
+  portOfEntry: z.string().trim().max(100).nullish(),
+  arrivalDate: vehicleImportDateSchema,
+  clearanceDate: vehicleImportDateSchema,
+  registrationNo: z.string().trim().max(50).nullish(),
+  status: vehicleImportStatusSchema.optional(),
   notes: z.string().max(5000).nullish(),
-  additionalCosts: z.coerce.number().min(0).nullish(),
+  additionalCosts: decimalOrNumberInput.nullish(),
   additionalCostsBreakdown: z.array(z.any()).optional(),
   documents: z.array(z.any()).optional(),
 }).refine(data => Object.keys(data).length > 0, { message: 'At least one field must be provided' })
 
 // POST /api/vehicle-imports/[id]/calculate-tax
 export const calculateImportTaxSchema = z.object({
-  fobValue: z.coerce.number().min(0).optional(),
-  freightCost: z.coerce.number().min(0).optional(),
-  insuranceCost: z.coerce.number().min(0).optional(),
-  exchangeRate: z.coerce.number().min(0).optional(),
-  engineCapacityCc: z.coerce.number().int().min(0).optional(),
-  enginePowerKw: z.coerce.number().min(0).optional(),
-  fuelType: z.enum(['petrol', 'diesel', 'hybrid', 'electric']).default('petrol'),
-  vehicleType: z.enum(['car', 'suv', 'van', 'truck', 'bus', 'motorcycle']).default('car'),
-  condition: z.enum(['new', 'used']).default('new'),
-  yearOfManufacture: z.coerce.number().int().min(1900).max(2100).optional(),
-  overrides: z.record(z.string(), z.any()).optional(),
+  fobValue: decimalOrNumberInput.optional(),
+  freightCost: decimalOrNumberInput.optional(),
+  insuranceCost: decimalOrNumberInput.optional(),
+  cifCurrency: cifCurrencySchema.optional(),
+  exchangeRate: decimalOrNumberInput.optional(),
+  customsDutyRate: decimalOrNumberInput.optional(),
+  customsImportDutyRate: decimalOrNumberInput.optional(),
+  additionalCosts: decimalOrNumberInput.optional(),
+}).superRefine((data, ctx) => {
+  if (data.customsDutyRate !== undefined && data.customsImportDutyRate !== undefined) {
+    let matches = false
+    try {
+      matches = compareMoneyExact(data.customsDutyRate, data.customsImportDutyRate) === 0
+    } catch {
+      matches = false
+    }
+    if (!matches) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['customsImportDutyRate'],
+        message: 'customsDutyRate and customsImportDutyRate must match when both are provided',
+      })
+    }
+  }
 })
 
 // ==================== VEHICLE MAKES ====================

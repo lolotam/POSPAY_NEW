@@ -258,7 +258,6 @@ Then stage 7 review (`gpt-6.2-sol` with `clean-code-guard`, `test-guard`, `docs-
 | Platform billing currency constant | `src/lib/money/currencies.ts` (`PLATFORM_BILLING_CURRENCY`) and the tests that assert it: `src/lib/money/__tests__/currencies.test.ts`, `src/lib/db/__tests__/column-defaults.pglite.test.ts`, `src/app/api/__tests__/currency-defaults.pglite.test.ts` | One fixed billing currency behind one constant (owner decision 1.4) until the billing rework (D6) |
 | Exchange rates | `src/lib/utils/currency.ts` (`FALLBACK_RATES` and the rate comments) | Rate base and fallback table; out of scope in PR 2, replaced with the billing rework |
 | Registration legal text | `src/app/(auth)/register/_components/LegalModal.tsx` (2 mentions) | States the platform's own prices and liability cap, which are still LKR (owner decision 1.1) |
-| Dealership import tax | `src/lib/dealership/**`, `src/app/c/[slug]/dealership/imports/**` (5 files), column `cif_value_lkr` | Sri Lankan tax model; needs its own decision |
 | Landing pages | `src/app/(landing)/**` (3 files, 17 mentions) | Owned by another session |
 | Company layout | `src/app/c/[slug]/layout.tsx` (1 mention) | Layout file; changed by the UI session (owner decision 6) |
 | Country lookup | `src/lib/utils/countries.ts` rows for Sri Lanka and the `'Asia/Colombo': 'LK'` map entry | Data, not a default |

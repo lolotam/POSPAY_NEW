@@ -1,209 +1,525 @@
 /**
- * Money correctness of the vehicle import cost sheet (PR 5, money-3dp).
+ * Money correctness of the GCC customs vehicle import calculator.
  *
- * A vehicle import cost sheet mixes two currencies on purpose: the purchase
- * currency on the source side and LKR on the tax side (owner decision 1.2). The
- * calculator therefore rounds every computed amount at the platform billing
- * currency's two decimals (LKR) and never at a tenant currency's three (KWD),
- * and every total is the exact sum of the amounts it is built from (FR-010,
- * FR-014, FR-019, SC-003).
- *
- * The expected numbers below are reasoned from the formulas in
- * `src/lib/dealership/import-tax-calculator.ts` and the rates in
- * `src/lib/dealership/tax-rates.ts`; they are literals, never the calculator's
- * own output.
+ * Source amounts use the CIF currency's ISO 4217 decimals (0 for JPY/KRW,
+ * 2 for USD/SAR, 3 for KWD/JOD), and local/converted amounts use the company
+ * currency's decimals (3 for KWD/BHD/OMR, 2 for SAR/AED/QAR), with half-up
+ * rounding once per computed line.
  */
 
-import { calculateImportTax, formatTaxSummary, type ImportTaxInput } from '../import-tax-calculator'
-import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import {
+  calculateImportTax,
+  formatTaxSummary,
+  ImportTaxValidationError,
+  type ImportTaxInput,
+} from '../import-tax-calculator'
+import { DEFAULT_CUSTOMS_DUTY_RATE } from '../tax-rates'
 
-/**
- * A petrol car bought in USD. The exchange rate carries five decimals, so the
- * LKR side of the sheet really does have to round: 10,300 x 300.15555 =
- * 3,091,602.165, which is 3,091,602.17 at LKR's two decimals.
- */
-const MAIN_IMPORT: ImportTaxInput = {
-  fobValue: 10000,
-  freightCost: 200,
-  insuranceCost: 100,
-  exchangeRate: 300.15555,
-  engineCapacityCc: 1500,
-  fuelType: 'petrol',
-  vehicleType: 'car',
-  condition: 'new',
-  yearOfManufacture: 2026,
-}
-
-describe('calculateImportTax money correctness', () => {
-  it('a usd import keeps the source amounts in usd and computes the taxes in lkr', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-
-    // The four source amounts stay in the purchase currency: they are neither
-    // converted nor relabelled.
-    expect(breakdown.fobValue).toBe(10000)
-    expect(breakdown.freightCost).toBe(200)
-    expect(breakdown.insuranceCost).toBe(100)
-    expect(breakdown.exchangeRate).toBe(300.15555)
-
-    // CIF in the purchase currency is the plain sum of the three source amounts.
-    expect(breakdown.cifValueOriginal).toBe(10300)
-
-    // CIF in LKR is that sum at the exchange rate, rounded at LKR's two decimals:
-    // 10,300 x 300.15555 = 3,091,602.165 -> 3,091,602.17.
-    // A tenant currency of three decimals (KWD) would have kept 3,091,602.165:
-    // the import sheet is LKR whatever the tenant currency is.
-    expect(breakdown.cifValueLkr).toBe(3091602.17)
-
-    // The computed amounts are LKR amounts: the duty is 20 % of the LKR CIF,
-    // not of the 10,300 USD CIF.
-    expect(breakdown.customsImportDutyRate).toBe(20)
-    expect(breakdown.customsImportDuty).toBe(618320.43)
-  })
-
-  it('the total taxes are the sum of the seven components and the landed cost adds the cif in lkr', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-
-    // 618,320.43 + 309,160.22 + 4,019,082.82 + 309,160.22 + 231,870.16
-    //   + 23,187.02 + 1,604,077.79 = 7,114,858.66
-    expect(breakdown.totalTaxes).toBe(7114858.66)
-
-    // 3,091,602.17 + 7,114,858.66 = 10,206,460.83
-    expect(breakdown.totalLandedCost).toBe(10206460.83)
-  })
-
-  it('the vat base is the cif with its markup plus every tax that precedes vat', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-
-    expect(breakdown.vatRate).toBe(18)
-
-    // 3,091,602.17 x 110 % = 3,400,762.387 -> 3,400,762.39, then every tax that
-    // precedes VAT: 3,400,762.39 + 618,320.43 + 309,160.22 + 4,019,082.82
-    //   + 309,160.22 + 231,870.16 + 23,187.02 = 8,911,543.26
-    expect(breakdown.vatBase).toBe(8911543.26)
-
-    // 8,911,543.26 x 18 % = 1,604,077.7868 -> 1,604,077.79
-    expect(breakdown.vatAmount).toBe(1604077.79)
-  })
-
-  it('each tax component is charged on its own base', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-
-    // Customs Import Duty: 20 % of the CIF in LKR.
-    expect(breakdown.customsImportDutyRate).toBe(20)
-    expect(breakdown.customsImportDuty).toBe(618320.43)
-
-    // Surcharge: 50 % of the Customs Import Duty.
-    expect(breakdown.surchargeRate).toBe(50)
-    expect(breakdown.surcharge).toBe(309160.22)
-
-    // Ports Authority Levy: 7.5 % of the CIF in LKR.
-    expect(breakdown.palRate).toBe(7.5)
-    expect(breakdown.palCharge).toBe(231870.16)
-
-    // CESS: 2.5 % of the duty plus the surcharge, not of the CIF.
-    expect(breakdown.cessRate).toBe(2.5)
-    expect(breakdown.cessFee).toBe(23187.02)
+describe('calculateImportTax GCC customs correctness', () => {
+  it('defaults customs duty rate to 5.00%', () => {
+    expect(DEFAULT_CUSTOMS_DUTY_RATE).toBe('5.00')
   })
 
   it.each([
     {
-      label: 'a cheap vehicle',
+      label: 'USD to KWD default 5% rate with freight, insurance and additional costs',
       input: {
-        ...MAIN_IMPORT,
-        fobValue: 1000,
-        freightCost: 100,
-        insuranceCost: 50,
-        exchangeRate: 2000.15555,
+        fobValue: '10000.00',
+        freightCost: '200.00',
+        insuranceCost: '50.00',
+        cifCurrency: 'USD',
+        exchangeRate: '0.307',
+        additionalCosts: '150.000',
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '10250.00',
+        cifValueLocal: '3146.750',
+        customsDutyRate: '5.00',
+        customsDuty: '157.338',
+        totalTaxes: '157.338',
+        additionalCosts: '150.000',
+        totalLandedCost: '3454.088',
       },
-      expectedCifValueLkr: 2300178.88,
-      expectedLuxuryTaxRate: 0,
-      expectedLuxuryTax: 0,
     },
     {
-      label: 'an expensive vehicle',
+      label: 'USD to KWD custom rate 12.50% with numeric inputs',
       input: {
-        ...MAIN_IMPORT,
-        fobValue: 12000,
-        freightCost: 300,
-        insuranceCost: 0,
-        exchangeRate: 2100.15555,
+        fobValue: 8000,
+        freightCost: 400,
+        insuranceCost: 100,
+        cifCurrency: 'USD',
+        exchangeRate: 0.31,
+        customsDutyRate: 12.5,
+        additionalCosts: 75.5,
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '8500.00',
+        cifValueLocal: '2635.000',
+        customsDutyRate: '12.50',
+        customsDuty: '329.375',
+        totalTaxes: '329.375',
+        additionalCosts: '75.500',
+        totalLandedCost: '3039.875',
       },
-      expectedCifValueLkr: 25831913.27,
-      expectedLuxuryTaxRate: 25,
-      expectedLuxuryTax: 6457978.32,
     },
-  ])(
-    'the luxury tax uses the bracket of the cif in lkr for $label',
-    ({ input, expectedCifValueLkr, expectedLuxuryTaxRate, expectedLuxuryTax }) => {
-      const breakdown = calculateImportTax(input)
-
-      expect(breakdown.cifValueLkr).toBe(expectedCifValueLkr)
-      expect(breakdown.luxuryTaxRate).toBe(expectedLuxuryTaxRate)
-      expect(breakdown.luxuryTax).toBe(expectedLuxuryTax)
+    {
+      label: 'USD to KWD 0% duty rate',
+      input: {
+        fobValue: '5000.00',
+        cifCurrency: 'USD',
+        exchangeRate: '0.300',
+        customsDutyRate: '0',
+        additionalCosts: '100.000',
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '5000.00',
+        cifValueLocal: '1500.000',
+        customsDutyRate: '0.00',
+        customsDuty: '0.000',
+        totalTaxes: '0.000',
+        additionalCosts: '100.000',
+        totalLandedCost: '1600.000',
+      },
     },
-  )
+    {
+      label: 'KWD when CIF currency equals company currency (exchange rate 1)',
+      input: {
+        fobValue: '4500.125',
+        freightCost: '120.500',
+        insuranceCost: '29.375',
+        cifCurrency: 'KWD',
+        exchangeRate: 1,
+        customsDutyRate: '5.00',
+        additionalCosts: '50.000',
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '4650.000',
+        cifValueLocal: '4650.000',
+        customsDutyRate: '5.00',
+        customsDuty: '232.500',
+        totalTaxes: '232.500',
+        additionalCosts: '50.000',
+        totalLandedCost: '4932.500',
+      },
+    },
+    {
+      label: 'USD to SAR default 5% rate',
+      input: {
+        fobValue: '10000.00',
+        freightCost: '250.50',
+        insuranceCost: '49.50',
+        cifCurrency: 'USD',
+        exchangeRate: '3.75',
+        additionalCosts: '500.00',
+        currency: 'SAR',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '10300.00',
+        cifValueLocal: '38625.00',
+        customsDutyRate: '5.00',
+        customsDuty: '1931.25',
+        totalTaxes: '1931.25',
+        additionalCosts: '500.00',
+        totalLandedCost: '41056.25',
+      },
+    },
+    {
+      label: 'SAR custom rate 15.00% with rate 1 when CIF currency equals company currency',
+      input: {
+        fobValue: '20000.00',
+        freightCost: '0',
+        insuranceCost: '0',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        customsDutyRate: '15',
+        additionalCosts: '250.25',
+        currency: 'SAR',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '20000.00',
+        cifValueLocal: '20000.00',
+        customsDutyRate: '15.00',
+        customsDuty: '3000.00',
+        totalTaxes: '3000.00',
+        additionalCosts: '250.25',
+        totalLandedCost: '23250.25',
+      },
+    },
+    {
+      label: 'USD to SAR 0% duty rate',
+      input: {
+        fobValue: '12000.00',
+        cifCurrency: 'USD',
+        exchangeRate: '3.75',
+        customsDutyRate: 0,
+        currency: 'SAR',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '12000.00',
+        cifValueLocal: '45000.00',
+        customsDutyRate: '0.00',
+        customsDuty: '0.00',
+        totalTaxes: '0.00',
+        additionalCosts: '0.00',
+        totalLandedCost: '45000.00',
+      },
+    },
+    {
+      label: 'JPY (0 decimals) to KWD (3 decimals)',
+      input: {
+        fobValue: '1500000',
+        freightCost: '120000',
+        insuranceCost: '30000',
+        cifCurrency: 'JPY',
+        exchangeRate: '0.002050',
+        customsDutyRate: '5.00',
+        additionalCosts: '100.000',
+        currency: 'KWD',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '1650000',
+        cifValueLocal: '3382.500',
+        customsDutyRate: '5.00',
+        customsDuty: '169.125',
+        totalTaxes: '169.125',
+        additionalCosts: '100.000',
+        totalLandedCost: '3651.625',
+      },
+    },
+    {
+      label: 'JOD (3 decimals) to SAR (2 decimals)',
+      input: {
+        fobValue: '1000.125',
+        freightCost: '50.250',
+        insuranceCost: '10.125',
+        cifCurrency: 'JOD',
+        exchangeRate: '5.290000',
+        customsDutyRate: '5.00',
+        additionalCosts: '100.00',
+        currency: 'SAR',
+      } satisfies ImportTaxInput,
+      expected: {
+        cifValueOriginal: '1060.500',
+        // 1060.500 * 5.29 = 5610.045 -> 5610.05 SAR
+        cifValueLocal: '5610.05',
+        customsDutyRate: '5.00',
+        // 5610.05 * 5% = 280.5025 -> 280.50 SAR
+        customsDuty: '280.50',
+        totalTaxes: '280.50',
+        additionalCosts: '100.00',
+        totalLandedCost: '5990.55',
+      },
+    },
+  ])('$label', ({ input, expected }) => {
+    const breakdown = calculateImportTax(input)
 
-  it('a third decimal in the purchase currency is kept on the source side and rounded on the lkr side', () => {
+    expect(breakdown.cifValueOriginal).toBe(expected.cifValueOriginal)
+    expect(breakdown.cifValueLocal).toBe(expected.cifValueLocal)
+    expect(breakdown.customsDutyRate).toBe(expected.customsDutyRate)
+    expect(breakdown.customsDuty).toBe(expected.customsDuty)
+    expect(breakdown.totalTaxes).toBe(expected.totalTaxes)
+    expect(breakdown.additionalCosts).toBe(expected.additionalCosts)
+    expect(breakdown.totalLandedCost).toBe(expected.totalLandedCost)
+  })
+
+  it.each([
+    {
+      label: 'KWD .0005 boundary on CIF local conversion (1.00 USD x 1.0005 -> 1.001 KWD)',
+      input: { fobValue: '1.00', cifCurrency: 'USD', exchangeRate: '1.0005', currency: 'KWD' },
+      expectedCifLocal: '1.001',
+      expectedDuty: '0.050',
+    },
+    {
+      label: 'KWD .0005 boundary on customs duty (100.010 x 5% = 5.0005 -> 5.001)',
+      input: {
+        fobValue: '100.010',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '5.00',
+        currency: 'KWD',
+      },
+      expectedCifLocal: '100.010',
+      expectedDuty: '5.001',
+    },
+    {
+      label: 'SAR .005 boundary on CIF local conversion (10.00 USD x 3.7505 -> 37.51 SAR)',
+      input: { fobValue: '10.00', cifCurrency: 'USD', exchangeRate: '3.7505', currency: 'SAR' },
+      expectedCifLocal: '37.51',
+      expectedDuty: '1.88',
+    },
+    {
+      label: 'SAR .005 boundary on customs duty (100.10 x 5% = 5.005 -> 5.01)',
+      input: {
+        fobValue: '100.10',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        customsDutyRate: '5.00',
+        currency: 'SAR',
+      },
+      expectedCifLocal: '100.10',
+      expectedDuty: '5.01',
+    },
+  ])('rounds half-up once per line: $label', ({ input, expectedCifLocal, expectedDuty }) => {
+    const breakdown = calculateImportTax(input)
+    expect(breakdown.cifValueLocal).toBe(expectedCifLocal)
+    expect(breakdown.customsDuty).toBe(expectedDuty)
+  })
+
+  it.each([
+    {
+      label: 'missing cifCurrency',
+      input: { fobValue: '1000', cifCurrency: '', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'unsupported cifCurrency code (ZZZ)',
+      input: { fobValue: '1000', cifCurrency: 'ZZZ', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'JPY FOB with decimal (.55)',
+      input: { fobValue: '1500000.55', cifCurrency: 'JPY', exchangeRate: '0.002', currency: 'KWD' },
+    },
+    {
+      label: 'JPY FOB with .00 decimals',
+      input: { fobValue: '1500000.00', cifCurrency: 'JPY', exchangeRate: '0.002', currency: 'KWD' },
+    },
+    {
+      label: 'KRW freight with decimal',
+      input: {
+        fobValue: '15000000',
+        freightCost: '50000.5',
+        cifCurrency: 'KRW',
+        exchangeRate: '0.00023',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'JOD FOB with 4 decimals',
+      input: { fobValue: '100.1234', cifCurrency: 'JOD', exchangeRate: '0.433', currency: 'KWD' },
+    },
+    {
+      label: 'duty rate below 0 (number)',
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: -0.01,
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'duty rate below 0 (string)',
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        customsDutyRate: '-5',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'duty rate above 100',
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '100.01',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'duty rate with more than 2 decimals',
+      input: {
+        fobValue: '1000',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        customsDutyRate: '5.123',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'negative FOB value',
+      input: { fobValue: '-1.000', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'negative zero (-0) FOB value',
+      input: { fobValue: '-0', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'trailing decimal dot (100.) FOB value',
+      input: { fobValue: '100.', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'negative freight cost',
+      input: {
+        fobValue: '1000',
+        freightCost: -10,
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'negative insurance cost',
+      input: {
+        fobValue: '1000',
+        insuranceCost: '-0.01',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'negative additional costs',
+      input: {
+        fobValue: '1000',
+        additionalCosts: -5,
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'zero exchange rate',
+      input: { fobValue: '1000', cifCurrency: 'USD', exchangeRate: 0, currency: 'KWD' },
+    },
+    {
+      label: 'negative exchange rate',
+      input: { fobValue: '1000', cifCurrency: 'USD', exchangeRate: '-0.300', currency: 'KWD' },
+    },
+    {
+      label: 'FOB with 4 decimals in KWD',
+      input: { fobValue: '100.1234', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'freight with 4 decimals in KWD',
+      input: {
+        fobValue: '100',
+        freightCost: '1.0001',
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'insurance with 3 decimals in SAR',
+      input: {
+        fobValue: '100',
+        insuranceCost: '10.123',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'additional costs with 3 decimals in SAR',
+      input: {
+        fobValue: '100',
+        additionalCosts: '5.005',
+        cifCurrency: 'SAR',
+        exchangeRate: '1',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'exchange rate with more than 6 decimals (1.0000004)',
+      input: {
+        fobValue: '10000.00',
+        cifCurrency: 'USD',
+        exchangeRate: '1.0000004',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'exchange rate exceeding numeric(12,6) whole digits (1000000)',
+      input: {
+        fobValue: '100.00',
+        cifCurrency: 'USD',
+        exchangeRate: '1000000',
+        currency: 'KWD',
+      },
+    },
+    {
+      label: 'same-currency import with exchange rate != 1',
+      input: { fobValue: '1000.000', cifCurrency: 'KWD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'USD source FOB with 3 decimals in a KWD company',
+      input: { fobValue: '100.125', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'SAR additional costs with 3 decimals when KWD source has 3 decimals',
+      input: {
+        fobValue: '100.125',
+        cifCurrency: 'KWD',
+        exchangeRate: '12.25',
+        additionalCosts: '50.125',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'unbounded exponential string (1e999999999) without RangeError',
+      input: { fobValue: '1e999999999', cifCurrency: 'KWD', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'inexact 16-significant-digit JS number',
+      input: {
+        fobValue: 9999999999999.998,
+        cifCurrency: 'KWD',
+        exchangeRate: '1',
+        currency: 'KWD',
+      },
+    },
+  ])('refuses $label with ImportTaxValidationError', ({ input }) => {
+    expect(() => calculateImportTax(input)).toThrow(ImportTaxValidationError)
+  })
+
+  it('handles source currency with different decimals from company currency', () => {
+    const usdToKwd = calculateImportTax({
+      fobValue: '100.12',
+      freightCost: '10.03',
+      insuranceCost: '5.05',
+      cifCurrency: 'USD',
+      exchangeRate: '0.307',
+      additionalCosts: '25.125',
+      currency: 'KWD',
+    })
+    expect(usdToKwd.cifValueOriginal).toBe('115.20')
+    // 115.20 * 0.307 = 35.3664 -> 35.366 KWD
+    expect(usdToKwd.cifValueLocal).toBe('35.366')
+    // 35.366 * 5% = 1.7683 -> 1.768 KWD
+    expect(usdToKwd.customsDuty).toBe('1.768')
+    expect(usdToKwd.totalLandedCost).toBe('62.259')
+
+    const kwdToSar = calculateImportTax({
+      fobValue: '100.125',
+      cifCurrency: 'KWD',
+      exchangeRate: '12.25',
+      additionalCosts: '50.12',
+      currency: 'SAR',
+    })
+    expect(kwdToSar.cifValueOriginal).toBe('100.125')
+    // 100.125 * 12.25 = 1226.53125 -> 1226.53 SAR
+    expect(kwdToSar.cifValueLocal).toBe('1226.53')
+    // 1226.53 * 5% = 61.3265 -> 61.33 SAR
+    expect(kwdToSar.customsDuty).toBe('61.33')
+    expect(kwdToSar.totalLandedCost).toBe('1337.98')
+  })
+
+  it('formats summary in the company currency independent of host locale', () => {
     const breakdown = calculateImportTax({
-      ...MAIN_IMPORT,
-      insuranceCost: 100.005,
-      exchangeRate: 305.15555,
+      fobValue: '10000.00',
+      freightCost: '200.00',
+      insuranceCost: '50.00',
+      cifCurrency: 'USD',
+      exchangeRate: '0.307',
+      additionalCosts: '150.000',
+      currency: 'KWD',
     })
 
-    // The source side keeps the third decimal: 10,000 + 200 + 100.005.
-    expect(breakdown.insuranceCost).toBe(100.005)
-    expect(breakdown.cifValueOriginal).toBe(10300.005)
-
-    // The LKR side is rounded at LKR's two decimals: 10,300.01 x 305.15555
-    // = 3,143,105.2165555 -> 3,143,105.22.
-    expect(breakdown.cifValueLkr).toBe(3143105.22)
-  })
-
-  it('every computed amount is a finite two decimal lkr amount', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-
-    const computedMoney = {
-      cifValueLkr: breakdown.cifValueLkr,
-      customsImportDuty: breakdown.customsImportDuty,
-      surcharge: breakdown.surcharge,
-      exciseDuty: breakdown.exciseDuty,
-      luxuryTax: breakdown.luxuryTax,
-      vatAmount: breakdown.vatAmount,
-      palCharge: breakdown.palCharge,
-      cessFee: breakdown.cessFee,
-      totalTaxes: breakdown.totalTaxes,
-      totalLandedCost: breakdown.totalLandedCost,
-    }
-
-    expect(
-      Object.entries(computedMoney).map(([field, value]) => [
-        field,
-        Number.isFinite(value) && Number(value.toFixed(2)) === value,
-      ]),
-    ).toEqual(Object.keys(computedMoney).map((field) => [field, true]))
-  })
-
-  it('labels the sheet in the billing currency and never in the tenant currency', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
-    const summary = formatTaxSummary(breakdown)
-
-    // The tenant currency of the product is KWD, and the import sheet is not a KWD
-    // document: no amount of it is ever labelled with the tenant currency.
-    expect(summary).not.toContain(DEFAULT_CURRENCY_CODE)
-
-    // Every computed amount of the sheet is an LKR amount formatted in en-US,
-    // independent of the host locale.
-    expect(summary).toContain('CIF Value: LKR 3,091,602.17')
-    expect(summary).toContain('Total Taxes: LKR 7,114,858.66')
-    expect(summary).toContain('Total Landed Cost: LKR 10,206,460.83')
-
-    // ... and the source amounts keep the purchase currency: they are neither
-    // converted nor relabelled.
-    expect(summary).toContain('Insurance: 100)')
-  })
-
-  it('produces the same en-US summary even when the host default locale differs', () => {
-    const breakdown = calculateImportTax(MAIN_IMPORT)
     const originalToLocaleString = Number.prototype.toLocaleString
     const spy = jest
       .spyOn(Number.prototype, 'toLocaleString')
@@ -217,9 +533,11 @@ describe('calculateImportTax money correctness', () => {
 
     try {
       const summary = formatTaxSummary(breakdown)
-      expect(summary).toContain('CIF Value: LKR 3,091,602.17')
-      expect(summary).toContain('Total Taxes: LKR 7,114,858.66')
-      expect(summary).toContain('Total Landed Cost: LKR 10,206,460.83')
+      expect(summary).toContain('CIF Value (KWD): KWD 3,146.750')
+      expect(summary).toContain('Customs Duty (5.00%): KWD 157.338')
+      expect(summary).toContain('Additional Costs: KWD 150.000')
+      expect(summary).toContain('Total Taxes: KWD 157.338')
+      expect(summary).toContain('Total Landed Cost: KWD 3,454.088')
     } finally {
       spy.mockRestore()
     }

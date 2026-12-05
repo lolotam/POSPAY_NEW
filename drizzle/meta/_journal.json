@@ -932,6 +932,13 @@
       "when": 1796083200011,
       "tag": "0132_account_trial_used_at",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1796083200012,
+      "tag": "0133_vehicle_imports_cif_value_local",
+      "breakpoints": true
     }
   ]
 }

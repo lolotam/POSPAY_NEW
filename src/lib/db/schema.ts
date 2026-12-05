@@ -1495,10 +1495,11 @@ export const vehicleImports = pgTable('vehicle_imports', {
   cifValue: decimal('cif_value', { precision: 16, scale: 3 }),
   cifCurrency: varchar('cif_currency', { length: 3 }).default('USD'),
   exchangeRate: decimal('exchange_rate', { precision: 12, scale: 6 }),
-  cifValueLkr: decimal('cif_value_lkr', { precision: 16, scale: 3 }),
-  // Sri Lanka Tax Breakdown
+  cifValueLocal: decimal('cif_value_local', { precision: 16, scale: 3 }),
+  // GCC customs
   customsImportDuty: decimal('customs_import_duty', { precision: 16, scale: 3 }),
   customsImportDutyRate: decimal('customs_import_duty_rate', { precision: 5, scale: 2 }),
+  // Legacy Sri Lankan tax columns — kept so existing data is not dropped, not written by new calculations
   surcharge: decimal('surcharge', { precision: 16, scale: 3 }),
   surchargeRate: decimal('surcharge_rate', { precision: 5, scale: 2 }),
   exciseDuty: decimal('excise_duty', { precision: 16, scale: 3 }),
