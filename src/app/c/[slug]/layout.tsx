@@ -20,6 +20,7 @@ import { SubdomainUrlCleaner } from '@/components/layout/SubdomainUrlCleaner'
 import { TenantShell } from '@/components/pospay/TenantShell'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
@@ -37,8 +38,7 @@ export default async function CompanyLayout({
   const pathname = headersList.get('x-pathname') || ''
 
   // ── PUBLIC PAGES: No auth required (breaks redirect loop for unauthenticated users) ──
-  const isLoginPage = pathname === `/c/${slug}/login`
-  if (isLoginPage) {
+  if (isPublicTenantPath(pathname, slug)) {
     return (
       <>
         <SubdomainUrlCleaner />
