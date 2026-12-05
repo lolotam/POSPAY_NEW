@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next/server', () => ({
@@ -109,6 +109,9 @@ describe('BarcodeLabelSettingsPage', () => {
   })
 
   afterEach(() => {
+    // Unmount while fake timers are still installed so a pending debounce is cleared, then restore the clock.
+    cleanup()
+    jest.runOnlyPendingTimers()
     jest.useRealTimers()
     global.fetch = originalFetch
   })
@@ -184,8 +187,9 @@ describe('BarcodeLabelSettingsPage', () => {
     )
     expect(putCallsBefore).toHaveLength(0)
 
+    // The save fires exactly at 800ms
     await act(async () => {
-      jest.advanceTimersByTime(800)
+      jest.advanceTimersByTime(1)
     })
 
     const putCallsAfter = (global.fetch as jest.Mock).mock.calls.filter(

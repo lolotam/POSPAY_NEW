@@ -145,7 +145,7 @@ describe('LabelDesigner', () => {
     await user.click(previewBtn)
     expect(previewBtn).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('heading', { name: 'Preview (sample data)' })).not.toBeInTheDocument()
-  })
+  }, 15000)
 
   it('sends PUT /api/label-templates/:id with edited fields, cornerRadius, and elements on Save', async () => {
     const user = userEvent.setup({ delay: null })

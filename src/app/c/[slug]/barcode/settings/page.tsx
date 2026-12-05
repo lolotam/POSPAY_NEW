@@ -90,6 +90,8 @@ export default function BarcodeLabelSettingsPage() {
                   onChange={(e) => updateCodeWord(e.target.value)}
                   placeholder="e.g. MAKEPROFIT"
                   maxLength={10}
+                  aria-label="Code Word (10 unique letters)"
+                  aria-describedby="code-word-error"
                   aria-invalid={codeWord.length > 0 && new Set(codeWord).size < codeWord.length}
                   className={`h-auto min-h-[44px] xl:min-h-0 w-full md:w-64 uppercase text-[16px] sm:text-[16px] md:text-sm bg-pp-surface text-pp-fg dark:bg-pp-surface placeholder:text-pp-fg-muted ${
                     codeWord.length > 0 && new Set(codeWord).size < codeWord.length
@@ -99,7 +101,7 @@ export default function BarcodeLabelSettingsPage() {
                 />
               </FormField>
               {codeWord.length > 0 && new Set(codeWord).size < codeWord.length && (
-                <p className="text-xs text-pp-danger mt-1">Each letter must be unique</p>
+                <p id="code-word-error" className="text-xs text-pp-danger mt-1">Each letter must be unique</p>
               )}
               {codeWord.length === 10 && new Set(codeWord).size === 10 && (
                 <div className="mt-2 p-2 bg-pp-surface-2 rounded text-xs text-pp-fg-soft font-mono overflow-x-auto">

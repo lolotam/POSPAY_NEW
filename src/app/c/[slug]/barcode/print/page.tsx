@@ -170,7 +170,7 @@ export default function BarcodePrintPage() {
           variant="success"
           onClick={handlePrint}
           disabled={!selectedTemplate || items.length === 0}
-          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success active:bg-pp-success hover:opacity-90 active:opacity-80 disabled:opacity-50 font-medium"
+          className="h-auto min-h-[44px] xl:min-h-0 w-full sm:w-auto px-4 py-2 text-sm text-pp-primary-fg bg-pp-success rounded hover:bg-pp-success active:bg-pp-success hover:shadow-pp-md active:shadow-none disabled:opacity-50 font-medium"
         >
           <Printer size={16} />
           Print Labels
@@ -294,8 +294,9 @@ export default function BarcodePrintPage() {
           {/* Template selector */}
           <div className="bg-pp-surface rounded-lg border border-pp-border p-4 space-y-3">
             <div>
-              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Template</label>
+              <label htmlFor="barcode-print-template" className="text-sm font-medium text-pp-fg-soft mb-1 block">Template</label>
               <select
+                id="barcode-print-template"
                 value={selectedTemplateId}
                 onChange={(e) => setSelectedTemplateId(e.target.value)}
                 className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring text-[16px] md:text-sm"
@@ -310,8 +311,9 @@ export default function BarcodePrintPage() {
               </select>
             </div>
             <div>
-              <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Page Size</label>
+              <label htmlFor="barcode-print-page-size" className="text-sm font-medium text-pp-fg-soft mb-1 block">Page Size</label>
               <select
+                id="barcode-print-page-size"
                 value={config.pageSize}
                 onChange={(e) => setConfig({ ...config, pageSize: e.target.value as 'Label' | 'A4' | 'Letter' })}
                 className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-1 focus:ring-pp-ring text-[16px] md:text-sm"
@@ -325,8 +327,9 @@ export default function BarcodePrintPage() {
             </div>
             {config.pageSize !== 'Label' && (
               <div>
-                <label className="text-sm font-medium text-pp-fg-soft mb-1 block">Gap (mm)</label>
+                <label htmlFor="barcode-print-gap" className="text-sm font-medium text-pp-fg-soft mb-1 block">Gap (mm)</label>
                 <Input
+                  id="barcode-print-gap"
                   type="number"
                   value={config.gapMm}
                   onChange={(e) => setConfig({ ...config, gapMm: Math.max(0, Math.min(20, Number(e.target.value))) })}

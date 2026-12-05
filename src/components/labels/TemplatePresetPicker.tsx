@@ -86,7 +86,7 @@ export function TemplatePresetPicker({ businessType, onSelect, onSkip }: Templat
       {selectedPreset && (
         <div className="border border-pp-border rounded-lg p-4 bg-pp-surface-2 mb-6 overflow-x-auto">
           <h4 className="text-sm font-medium text-pp-fg-soft mb-3">Preview: {selectedPreset.name}</h4>
-          <div className="flex justify-center">
+          <div className="flex justify-center-safe">
             <LabelPreview
               template={{
                 widthMm: selectedPreset.widthMm,

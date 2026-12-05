@@ -52,7 +52,7 @@ export function LabelPreview({ template, item, currencySymbol, tenantName, codeW
   const scaledHeight = heightPx * scale
 
   return (
-    <div dir="ltr" className="inline-block" style={{ width: scaledWidth, height: scaledHeight, maxWidth }}>
+    <div dir="ltr" className="inline-block shrink-0" style={{ width: scaledWidth, height: scaledHeight, maxWidth }}>
       <div
         style={{
           width: widthPx,

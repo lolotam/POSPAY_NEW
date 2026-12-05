@@ -130,7 +130,7 @@ export default function BarcodeLabelTemplatesPage() {
                   <td className="px-4 py-3 text-xs md:text-sm">
                     <Link
                       href={`/c/${tenantSlug}/barcode/label-templates/${t.id}`}
-                      className="inline-flex items-center min-h-[44px] xl:min-h-0 text-pp-primary hover:underline font-medium"
+                      className="inline-flex items-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-primary hover:underline font-medium"
                     >
                       {t.name}
                     </Link>

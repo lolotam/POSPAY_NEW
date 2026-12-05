@@ -49,7 +49,9 @@ describe('TemplatePresetPicker', () => {
     expect(useButton).toBeDisabled()
 
     const jewelryButton = screen.getByRole('button', { name: /Jewelry Tag/ })
+    expect(jewelryButton).toHaveAttribute('aria-pressed', 'false')
     await user.click(jewelryButton)
+    expect(jewelryButton).toHaveAttribute('aria-pressed', 'true')
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Preview: Jewelry Tag' })).toBeInTheDocument()
@@ -58,6 +60,7 @@ describe('TemplatePresetPicker', () => {
 
     // Clicking the same preset again deselects it
     await user.click(jewelryButton)
+    expect(jewelryButton).toHaveAttribute('aria-pressed', 'false')
     expect(screen.queryByRole('heading', { name: 'Preview: Jewelry Tag' })).not.toBeInTheDocument()
     expect(useButton).toBeDisabled()
 
