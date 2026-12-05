@@ -1,0 +1,143 @@
+{
+  "shortcutPicker": {
+    "title": "إضافة اختصارات",
+    "searchPlaceholder": "ابحث في الصفحات...",
+    "noPages": "لم يتم العثور على صفحات",
+    "clear": "مسح",
+    "all": "الكل",
+    "selectedCount": "{count, plural, zero {لم يتم اختيار أي اختصار} one {تم اختيار اختصار واحد} two {تم اختيار اختصارين} few {تم اختيار {countText} اختصارات} many {تم اختيار {countText} اختصاراً} other {تم اختيار {countText} اختصار}}",
+    "cancel": "إلغاء",
+    "save": "حفظ الاختصارات"
+  },
+  "renderer": {
+    "notFound": "لم يتم العثور على مساحة العمل",
+    "refresh": "تحديث",
+    "customize": "تخصيص"
+  },
+  "customizer": {
+    "title": "تخصيص {title}",
+    "subtitle": "اسحب لإعادة الترتيب، أو غيّر العرض من الحواف، أو احذف الكتل.",
+    "reset": "إعادة ضبط",
+    "cancel": "إلغاء",
+    "save": "حفظ",
+    "dragToReorder": "اسحب لإعادة الترتيب",
+    "removeBlock": "إزالة الكتلة",
+    "dragToResize": "اسحب لتغيير الحجم",
+    "addBlock": "إضافة كتلة",
+    "settingsSection": "الإعدادات: {section}",
+    "blockLabels": {
+      "shortcuts": "{count, plural, zero {لا توجد اختصارات} one {اختصار واحد} two {اختصاران} few {{countText} اختصارات} many {{countText} اختصاراً} other {{countText} اختصار}}",
+      "spacer": "فاصل ({height}px)"
+    },
+    "addPanel": {
+      "title": "إضافة كتلة",
+      "backToTypes": "العودة إلى أنواع الكتل",
+      "metric": "المؤشر",
+      "selectMetric": "اختر مؤشراً...",
+      "label": "التسمية",
+      "cardLabel": "تسمية البطاقة",
+      "color": "اللون",
+      "icon": "الأيقونة",
+      "width": "العرض",
+      "cols": "{count} أعمدة",
+      "fullWidth": "كامل",
+      "linkHref": "الرابط (href)",
+      "chartData": "بيانات الرسم البياني",
+      "selectChart": "اختر رسماً بيانياً...",
+      "titleField": "العنوان",
+      "chartTitle": "عنوان الرسم البياني",
+      "type": "النوع",
+      "chartTypes": {
+        "bar": "أعمدة",
+        "line": "خطي",
+        "pie": "دائري",
+        "doughnut": "حلقي"
+      },
+      "listData": "بيانات القائمة",
+      "selectList": "اختر قائمة...",
+      "listTitle": "عنوان القائمة",
+      "viewAllLink": "رابط عرض الكل",
+      "text": "النص",
+      "enterText": "أدخل النص...",
+      "spacerHint": "يضيف فاصلاً بارتفاع 16 بكسل بين الكتل.",
+      "shortcutHint": "ينشئ كتلة اختصارات فارغة. يمكنك تعديل الاختصارات بعد الحفظ.",
+      "cardHint": "ينشئ مجموعة روابط فارغة. يمكنك إضافة الروابط بعد الحفظ.",
+      "groupTitle": "عنوان المجموعة",
+      "back": "رجوع",
+      "add": "إضافة",
+      "types": {
+        "number_card": {
+          "label": "بطاقة رقمية",
+          "description": "تعرض قيمة مؤشر مع أيقونة"
+        },
+        "chart": {
+          "label": "رسم بياني",
+          "description": "رسم بياني عمودي أو خطي أو دائري أو حلقي"
+        },
+        "quick_list": {
+          "label": "قائمة سريعة",
+          "description": "جدول لأحدث السجلات"
+        },
+        "shortcut": {
+          "label": "الاختصارات",
+          "description": "شبكة لاختصارات التنقل"
+        },
+        "card": {
+          "label": "مجموعة روابط",
+          "description": "قائمة بروابط التنقل"
+        },
+        "heading": {
+          "label": "عنوان",
+          "description": "نص عنوان للقسم"
+        },
+        "paragraph": {
+          "label": "فقرة",
+          "description": "نص وصفي"
+        },
+        "spacer": {
+          "label": "فاصل",
+          "description": "مساحة فارغة بين الكتل"
+        }
+      },
+      "colors": {
+        "blue": "أزرق",
+        "green": "أخضر",
+        "red": "أحمر",
+        "purple": "بنفسجي",
+        "amber": "كهرماني",
+        "violet": "أرجواني",
+        "emerald": "زمردي",
+        "slate": "رمادي"
+      }
+    }
+  },
+  "blocks": {
+    "noData": "لا توجد بيانات متاحة",
+    "viewAll": "عرض الكل",
+    "noRecords": "لم يتم العثور على سجلات",
+    "shortcuts": "الاختصارات",
+    "add": "إضافة",
+    "status": {
+      "completed": "مكتمل",
+      "paid": "مدفوع",
+      "active": "نشط",
+      "confirmed": "مؤكد",
+      "scheduled": "مجدول",
+      "submitted": "مرسل",
+      "pending": "قيد الانتظار",
+      "draft": "مسودة",
+      "in_progress": "قيد التنفيذ",
+      "under_review": "قيد المراجعة",
+      "approved": "معتمد",
+      "cancelled": "ملغى",
+      "void": "ملغى",
+      "rejected": "مرفوض",
+      "arrived": "وصل",
+      "invoiced": "مفوتر"
+    }
+  },
+  "charts": {
+    "total": "الإجمالي",
+    "itemFallback": "عنصر {index}"
+  }
+}

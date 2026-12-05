@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, type ComponentPropsWithoutRef } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Pagination as SdkPagination,
   PaginationEllipsis,
@@ -96,6 +97,7 @@ export function Pagination({
   showInfo = true,
   className,
 }: PaginationProps) {
+  const t = useTranslations('ui')
   const pageSizeId = useId()
 
   if (!total || total === 0) {
@@ -119,7 +121,7 @@ export function Pagination({
 
       {/* Navigation */}
       <SdkPagination
-        aria-label="Pagination"
+        aria-label={t('pagination.label')}
         page={page}
         pageCount={totalPages}
         onPageChange={(nextPage) => onPageChange(nextPage)}
@@ -129,7 +131,7 @@ export function Pagination({
           {/* First page */}
           <PaginationItem className="hidden sm:block">
             <PaginationFirst
-              aria-label="First page"
+              aria-label={t('pagination.firstPage')}
               render={renderDisabledStep}
               className={stepButtonClass}
             >
@@ -140,7 +142,7 @@ export function Pagination({
           {/* Previous page */}
           <PaginationItem>
             <PaginationPrevious
-              aria-label="Previous page"
+              aria-label={t('pagination.previousPage')}
               render={renderDisabledStep}
               className={stepButtonClass}
             >
@@ -188,7 +190,7 @@ export function Pagination({
           {/* Next page */}
           <PaginationItem>
             <PaginationNext
-              aria-label="Next page"
+              aria-label={t('pagination.nextPage')}
               render={renderDisabledStep}
               className={stepButtonClass}
             >
@@ -199,7 +201,7 @@ export function Pagination({
           {/* Last page */}
           <PaginationItem className="hidden sm:block">
             <PaginationLast
-              aria-label="Last page"
+              aria-label={t('pagination.lastPage')}
               render={renderDisabledStep}
               className={stepButtonClass}
             >
@@ -213,7 +215,7 @@ export function Pagination({
       {showPageSize && onPageSizeChange && (
         <div className="flex items-center gap-1.5 order-3">
           <label htmlFor={pageSizeId} className="text-xs text-pp-fg-soft">
-            Per page:
+            {t('pagination.perPage')}
           </label>
           <select
             id={pageSizeId}

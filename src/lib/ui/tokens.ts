@@ -176,7 +176,9 @@ export const statusColors: Record<StatusType, { bg: string; text: string; dot: s
 // Helper to get status colors with fallback
 export function getStatusColor(status: string): { bg: string; text: string; dot: string } {
   const normalizedStatus = status.toLowerCase().replace(/[- ]/g, '_') as StatusType
-  return statusColors[normalizedStatus] || statusColors.draft
+  return Object.hasOwn(statusColors, normalizedStatus)
+    ? statusColors[normalizedStatus]
+    : statusColors.draft
 }
 
 // ============================================

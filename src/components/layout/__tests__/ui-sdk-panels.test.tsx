@@ -1,4 +1,4 @@
-import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { fireEvent, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -146,7 +146,7 @@ beforeEach(() => {
 describe('AlertBell on ui-sdk Popover', () => {
   it('opens the panel on the trigger and closes it with Escape', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<AlertBell />)
+    renderWithIntl(<AlertBell />)
 
     const trigger = screen.getByRole('button', { name: 'AI Alerts' })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
@@ -165,7 +165,7 @@ describe('AlertBell on ui-sdk Popover', () => {
 
   it('closes on outside click and returns focus to trigger on Escape from inside', async () => {
     const user = userEvent.setup({ delay: null })
-    render(
+    renderWithIntl(
       <div>
         <div data-testid="outside">Outside</div>
         <AlertBell />
@@ -195,7 +195,7 @@ describe('AlertBell on ui-sdk Popover', () => {
 
   it('keeps the legacy panel surface and viewport-capped classes', async () => {
     const user = userEvent.setup({ delay: null })
-    render(<AlertBell />)
+    renderWithIntl(<AlertBell />)
 
     await user.click(screen.getByRole('button', { name: 'AI Alerts' }))
     await waitFor(() => {
@@ -214,7 +214,7 @@ describe('AlertBell on ui-sdk Popover', () => {
   })
 
   it('does not re-fetch alerts on re-render', async () => {
-    const { rerender } = render(<AlertBell />)
+    const { rerender } = renderWithIntl(<AlertBell />)
     await waitFor(() => {
       expect(global.fetch).toHaveBeenCalledTimes(1)
     })
@@ -251,7 +251,7 @@ describe('CompanySwitcher on ui-sdk Menu', () => {
       ],
     })
 
-    render(<CompanySwitcher currentSlug="acme" />)
+    renderWithIntl(<CompanySwitcher currentSlug="acme" />)
 
     await waitFor(() => {
       expect(screen.getByText('Acme Retail')).toBeInTheDocument()
@@ -280,7 +280,7 @@ describe('CompanySwitcher on ui-sdk Menu', () => {
       ],
     })
 
-    render(
+    renderWithIntl(
       <div>
         <div data-testid="outside">Outside</div>
         <CompanySwitcher currentSlug="acme" />
@@ -316,7 +316,7 @@ describe('ThemeToggle on ui-sdk Menu', () => {
   it('shows the radio items, overrides SDK min-width for w-36, closes on outside click, and returns focus on Escape', async () => {
     const user = userEvent.setup({ delay: null })
     const onThemeChange = jest.fn()
-    render(
+    renderWithIntl(
       <div>
         <div data-testid="outside">Outside</div>
         <ThemeToggle onThemeChange={onThemeChange} />
@@ -372,7 +372,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
       }),
     })
 
-    render(<GlobalSearch inputRef={inputRef} />)
+    renderWithIntl(<GlobalSearch inputRef={inputRef} />)
 
     const input = screen.getByRole('combobox', { name: 'Search' })
     expect(input).toBe(inputRef.current)
@@ -395,7 +395,7 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
   it('keeps a single Ctrl+K owner inside TenantShell and ignores Ctrl+K when disableShortcut is set', async () => {
     const user = userEvent.setup({ delay: null })
     const inputRef = { current: null as HTMLInputElement | null }
-    const { unmount } = render(
+    const { unmount } = renderWithIntl(
       <div>
         <button type="button">Outside focus</button>
         <GlobalSearch inputRef={inputRef} disableShortcut />
@@ -438,5 +438,47 @@ describe('GlobalSearch on ui-sdk Autocomplete', () => {
       expect(document.activeElement).toBe(shellInput)
     })
     preventDefaultSpy.mockRestore()
+  })
+
+  it('renders AlertBell in Arabic when locale is ar', async () => {
+    const user = userEvent.setup({ delay: null })
+    renderWithIntl(<AlertBell />, { locale: 'ar' })
+
+    const trigger = screen.getByRole('button', { name: 'تنبيهات الذكاء الاصطناعي' })
+    expect(screen.queryByRole('button', { name: 'AI Alerts' })).not.toBeInTheDocument()
+
+    await user.click(trigger)
+    expect(await screen.findByText('عرض كل السجلات')).toBeInTheDocument()
+    expect(screen.queryByText('View all logs')).not.toBeInTheDocument()
+  })
+
+  it('falls back cleanly when a search result type is "constructor" without logging console.error', async () => {
+    const user = userEvent.setup({ delay: null })
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        query: 'proto',
+        totalCount: 1,
+        results: {
+          customers: [{ id: 'k-proto', type: 'constructor', title: 'Proto Safe Item', url: '/c/acme/items/k-proto' }],
+          vehicles: [], workOrders: [], estimates: [], sales: [], items: [], suppliers: [], categories: [], purchaseOrders: [], pages: [],
+        },
+      }),
+    })
+
+    try {
+      renderWithIntl(<GlobalSearch />)
+      const input = screen.getByRole('combobox', { name: 'Search' })
+      await user.type(input, 'proto')
+
+      await waitFor(() => {
+        expect(screen.getByText('Proto Safe Item')).toBeInTheDocument()
+      })
+      expect(screen.getByText('constructor')).toBeInTheDocument()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })

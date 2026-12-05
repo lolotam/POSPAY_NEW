@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import type { ShortcutBlock as ShortcutBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
@@ -25,6 +26,7 @@ interface ShortcutBlockProps {
 }
 
 export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: ShortcutBlockProps) {
+  const t = useTranslations('workspace')
   const { shortcuts } = block.data
 
   const schemeClasses: Record<string, { bg: string; border: string; hover: string; text: string; iconBg: string }> = {
@@ -42,7 +44,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
     <div className="bg-pp-surface rounded-md border border-pp-border overflow-hidden w-full">
       <div className="px-4 py-2 border-b border-pp-border">
         <h2 className="text-[11px] font-semibold text-pp-fg-muted uppercase tracking-wider">
-          Shortcuts
+          {t('blocks.shortcuts')}
         </h2>
       </div>
       <div className="p-3">
@@ -85,7 +87,7 @@ export function ShortcutBlock({ block, metrics, colorScheme, onAddShortcut }: Sh
                 <Plus className="w-3.5 h-3.5 text-pp-fg-muted" strokeWidth={2} />
               </div>
               <span className="text-xs font-medium text-pp-fg-muted whitespace-nowrap group-hover:text-pp-fg-soft transition-colors">
-                Add
+                {t('blocks.add')}
               </span>
             </button>
           )}

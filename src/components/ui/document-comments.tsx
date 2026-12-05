@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { MessageSquare, Send, Trash2, History, Loader2 } from 'lucide-react'
 import { toast } from '@/components/ui/toast'
 import { Timeline, TimelineItemData } from '@/components/ui/timeline'
@@ -51,6 +52,7 @@ export function DocumentCommentsAndActivity({
   documentId,
   entityType,
 }: DocumentCommentsAndActivityProps) {
+  const t = useTranslations('ui')
   const { data: session } = useSession()
   const [activeTab, setActiveTab] = useState<'comments' | 'activity'>('comments')
   const [comments, setComments] = useState<Comment[]>([])
@@ -124,11 +126,11 @@ export function DocumentCommentsAndActivity({
         fetchComments()
       } else {
         const data = await res.json()
-        toast.error(data.error || 'Failed to add comment')
+        toast.error(data.error || t('comments.addFailed'))
       }
     } catch (error) {
       console.error('Error adding comment:', error)
-      toast.error('Failed to add comment')
+      toast.error(t('comments.addFailed'))
     } finally {
       setPosting(false)
     }
@@ -140,10 +142,10 @@ export function DocumentCommentsAndActivity({
       if (res.ok) {
         setComments(prev => prev.filter(c => c.id !== commentId))
       } else {
-        toast.error('Failed to delete comment')
+        toast.error(t('comments.deleteFailed'))
       }
     } catch {
-      toast.error('Failed to delete comment')
+      toast.error(t('comments.deleteFailed'))
     }
   }
 
@@ -172,7 +174,7 @@ export function DocumentCommentsAndActivity({
           }`}
         >
           <MessageSquare size={14} aria-hidden="true" />
-          Comments
+          {t('comments.tabs.comments')}
           {comments.length > 0 && (
             <span className="ms-1 px-1.5 py-0.5 text-[10px] font-semibold bg-pp-surface-2 text-pp-fg-soft rounded-full">
               {comments.length}
@@ -191,7 +193,7 @@ export function DocumentCommentsAndActivity({
           }`}
         >
           <History size={14} aria-hidden="true" />
-          Activity
+          {t('comments.tabs.activity')}
           {activityLogs.length > 0 && (
             <span className="ms-1 px-1.5 py-0.5 text-[10px] font-semibold bg-pp-surface-2 text-pp-fg-soft rounded-full">
               {activityLogs.length}
@@ -211,8 +213,8 @@ export function DocumentCommentsAndActivity({
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAddComment() } }}
-                placeholder="Add a comment..."
-                aria-label="Add a comment"
+                placeholder={t('comments.placeholder')}
+                aria-label={t('comments.addLabel')}
                 className="flex-1 min-h-[44px] xl:min-h-0"
                 disabled={posting}
               />
@@ -220,8 +222,8 @@ export function DocumentCommentsAndActivity({
                 type="button"
                 onClick={handleAddComment}
                 disabled={posting || !newComment.trim()}
-                aria-label="Send comment"
-                title="Send comment"
+                aria-label={t('comments.send')}
+                title={t('comments.send')}
                 className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 px-3"
               >
                 {posting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Send size={16} aria-hidden="true" />}
@@ -235,7 +237,7 @@ export function DocumentCommentsAndActivity({
                   <Loader2 size={20} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
                 </div>
               ) : comments.length === 0 ? (
-                <p className="text-sm text-pp-fg-muted text-center py-4">No comments yet</p>
+                <p className="text-sm text-pp-fg-muted text-center py-4">{t('comments.empty')}</p>
               ) : (
                 comments.map(comment => (
                   <div key={comment.id} className="flex gap-2 group">
@@ -247,7 +249,7 @@ export function DocumentCommentsAndActivity({
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-pp-fg">
-                          {comment.user?.fullName || 'Unknown'}
+                          {comment.user?.fullName || t('comments.unknownUser')}
                         </span>
                         <span className="text-[10px] text-pp-fg-muted">
                           {formatDistanceToNow(new Date(comment.createdAt), { addSuffix: true })}
@@ -258,8 +260,8 @@ export function DocumentCommentsAndActivity({
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDeleteComment(comment.id)}
-                            aria-label="Delete comment"
-                            title="Delete comment"
+                            aria-label={t('comments.delete')}
+                            title={t('comments.delete')}
                             className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft opacity-100 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100"
                           >
                             <Trash2 size={12} aria-hidden="true" />
@@ -280,7 +282,7 @@ export function DocumentCommentsAndActivity({
                 <Loader2 size={20} className="animate-spin text-pp-fg-muted" aria-hidden="true" />
               </div>
             ) : timelineItems.length === 0 ? (
-              <p className="text-sm text-pp-fg-muted text-center py-4">No activity recorded</p>
+              <p className="text-sm text-pp-fg-muted text-center py-4">{t('comments.noActivity')}</p>
             ) : (
               <Timeline items={timelineItems} />
             )}

@@ -1,6 +1,7 @@
 import * as React from 'react'
 import vm from 'vm'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
 import type { LinkFieldOption } from '@/components/ui/link-field'
@@ -88,7 +89,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       await user.click(screen.getByRole('button', { name: 'Add Row' }))
       expect(onRowAdd).toHaveBeenCalledTimes(1)
@@ -146,7 +147,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
       expect(screen.getByText('No items. Click "Add Row" to add one.')).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'Add Row' }))
@@ -190,7 +191,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       // Delete temp- row (index 1) -> skips onRowDelete
       let deleteButtons = screen.getAllByRole('button', { name: 'Delete row' })
@@ -247,7 +248,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      const { rerender } = render(<Wrapper items={[rowA, rowB]} />)
+      const { rerender } = renderWithIntl(<Wrapper items={[rowA, rowB]} />)
       let rows = screen.getAllByRole('row')
       expect(within(rows[1]).getByText('Alpha')).toBeInTheDocument()
       expect(within(rows[1]).getByText('1')).toBeInTheDocument()
@@ -319,7 +320,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       // Encounter order: B, __ungrouped__, A
       const groupBBtn = screen.getByRole('button', { name: /Grp:B\(2\)/ })
@@ -365,7 +366,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
     it('does not collapse groups when isGroupCollapsible is false', async () => {
       const user = userEvent.setup({ delay: null })
       const columns: ColumnDef<TestRow>[] = [{ key: 'name', label: 'Name', type: 'text' }]
-      render(
+      renderWithIntl(
         <EditableGrid
           columns={columns}
           data={[{ id: '1', group: 'G1', name: 'Item1' }]}
@@ -393,7 +394,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       ]
 
       // Sub-precision: 0.004 + 0.004 -> each cell shows 0.00 (currency) / 0 (qty), sum is 0.008 -> 0.01
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <EditableGrid
           columns={columns}
           data={[
@@ -464,7 +465,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
       return { opt1, onRowChange, saveDeferred, onSaveChanges }
     }
 
@@ -565,7 +566,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
         )
       }
 
-      render(<Wrapper />)
+      renderWithIntl(<Wrapper />)
 
       // Edit r1 so it becomes dirty
       await user.click(screen.getByText('Saved1'))
@@ -646,7 +647,7 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
           )
         }
 
-        render(<Wrapper />)
+        renderWithIntl(<Wrapper />)
 
         // Edit r1 -> dirty
         await user.click(screen.getByText('Saved1'))

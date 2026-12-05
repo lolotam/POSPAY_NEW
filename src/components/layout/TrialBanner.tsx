@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import { X, Clock, ArrowRight, Zap } from 'lucide-react'
 import { useUserRole } from '@/hooks'
 
@@ -18,6 +19,7 @@ interface SubscriptionInfo {
 const BILLING_ROLES = new Set(['owner', 'manager', 'system_manager'])
 
 export function TrialBanner({ companySlug }: TrialBannerProps) {
+  const t = useTranslations('layout')
   const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null)
   const [dismissed, setDismissed] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -101,13 +103,13 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
           )}
           <p className="text-sm font-medium">
             {daysRemaining === 0
-              ? 'Your plan ends today!'
+              ? t('trialBanner.endsToday')
               : daysRemaining === 1
-              ? 'Your plan ends tomorrow!'
-              : `${daysRemaining} days left on your plan`}
-            <span className="hidden sm:inline ml-1">
+              ? t('trialBanner.endsTomorrow')
+              : t('trialBanner.daysLeft', { count: daysRemaining, countText: String(daysRemaining) })}
+            <span className="hidden sm:inline ms-1">
               {' '}
-              - Upgrade now to keep all your data and features.
+              {t('trialBanner.upgradeHint')}
             </span>
           </p>
         </div>
@@ -116,13 +118,13 @@ export function TrialBanner({ companySlug }: TrialBannerProps) {
             href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account/plans`}
             className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
           >
-            Upgrade Now
-            <ArrowRight className="w-4 h-4" />
+            {t('trialBanner.upgradeNow')}
+            <ArrowRight className="w-4 h-4 rtl:-scale-x-100" />
           </a>
           <button
             onClick={handleDismiss}
             className="p-1 hover:bg-white/20 rounded transition-colors"
-            aria-label="Dismiss"
+            aria-label={t('banner.dismiss')}
           >
             <X className="w-4 h-4" />
           </button>

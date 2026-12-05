@@ -1,6 +1,7 @@
 'use client'
 
 import { Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 
 interface LoadingSpinnerProps {
   size?: 'sm' | 'md' | 'lg' | 'xl'
@@ -53,10 +54,11 @@ export function LoadingSpinner({
 }
 
 // Page loading state component
-export function PageLoading({ text = 'Loading...' }: { text?: string }) {
+export function PageLoading({ text }: { text?: string }) {
+  const t = useTranslations('ui')
   return (
     <div className="flex items-center justify-center h-64">
-      <LoadingSpinner size="lg" text={text} />
+      <LoadingSpinner size="lg" text={text ?? t('loading.default')} />
     </div>
   )
 }

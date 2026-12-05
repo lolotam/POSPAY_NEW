@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -59,7 +60,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
     const onChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -114,7 +115,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       .mockReturnValueOnce(secondSearchDeferred.promise)
       .mockRejectedValueOnce(new Error('Network error'))
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -186,7 +187,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const user = userEvent.setup({ delay: null })
     const fetchOptions = jest.fn().mockResolvedValue([])
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -209,7 +210,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       .fn()
       .mockResolvedValue([{ value: 'a', label: 'Alpha' }])
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -256,7 +257,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
   it('syncs selectedOption label on mount and prop update', () => {
     const fetchOptions = jest.fn().mockResolvedValue([])
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value="u1"
@@ -297,7 +298,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const onChange = jest.fn()
     const onCreateNew = jest.fn()
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -379,7 +380,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       .mockResolvedValueOnce([initialOpt])
       .mockReturnValueOnce(slowDeferred.promise)
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -423,7 +424,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     const fetchOptions = jest.fn().mockResolvedValue([opt1, opt2])
     const onChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value="c1"
@@ -492,7 +493,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     // Select a row
@@ -555,7 +556,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     await user.click(screen.getByRole('button', { name: 'Toggle options' }))
@@ -609,7 +610,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       )
     }
 
-    render(<Controlled />)
+    renderWithIntl(<Controlled />)
     const input = screen.getByRole('combobox') as HTMLInputElement
 
     await user.click(screen.getByRole('button', { name: 'Toggle options' }))
@@ -638,7 +639,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       .mockImplementation(async (query: string) => (query === 'Oil Change' ? [oil] : []))
     const onCreateNew = jest.fn()
 
-    render(
+    renderWithIntl(
       <AsyncCreatableSelect
         fetchOptions={fetchOptions}
         value=""
@@ -681,7 +682,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       const onChange = jest.fn()
       const onCreateNew = jest.fn()
 
-      render(
+      renderWithIntl(
         <AsyncCreatableSelect
           fetchOptions={fetchOptions}
           value=""
@@ -720,7 +721,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
       const user = userEvent.setup({ delay: null })
       const fetchOptions = jest.fn().mockResolvedValue([{ value: '1', label: 'Alpha' }])
 
-      render(
+      renderWithIntl(
         <div>
           <AsyncCreatableSelect fetchOptions={fetchOptions} value="" onChange={jest.fn()} />
           <button type="button">Next</button>

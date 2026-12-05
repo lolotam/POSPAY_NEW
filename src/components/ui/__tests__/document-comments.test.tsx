@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('next-auth/react', () => ({ useSession: jest.fn() }))
@@ -95,7 +96,7 @@ function fetchMock() {
 }
 
 function renderComments() {
-  return render(
+  return renderWithIntl(
     <DocumentCommentsAndActivity
       documentType="work_order"
       documentId="wo-1"

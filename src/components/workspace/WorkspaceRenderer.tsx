@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
 import { RefreshCw, Settings2, Loader2 } from 'lucide-react'
 import { useRealtimeData, useModuleAccess } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
@@ -27,6 +28,7 @@ interface WorkspaceRendererProps {
 }
 
 export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: WorkspaceRendererProps) {
+  const t = useTranslations('workspace')
   const params = useParams()
   const slug = params.slug as string
   const basePath = `/c/${slug}`
@@ -225,7 +227,7 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
   if (!config) {
     return (
       <div className="text-center py-24 text-pp-fg-muted">
-        Workspace not found
+        {t('renderer.notFound')}
       </div>
     )
   }
@@ -261,14 +263,14 @@ export function WorkspaceRenderer({ workspaceKey, renderSettingsContent }: Works
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
+            {t('renderer.refresh')}
           </button>
           <button
             onClick={() => setEditMode(true)}
             className="min-h-[44px] xl:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-pp-fg-soft bg-pp-surface border border-pp-border rounded hover:bg-pp-surface-2 transition-colors"
           >
             <Settings2 className="w-3.5 h-3.5" />
-            Customize
+            {t('renderer.customize')}
           </button>
         </div>
       </div>

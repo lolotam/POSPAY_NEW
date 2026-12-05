@@ -3,6 +3,7 @@
 import { useSession, signOut } from 'next-auth/react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Building2, CreditCard, User, LogOut } from 'lucide-react'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 
@@ -11,13 +12,14 @@ export function AccountLayoutContent({
 }: {
   children: React.ReactNode
 }) {
+  const t = useTranslations('layout')
   const { data: session } = useSession()
   const pathname = usePathname()
 
   const navItems = [
-    { href: '/account', label: 'Companies', icon: Building2 },
-    { href: '/account/billing', label: 'Billing', icon: CreditCard },
-    { href: '/account/profile', label: 'Profile', icon: User },
+    { href: '/account', label: t('accountLayout.companies'), icon: Building2 },
+    { href: '/account/billing', label: t('accountLayout.billing'), icon: CreditCard },
+    { href: '/account/profile', label: t('accountLayout.profile'), icon: User },
   ]
 
   const isActive = (href: string) => {
@@ -38,7 +40,7 @@ export function AccountLayoutContent({
                 <div className="w-8 h-8 bg-blue-600 rounded flex items-center justify-center">
                   <Building2 className="w-5 h-5 text-white" />
                 </div>
-                <span className="font-semibold text-gray-900">My Account</span>
+                <span className="font-semibold text-gray-900">{t('accountLayout.title')}</span>
               </Link>
             </div>
             <div className="flex items-center gap-4">
@@ -48,6 +50,7 @@ export function AccountLayoutContent({
                   broadcastAuthEvent('logout', 'account')
                   signOut({ callbackUrl: '/login' })
                 }}
+                aria-label={t('accountLayout.logout')}
                 className="text-gray-500 hover:text-gray-700"
               >
                 <LogOut className="w-5 h-5" />

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { ChevronRight, Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import type { QuickListBlock as QuickListBlockType, QuickListData } from '@/lib/workspace/types'
 import { useCurrency } from '@/hooks/useCurrency'
 import { displayMoney } from '@/lib/utils/money-values'
@@ -40,7 +41,7 @@ function formatValue(value: unknown, type: string | undefined, currency: string)
   return String(value)
 }
 
-const statusColors: Record<string, string> = {
+const statusColors = {
   completed: 'bg-pp-success-soft text-pp-success',
   paid: 'bg-pp-success-soft text-pp-success',
   active: 'bg-pp-success-soft text-pp-success',
@@ -57,9 +58,16 @@ const statusColors: Record<string, string> = {
   rejected: 'bg-pp-danger-soft text-pp-danger',
   arrived: 'bg-pp-info-soft text-pp-info',
   invoiced: 'bg-pp-accent-soft text-pp-accent-soft-fg',
+} as const
+
+type KnownStatusKey = keyof typeof statusColors
+
+function isKnownStatus(status: string): status is KnownStatusKey {
+  return Object.prototype.hasOwnProperty.call(statusColors, status)
 }
 
 export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockProps) {
+  const t = useTranslations('workspace')
   const { currency } = useCurrency()
   const { title, listKey, limit = 5, href } = block.data
   const [data, setData] = useState<QuickListData | null>(null)
@@ -95,7 +103,7 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
           href={href}
           className="min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline font-medium flex items-center gap-0.5"
         >
-          View All <ChevronRight className="w-3 h-3 rtl:-scale-x-100" />
+          {t('blocks.viewAll')} <ChevronRight className="w-3 h-3 rtl:-scale-x-100" />
         </Link>
       </div>
 
@@ -105,7 +113,7 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
         </div>
       ) : !data || data.rows.length === 0 ? (
         <div className="text-center py-8 text-sm text-pp-fg-muted">
-          No records found
+          {t('blocks.noRecords')}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -140,11 +148,14 @@ export function QuickListBlock({ block, basePath, refreshKey }: QuickListBlockPr
                       const val = row[col.key]
                       if (col.type === 'status') {
                         const statusStr = String(val || '')
-                        const colorClass = statusColors[statusStr] || 'bg-pp-surface-2 text-pp-fg-soft'
+                        const knownStatus = isKnownStatus(statusStr)
+                        const colorClass = knownStatus ? statusColors[statusStr] : 'bg-pp-surface-2 text-pp-fg-soft'
                         return (
                           <td key={col.key} className="px-4 py-2.5">
                             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${colorClass}`}>
-                              {formatValue(val, col.type, currency)}
+                              {knownStatus
+                                ? t(`blocks.status.${statusStr}`)
+                                : formatValue(val, col.type, currency)}
                             </span>
                           </td>
                         )

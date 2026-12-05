@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useState } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Collapsible,
   CollapsiblePanel,
@@ -141,6 +142,7 @@ export function Field({
   onClick,
   copyable,
 }: FieldProps) {
+  const t = useTranslations('ui')
   const [copied, setCopied] = useState(false)
 
   const handleCopy = async () => {
@@ -205,8 +207,8 @@ export function Field({
             type="button"
             onClick={handleCopy}
             className="text-pp-fg-muted hover:text-pp-fg p-1 min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center rounded-pp-sm"
-            title="Copy to clipboard"
-            aria-label="Copy to clipboard"
+            title={t('sectionCard.copyToClipboard')}
+            aria-label={t('sectionCard.copyToClipboard')}
           >
             {copied ? (
               <svg className="w-4 h-4 text-pp-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">

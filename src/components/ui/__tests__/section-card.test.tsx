@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -56,7 +57,7 @@ describe('SectionCard and card primitives', () => {
   })
 
   it('keeps defaultCollapsed hiding children even when collapsible is false', () => {
-    render(
+    renderWithIntl(
       <SectionCard title="Static Hidden" collapsible={false} defaultCollapsed>
         <p>Hidden Body</p>
       </SectionCard>,
@@ -69,7 +70,7 @@ describe('SectionCard and card primitives', () => {
 
   it('toggles disclosure via CollapsibleTrigger and unmounts collapsed children', async () => {
     const user = userEvent.setup()
-    render(
+    renderWithIntl(
       <SectionCard title="Details" collapsible defaultCollapsed>
         <p>Collapsible Body</p>
       </SectionCard>,
@@ -92,7 +93,7 @@ describe('SectionCard and card primitives', () => {
     const user = userEvent.setup()
     const onAction = jest.fn()
 
-    render(
+    renderWithIntl(
       <SectionCard
         title="Customer Info"
         collapsible
@@ -120,7 +121,7 @@ describe('SectionCard and card primitives', () => {
   })
 
   it('supports noPadding and class slots', () => {
-    const { container } = render(
+    const { container } = renderWithIntl(
       <SectionCard
         title="No Pad"
         noPadding
@@ -147,7 +148,7 @@ describe('SectionCard and card primitives', () => {
       value: { writeText },
     })
 
-    render(
+    renderWithIntl(
       <FieldGrid columns={3}>
         <Field label="Empty" />
         <Field label="Site" value="pospay" href="https://example.com" />
@@ -174,7 +175,7 @@ describe('SectionCard and card primitives', () => {
   })
 
   it('renders InfoCard, StatCard, and EmptyState with pp semantic classes', () => {
-    render(
+    renderWithIntl(
       <div>
         <InfoCard title="Revenue" value="$100" trend={{ value: 12, label: 'MoM' }} />
         <StatCard label="Returns" value={3} change={{ value: 5, type: 'decrease' }} />

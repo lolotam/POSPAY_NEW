@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
+import { useTranslations } from 'next-intl'
 import type { ChartBlock as ChartBlockType, ChartData } from '@/lib/workspace/types'
 import BarChart from '../charts/BarChart'
 import LineChart from '../charts/LineChart'
@@ -14,6 +15,7 @@ interface ChartBlockProps {
 }
 
 export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
+  const t = useTranslations('workspace')
   const { title, chartKey, chartType, color, height } = block.data
   const [data, setData] = useState<ChartData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -68,7 +70,7 @@ export function ChartBlock({ block, refreshKey }: ChartBlockProps) {
           <ChartComponent {...chartProps} />
         ) : (
           <div className="flex items-center justify-center text-sm text-pp-fg-muted" style={{ height: height || 300 }}>
-            No data available
+            {t('blocks.noData')}
           </div>
         )}
       </div>

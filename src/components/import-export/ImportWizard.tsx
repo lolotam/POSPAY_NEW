@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useCallback, useEffect } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Upload, FileSpreadsheet, FileText, Check,
   AlertCircle, CheckCircle, ChevronLeft, ChevronRight, Loader2,
@@ -70,6 +71,7 @@ interface ImportProgress {
 type Step = 'select' | 'upload' | 'mapping' | 'preview' | 'importing' | 'result'
 
 export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: ImportWizardProps) {
+  const t = useTranslations('importExport')
   const [step, setStep] = useState<Step>('select')
   const [entity, setEntity] = useState(defaultEntity || '')
   const [mode, setMode] = useState<'insert' | 'update'>('insert')
@@ -194,7 +196,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     setLoading(false)
 
     if (d.status === 'error') {
-      toast.error(d.errorMessage || 'Import failed')
+      toast.error(d.errorMessage || t('wizard.errors.importFailed'))
       setStep('preview')
       return
     }
@@ -208,7 +210,21 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       warnings: d.warnings || [],
     })
     setStep('result')
-    toast.success(`Import complete: ${d.imported || 0} records imported${(d.skipped || 0) > 0 ? `, ${d.skipped} skipped` : ''}`)
+    const importedCount = d.imported || 0
+    const skippedCount = d.skipped || 0
+    toast.success(
+      skippedCount > 0
+        ? t('wizard.toasts.completeWithSkipped', {
+            imported: importedCount,
+            importedText: String(importedCount),
+            skipped: skippedCount,
+            skippedText: String(skippedCount),
+          })
+        : t('wizard.toasts.complete', {
+            imported: importedCount,
+            importedText: String(importedCount),
+          }),
+    )
     onComplete?.()
   }
 
@@ -234,7 +250,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     if (f) {
       const ext = f.name.toLowerCase()
       if (!ext.endsWith('.csv') && !ext.endsWith('.xlsx')) {
-        toast.error('Please upload a CSV or XLSX file')
+        toast.error(t('wizard.errors.invalidFile'))
         return
       }
       setFile(f)
@@ -247,7 +263,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     if (f) {
       const ext = f.name.toLowerCase()
       if (!ext.endsWith('.csv') && !ext.endsWith('.xlsx')) {
-        toast.error('Please upload a CSV or XLSX file')
+        toast.error(t('wizard.errors.invalidFile'))
         return
       }
       setFile(f)
@@ -258,7 +274,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
     try {
       const res = await fetch(`/api/export/template?entity=${entity}&format=${format}`)
       if (!res.ok) {
-        toast.error('Failed to download template')
+        toast.error(t('wizard.errors.downloadTemplateFailed'))
         return
       }
       const blob = await res.blob()
@@ -271,7 +287,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
     } catch {
-      toast.error('Failed to download template')
+      toast.error(t('wizard.errors.downloadTemplateFailed'))
     }
   }
 
@@ -286,8 +302,8 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
       const res = await fetch('/api/import/parse-headers', { method: 'POST', body: formData })
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: 'Failed to parse file' }))
-        toast.error(err.error || 'Failed to parse file')
+        const err = await res.json().catch(() => ({ error: t('wizard.errors.parseFileFailed') }))
+        toast.error(err.error || t('wizard.errors.parseFileFailed'))
         return
       }
 
@@ -302,11 +318,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setColumnMapping(initialMapping)
       setStep('mapping')
     } catch {
-      toast.error('Failed to parse file headers')
+      toast.error(t('wizard.errors.parseHeadersFailed'))
     } finally {
       setLoading(false)
     }
-  }, [file, entity])
+  }, [file, entity, t])
 
   const handlePreview = useCallback(async () => {
     if (!file || !entity) return
@@ -326,8 +342,8 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
       const res = await fetch('/api/import/preview', { method: 'POST', body: formData })
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: 'Preview failed' }))
-        toast.error(err.error || 'Preview failed')
+        const err = await res.json().catch(() => ({ error: t('wizard.errors.previewFailed') }))
+        toast.error(err.error || t('wizard.errors.previewFailed'))
         return
       }
 
@@ -335,11 +351,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setPreviewData(data)
       setStep('preview')
     } catch {
-      toast.error('Preview failed')
+      toast.error(t('wizard.errors.previewFailed'))
     } finally {
       setLoading(false)
     }
-  }, [file, entity, mode, columnMapping])
+  }, [file, entity, mode, columnMapping, t])
 
   async function handleImport() {
     if (!file || !entity) return
@@ -362,7 +378,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       const data = await res.json()
 
       if (!res.ok) {
-        toast.error(data.error || 'Import failed to start')
+        toast.error(data.error || t('wizard.errors.startFailed'))
         setLoading(false)
         return
       }
@@ -382,7 +398,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
       setStep('importing')
       // Loading stays true — will be cleared by handleJobComplete
     } catch {
-      toast.error('Import failed to start. Please try again.')
+      toast.error(t('wizard.errors.startFailedRetry'))
       setLoading(false)
     }
   }
@@ -428,12 +444,12 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
   function renderStepIndicator() {
     const steps: { key: Step; label: string }[] = [
-      { key: 'select', label: 'Setup' },
-      { key: 'upload', label: 'Upload' },
-      { key: 'mapping', label: 'Map' },
-      { key: 'preview', label: 'Preview' },
-      { key: 'importing', label: 'Import' },
-      { key: 'result', label: 'Done' },
+      { key: 'select', label: t('wizard.steps.select') },
+      { key: 'upload', label: t('wizard.steps.upload') },
+      { key: 'mapping', label: t('wizard.steps.mapping') },
+      { key: 'preview', label: t('wizard.steps.preview') },
+      { key: 'importing', label: t('wizard.steps.importing') },
+      { key: 'result', label: t('wizard.steps.result') },
     ]
     const currentIdx = steps.findIndex(s => s.key === step)
 
@@ -465,22 +481,25 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {!defaultEntity && (
           <div>
-            <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">Data Type</label>
+            <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">{t('wizard.setup.dataType')}</label>
             <select
               value={entity}
               onChange={(e) => setEntity(e.target.value)}
               className="min-h-[44px] xl:min-h-0 w-full px-3 py-2 text-sm border border-pp-border bg-pp-surface text-pp-fg rounded focus:outline-none focus:ring-2 focus:ring-pp-ring"
             >
-              <option value="">Select data type...</option>
-              {importableEntities.map(e => (
-                <option key={e.name} value={e.name}>{e.label}</option>
-              ))}
+              <option value="">{t('wizard.setup.selectDataType')}</option>
+              {importableEntities.map(e => {
+                const key = `entities.${e.name}` as Parameters<typeof t.has>[0]
+                return (
+                  <option key={e.name} value={e.name}>{t.has(key) ? t(key) : e.label}</option>
+                )
+              })}
             </select>
           </div>
         )}
 
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">Import Mode</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-1.5">{t('wizard.setup.importMode')}</label>
           <div className="space-y-2">
             <label className={`flex items-start gap-3 p-3 rounded border-2 cursor-pointer transition-all ${
               mode === 'insert'
@@ -494,8 +513,8 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="mt-0.5"
               />
               <div>
-                <div className="text-sm font-medium text-pp-fg">Insert new records</div>
-                <div className="text-xs text-pp-fg-muted">Create new records from the file data</div>
+                <div className="text-sm font-medium text-pp-fg">{t('wizard.setup.insertTitle')}</div>
+                <div className="text-xs text-pp-fg-muted">{t('wizard.setup.insertDesc')}</div>
               </div>
             </label>
             <label className={`flex items-start gap-3 p-3 rounded border-2 cursor-pointer transition-all ${
@@ -510,9 +529,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="mt-0.5"
               />
               <div>
-                <div className="text-sm font-medium text-pp-fg">Update existing records</div>
+                <div className="text-sm font-medium text-pp-fg">{t('wizard.setup.updateTitle')}</div>
                 <div className="text-xs text-pp-fg-muted">
-                  Match by {entityConfig?.uniqueMatchFields?.join(' or ') || 'ID'} and update fields
+                  {t('wizard.setup.updateDesc', {
+                    fields: entityConfig?.uniqueMatchFields?.join(t('wizard.setup.orSeparator')) || t('wizard.setup.idFallback'),
+                  })}
                 </div>
               </div>
             </label>
@@ -521,7 +542,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {entity && (
           <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
-            <div className="text-sm font-medium text-pp-fg-soft mb-2">Download Template</div>
+            <div className="text-sm font-medium text-pp-fg-soft mb-2">{t('wizard.setup.downloadTemplate')}</div>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -530,7 +551,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 <FileSpreadsheet size={14} />
-                Excel Template
+                {t('wizard.setup.excelTemplate')}
               </Button>
               <Button
                 type="button"
@@ -539,7 +560,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 className="h-auto min-h-[44px] xl:min-h-0 px-3 py-1.5 text-xs bg-pp-surface border-pp-border text-pp-fg hover:bg-pp-surface-2 dark:bg-transparent dark:text-pp-fg dark:border-pp-border dark:hover:bg-pp-surface-2 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
                 <FileText size={14} />
-                CSV Template
+                {t('wizard.setup.csvTemplate')}
               </Button>
             </div>
           </div>
@@ -576,23 +597,23 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                 onClick={() => { setFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
                 className="h-auto min-h-[44px] xl:min-h-0 text-xs text-pp-danger hover:underline hover:bg-pp-danger-soft dark:hover:bg-pp-danger-soft hover:text-pp-danger dark:hover:text-pp-danger"
               >
-                Remove
+                {t('wizard.upload.remove')}
               </Button>
             </div>
           ) : (
             <div className="space-y-2">
               <Upload size={40} className="mx-auto text-pp-fg-muted" />
               <div className="text-sm text-pp-fg-soft">
-                Drag & drop a CSV or Excel file here
+                {t('wizard.upload.dropzone')}
               </div>
-              <div className="text-xs text-pp-fg-muted">or</div>
+              <div className="text-xs text-pp-fg-muted">{t('wizard.upload.or')}</div>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 className="h-auto min-h-[44px] xl:min-h-0 px-4 py-1.5 text-sm text-pp-primary border-pp-primary bg-pp-surface hover:bg-pp-info-soft dark:bg-transparent dark:text-pp-primary dark:border-pp-primary dark:hover:bg-pp-info-soft active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
               >
-                Browse files
+                {t('wizard.upload.browse')}
               </Button>
             </div>
           )}
@@ -606,7 +627,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         </div>
 
         <div className="text-xs text-pp-fg-muted">
-          Accepted formats: .csv, .xlsx | Max: 30,000 rows per file
+          {t('wizard.upload.hint')}
         </div>
       </div>
     )
@@ -627,9 +648,19 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {/* Summary bar */}
         <div className="flex items-center justify-between text-xs text-pp-fg-soft">
-          <span>{headerData.rowCount.toLocaleString()} rows detected</span>
+          <span>
+            {t('wizard.mapping.rowsDetected', {
+              count: headerData.rowCount,
+              countText: headerData.rowCount.toLocaleString(),
+            })}
+          </span>
           <span className="font-medium text-pp-primary">
-            {mappedCount}/{totalHeaders} columns mapped
+            {t('wizard.mapping.columnsMapped', {
+              mapped: mappedCount,
+              mappedText: String(mappedCount),
+              total: totalHeaders,
+              totalText: String(totalHeaders),
+            })}
           </span>
         </div>
 
@@ -638,7 +669,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex items-start gap-2 p-2.5 bg-pp-warning-soft border border-pp-warning rounded text-xs">
             <AlertCircle size={14} className="text-pp-warning mt-0.5 shrink-0" />
             <div>
-              <span className="font-medium text-pp-warning">Required fields not mapped: </span>
+              <span className="font-medium text-pp-warning">{t('wizard.mapping.requiredNotMapped')}</span>
               <span className="text-pp-warning">
                 {unmappedRequired.map(f => f.label).join(', ')}
               </span>
@@ -650,7 +681,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
           <div className="flex items-start gap-2 p-2.5 bg-pp-danger-soft border border-pp-danger rounded text-xs">
             <AlertCircle size={14} className="text-pp-danger mt-0.5 shrink-0" />
             <div>
-              <span className="font-medium text-pp-danger">Duplicate mappings: </span>
+              <span className="font-medium text-pp-danger">{t('wizard.mapping.duplicateMappings')}</span>
               <span className="text-pp-danger">
                 {duplicates.map(k => headerData.fields.find(f => f.key === k)?.label || k).join(', ')}
               </span>
@@ -665,11 +696,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               <thead className="bg-pp-surface-2 sticky top-0 z-10">
                 <tr>
                   <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft w-[40%]">
-                    File Column
+                    {t('wizard.mapping.fileColumn')}
                   </th>
                   <th className="px-1 py-2 text-center text-xs font-medium text-pp-fg-muted w-[24px]"></th>
                   <th className="px-3 py-2 text-start text-xs font-medium text-pp-fg-soft w-[45%]">
-                    Maps To
+                    {t('wizard.mapping.mapsTo')}
                   </th>
                 </tr>
               </thead>
@@ -694,7 +725,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                         </div>
                         {samples.length > 0 && (
                           <div className="text-[10px] text-pp-fg-muted truncate mt-0.5" title={samples.join(', ')}>
-                            e.g. {samples.slice(0, 2).join(', ')}
+                            {t('wizard.mapping.samplePrefix', { samples: samples.slice(0, 2).join(', ') })}
                           </div>
                         )}
                       </td>
@@ -717,7 +748,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                               : 'border-pp-border bg-pp-surface'
                           }`}
                         >
-                          <option value="">-- Skip (do not import) --</option>
+                          <option value="">{t('wizard.mapping.skipOption')}</option>
                           {headerData.fields.map(f => {
                             const isAlreadyMapped = mappedKeys.has(f.key) && fieldKey !== f.key
                             return (
@@ -726,7 +757,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
                                 value={f.key}
                                 disabled={isAlreadyMapped}
                               >
-                                {f.label}{f.required ? ' *' : ''} ({f.type}){isAlreadyMapped ? ' [mapped]' : ''}
+                                {f.label}{f.required ? ' *' : ''} ({f.type}){isAlreadyMapped ? ` ${t('wizard.mapping.mappedTag')}` : ''}
                               </option>
                             )
                           })}
@@ -741,7 +772,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         </div>
 
         <div className="text-[10px] text-pp-fg-muted">
-          * = required field for insert mode. Unmapped columns will be skipped.
+          {t('wizard.mapping.footnote')}
         </div>
       </div>
     )
@@ -759,15 +790,15 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1 p-3 bg-pp-success-soft rounded text-center">
             <div className="text-xl font-bold text-pp-success">{previewData.validRows}</div>
-            <div className="text-xs text-pp-success">Valid</div>
+            <div className="text-xs text-pp-success">{t('wizard.preview.valid')}</div>
           </div>
           <div className="flex-1 p-3 bg-pp-danger-soft rounded text-center">
             <div className="text-xl font-bold text-pp-danger">{previewData.errorRows}</div>
-            <div className="text-xs text-pp-danger">Errors</div>
+            <div className="text-xs text-pp-danger">{t('wizard.preview.errors')}</div>
           </div>
           <div className="flex-1 p-3 bg-pp-surface-2 rounded text-center">
             <div className="text-xl font-bold text-pp-fg-soft">{previewData.totalRows}</div>
-            <div className="text-xs text-pp-fg-muted">Total</div>
+            <div className="text-xs text-pp-fg-muted">{t('wizard.preview.total')}</div>
           </div>
         </div>
 
@@ -777,8 +808,8 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
             <table className="w-full text-xs md:text-sm">
               <thead className="bg-pp-surface-2 sticky top-0">
                 <tr>
-                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">Row</th>
-                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">Status</th>
+                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">{t('wizard.preview.row')}</th>
+                  <th className="px-2 py-1.5 text-start font-medium text-pp-fg-soft">{t('wizard.preview.status')}</th>
                   {importFields.slice(0, 5).map(f => (
                     <th key={f.key} className="px-2 py-1.5 text-start font-medium text-pp-fg-soft max-w-[120px] truncate">
                       {f.label}
@@ -815,16 +846,16 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {previewData.errors.length > 0 && (
           <div className="border border-pp-danger rounded p-3 bg-pp-danger-soft">
             <div className="text-xs font-medium text-pp-danger mb-1.5">
-              Errors ({previewData.errors.length})
+              {t('wizard.preview.errorsHeading', { count: previewData.errors.length })}
             </div>
             <div className="max-h-24 overflow-y-auto space-y-0.5">
               {previewData.errors.slice(0, 20).map((err, i) => (
                 <div key={i} className="text-xs text-pp-danger">
-                  Row {err.row}: {err.column} — {err.message}
+                  {t('wizard.preview.rowMessage', { row: err.row, column: err.column, message: err.message })}
                 </div>
               ))}
               {previewData.errors.length > 20 && (
-                <div className="text-xs text-pp-danger italic">...and {previewData.errors.length - 20} more</div>
+                <div className="text-xs text-pp-danger italic">{t('wizard.preview.moreErrors', { count: previewData.errors.length - 20 })}</div>
               )}
             </div>
           </div>
@@ -834,12 +865,12 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {previewData.warnings.length > 0 && (
           <div className="border border-pp-warning rounded p-3 bg-pp-warning-soft">
             <div className="text-xs font-medium text-pp-warning mb-1.5">
-              Warnings ({previewData.warnings.length})
+              {t('wizard.preview.warningsHeading', { count: previewData.warnings.length })}
             </div>
             <div className="max-h-16 overflow-y-auto space-y-0.5">
               {previewData.warnings.slice(0, 10).map((warn, i) => (
                 <div key={i} className="text-xs text-pp-warning">
-                  Row {warn.row}: {warn.column} — {warn.message}
+                  {t('wizard.preview.rowMessage', { row: warn.row, column: warn.column, message: warn.message })}
                 </div>
               ))}
             </div>
@@ -856,7 +887,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               className="w-4 h-4 rounded border-pp-border text-pp-primary"
             />
             <span className="text-sm text-pp-fg-soft">
-              Skip invalid rows and import valid ones only
+              {t('wizard.preview.skipErrors')}
             </span>
           </label>
         )}
@@ -875,10 +906,16 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         <div className="text-center space-y-2">
           <Loader2 size={40} className="mx-auto text-pp-primary animate-spin" />
           <div className="text-base font-medium text-pp-fg">
-            Importing...
+            {t('wizard.importing.title')}
           </div>
           <div className="text-sm text-pp-fg-muted">
-            {processed.toLocaleString()} / {total.toLocaleString()} rows ({pct}%)
+            {t.rich('wizard.importing.progress', {
+              processed: processed.toLocaleString(),
+              totalCount: total,
+              total: total.toLocaleString(),
+              pct,
+              ltr: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+            })}
           </div>
         </div>
 
@@ -894,22 +931,22 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         <div className="flex flex-col sm:flex-row gap-3 text-sm">
           <div className="flex-1 text-center p-2 bg-pp-success-soft rounded">
             <div className="font-semibold text-pp-success">{imported.toLocaleString()}</div>
-            <div className="text-xs text-pp-success">Imported</div>
+            <div className="text-xs text-pp-success">{t('wizard.importing.imported')}</div>
           </div>
           <div className="flex-1 text-center p-2 bg-pp-warning-soft rounded">
             <div className="font-semibold text-pp-warning">{skipped.toLocaleString()}</div>
-            <div className="text-xs text-pp-warning">Skipped</div>
+            <div className="text-xs text-pp-warning">{t('wizard.importing.skipped')}</div>
           </div>
           {autoCreated > 0 && (
             <div className="flex-1 text-center p-2 bg-pp-info-soft rounded">
               <div className="font-semibold text-pp-primary">{autoCreated.toLocaleString()}</div>
-              <div className="text-xs text-pp-primary">Auto-created</div>
+              <div className="text-xs text-pp-primary">{t('wizard.importing.autoCreated')}</div>
             </div>
           )}
         </div>
 
         <div className="text-xs text-center text-pp-fg-muted">
-          Please keep this window open. You can minimize the browser tab.
+          {t('wizard.importing.keepOpen')}
         </div>
       </div>
     )
@@ -928,22 +965,28 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         <div>
           <div className="text-lg font-semibold text-pp-fg">
-            {importResult.imported > 0 ? 'Import Complete' : 'Import Failed'}
+            {importResult.imported > 0 ? t('wizard.result.completeTitle') : t('wizard.result.failedTitle')}
           </div>
           <div className="text-sm text-pp-fg-muted mt-1">
             {importResult.imported > 0 && (
               <span className="text-pp-success font-medium">
-                {importResult.imported} records imported
+                {t('wizard.result.importedCount', {
+                  count: importResult.imported,
+                  countText: String(importResult.imported),
+                })}
               </span>
             )}
             {importResult.autoCreated ? (
               <span className="text-pp-primary ms-2">
-                {importResult.autoCreated} lookups auto-created
+                {t('wizard.result.autoCreatedCount', {
+                  count: importResult.autoCreated,
+                  countText: String(importResult.autoCreated),
+                })}
               </span>
             ) : null}
             {importResult.skipped > 0 && (
               <span className="text-pp-danger ms-2">
-                {importResult.skipped} skipped
+                {t('wizard.result.skippedCount', { count: importResult.skipped })}
               </span>
             )}
           </div>
@@ -951,11 +994,11 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
 
         {importResult.errors.length > 0 && (
           <div className="text-start border border-pp-danger rounded p-3 bg-pp-danger-soft">
-            <div className="text-xs font-medium text-pp-danger mb-1">Errors</div>
+            <div className="text-xs font-medium text-pp-danger mb-1">{t('wizard.result.errorsHeading')}</div>
             <div className="max-h-32 overflow-y-auto space-y-0.5">
               {importResult.errors.map((err, i) => (
                 <div key={i} className="text-xs text-pp-danger">
-                  Row {err.row}: {err.message}
+                  {t('wizard.result.rowMessage', { row: err.row, message: err.message })}
                 </div>
               ))}
             </div>
@@ -965,12 +1008,12 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
         {importResult.warnings.length > 0 && (
           <div className="text-start border border-pp-warning rounded p-3 bg-pp-warning-soft">
             <div className="text-xs font-medium text-pp-warning mb-1.5">
-              Warnings ({importResult.warnings.length})
+              {t('wizard.result.warningsHeading', { count: importResult.warnings.length })}
             </div>
             <div className="max-h-32 overflow-y-auto space-y-0.5">
               {importResult.warnings.map((warn, i) => (
                 <div key={i} className="text-xs text-pp-warning">
-                  Row {warn.row}: {warn.message}
+                  {t('wizard.result.rowMessage', { row: warn.row, message: warn.message })}
                 </div>
               ))}
             </div>
@@ -991,7 +1034,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {t('wizard.footer.cancel')}
             </Button>
             <Button
               type="button"
@@ -999,7 +1042,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               disabled={!entity}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              Next <ChevronRight size={16} className="rtl:-scale-x-100" />
+              {t('wizard.footer.next')} <ChevronRight size={16} className="rtl:-scale-x-100" />
             </Button>
           </div>
         )
@@ -1012,7 +1055,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               onClick={() => setStep('select')}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> {t('wizard.footer.back')}
             </Button>
             <Button
               type="button"
@@ -1021,7 +1064,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-              {loading ? 'Analyzing...' : 'Next'} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
+              {loading ? t('wizard.footer.analyzing') : t('wizard.footer.next')} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
             </Button>
           </div>
         )
@@ -1034,7 +1077,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               onClick={() => { setStep('upload'); setHeaderData(null); setColumnMapping({}) }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> {t('wizard.footer.back')}
             </Button>
             <Button
               type="button"
@@ -1043,7 +1086,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : null}
-              {loading ? 'Validating...' : 'Next'} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
+              {loading ? t('wizard.footer.validating') : t('wizard.footer.next')} {!loading && <ChevronRight size={16} className="rtl:-scale-x-100" />}
             </Button>
           </div>
         )
@@ -1056,7 +1099,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               onClick={() => { setStep('mapping'); setPreviewData(null) }}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              <ChevronLeft size={16} className="rtl:-scale-x-100" /> Back
+              <ChevronLeft size={16} className="rtl:-scale-x-100" /> {t('wizard.footer.back')}
             </Button>
             <Button
               type="button"
@@ -1065,7 +1108,12 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
-              {loading ? 'Starting...' : `Import ${previewData?.validRows || 0} Records`}
+              {loading
+                ? t('wizard.footer.starting')
+                : t('wizard.footer.importRecords', {
+                    count: previewData?.validRows || 0,
+                    countText: String(previewData?.validRows || 0),
+                  })}
             </Button>
           </div>
         )
@@ -1078,7 +1126,7 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
               <Loader2 size={16} className="animate-spin" />
-              Importing...
+              {t('wizard.footer.importing')}
             </Button>
           </div>
         )
@@ -1090,18 +1138,22 @@ export function ImportWizard({ isOpen, onClose, defaultEntity, onComplete }: Imp
               onClick={handleClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-primary-fg bg-pp-primary hover:bg-pp-primary-hover active:bg-pp-primary-hover"
             >
-              Done
+              {t('wizard.footer.done')}
             </Button>
           </div>
         )
     }
   }
 
+  const entityKey = entityConfig ? (`entities.${entityConfig.name}` as Parameters<typeof t.has>[0]) : null
+  const entityLabel =
+    entityKey && t.has(entityKey) ? t(entityKey) : (entityConfig?.label || t('wizard.titleFallback'))
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={`Import ${entityConfig?.label || 'Data'}`}
+      title={t('wizard.title', { entity: entityLabel })}
       size="lg"
       footer={renderFooter()}
     >

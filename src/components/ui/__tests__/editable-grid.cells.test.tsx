@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
 import type { LinkFieldOption } from '@/components/ui/link-field'
@@ -88,7 +89,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         { id: '3', name: 0, category: undefined },
       ]
 
-      render(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
 
       expect(screen.getByText('Widget')).toBeInTheDocument()
       expect(screen.getByText('Enter name')).toBeInTheDocument()
@@ -104,7 +105,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         { key: 'name', label: 'Name', type: 'text' },
       ]
 
-      render(
+      renderWithIntl(
         <>
           <ControlledGrid
             initialData={[{ id: '1', name: 'Alpha' }]}
@@ -153,7 +154,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       const columns: ColumnDef<TestRow>[] = [{ key: 'name', label: 'Name', type: 'text' }]
       const onChange = jest.fn()
 
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <EditableGrid columns={columns} data={[{ id: '1', name: 'Old' }]} onChange={onChange} />,
       )
 
@@ -177,7 +178,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         { key: 'itemId', label: 'Item', type: 'link' },
       ]
 
-      render(
+      renderWithIntl(
         <ControlledGrid
           initialData={[{ id: '1', category: 'Cat1', itemId: 'Item1' }]}
           columns={columns}
@@ -221,7 +222,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         },
       ]
 
-      render(
+      renderWithIntl(
         <ControlledGrid
           initialData={[{ id: '1', price: 10, qty: 2 }]}
           columns={columns}
@@ -326,7 +327,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         { id: '2', price: '45px', rate: 'abc', name: null, qty: '12.5', active: 'bad' },
       ]
 
-      render(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={data} onChange={jest.fn()} />)
 
       const rows = screen.getAllByRole('row')
       // Row 1 (index 1 after header)
@@ -347,7 +348,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       const columns: ColumnDef<TestRow>[] = [
         { key: 'qty', label: 'Qty0', type: 'number', precision: 0 },
       ]
-      render(<EditableGrid columns={columns} data={[{ id: '1', qty: 1.2345 }]} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={[{ id: '1', qty: 1.2345 }]} onChange={jest.fn()} />)
       expect(screen.getByText('1.235')).toBeInTheDocument()
     })
   })
@@ -372,7 +373,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       ]
 
       const row: TestRow = { id: '1', qty: 1234.5, name: 'Locked', price: 2.5 }
-      render(<EditableGrid columns={columns} data={[row]} onChange={jest.fn()} />)
+      renderWithIntl(<EditableGrid columns={columns} data={[row]} onChange={jest.fn()} />)
 
       expect(screen.getByText('1,234.500')).toBeInTheDocument()
       expect(screen.getByText('Locked')).toBeInTheDocument()
@@ -409,7 +410,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         },
       ]
 
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <ControlledGrid
           initialData={[{ id: '1', name: 'One', category: 'Two' }]}
           columns={columns}
@@ -445,7 +446,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         { key: 'name', label: 'LockedCheck', type: 'checkbox', editable: false },
       ]
 
-      render(
+      renderWithIntl(
         <ControlledGrid
           initialData={[{ id: '1', active: '', name: 1 }]}
           columns={columns}
@@ -493,7 +494,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         },
       ]
 
-      render(
+      renderWithIntl(
         <>
           <ControlledGrid
             initialData={[{ id: '1', category: '' }]}
@@ -542,7 +543,7 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
         },
       ]
 
-      const { rerender } = render(
+      const { rerender } = renderWithIntl(
         <EditableGrid
           columns={columns}
           data={[{ id: '1', itemId: 'Initial Item' }]}

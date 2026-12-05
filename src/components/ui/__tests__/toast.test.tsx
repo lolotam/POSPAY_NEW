@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, and performance entries.
@@ -117,7 +118,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
     toast.info('Queued before mount', 0)
     toast.success('Also queued', 0)
 
-    const { unmount } = render(
+    const { unmount } = renderWithIntl(
       <React.StrictMode>
         <ToastContainer />
       </React.StrictMode>,
@@ -132,7 +133,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
     unmount()
     expect(useToastStore.getState().toasts).toHaveLength(2)
 
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
     const remountedRegion = screen.getByRole('region', { name: 'Notifications' })
     expect(within(remountedRegion).getAllByRole('listitem')).toHaveLength(2)
     expect(within(remountedRegion).getByText('Queued before mount')).toBeInTheDocument()
@@ -140,7 +141,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
   })
 
   it('reconciles direct store setState removals and updates into the SDK toaster', () => {
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       useToastStore.setState({
@@ -167,7 +168,7 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
   })
 
   it('renders five toasts at once without collapsing, newest marked front, and keeps colours/icons per type', () => {
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.success('Msg 1', 0)
@@ -183,8 +184,8 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
     expect(region).toHaveClass(
       'fixed',
       'bottom-4',
-      'right-4',
-      'left-auto',
+      'end-4',
+      'start-auto',
       'm-0',
       'w-[calc(100vw-2rem)]',
       'max-w-sm',
@@ -213,9 +214,9 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
     }
   })
 
-  it('keeps physical bottom-right alignment in both LTR and RTL', () => {
+  it('keeps logical end alignment in both LTR and RTL', () => {
     document.documentElement.dir = 'ltr'
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.info('Direction check', 0)
@@ -223,15 +224,15 @@ describe('ToastContainer reconciliation, layout, and visuals', () => {
 
     const region = screen.getByRole('region', { name: 'Notifications' })
     expect(region).toHaveAttribute('data-align', 'end')
-    expect(region).toHaveClass('bottom-4', 'right-4', 'left-auto')
+    expect(region).toHaveClass('bottom-4', 'end-4', 'start-auto')
 
     act(() => {
       document.documentElement.dir = 'rtl'
     })
 
     return waitFor(() => {
-      expect(region).toHaveAttribute('data-align', 'start')
-      expect(region).toHaveClass('bottom-4', 'right-4', 'left-auto')
+      expect(region).toHaveAttribute('data-align', 'end')
+      expect(region).toHaveClass('bottom-4', 'end-4', 'start-auto')
     })
   })
 })
@@ -261,7 +262,7 @@ function observeAssertiveWrites() {
 describe('Toast announcements and close button accessibility (regression)', () => {
   it('announces each toast assertively once across all four types and gives the close button an accessible name', () => {
     jest.useFakeTimers()
-    render(
+    renderWithIntl(
       <React.StrictMode>
         <ToastContainer />
       </React.StrictMode>,
@@ -321,7 +322,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
 
   it('shows a record re-added under the same id while the SDK dismissal of that id is in progress', async () => {
     jest.useFakeTimers()
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.info('Re-added notification', 0)
@@ -353,7 +354,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
 
   it('announces a toast added once exactly once on a single mount and keeps content accessible', async () => {
     jest.useFakeTimers()
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     const { writes, flush, disconnect } = observeAssertiveWrites()
 
@@ -379,7 +380,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
 
   it('keeps one store record and one visible item across mount -> unmount -> mount', async () => {
     jest.useFakeTimers()
-    const { unmount } = render(<ToastContainer />)
+    const { unmount } = renderWithIntl(<ToastContainer />)
 
     const { writes, flush, disconnect } = observeAssertiveWrites()
 
@@ -397,7 +398,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
     unmount()
     expect(useToastStore.getState().toasts).toHaveLength(1)
 
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
     await act(async () => {
       jest.advanceTimersByTime(300)
     })
@@ -428,7 +429,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
     expect(screen.queryByRole('region', { name: 'Notifications' })).toBeNull()
     expect(screen.queryByText('Added before mount')).toBeNull()
 
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     const region = screen.getByRole('region', { name: 'Notifications' })
     const items = within(region).getAllByRole('listitem')
@@ -449,7 +450,7 @@ describe('Toast announcements and close button accessibility (regression)', () =
 describe('Toast timers and dismissal', () => {
   it('expires default 4000ms toasts at exactly 4000ms (still visible at 3999ms) without pausing on hover or duplicating timers', () => {
     jest.useFakeTimers()
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.success('Default timer')
@@ -495,7 +496,7 @@ describe('Toast timers and dismissal', () => {
   it('persists toasts with duration 0 until manually dismissed and leaves other toasts intact', async () => {
     jest.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.warning('Persistent toast', 0)
@@ -527,7 +528,7 @@ describe('Toast timers and dismissal', () => {
 
   it('expires negative and non-finite durations immediately while keeping duration 0 persistent', () => {
     jest.useFakeTimers()
-    render(<ToastContainer />)
+    renderWithIntl(<ToastContainer />)
 
     act(() => {
       toast.info('Negative duration', -100)
@@ -592,7 +593,7 @@ describe('Toast layering above Modal, Drawer, and Popover', () => {
       )
     }
 
-    render(<ModalWithValidationToast />)
+    renderWithIntl(<ModalWithValidationToast />)
 
     // Toast before Modal opens.
     await user.click(screen.getByRole('button', { name: 'Pre-modal toast' }))
@@ -676,7 +677,7 @@ describe('Toast layering above Modal, Drawer, and Popover', () => {
       )
     }
 
-    render(<DrawerAndPopoverHost />)
+    renderWithIntl(<DrawerAndPopoverHost />)
 
     // Test above open Popover first.
     await user.click(screen.getByRole('button', { name: 'Open Menu' }))

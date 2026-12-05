@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Bell, AlertTriangle, Sparkles, AlertCircle, Lightbulb, X, ExternalLink } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { useRealtimeData } from '@/hooks'
@@ -32,10 +33,10 @@ const typeConfig = {
 }
 
 const severityColors = {
-  low: 'border-l-gray-300',
-  medium: 'border-l-amber-400',
-  high: 'border-l-orange-500',
-  critical: 'border-l-red-500',
+  low: 'border-s-gray-300',
+  medium: 'border-s-amber-400',
+  high: 'border-s-orange-500',
+  critical: 'border-s-red-500',
 }
 
 interface AlertBellProps {
@@ -79,8 +80,10 @@ export function AlertBell({
   open: controlledOpen,
   onOpenChange,
   onOpenChangeComplete,
-  label = 'AI Alerts',
+  label,
 }: AlertBellProps) {
+  const t = useTranslations('layout')
+  const resolvedLabel = label ?? t('alertBell.title')
   const { tenantSlug } = useCompany()
   const router = useRouter()
   const [internalOpen, setInternalOpen] = useState(false)
@@ -176,12 +179,12 @@ export function AlertBell({
     const now = new Date()
     const diff = now.getTime() - d.getTime()
     const mins = Math.floor(diff / 60000)
-    if (mins < 1) return 'Just now'
-    if (mins < 60) return `${mins}m ago`
+    if (mins < 1) return t('alertBell.justNow')
+    if (mins < 60) return t('alertBell.minutesAgo', { count: mins })
     const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h ago`
+    if (hours < 24) return t('alertBell.hoursAgo', { count: hours })
     const days = Math.floor(hours / 24)
-    return `${days}d ago`
+    return t('alertBell.daysAgo', { count: days })
   }
 
   function getEntityLink(alert: AIAlert): string | null {
@@ -213,12 +216,12 @@ export function AlertBell({
         style={{ color: 'var(--sidebar-text-muted)' }}
         onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--sidebar-hover-bg)'}
         onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-        title={label}
-        aria-label={label}
+        title={resolvedLabel}
+        aria-label={resolvedLabel}
       >
         <Bell size={18} />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+          <span className="absolute -top-0.5 -end-0.5 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -243,7 +246,7 @@ export function AlertBell({
               render={<span />}
               className="text-sm font-medium text-gray-900 dark:text-white"
             >
-              AI Alerts
+              {t('alertBell.title')}
             </PopoverTitle>
           </div>
           <Link
@@ -251,14 +254,14 @@ export function AlertBell({
             onClick={(e) => handleLinkClick(e, `/c/${tenantSlug}/settings/ai-logs`)}
             className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
           >
-            View all logs
+            {t('alertBell.viewAllLogs')}
           </Link>
         </div>
 
         <div className="flex-1 overflow-y-auto">
           {alerts.length === 0 ? (
             <div className="p-6 text-center text-sm text-gray-400">
-              No alerts yet
+              {t('alertBell.empty')}
             </div>
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -270,7 +273,7 @@ export function AlertBell({
                 return (
                   <div
                     key={alert.id}
-                    className={`px-3 py-2.5 border-l-2 ${severityColors[alert.severity]} ${!alert.readAt ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''}`}
+                    className={`px-3 py-2.5 border-s-2 ${severityColors[alert.severity]} ${!alert.readAt ? 'bg-blue-50/50 dark:bg-blue-900/10' : ''}`}
                   >
                     <div className="flex items-start gap-2">
                       <TypeIcon size={15} className={`mt-0.5 flex-shrink-0 ${config.color}`} />
@@ -286,7 +289,7 @@ export function AlertBell({
                               onClick={(e) => handleLinkClick(e, link)}
                               className="text-xs text-blue-500 hover:underline flex items-center gap-0.5"
                             >
-                              View <ExternalLink size={10} />
+                              {t('alertBell.view')} <ExternalLink size={10} />
                             </Link>
                           )}
                         </div>
@@ -294,6 +297,7 @@ export function AlertBell({
                       <button
                         type="button"
                         onClick={() => dismissAlert(alert.id)}
+                        aria-label={t('alertBell.dismiss')}
                         className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
                       >
                         <X size={14} />

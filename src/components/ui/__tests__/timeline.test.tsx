@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -73,18 +74,20 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
   })
 
   it('renders empty state when items is empty', () => {
-    render(<Timeline items={[]} emptyMessage="Nothing logged" />)
+    renderWithIntl(<Timeline items={[]} emptyMessage="Nothing logged" />)
     expect(screen.getByText('Nothing logged')).toBeInTheDocument()
   })
 
   it('preserves caller order, omits connector on last item, and respects showLine={false}', () => {
-    const { container, rerender } = render(<Timeline items={sampleItems} />)
+    const { container, rerender } = renderWithIntl(<Timeline items={sampleItems} />)
 
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(3)
     expect(items[0]).toHaveTextContent('Invoice created')
     expect(items[1]).toHaveTextContent('Status updated')
     expect(items[2]).toHaveTextContent('Amount edited')
+    expect(items[2]).toHaveTextContent('10.000 → 12.500')
+    expect(items[2].querySelector('span.rtl\\:-scale-x-100')).toHaveTextContent('→')
 
     // Connectors appear between items only (2 connectors for 3 items, none on last item)
     expect(container.querySelectorAll('[data-slot="timeline-connector"]')).toHaveLength(2)
@@ -95,7 +98,7 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
   })
 
   it('truncates items to maxItems and displays Show N more button', () => {
-    render(<Timeline items={sampleItems} maxItems={2} />)
+    renderWithIntl(<Timeline items={sampleItems} maxItems={2} />)
     expect(screen.getAllByRole('listitem')).toHaveLength(2)
     expect(screen.queryByText('Amount edited')).toBeNull()
     expect(screen.getByRole('button', { name: 'Show 1 more' })).toBeInTheDocument()
@@ -111,7 +114,7 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
         }),
     )
 
-    render(<ActivityFeed items={sampleItems} onAddComment={onAddComment} />)
+    renderWithIntl(<ActivityFeed items={sampleItems} onAddComment={onAddComment} />)
 
     const input = screen.getByPlaceholderText('Add a comment...') as HTMLInputElement
     const submitBtn = screen.getByRole('button', { name: 'Post' })
@@ -140,7 +143,7 @@ describe('Timeline, ActivityFeed, and ActivityList', () => {
   })
 
   it('caps ActivityList items and renders empty state', () => {
-    const { rerender } = render(<ActivityList items={[]} />)
+    const { rerender } = renderWithIntl(<ActivityList items={[]} />)
     expect(screen.getByText('No recent activity')).toBeInTheDocument()
 
     rerender(

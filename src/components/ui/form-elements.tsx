@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/hooks/useResponsive'
 
@@ -69,7 +70,7 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
       return (
         <div className="relative">
           {leftIcon && (
-            <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-gray-400">
+            <div className="absolute inset-y-0 start-0 ps-2.5 flex items-center pointer-events-none text-gray-400">
               {leftIcon}
             </div>
           )}
@@ -78,8 +79,8 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
             className={cn(
               baseInputStyles,
               sizeStyles[responsiveSize],
-              leftIcon && 'pl-8',
-              rightIcon && 'pr-8',
+              leftIcon && 'ps-8',
+              rightIcon && 'pe-8',
               error && 'border-red-500 focus:ring-red-500 focus:border-red-500',
               className
             )}
@@ -87,7 +88,7 @@ export const FormInput = React.forwardRef<HTMLInputElement, FormInputProps>(
             {...props}
           />
           {rightIcon && (
-            <div className="absolute inset-y-0 right-0 pr-2.5 flex items-center pointer-events-none text-gray-400">
+            <div className="absolute inset-y-0 end-0 pe-2.5 flex items-center pointer-events-none text-gray-400">
               {rightIcon}
             </div>
           )}
@@ -132,14 +133,13 @@ export const FormSelect = React.forwardRef<HTMLSelectElement, FormSelectProps>(
           baseInputStyles,
           sizeStyles[responsiveSize],
           'cursor-pointer appearance-none',
-          'bg-no-repeat bg-right',
-          'pr-8',
+          'bg-no-repeat bg-[position:right_0.5rem_center] rtl:bg-[position:left_0.5rem_center]',
+          'pe-8',
           error && 'border-red-500 focus:ring-red-500 focus:border-red-500',
           className
         )}
         style={{
           backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
-          backgroundPosition: 'right 0.5rem center',
           backgroundSize: '1.25rem 1.25rem',
         }}
         ref={ref}
@@ -214,7 +214,7 @@ export const FormCheckbox = React.forwardRef<HTMLInputElement, FormCheckboxProps
           />
         </div>
         {(label || description) && (
-          <div className="ml-2">
+          <div className="ms-2">
             {label && (
               <label
                 htmlFor={inputId}
@@ -265,7 +265,7 @@ export const FormRadio = React.forwardRef<HTMLInputElement, FormRadioProps>(
         {label && (
           <label
             htmlFor={inputId}
-            className="ml-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer"
+            className="ms-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer"
           >
             {label}
           </label>
@@ -287,6 +287,7 @@ export interface FormLabelProps extends React.LabelHTMLAttributes<HTMLLabelEleme
 
 export const FormLabel = React.forwardRef<HTMLLabelElement, FormLabelProps>(
   ({ className, children, required, optional, ...props }, ref) => {
+    const t = useTranslations('ui')
     return (
       <label
         className={cn(
@@ -297,9 +298,9 @@ export const FormLabel = React.forwardRef<HTMLLabelElement, FormLabelProps>(
         {...props}
       >
         {children}
-        {required && <span className="text-red-500 ml-0.5">*</span>}
+        {required && <span className="text-red-500 ms-0.5">*</span>}
         {optional && (
-          <span className="text-gray-400 dark:text-gray-500 font-normal ml-1">(optional)</span>
+          <span className="text-gray-400 dark:text-gray-500 font-normal ms-1">{t('form.optional')}</span>
         )}
       </label>
     )

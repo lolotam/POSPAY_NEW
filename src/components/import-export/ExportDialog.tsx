@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { Download, FileSpreadsheet, FileText, Check, Filter, Calendar } from 'lucide-react'
 import { Modal } from '@/components/ui/modal'
 import { Button } from '@/components/ui/button'
@@ -42,6 +43,7 @@ interface ExportDialogProps {
 }
 
 export function ExportDialog({ isOpen, onClose, entity, currentFilters }: ExportDialogProps) {
+  const t = useTranslations('importExport')
   const [format, setFormat] = useState<'csv' | 'xlsx'>('xlsx')
   const [selectedFields, setSelectedFields] = useState<Set<string>>(new Set())
   const [applyFilters, setApplyFilters] = useState(true)
@@ -126,7 +128,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
 
   async function handleExport() {
     if (selectedFields.size === 0) {
-      toast.error('Select at least one column')
+      toast.error(t('export.selectColumnError'))
       return
     }
 
@@ -151,8 +153,8 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
 
       const res = await fetch(`/api/export?${params}`)
       if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: 'Export failed' }))
-        toast.error(err.error || 'Export failed')
+        const err = await res.json().catch(() => ({ error: t('export.failed') }))
+        toast.error(err.error || t('export.failed'))
         return
       }
 
@@ -169,16 +171,27 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       URL.revokeObjectURL(url)
 
       const exportedCount = res.headers.get('X-Row-Count')
-      toast.success(`Exported ${exportedCount || ''} records`)
+      const parsedExportedCount = exportedCount !== null ? Number(exportedCount) : NaN
+      toast.success(
+        exportedCount
+          ? t('export.successCount', {
+              count: Number.isFinite(parsedExportedCount) ? parsedExportedCount : 0,
+              countText: exportedCount,
+            })
+          : t('export.success'),
+      )
       onClose()
     } catch {
-      toast.error('Export failed')
+      toast.error(t('export.failed'))
     } finally {
       setExporting(false)
     }
   }
 
   if (!entityConfig) return null
+
+  const entityKey = `entities.${entityConfig.name}` as Parameters<typeof t.has>[0]
+  const entityLabel = t.has(entityKey) ? t(entityKey) : entityConfig.label
 
   // Determine active filters for display
   const activePageFilters = currentFilters
@@ -192,7 +205,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`Export ${entityConfig.label}`}
+      title={t('export.title', { entity: entityLabel })}
       size="lg"
       footer={
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full">
@@ -200,18 +213,26 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             {loading ? (
               <span className="flex items-center gap-1.5">
                 <div className="w-3 h-3 border-2 border-pp-border border-t-pp-border-strong rounded-full animate-spin" />
-                Counting...
+                {t('export.counting')}
               </span>
             ) : rowCount !== null ? (
               isFiltered && totalCount !== null && totalCount !== rowCount ? (
                 <span>
-                  <strong className="text-pp-fg">{rowCount.toLocaleString()}</strong>
-                  {' '}of {totalCount.toLocaleString()} records
-                  <span className="ms-1 text-xs text-pp-primary">(filtered)</span>
+                  {t.rich('export.filteredCount', {
+                    count: rowCount,
+                    countText: rowCount.toLocaleString(),
+                    total: totalCount.toLocaleString(),
+                    strong: (chunks) => <strong className="text-pp-fg">{chunks}</strong>,
+                  })}
+                  <span className="ms-1 text-xs text-pp-primary">{t('export.filteredTag')}</span>
                 </span>
               ) : (
                 <span>
-                  <strong className="text-pp-fg">{rowCount.toLocaleString()}</strong> records
+                  {t.rich('export.totalCount', {
+                    count: rowCount,
+                    countText: rowCount.toLocaleString(),
+                    strong: (chunks) => <strong className="text-pp-fg">{chunks}</strong>,
+                  })}
                 </span>
               )
             ) : ''}
@@ -223,7 +244,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               onClick={onClose}
               className="h-auto min-h-[44px] xl:min-h-0 px-4 py-2 text-sm text-pp-fg-soft bg-pp-surface-2 border-pp-border hover:bg-pp-surface-3 dark:bg-pp-surface-2 dark:text-pp-fg-soft dark:border-pp-border dark:hover:bg-pp-surface-3 active:bg-pp-surface-3 dark:active:bg-pp-surface-3"
             >
-              Cancel
+              {t('export.cancel')}
             </Button>
             <Button
               type="button"
@@ -234,12 +255,14 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
               {exporting ? (
                 <>
                   <div className="w-4 h-4 border-2 border-pp-primary-fg/30 border-t-pp-primary-fg rounded-full animate-spin" />
-                  Exporting...
+                  {t('export.exporting')}
                 </>
               ) : (
                 <>
                   <Download size={16} />
-                  Export {rowCount !== null ? rowCount.toLocaleString() : ''} Records
+                  {rowCount !== null
+                    ? t('export.exportCount', { count: rowCount, countText: rowCount.toLocaleString() })
+                    : t('export.exportButton')}
                 </>
               )}
             </Button>
@@ -250,7 +273,7 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
       <div className="space-y-4">
         {/* Format Selection */}
         <div>
-          <label className="block text-sm font-medium text-pp-fg-soft mb-2">Format</label>
+          <label className="block text-sm font-medium text-pp-fg-soft mb-2">{t('export.format')}</label>
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               type="button"
@@ -263,8 +286,8 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             >
               <FileSpreadsheet size={18} />
               <div className="text-start">
-                <div className="text-sm font-medium">Excel (.xlsx)</div>
-                <div className="text-xs text-pp-fg-muted">Formatted with filters</div>
+                <div className="text-sm font-medium">{t('export.excelTitle')}</div>
+                <div className="text-xs text-pp-fg-muted">{t('export.excelDesc')}</div>
               </div>
               {format === 'xlsx' && <Check size={16} className="ms-2 text-pp-primary" />}
             </button>
@@ -279,8 +302,8 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             >
               <FileText size={18} />
               <div className="text-start">
-                <div className="text-sm font-medium">CSV (.csv)</div>
-                <div className="text-xs text-pp-fg-muted">Universal format</div>
+                <div className="text-sm font-medium">{t('export.csvTitle')}</div>
+                <div className="text-xs text-pp-fg-muted">{t('export.csvDesc')}</div>
               </div>
               {format === 'csv' && <Check size={16} className="ms-2 text-pp-primary" />}
             </button>
@@ -291,11 +314,11 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         <div>
           <div className="flex items-center justify-between mb-2">
             <label className="text-sm font-medium text-pp-fg-soft">
-              Columns ({selectedFields.size} of {exportFields.length})
+              {t('export.columns', { selected: selectedFields.size, total: exportFields.length })}
             </label>
             <div className="flex gap-2">
-              <button type="button" onClick={selectAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-primary hover:underline">Select All</button>
-              <button type="button" onClick={clearAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:underline">Clear All</button>
+              <button type="button" onClick={selectAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-primary hover:underline">{t('export.selectAll')}</button>
+              <button type="button" onClick={clearAll} className="min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:underline">{t('export.clearAll')}</button>
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto p-2 bg-pp-surface-2 rounded border border-pp-border">
@@ -320,10 +343,10 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <Filter size={14} className="text-pp-fg-muted" />
-            <label className="text-sm font-medium text-pp-fg-soft">Filters</label>
+            <label className="text-sm font-medium text-pp-fg-soft">{t('export.filters')}</label>
             {isFiltered && (
               <span className="px-1.5 py-0.5 text-[10px] font-medium bg-pp-info-soft text-pp-primary rounded-full">
-                Active
+                {t('export.filtersActive')}
               </span>
             )}
           </div>
@@ -338,16 +361,23 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   onChange={(e) => setApplyFilters(e.target.checked)}
                   className="w-4 h-4 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
                 />
-                <span className="text-sm text-pp-fg-soft">Apply current page filters</span>
+                <span className="text-sm text-pp-fg-soft">{t('export.applyPageFilters')}</span>
               </label>
               {applyFilters && (
                 <div className="mt-2 ms-6 flex flex-wrap gap-1.5">
-                  {activePageFilters.map(([key, value]) => (
-                    <span key={key} className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
-                      <span className="font-medium">{FILTER_LABELS[key] || key}:</span>
-                      <span>{value}</span>
-                    </span>
-                  ))}
+                  {activePageFilters.map(([key, value]) => {
+                    const hasKnownFilter = Object.hasOwn(FILTER_LABELS, key)
+                    const filterKey = `export.filterLabels.${key}` as Parameters<typeof t.has>[0]
+                    const label = hasKnownFilter && t.has(filterKey)
+                      ? t(filterKey)
+                      : (hasKnownFilter ? FILTER_LABELS[key] : key)
+                    return (
+                      <span key={key} className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-pp-info-soft text-pp-primary rounded">
+                        <span className="font-medium">{label}:</span>
+                        <span>{value}</span>
+                      </span>
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -358,14 +388,14 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
             <div className="p-3 bg-pp-surface-2 rounded border border-pp-border">
               <div className="flex items-center gap-2 mb-2">
                 <Calendar size={14} className="text-pp-fg-muted" />
-                <span className="text-sm text-pp-fg-soft">Date Range</span>
+                <span className="text-sm text-pp-fg-soft">{t('export.dateRange')}</span>
                 {(startDate || endDate) && (
                   <button
                     type="button"
                     onClick={() => { setStartDate(''); setEndDate('') }}
                     className="ms-auto min-h-[44px] xl:min-h-0 px-1 text-xs text-pp-fg-muted hover:text-pp-danger"
                   >
-                    Clear
+                    {t('export.clear')}
                   </button>
                 )}
               </div>
@@ -375,26 +405,26 @@ export function ExportDialog({ isOpen, onClose, entity, currentFilters }: Export
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
-                  placeholder="Start date"
+                  placeholder={t('export.startDate')}
                 />
-                <span className="text-xs text-pp-fg-muted">to</span>
+                <span className="text-xs text-pp-fg-muted">{t('export.to')}</span>
                 <Input
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
                   className="h-auto min-h-[44px] xl:min-h-0 flex-1 px-2.5 py-1.5 text-[16px] sm:text-[16px] md:text-sm border-pp-border rounded bg-pp-surface text-pp-fg focus-visible:ring-1 focus-visible:ring-pp-ring dark:bg-pp-surface placeholder:text-pp-fg-muted focus-visible:border-pp-primary"
-                  placeholder="End date"
+                  placeholder={t('export.endDate')}
                 />
               </div>
               {!startDate && !endDate && (
-                <p className="text-xs text-pp-fg-muted mt-1.5">Leave empty to export all dates</p>
+                <p className="text-xs text-pp-fg-muted mt-1.5">{t('export.leaveEmptyDates')}</p>
               )}
             </div>
           )}
 
           {/* No filters message */}
           {!hasPageFilters && !hasDateField && (
-            <p className="text-xs text-pp-fg-muted ps-5">No filters available — all records will be exported</p>
+            <p className="text-xs text-pp-fg-muted ps-5">{t('export.noFilters')}</p>
           )}
         </div>
       </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import {
   Select,
   SelectContent,
@@ -39,12 +40,14 @@ export function WarehouseSelector({
   onChange,
   userOnly = false,
   className = '',
-  placeholder = 'Select warehouse',
+  placeholder,
   disabled = false,
   required = false,
   showCode = true,
   size = 'md',
 }: WarehouseSelectorProps) {
+  const t = useTranslations('ui')
+  const resolvedPlaceholder = placeholder ?? t('warehouse.placeholder')
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([])
   const [loading, setLoading] = useState(true)
   const [open, setOpen] = useState(false)
@@ -144,7 +147,7 @@ export function WarehouseSelector({
         open={open}
         onOpenChange={(nextOpen) => setOpen(nextOpen)}
         disabled={disabled || loading}
-        placeholder={placeholder}
+        placeholder={resolvedPlaceholder}
         itemToLabel={itemToLabel}
         onValueChange={(nextValue, details) => {
           if (nextValue === NONE_VALUE) {
@@ -157,7 +160,7 @@ export function WarehouseSelector({
       >
         <SelectTrigger
           disabled={disabled || loading}
-          aria-label={placeholder}
+          aria-label={resolvedPlaceholder}
           aria-required={required || undefined}
           className={cn(
             'w-full flex items-center justify-between gap-2 border rounded-pp-md transition-all text-start',
@@ -186,7 +189,7 @@ export function WarehouseSelector({
                     )}
                   </span>
                 ) : (
-                  <span className="text-pp-fg-muted">{placeholder}</span>
+                  <span className="text-pp-fg-muted">{resolvedPlaceholder}</span>
                 )
               }
             </SelectValue>
@@ -210,7 +213,7 @@ export function WarehouseSelector({
           {!required && (
             <SelectItem
               value={NONE_VALUE}
-              label="None"
+              label={t('warehouse.none')}
               className={cn(
                 'w-full px-3 py-2 min-h-[44px] xl:min-h-0 text-start flex items-center gap-2 cursor-pointer outline-none transition-colors',
                 'data-highlighted:bg-pp-surface-2',
@@ -218,7 +221,7 @@ export function WarehouseSelector({
               )}
             >
               <span className="w-4 flex-shrink-0" />
-              <span className="text-pp-fg-muted">None</span>
+              <span className="text-pp-fg-muted">{t('warehouse.none')}</span>
             </SelectItem>
           )}
           {warehouses.map((warehouse) => (
@@ -258,14 +261,14 @@ export function WarehouseSelector({
               </span>
               {warehouse.isDefault && (
                 <span className="text-pp-xs bg-pp-info-soft text-pp-info px-1.5 py-0.5 rounded-pp-sm flex-shrink-0">
-                  Default
+                  {t('warehouse.default')}
                 </span>
               )}
             </SelectItem>
           ))}
           {warehouses.length === 0 && (
             <div className="px-3 py-4 text-center text-pp-fg-muted text-pp-sm">
-              No warehouses available
+              {t('warehouse.empty')}
             </div>
           )}
         </SelectContent>
@@ -276,6 +279,7 @@ export function WarehouseSelector({
 
 // Hook to get user's default/POS warehouse
 export function useUserWarehouse() {
+  const t = useTranslations('ui')
   const [warehouse, setWarehouse] = useState<WarehouseOption | null>(null)
   const [loading, setLoading] = useState(true)
   const [needsSetup, setNeedsSetup] = useState(false)
@@ -322,12 +326,12 @@ export function useUserWarehouse() {
       }
 
       // Return the actual error message from API
-      return { success: false, error: data.error || 'Failed to set warehouse' }
+      return { success: false, error: data.error || t('warehouse.setFailed') }
     } catch (err) {
       console.error('Error setting warehouse:', err)
-      return { success: false, error: 'Network error. Please try again.' }
+      return { success: false, error: t('warehouse.networkError') }
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     fetchPosProfile()

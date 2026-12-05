@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { flushSync } from 'react-dom'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 // jsdom lacks Web Animations API, CSS.supports, ResizeObserver, paint entries, and element geometry.
@@ -91,7 +92,7 @@ describe('modal module exports and layout helpers', () => {
   })
 
   it('renders ModalFooter and ModalBody independently with expected alignment and spacing', () => {
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <>
         <ModalBody className="custom-body">
           <p>First</p>
@@ -137,7 +138,7 @@ describe('Modal on ui-sdk Dialog', () => {
     const parentClick = jest.fn()
     const onClose = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <div onClick={parentClick}>
         <Modal
           isOpen={false}
@@ -218,7 +219,7 @@ describe('Modal on ui-sdk Dialog', () => {
       ['full', 'max-w-[95dvw]'],
     ]
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Modal isOpen title="Sizes" onClose={jest.fn()}>
         Body
       </Modal>,
@@ -247,7 +248,7 @@ describe('Modal on ui-sdk Dialog', () => {
     const user = userEvent.setup()
     const onClose = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Modal isOpen onClose={onClose} title="Backdrop Test">
         <p>Inside text</p>
       </Modal>,
@@ -287,7 +288,7 @@ describe('Modal on ui-sdk Dialog', () => {
     const user = userEvent.setup()
     const onClose = jest.fn()
 
-    render(
+    renderWithIntl(
       <Modal isOpen onClose={onClose} title="Close Paths" closeOnBackdrop>
         <button type="button">Action</button>
       </Modal>,
@@ -335,7 +336,7 @@ describe('Modal on ui-sdk Dialog', () => {
     }
 
     // 1. Default focus lands on X, Tab stays trapped, Escape returns focus to opener.
-    const { rerender } = render(<Harness withButton />)
+    const { rerender } = renderWithIntl(<Harness withButton />)
     const opener = screen.getByRole('button', { name: 'Open Modal' })
     await user.click(opener)
 
@@ -357,7 +358,7 @@ describe('Modal on ui-sdk Dialog', () => {
     })
 
     // 2. Child autoFocus gets initial focus instead of X, and returns focus to opener on close.
-    const autoFocusView = render(<Harness withAutoFocus />)
+    const autoFocusView = renderWithIntl(<Harness withAutoFocus />)
     const autoOpener = within(autoFocusView.container).getByRole('button', { name: 'Open Modal' })
     await user.click(autoOpener)
     const autoInput = await screen.findByRole('textbox', { name: 'Auto Field' })
@@ -371,7 +372,7 @@ describe('Modal on ui-sdk Dialog', () => {
     autoFocusView.unmount()
 
     // 3. Hidden X with no autoFocus child focuses the dialog content itself.
-    const hiddenCloseView = render(<Harness showCloseButton={false} withButton />)
+    const hiddenCloseView = renderWithIntl(<Harness showCloseButton={false} withButton />)
     await user.click(
       within(hiddenCloseView.container).getByRole('button', { name: 'Open Modal' }),
     )
@@ -405,7 +406,7 @@ describe('Modal on ui-sdk Dialog', () => {
       )
     }
 
-    render(<AutoFocusModal />)
+    renderWithIntl(<AutoFocusModal />)
     let input!: HTMLInputElement
     await act(async () => {
       flushSync(() => {
@@ -468,7 +469,7 @@ describe('Modal on ui-sdk Dialog', () => {
       )
     }
 
-    const { rerender } = render(<StackedSiblings refuseTop={false} />)
+    const { rerender } = renderWithIntl(<StackedSiblings refuseTop={false} />)
     await user.click(screen.getByRole('button', { name: 'Open Top' }))
     expect(screen.getByRole('dialog', { name: 'Top Modal' })).toBeInTheDocument()
 
@@ -538,7 +539,7 @@ describe('Modal on ui-sdk Dialog', () => {
       )
     }
 
-    render(<NestedJsxModals />)
+    renderWithIntl(<NestedJsxModals />)
     await user.click(screen.getByRole('button', { name: 'Open Child' }))
     expect(screen.getByRole('dialog', { name: 'Child Modal' })).toBeInTheDocument()
 
@@ -560,7 +561,7 @@ describe('Modal on ui-sdk Dialog', () => {
   it('manages scroll lock across stacked layers without writing document.body.style.overflow', async () => {
     document.documentElement.style.overflow = 'auto'
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <>
         <div data-testid="page-bg">Page</div>
         <Modal isOpen={true} onClose={jest.fn()} title="First">
@@ -641,7 +642,7 @@ describe('Modal on ui-sdk Dialog', () => {
       )
     }
 
-    const { rerender } = render(<ExitHarness />)
+    const { rerender } = renderWithIntl(<ExitHarness />)
     await user.click(screen.getByRole('button', { name: 'Open' }))
     await user.click(screen.getByRole('button', { name: 'Increment exit' }))
     expect(screen.getByTestId('exit-count')).toHaveTextContent('1')
@@ -699,7 +700,7 @@ describe('Modal on ui-sdk Dialog', () => {
 
 describe('Drawer on ui-sdk Drawer', () => {
   it('supports physical left/right sides in LTR and RTL, size classes, footer, and scrollable body', async () => {
-    const { rerender, unmount } = render(
+    const { rerender, unmount } = renderWithIntl(
       <Drawer
         isOpen
         onClose={jest.fn()}
@@ -724,7 +725,7 @@ describe('Drawer on ui-sdk Drawer', () => {
 
     // Physical left remains left even in RTL.
     document.documentElement.dir = 'rtl'
-    const leftView = render(
+    const leftView = renderWithIntl(
       <Drawer isOpen onClose={jest.fn()} title="RTL Left" position="left" size="xl">
         <p>Left RTL</p>
       </Drawer>,
@@ -735,7 +736,7 @@ describe('Drawer on ui-sdk Drawer', () => {
     leftView.unmount()
 
     // Physical right remains right even in RTL.
-    const rightView = render(
+    const rightView = renderWithIntl(
       <Drawer isOpen onClose={jest.fn()} title="RTL Right" position="right" size="full">
         <p>Right RTL</p>
       </Drawer>,
@@ -771,7 +772,7 @@ describe('Drawer on ui-sdk Drawer', () => {
       )
     }
 
-    render(<DrawerHarness />)
+    renderWithIntl(<DrawerHarness />)
     const opener = screen.getByRole('button', { name: 'Open Drawer' })
 
     // Open and close via Close drawer button.
@@ -854,7 +855,7 @@ describe('Drawer on ui-sdk Drawer', () => {
       )
     }
 
-    render(<DrawerWithModal />)
+    renderWithIntl(<DrawerWithModal />)
     const opener = screen.getByRole('button', { name: 'Inspect Order' })
     await user.click(opener)
 

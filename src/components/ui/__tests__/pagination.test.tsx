@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 // jsdom has no Web Animations API and no performance entries; ui-sdk checks them.
@@ -45,7 +46,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('returns null for falsy total (0 or NaN)', () => {
-    const { container, rerender } = render(
+    const { container, rerender } = renderWithIntl(
       <Pagination
         page={1}
         pageSize={25}
@@ -72,7 +73,7 @@ describe('Pagination on ui-sdk', () => {
     const user = userEvent.setup()
     const onPageChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <div>
         <button type="button">Before</button>
         <Pagination
@@ -120,7 +121,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('shows all pages when totalPages <= 7 with no ellipsis', () => {
-    render(
+    renderWithIntl(
       <Pagination
         page={4}
         pageSize={10}
@@ -137,7 +138,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('preserves legacy page-window rules for > 7 pages (start edge, middle, end edge)', () => {
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Pagination
         page={1}
         pageSize={10}
@@ -201,7 +202,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('formats partial last page and locale numbers in info text and respects showInfo=false', () => {
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Pagination
         page={3}
         pageSize={25}
@@ -241,7 +242,7 @@ describe('Pagination on ui-sdk', () => {
     const user = userEvent.setup()
     const onPageChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <Pagination
         page={2}
         pageSize={25}
@@ -264,7 +265,7 @@ describe('Pagination on ui-sdk', () => {
     const user = userEvent.setup()
     const onPageChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <Pagination
         page={3}
         pageSize={25}
@@ -303,7 +304,7 @@ describe('Pagination on ui-sdk', () => {
     const user = userEvent.setup()
     const onPageChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <Pagination
         page={2}
         pageSize={25}
@@ -330,7 +331,7 @@ describe('Pagination on ui-sdk', () => {
     const user = userEvent.setup()
     const onPageChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <div>
         <button type="button">Before</button>
         <Pagination
@@ -395,7 +396,7 @@ describe('Pagination on ui-sdk', () => {
     const onPageChange = jest.fn()
     const onPageSizeChange = jest.fn()
 
-    const { rerender } = render(
+    const { rerender } = renderWithIntl(
       <Pagination
         page={2}
         pageSize={25}
@@ -455,7 +456,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('gives two pagers on the same page distinct per-instance label and select IDs', () => {
-    render(
+    renderWithIntl(
       <div>
         <Pagination
           page={1}
@@ -492,7 +493,7 @@ describe('Pagination on ui-sdk', () => {
     const onSubmit = jest.fn((e: React.FormEvent) => e.preventDefault())
     const onPageChange = jest.fn()
 
-    render(
+    renderWithIntl(
       <form onSubmit={onSubmit}>
         <Pagination
           page={3}
@@ -516,7 +517,7 @@ describe('Pagination on ui-sdk', () => {
   })
 
   it('wraps the whole mobile fraction and range text in <bdi dir="ltr"> and mirrors directional icons in RTL', () => {
-    const { container } = render(
+    const { container } = renderWithIntl(
       <div dir="rtl">
         <Pagination
           page={2}
@@ -554,5 +555,29 @@ describe('Pagination on ui-sdk', () => {
 
     // Outer layout keeps caller className
     expect(container.querySelector('.custom-pager')).toBeInTheDocument()
+  })
+
+  it('renders Arabic translations when locale is ar', () => {
+    renderWithIntl(
+      <div dir="rtl">
+        <Pagination
+          page={2}
+          pageSize={25}
+          total={150}
+          totalPages={6}
+          onPageChange={jest.fn()}
+          onPageSizeChange={jest.fn()}
+        />
+      </div>,
+      { locale: 'ar' },
+    )
+
+    expect(screen.getByRole('navigation', { name: 'ترقيم الصفحات' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'الصفحة التالية' })).toBeInTheDocument()
+    expect(screen.getByText('في الصفحة:')).toBeInTheDocument()
+
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Per page:')).not.toBeInTheDocument()
   })
 })

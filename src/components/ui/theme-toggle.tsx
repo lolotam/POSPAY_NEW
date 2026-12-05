@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useCallback } from 'react'
+import { useTranslations } from 'next-intl'
 import { Sun, Moon, Monitor } from 'lucide-react'
 import {
   Menu,
@@ -16,9 +17,9 @@ import { usePanelAlign } from '@/lib/ui/use-panel-align'
 import { cn } from '@/lib/utils'
 
 const themeOptions = [
-  { value: 'light' as const, label: 'Light', icon: Sun },
-  { value: 'dark' as const, label: 'Dark', icon: Moon },
-  { value: 'system' as const, label: 'System', icon: Monitor },
+  { value: 'light' as const, icon: Sun },
+  { value: 'dark' as const, icon: Moon },
+  { value: 'system' as const, icon: Monitor },
 ]
 
 type ThemeChoice = 'light' | 'dark' | 'system'
@@ -49,6 +50,7 @@ export function ThemeToggle({
   onOpenChangeComplete,
   labels,
 }: ThemeToggleProps) {
+  const t = useTranslations('ui')
   const { theme, setTheme, resolvedTheme } = useTheme()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = controlledOpen !== undefined
@@ -83,7 +85,7 @@ export function ThemeToggle({
           'h-auto border-0 bg-transparent text-inherit font-normal',
           className,
         )}
-        aria-label={labels?.toggle ?? 'Toggle theme'}
+        aria-label={labels?.toggle ?? t('theme.toggle')}
       >
         <CurrentIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
       </MenuTrigger>
@@ -119,7 +121,7 @@ export function ThemeToggle({
                 <MenuItemIcon>
                   <Icon className="w-4 h-4" />
                 </MenuItemIcon>
-                {labels?.[option.value] ?? option.label}
+                {labels?.[option.value] ?? t(`theme.${option.value}`)}
                 <MenuItemIndicator className="static ms-auto text-blue-600 dark:text-blue-400 before:hidden">
                   ✓
                 </MenuItemIndicator>

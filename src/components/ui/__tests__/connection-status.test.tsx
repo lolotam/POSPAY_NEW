@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 
 const mockUseWebSocketContext = jest.fn()
 
@@ -32,7 +33,7 @@ describe('ConnectionStatus and ConnectionDot', () => {
     'renders %s state with label, title, and semantic pp color',
     (status, label, title, dotClass) => {
       mockUseWebSocketContext.mockReturnValue({ status })
-      const { container } = render(<ConnectionStatus showLabel size="md" className="extra" />)
+      const { container } = renderWithIntl(<ConnectionStatus showLabel size="md" className="extra" />)
 
       const wrapper = container.firstElementChild as HTMLElement
       expect(wrapper).toHaveAttribute('title', title)
@@ -51,7 +52,7 @@ describe('ConnectionStatus and ConnectionDot', () => {
 
   it('hides label text when showLabel is false (default)', () => {
     mockUseWebSocketContext.mockReturnValue({ status: 'connected' })
-    render(<ConnectionStatus />)
+    renderWithIntl(<ConnectionStatus />)
     expect(screen.queryByText('Connected')).toBeNull()
   })
 
@@ -62,7 +63,7 @@ describe('ConnectionStatus and ConnectionDot', () => {
     ['disconnected', 'Offline (using polling)', 'bg-pp-fg-muted'],
   ] as const)('renders ConnectionDot for %s state', (status, title, colorClass) => {
     mockUseWebSocketContext.mockReturnValue({ status })
-    const { container } = render(<ConnectionDot className="dot-extra" />)
+    const { container } = renderWithIntl(<ConnectionDot className="dot-extra" />)
     const dot = container.firstElementChild as HTMLElement
     expect(dot).toHaveAttribute('title', title)
     expect(dot).toHaveClass('dot-extra', colorClass)

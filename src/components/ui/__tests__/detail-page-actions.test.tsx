@@ -1,6 +1,7 @@
 import * as React from 'react'
 import vm from 'vm'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 beforeAll(() => {
@@ -36,13 +37,13 @@ afterEach(() => {
 
 describe('DetailPageActions', () => {
   it('renders nothing when there are no actions', () => {
-    const { container } = render(<DetailPageActions actions={[]} />)
+    const { container } = renderWithIntl(<DetailPageActions actions={[]} />)
     expect(container).toBeEmptyDOMElement()
   })
 
   it('renders nothing when every action is hidden', () => {
     const onClick = jest.fn()
-    const { container } = render(
+    const { container } = renderWithIntl(
       <DetailPageActions
         actions={[
           { key: 'a', label: 'A', onClick, hidden: true },
@@ -62,7 +63,7 @@ describe('DetailPageActions', () => {
       { key: 'r2', label: 'Right Two', onClick },
       { key: 'l2', label: 'Left Two', onClick, position: 'left' },
     ]
-    render(<DetailPageActions actions={actions} />)
+    renderWithIntl(<DetailPageActions actions={actions} />)
 
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Left One',
@@ -75,7 +76,7 @@ describe('DetailPageActions', () => {
   it('renders all six variants and defaults to outline', () => {
     const onClick = jest.fn()
     const variants = ['primary', 'success', 'warning', 'danger', 'outline', 'ghost'] as const
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           ...variants.map((variant) => ({ key: variant, label: variant, onClick, variant })),
@@ -94,7 +95,7 @@ describe('DetailPageActions', () => {
 
   it('applies custom classes and honours disabled, loading and icon suppression', () => {
     const onClick = jest.fn()
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           { key: 'a', label: 'With icon', onClick, icon: <span data-testid="icon" /> },
@@ -121,7 +122,7 @@ describe('DetailPageActions', () => {
   it('calls a direct action once with zero arguments', async () => {
     const user = userEvent.setup({ delay: null })
     const onClick = jest.fn()
-    render(<DetailPageActions actions={[{ key: 'a', label: 'Go', onClick }]} />)
+    renderWithIntl(<DetailPageActions actions={[{ key: 'a', label: 'Go', onClick }]} />)
 
     await user.click(screen.getByRole('button', { name: 'Go' }))
     expect(onClick.mock.calls).toEqual([[]])
@@ -130,7 +131,7 @@ describe('DetailPageActions', () => {
   it('shows the default confirmation copy and cancels without calling the action', async () => {
     const user = userEvent.setup({ delay: null })
     const onClick = jest.fn()
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           {
@@ -158,7 +159,7 @@ describe('DetailPageActions', () => {
   it('shows the custom confirmation copy', async () => {
     const user = userEvent.setup({ delay: null })
     const onClick = jest.fn()
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           {
@@ -193,7 +194,7 @@ describe('DetailPageActions', () => {
           resolveAction = resolve
         }),
     )
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           {
@@ -238,7 +239,7 @@ describe('DetailPageActions', () => {
 
     try {
       const onClick = jest.fn(() => Promise.reject(new Error('action failed')))
-      render(
+      renderWithIntl(
         <DetailPageActions
           actions={[
             {
@@ -267,7 +268,7 @@ describe('DetailPageActions', () => {
   it('closes the confirmation once the action settles', async () => {
     const user = userEvent.setup({ delay: null })
     const onClick = jest.fn(() => Promise.resolve())
-    render(
+    renderWithIntl(
       <DetailPageActions
         actions={[
           {

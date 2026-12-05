@@ -51,13 +51,13 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
         {/* Search */}
         <div className="hidden md:flex flex-1 max-w-md mx-8">
           <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 dark:text-gray-500" />
             <input
               type="text"
               placeholder="Search sites, invoices..."
-              className="w-full pl-10 pr-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-300 focus:border-transparent text-gray-900 dark:text-gray-100"
+              className="w-full ps-10 pe-4 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded focus:outline-none focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-300 focus:border-transparent text-gray-900 dark:text-gray-100"
             />
-            <kbd className="absolute right-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 font-mono text-xs text-gray-400 dark:text-gray-500">
+            <kbd className="absolute end-3 top-1/2 -translate-y-1/2 hidden sm:inline-flex h-5 items-center gap-1 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-1.5 font-mono text-xs text-gray-400 dark:text-gray-500">
               ⌘K
             </kbd>
           </div>
@@ -90,7 +90,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                   {session?.user?.name?.charAt(0)?.toUpperCase() || 'U'}
                 </span>
               </div>
-              <div className="hidden md:block text-left">
+              <div className="hidden md:block text-start">
                 <p className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate max-w-[120px]">
                   {session?.user?.name || 'User'}
                 </p>
@@ -104,7 +104,7 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
                   className="fixed inset-0 z-10"
                   onClick={() => setShowUserMenu(false)}
                 />
-                <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-20">
+                <div className="absolute end-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded shadow-lg border border-gray-200 dark:border-gray-700 py-1 z-20">
                   <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-700">
                     <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
                       {session?.user?.name}

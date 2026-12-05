@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
+import { useTranslations } from 'next-intl'
 
 const DEFAULT_COLORS = ['#3b82f6', '#22c55e', '#f59e0b', '#a855f7', '#ef4444', '#06b6d4', '#f97316', '#ec4899']
 
@@ -27,6 +28,7 @@ interface ChartProps {
 }
 
 export default function BarChart({ labels, datasets, height = 300, color = 'blue' }: ChartProps) {
+  const t = useTranslations('workspace')
   const [hoveredBar, setHoveredBar] = useState<{ datasetIndex: number; barIndex: number } | null>(null)
 
   const themeColor = THEME_COLORS[color] || THEME_COLORS.blue
@@ -54,7 +56,7 @@ export default function BarChart({ labels, datasets, height = 300, color = 'blue
         style={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         className="text-sm text-pp-fg-muted"
       >
-        No data available
+        {t('blocks.noData')}
       </div>
     )
   }

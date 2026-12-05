@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 const mockToastSuccess = jest.fn()
@@ -59,7 +60,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
   })
 
   it('sets custom accept on picker input while preserving MIME validation on drop', async () => {
-    const { container } = render(
+    const { container } = renderWithIntl(
       <LogoUpload onLogoUploaded={jest.fn()} accept="image/png" />,
     )
 
@@ -78,7 +79,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
     expect(screen.getByText('logo.jpg')).toBeInTheDocument()
 
     // Dropping an invalid MIME type (even if custom accept were svg) is rejected
-    const { container: svgContainer } = render(
+    const { container: svgContainer } = renderWithIntl(
       <LogoUpload onLogoUploaded={jest.fn()} accept="image/svg+xml" />,
     )
     const svgDropzone = svgContainer.querySelector('[data-slot="file-input-dropzone"]') as HTMLElement
@@ -92,7 +93,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
   })
 
   it('rejects a multi-file drop when the first file is invalid without selecting the second', async () => {
-    const { container } = render(<LogoUpload onLogoUploaded={jest.fn()} />)
+    const { container } = renderWithIntl(<LogoUpload onLogoUploaded={jest.fn()} />)
     const dropzone = container.querySelector('[data-slot="file-input-dropzone"]') as HTMLElement
 
     const invalidFirst = new File(['hello'], 'notes.txt', { type: 'text/plain' })
@@ -117,7 +118,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
       json: async () => ({ logoUrl: '/uploads/logo.png' }),
     })
 
-    const { container, unmount } = render(<LogoUpload onLogoUploaded={onLogoUploaded} />)
+    const { container, unmount } = renderWithIntl(<LogoUpload onLogoUploaded={onLogoUploaded} />)
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
     const clickSpy = jest.spyOn(input, 'click').mockImplementation(() => {})
 
@@ -182,7 +183,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
     }
     global.Image = MockImage as unknown as typeof Image
 
-    const { container } = render(
+    const { container } = renderWithIntl(
       <LogoUpload onLogoUploaded={onLogoUploaded} autoUpload />,
     )
     const input = container.querySelector('input[type="file"]') as HTMLInputElement
@@ -214,7 +215,7 @@ describe('LogoUpload on ui-sdk FileInput', () => {
     const onLogoRemoved = jest.fn()
     ;(global.fetch as jest.Mock).mockResolvedValue({ ok: true })
 
-    render(
+    renderWithIntl(
       <LogoUpload
         currentLogoUrl="/uploads/existing.png"
         onLogoUploaded={jest.fn()}

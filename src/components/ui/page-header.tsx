@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { ChevronRight, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { StatusBadge } from './badge'
@@ -21,12 +22,13 @@ export interface BreadcrumbProps {
 }
 
 export function Breadcrumb({ items, className }: BreadcrumbProps) {
+  const t = useTranslations('ui')
   return (
-    <nav className={cn('flex items-center gap-1 text-sm', className)} aria-label="Breadcrumb">
+    <nav className={cn('flex items-center gap-1 text-sm', className)} aria-label={t('pageHeader.breadcrumb')}>
       {items.map((item, index) => (
         <React.Fragment key={index}>
           {index > 0 && (
-            <ChevronRight size={14} className="text-gray-400" aria-hidden="true" />
+            <ChevronRight size={14} className="text-gray-400 rtl:-scale-x-100" aria-hidden="true" />
           )}
           {item.href ? (
             <Link
@@ -68,13 +70,15 @@ export function PageHeader({
   subtitle,
   status,
   backHref,
-  backLabel = 'Back',
+  backLabel,
   breadcrumbs,
   actions,
   tabs,
   className,
   children,
 }: PageHeaderProps) {
+  const t = useTranslations('ui')
+  const resolvedBackLabel = backLabel ?? t('pageHeader.back')
   return (
     <div className={cn('mb-6', className)}>
       {/* Breadcrumbs */}
@@ -88,8 +92,8 @@ export function PageHeader({
           href={backHref}
           className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 mb-2"
         >
-          <ArrowLeft size={16} />
-          {backLabel}
+          <ArrowLeft size={16} className="rtl:-scale-x-100" />
+          {resolvedBackLabel}
         </Link>
       )}
 
@@ -145,9 +149,10 @@ export interface PageTabsProps {
 }
 
 export function PageTabs({ tabs, activeTab, onTabChange, className }: PageTabsProps) {
+  const t = useTranslations('ui')
   return (
     <div className={cn('border-b border-gray-200 dark:border-gray-700', className)}>
-      <nav className="flex gap-4" aria-label="Tabs">
+      <nav className="flex gap-4" aria-label={t('pageHeader.tabs')}>
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -179,7 +184,7 @@ export function PageTabs({ tabs, activeTab, onTabChange, className }: PageTabsPr
             </span>
             {/* Active indicator */}
             {activeTab === tab.id && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400" />
+              <span className="absolute bottom-0 inset-x-0 h-0.5 bg-blue-600 dark:bg-blue-400" />
             )}
           </button>
         ))}
@@ -255,11 +260,13 @@ export function DetailPageHeader({
   subtitle,
   status,
   backHref,
-  backLabel = 'Back to list',
+  backLabel,
   actions,
   metadata,
   className,
 }: DetailPageHeaderProps) {
+  const t = useTranslations('ui')
+  const resolvedBackLabel = backLabel ?? t('pageHeader.backToList')
   return (
     <div className={cn('mb-6', className)}>
       {/* Back link */}
@@ -267,8 +274,8 @@ export function DetailPageHeader({
         href={backHref}
         className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 mb-3"
       >
-        <ArrowLeft size={16} />
-        {backLabel}
+        <ArrowLeft size={16} className="rtl:-scale-x-100" />
+        {resolvedBackLabel}
       </Link>
 
       {/* Main header */}
@@ -366,7 +373,7 @@ export function FilterButtonGroup({
           {option.count !== undefined && (
             <span
               className={cn(
-                'ml-1.5',
+                'ms-1.5',
                 value === option.id
                   ? 'text-blue-200'
                   : 'text-gray-400 dark:text-gray-500'
@@ -395,20 +402,22 @@ export interface SearchInputProps {
 export function SearchInput({
   value,
   onChange,
-  placeholder = 'Search...',
+  placeholder,
   className,
 }: SearchInputProps) {
+  const t = useTranslations('ui')
+  const resolvedPlaceholder = placeholder ?? t('select.searchPlaceholder')
   return (
     <div className={cn('relative', className)}>
       <input
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full pl-9 pr-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+        placeholder={resolvedPlaceholder}
+        className="w-full ps-9 pe-3 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
       />
       <svg
-        className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
+        className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"

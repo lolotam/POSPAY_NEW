@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 
@@ -20,7 +21,7 @@ describe('ErrorBoundary', () => {
       return <Thrower shouldThrow={shouldThrow} />
     }
 
-    render(
+    renderWithIntl(
       <ErrorBoundary>
         <DynamicChild />
       </ErrorBoundary>,
@@ -46,7 +47,7 @@ describe('ErrorBoundary', () => {
   it('prefers custom fallback over default error UI', () => {
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
-    render(
+    renderWithIntl(
       <ErrorBoundary fallback={<div>Custom fallback UI</div>}>
         <Thrower shouldThrow />
       </ErrorBoundary>,
