@@ -15,7 +15,7 @@ import { getClientIp } from '@/lib/http/client-ip'
 // Determine cookie domain based on environment
 const getCookieDomain = () => {
   if (process.env.NODE_ENV === 'production') {
-    return '.retailsmarterp.com'
+    return '.pospay.systems'
   }
   return undefined
 }
