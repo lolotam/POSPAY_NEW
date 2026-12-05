@@ -49,10 +49,10 @@ export function StepBusinessConfig({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           {getBusinessTypeLabel(businessType) || 'Business'} Setup
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Configure defaults for your {getBusinessTypeLabel(businessType)?.toLowerCase() || 'business'}.
         </p>
       </div>

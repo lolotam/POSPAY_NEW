@@ -92,38 +92,38 @@ export default async function LockedPage({ params }: LockedPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="max-w-lg w-full bg-white rounded-md shadow-lg p-8">
+    <div className="min-h-dvh bg-pp-surface-2 flex items-center justify-center p-4">
+      <div className="max-w-lg w-full bg-pp-surface rounded-md shadow-pp-lg p-8">
         {/* Lock Icon */}
         <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center">
-            <svg className="w-8 h-8 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <div className="w-16 h-16 bg-pp-danger-soft rounded-full flex items-center justify-center">
+            <svg className="w-8 h-8 text-pp-danger" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
           </div>
         </div>
 
         {/* Title */}
-        <h1 className="text-2xl font-bold text-gray-900 text-center mb-2">
+        <h1 className="text-2xl font-bold text-pp-fg text-center mb-2">
           {reason.title}
         </h1>
-        <p className="text-gray-600 text-center mb-6">
+        <p className="text-pp-fg-soft text-center mb-6">
           {reason.description}
         </p>
 
         {/* Storage Usage */}
         {(dbLimit > 0 || fileLimit > 0) && (
-          <div className="bg-gray-50 rounded p-4 mb-6 space-y-3">
-            <h3 className="font-medium text-gray-900 text-sm">Storage Usage</h3>
+          <div className="bg-pp-surface-2 rounded p-4 mb-6 space-y-3">
+            <h3 className="font-medium text-pp-fg text-sm">Storage Usage</h3>
             {dbLimit > 0 && (
               <div>
-                <div className="flex justify-between text-sm text-gray-600 mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>Database</span>
-                  <span>{formatBytes(dbUsage)} / {formatBytes(dbLimit)}</span>
+                  <span><bdi dir="ltr">{formatBytes(dbUsage)} / {formatBytes(dbLimit)}</bdi></span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
-                    className={`h-2 rounded-full ${dbUsage > dbLimit ? 'bg-red-500' : dbUsage > dbLimit * 0.8 ? 'bg-yellow-500' : 'bg-blue-500'}`}
+                    className={`h-2 rounded-full ${dbUsage > dbLimit ? 'bg-pp-danger' : dbUsage > dbLimit * 0.8 ? 'bg-pp-warning' : 'bg-pp-primary'}`}
                     style={{ width: `${Math.min(100, (dbUsage / dbLimit) * 100)}%` }}
                   />
                 </div>
@@ -131,13 +131,13 @@ export default async function LockedPage({ params }: LockedPageProps) {
             )}
             {fileLimit > 0 && (
               <div>
-                <div className="flex justify-between text-sm text-gray-600 mb-1">
+                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
                   <span>File Storage</span>
-                  <span>{formatBytes(fileUsage)} / {formatBytes(fileLimit)}</span>
+                  <span><bdi dir="ltr">{formatBytes(fileUsage)} / {formatBytes(fileLimit)}</bdi></span>
                 </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
+                <div className="w-full bg-pp-surface-3 rounded-full h-2">
                   <div
-                    className={`h-2 rounded-full ${fileUsage > fileLimit ? 'bg-red-500' : fileUsage > fileLimit * 0.8 ? 'bg-yellow-500' : 'bg-blue-500'}`}
+                    className={`h-2 rounded-full ${fileUsage > fileLimit ? 'bg-pp-danger' : fileUsage > fileLimit * 0.8 ? 'bg-pp-warning' : 'bg-pp-primary'}`}
                     style={{ width: `${Math.min(100, (fileUsage / fileLimit) * 100)}%` }}
                   />
                 </div>
@@ -150,21 +150,21 @@ export default async function LockedPage({ params }: LockedPageProps) {
         <div className="space-y-3">
           <Link
             href={`/account/subscription/${tenant.id}`}
-            className="w-full flex items-center justify-center px-4 py-3 bg-blue-600 text-white rounded font-medium hover:bg-blue-700 transition-colors"
+            className="w-full flex items-center justify-center min-h-[44px] px-4 py-3 bg-pp-primary text-pp-primary-fg rounded font-medium hover:bg-pp-primary-hover transition-colors"
           >
             Upgrade Now
           </Link>
           <Link
             href="/account"
-            className="w-full flex items-center justify-center px-4 py-3 bg-gray-100 text-gray-700 rounded font-medium hover:bg-gray-200 transition-colors"
+            className="w-full flex items-center justify-center min-h-[44px] px-4 py-3 bg-pp-surface-2 text-pp-fg-soft rounded font-medium hover:bg-pp-surface-3 transition-colors"
           >
             Go to Account Dashboard
           </Link>
         </div>
 
         {/* Company Info */}
-        <p className="text-center text-sm text-gray-500 mt-6">
-          {tenant.name} ({slug})
+        <p className="text-center text-sm text-pp-fg-muted mt-6 wrap-anywhere">
+          {tenant.name} (<bdi dir="ltr">{slug}</bdi>)
         </p>
       </div>
     </div>

@@ -3,6 +3,7 @@
 import { ChatConversation } from '@/lib/stores/chat-store'
 import { Users, Search } from 'lucide-react'
 import { useState, useMemo } from 'react'
+import { Input } from '@/components/ui/input'
 
 function formatRelativeTime(date: string | null) {
   if (!date) return ''
@@ -21,16 +22,25 @@ function getInitials(name: string | null) {
   return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
 }
 
-const GROUP_COLORS: Record<string, string> = {
-  blue: 'bg-blue-500',
-  green: 'bg-green-500',
-  purple: 'bg-purple-500',
-  orange: 'bg-orange-500',
-  pink: 'bg-pink-500',
-  teal: 'bg-teal-500',
-  red: 'bg-red-500',
-  indigo: 'bg-indigo-500',
-}
+// User-picked group avatar data colours, not theme tokens. fg keeps the icon readable on each.
+export const GROUP_COLORS = [
+  { value: 'blue', label: 'Blue', hex: '#3b82f6', fg: '#ffffff' },
+  { value: 'green', label: 'Green', hex: '#22c55e', fg: '#111827' },
+  { value: 'purple', label: 'Purple', hex: '#a855f7', fg: '#ffffff' },
+  { value: 'orange', label: 'Orange', hex: '#f97316', fg: '#111827' },
+  { value: 'pink', label: 'Pink', hex: '#ec4899', fg: '#ffffff' },
+  { value: 'teal', label: 'Teal', hex: '#14b8a6', fg: '#111827' },
+  { value: 'red', label: 'Red', hex: '#ef4444', fg: '#ffffff' },
+  { value: 'indigo', label: 'Indigo', hex: '#6366f1', fg: '#ffffff' },
+] as const
+
+export const GROUP_COLOR_HEX: Record<string, string> = Object.fromEntries(
+  GROUP_COLORS.map(c => [c.value, c.hex])
+)
+
+export const GROUP_COLOR_FG: Record<string, string> = Object.fromEntries(
+  GROUP_COLORS.map(c => [c.value, c.fg])
+)
 
 interface ConversationListProps {
   conversations: ChatConversation[]
@@ -62,24 +72,24 @@ export function ConversationList({
   }, [conversations, search])
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col flex-1 min-h-0 h-full">
       {showSearch && (
-        <div className="px-3 py-2 border-b border-gray-200 dark:border-gray-700">
+        <div className="px-3 py-2 border-b border-pp-border">
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-            <input
+            <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-pp-fg-muted pointer-events-none" />
+            <Input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search chats..."
-              className="w-full pl-8 pr-3 py-1.5 text-sm border border-gray-300 dark:border-gray-600 rounded dark:bg-gray-700 dark:text-white focus:ring-1 focus:ring-blue-500 focus:border-transparent"
+              className="ps-8"
             />
           </div>
         </div>
       )}
       <div className="flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
-          <div className="text-center py-8 text-gray-500 dark:text-gray-400 text-sm">
+          <div className="text-center py-8 text-pp-fg-muted text-sm">
             {search ? 'No chats found' : 'No conversations yet'}
           </div>
         ) : (
@@ -92,19 +102,27 @@ export function ConversationList({
             return (
               <button
                 key={convo.id}
+                type="button"
                 onClick={() => onSelect(convo.id)}
-                className={`w-full flex items-start gap-3 px-3 py-2.5 text-left transition-colors ${
+                className={`w-full min-h-[44px] xl:min-h-0 flex items-start gap-3 px-3 py-2.5 text-start transition-colors ${
                   isActive
-                    ? 'bg-blue-50 dark:bg-blue-900/20'
-                    : 'hover:bg-gray-50 dark:hover:bg-gray-800'
+                    ? 'bg-pp-info-soft'
+                    : 'hover:bg-pp-surface-2'
                 }`}
               >
                 {/* Avatar */}
-                <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-medium ${
-                  convo.type === 'group'
-                    ? (GROUP_COLORS[convo.avatarColor || 'blue'] || 'bg-blue-500')
-                    : 'bg-gray-400 dark:bg-gray-500'
-                }`}>
+                <div
+                  className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-sm font-medium ${
+                    convo.type === 'group'
+                      ? ''
+                      : 'bg-pp-surface-3 text-pp-fg'
+                  }`}
+                  style={
+                    convo.type === 'group'
+                      ? { backgroundColor: GROUP_COLOR_HEX[convo.avatarColor || 'blue'] || GROUP_COLOR_HEX.blue, color: GROUP_COLOR_FG[convo.avatarColor || 'blue'] || GROUP_COLOR_FG.blue }
+                      : undefined
+                  }
+                >
                   {convo.type === 'group'
                     ? <Users className="w-5 h-5" />
                     : getInitials(otherParticipant?.name || convo.name)
@@ -116,12 +134,12 @@ export function ConversationList({
                   <div className="flex items-center justify-between">
                     <span className={`text-sm truncate ${
                       convo.unreadCount > 0
-                        ? 'font-semibold text-gray-900 dark:text-white'
-                        : 'font-medium text-gray-700 dark:text-gray-300'
+                        ? 'font-semibold text-pp-fg'
+                        : 'font-medium text-pp-fg-soft'
                     }`}>
                       {convo.name}
                     </span>
-                    <span className="text-[11px] text-gray-400 dark:text-gray-500 shrink-0 ml-2">
+                    <span className="text-[11px] text-pp-fg-muted shrink-0 ms-2">
                       {formatRelativeTime(convo.lastMessageAt)}
                     </span>
                   </div>
@@ -129,8 +147,8 @@ export function ConversationList({
                     <div className="flex items-center justify-between mt-0.5">
                       <p className={`text-xs truncate ${
                         convo.unreadCount > 0
-                          ? 'text-gray-700 dark:text-gray-300'
-                          : 'text-gray-500 dark:text-gray-400'
+                          ? 'text-pp-fg-soft'
+                          : 'text-pp-fg-muted'
                       }`}>
                         {convo.lastMessagePreview
                           ? `${convo.lastMessageSenderName ? convo.lastMessageSenderName.split(' ')[0] + ': ' : ''}${convo.lastMessagePreview}`
@@ -138,7 +156,7 @@ export function ConversationList({
                         }
                       </p>
                       {convo.unreadCount > 0 && (
-                        <span className="ml-2 shrink-0 inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold text-white bg-blue-600 rounded-full">
+                        <span className="ms-2 shrink-0 inline-flex items-center justify-center w-5 h-5 text-[10px] font-bold text-pp-primary-fg bg-pp-primary rounded-full">
                           {convo.unreadCount > 9 ? '9+' : convo.unreadCount}
                         </span>
                       )}

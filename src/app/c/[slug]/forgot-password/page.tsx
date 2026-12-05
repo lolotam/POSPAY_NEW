@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense, use } from 'react'
 import Link from 'next/link'
 import { Mail, Lock, Loader2, ArrowLeft, CheckCircle, Eye, EyeOff } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
+import { Button } from '@/components/ui/button'
 
 function StaffForgotPasswordForm({ slug }: { slug: string }) {
   const searchParams = useSearchParams()
@@ -64,36 +65,38 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
   const displayName = companyName || slug
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-slate-950 dark:to-slate-900">
-      <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/10 rounded-full blur-3xl" />
-      <div className="absolute -bottom-32 -left-32 w-80 h-80 bg-indigo-400/10 rounded-full blur-3xl" />
+    <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
+      <div className="absolute -top-24 -end-24 w-64 h-64 bg-pp-primary/10 rounded-full blur-3xl" />
+      <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-pp-primary/10 rounded-full blur-3xl" />
 
       <div className="w-full max-w-md relative z-10">
         <div className="glass-card p-8">
           {submitted ? (
             <div className="text-center">
-              <div className="mx-auto w-16 h-16 rounded-full bg-green-100 dark:bg-green-900/30 border border-green-200 dark:border-green-800 flex items-center justify-center mb-6">
-                <CheckCircle className="text-green-600 dark:text-green-400" size={32} />
+              <div className="mx-auto w-16 h-16 rounded-full bg-pp-success-soft border border-pp-success flex items-center justify-center mb-6">
+                <CheckCircle className="text-pp-success" size={32} />
               </div>
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Check your email</h2>
-              <p className="text-gray-600 dark:text-gray-400 mb-6">
-                If a staff account exists with <span className="font-medium text-gray-900 dark:text-white">{email}</span> at {displayName}, we&apos;ve sent password reset instructions.
+              <h2 className="text-2xl font-bold text-pp-fg mb-2">Check your email</h2>
+              <p className="text-pp-fg-soft mb-6">
+                If a staff account exists with <span className="font-medium text-pp-fg">{email}</span> at {displayName}, we&apos;ve sent password reset instructions.
               </p>
-              <p className="text-gray-500 dark:text-gray-500 text-sm mb-8">
+              <p className="text-pp-fg-muted text-sm mb-8">
                 Didn&apos;t receive an email? Check your spam folder, or try again.
               </p>
               <div className="space-y-3">
-                <button
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={() => { setSubmitted(false); setEmail('') }}
-                  className="w-full py-3 px-4 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium rounded-md transition-colors"
+                  className="w-full h-auto min-h-[44px] xl:min-h-0 py-3 font-medium"
                 >
                   Try another email
-                </button>
+                </Button>
                 <Link
                   href={`/c/${slug}/login`}
-                  className="w-full py-3 px-4 btn-glow flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] py-3 px-4 btn-glow flex items-center justify-center gap-2"
                 >
-                  <ArrowLeft size={18} />
+                  <ArrowLeft size={18} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -101,25 +104,25 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
           ) : (
             <>
               <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Forgot password?</h2>
-                <p className="text-gray-500 dark:text-gray-400 mt-1">
+                <h2 className="text-2xl font-bold text-pp-fg">Forgot password?</h2>
+                <p className="text-pp-fg-muted mt-1">
                   Enter your email and we&apos;ll send you a link to reset your {displayName} password.
                 </p>
               </div>
 
               {error && (
-                <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 rounded-md">
-                  <p className="text-red-600 dark:text-red-400 text-sm">{error}</p>
+                <div className="mb-6 p-4 bg-pp-danger-soft border border-pp-danger rounded-md">
+                  <p className="text-pp-danger text-sm">{error}</p>
                 </div>
               )}
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <label htmlFor="email" className="block text-sm font-medium text-pp-fg-soft mb-2">
                     Email Address
                   </label>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" size={18} />
+                    <Mail className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
                     <input
                       id="email"
                       name="email"
@@ -134,10 +137,10 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="submit"
                   disabled={loading}
-                  className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] py-3 gap-2 font-semibold"
                 >
                   {loading ? (
                     <>
@@ -147,15 +150,15 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
                   ) : (
                     'Send Reset Link'
                   )}
-                </button>
+                </Button>
               </form>
 
               <div className="mt-6 text-center">
                 <Link
                   href={`/c/${slug}/login`}
-                  className="text-blue-600 dark:text-blue-400 hover:underline font-medium inline-flex items-center gap-1.5"
+                  className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={16} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -163,7 +166,7 @@ function ForgotPasswordForm({ slug }: { slug: string }) {
           )}
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-2 text-gray-400 dark:text-gray-500">
+        <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted">
           <Lock size={14} />
           <span className="text-xs">Company-secured workspace</span>
         </div>
@@ -232,19 +235,19 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
   const displayName = companyName || slug
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-slate-950 dark:to-slate-900">
-      <div className="absolute -top-24 -right-24 w-64 h-64 bg-blue-400/10 rounded-full blur-3xl" />
-      <div className="absolute -bottom-32 -left-32 w-80 h-80 bg-indigo-400/10 rounded-full blur-3xl" />
+    <div className="min-h-dvh flex items-center justify-center p-6 sm:p-8 relative overflow-hidden bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
+      <div className="absolute -top-24 -end-24 w-64 h-64 bg-pp-primary/10 rounded-full blur-3xl" />
+      <div className="absolute -bottom-32 -start-32 w-80 h-80 bg-pp-primary/10 rounded-full blur-3xl" />
 
       <div className="w-full max-w-md relative z-10">
         <div className="glass-card p-8">
           {success ? (
             <div className="text-center">
-              <div className="mx-auto w-16 h-16 rounded-full bg-green-100 dark:bg-green-900/30 border border-green-200 dark:border-green-800 flex items-center justify-center mb-6">
-                <CheckCircle className="text-green-600 dark:text-green-400" size={32} />
+              <div className="mx-auto w-16 h-16 rounded-full bg-pp-success-soft border border-pp-success flex items-center justify-center mb-6">
+                <CheckCircle className="text-pp-success" size={32} />
               </div>
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Password reset!</h2>
-              <p className="text-gray-600 dark:text-gray-400 mb-8">
+              <h2 className="text-2xl font-bold text-pp-fg mb-2">Password reset!</h2>
+              <p className="text-pp-fg-soft mb-8">
                 Your password has been updated successfully. You can now sign in to {displayName} with your new password.
               </p>
               <Link
@@ -257,25 +260,25 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
           ) : (
             <>
               <div className="text-center mb-8">
-                <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Set new password</h2>
-                <p className="text-gray-500 dark:text-gray-400 mt-1">
+                <h2 className="text-2xl font-bold text-pp-fg">Set new password</h2>
+                <p className="text-pp-fg-muted mt-1">
                   Choose a new password for your {displayName} account.
                 </p>
               </div>
 
               {error && (
-                <div className="mb-6 p-4 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800/50 rounded-md">
-                  <p className="text-red-600 dark:text-red-400 text-sm">{error}</p>
+                <div className="mb-6 p-4 bg-pp-danger-soft border border-pp-danger rounded-md">
+                  <p className="text-pp-danger text-sm">{error}</p>
                 </div>
               )}
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
-                  <label htmlFor="newPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <label htmlFor="newPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
                     New Password
                   </label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" size={18} />
+                    <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
                     <input
                       id="newPassword"
                       type={showPassword ? 'text' : 'password'}
@@ -286,13 +289,13 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                       minLength={8}
                       autoFocus
                       className="auth-input"
-                      style={{ paddingRight: '2.75rem' }}
+                      style={{ paddingInlineEnd: '3rem' }}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+                      className="absolute end-0.5 top-1/2 -translate-y-1/2 w-[44px] h-[44px] flex items-center justify-center rounded-pp-md text-pp-fg-muted hover:text-pp-fg-soft focus-visible:outline-2 focus-visible:outline-pp-ring transition-colors"
                     >
                       {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
@@ -300,11 +303,11 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                 </div>
 
                 <div>
-                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <label htmlFor="confirmPassword" className="block text-sm font-medium text-pp-fg-soft mb-2">
                     Confirm Password
                   </label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 pointer-events-none" size={18} />
+                    <Lock className="absolute start-3 top-1/2 -translate-y-1/2 text-pp-fg-muted pointer-events-none" size={18} />
                     <input
                       id="confirmPassword"
                       type={showPassword ? 'text' : 'password'}
@@ -318,10 +321,10 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="submit"
                   disabled={loading}
-                  className="btn-glow w-full py-3 px-4 flex items-center justify-center gap-2"
+                  className="w-full h-auto min-h-[44px] py-3 gap-2 font-semibold"
                 >
                   {loading ? (
                     <>
@@ -331,15 +334,15 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
                   ) : (
                     'Reset Password'
                   )}
-                </button>
+                </Button>
               </form>
 
               <div className="mt-6 text-center">
                 <Link
                   href={`/c/${slug}/login`}
-                  className="text-blue-600 dark:text-blue-400 hover:underline font-medium inline-flex items-center gap-1.5"
+                  className="text-pp-primary hover:underline font-medium inline-flex items-center min-h-[44px] xl:min-h-0 gap-1.5"
                 >
-                  <ArrowLeft size={16} />
+                  <ArrowLeft size={16} className="rtl:-scale-x-100" />
                   Back to Sign In
                 </Link>
               </div>
@@ -347,7 +350,7 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
           )}
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-2 text-gray-400 dark:text-gray-500">
+        <div className="mt-6 flex items-center justify-center gap-2 text-pp-fg-muted">
           <Lock size={14} />
           <span className="text-xs">Company-secured workspace</span>
         </div>
@@ -358,10 +361,10 @@ function ResetPasswordForm({ slug, token }: { slug: string; token: string }) {
 
 function PageFallback() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-blue-50/30 dark:from-slate-950 dark:to-slate-900">
+    <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-pp-surface-2 to-pp-info-soft">
       <div className="flex items-center gap-3">
-        <Loader2 size={24} className="animate-spin text-blue-600" />
-        <span className="text-gray-600 dark:text-gray-400">Loading...</span>
+        <Loader2 size={24} className="animate-spin text-pp-primary" />
+        <span className="text-pp-fg-soft">Loading...</span>
       </div>
     </div>
   )

@@ -80,40 +80,40 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
     <div className="space-y-5">
       {/* Step Header */}
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           POS & Payments
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Configure your point of sale and accepted payment methods.
         </p>
       </div>
 
       {/* Payment Methods Section */}
-      <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+      <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
         <div className="flex items-center gap-3 mb-4">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-green-50 dark:bg-green-900/30">
-            <CreditCard size={16} className="text-green-600 dark:text-green-400" />
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-success-soft">
+            <CreditCard size={16} className="text-pp-success" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Payment Methods</h3>
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">Select which payment methods to accept</p>
+            <h3 className="text-sm font-semibold text-pp-fg">Payment Methods</h3>
+            <p className="text-[11px] text-pp-fg-muted">Select which payment methods to accept</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {defaultPaymentMethods.map((pm) => (
             <label
               key={pm.method}
-              className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                 data.paymentMethods.includes(pm.method)
-                  ? 'border-blue-200 bg-blue-50/80 dark:bg-blue-950/30 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 shadow-sm shadow-blue-500/5'
-                  : 'border-gray-200/60 dark:border-gray-700/50 hover:border-gray-300 dark:hover:border-gray-600 text-gray-600 dark:text-gray-400'
+                  ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
+                  : 'border-pp-border hover:border-pp-border-strong text-pp-fg-soft'
               }`}
             >
               <input
                 type="checkbox"
                 checked={data.paymentMethods.includes(pm.method)}
                 onChange={() => togglePaymentMethod(pm.method)}
-                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
               <span className="font-medium">{pm.label}</span>
             </label>
@@ -137,24 +137,24 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Receipt Format Section */}
-        <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+        <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-purple-50 dark:bg-purple-900/30">
-              <Receipt size={16} className="text-purple-600 dark:text-purple-400" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-accent-soft">
+              <Receipt size={16} className="text-pp-accent" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Receipt Format</h3>
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">Printer paper size</p>
+              <h3 className="text-sm font-semibold text-pp-fg">Receipt Format</h3>
+              <p className="text-[11px] text-pp-fg-muted">Printer paper size</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             {receiptFormats.map((fmt) => (
               <label
                 key={fmt.value}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
+                className={`min-h-[44px] xl:min-h-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border cursor-pointer transition-all duration-200 text-sm ${
                   data.receiptFormat === fmt.value
-                    ? 'border-blue-200 bg-blue-50/80 dark:bg-blue-950/30 dark:border-blue-800/60 text-blue-700 dark:text-blue-300 shadow-sm shadow-blue-500/5'
-                    : 'border-gray-200/60 dark:border-gray-700/50 hover:border-gray-300 dark:hover:border-gray-600 text-gray-600 dark:text-gray-400'
+                    ? 'border-pp-primary bg-pp-info-soft/80 text-pp-primary shadow-pp-sm'
+                    : 'border-pp-border hover:border-pp-border-strong text-pp-fg-soft'
                 }`}
               >
                 <input
@@ -162,7 +162,7 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
                   name="receiptFormat"
                   checked={data.receiptFormat === fmt.value}
                   onChange={() => onChange({ receiptFormat: fmt.value })}
-                  className="text-blue-600 focus:ring-blue-500"
+                  className="text-pp-primary focus:ring-pp-ring"
                 />
                 <span className="font-medium">{fmt.label}</span>
               </label>
@@ -185,14 +185,14 @@ export function StepPOS({ data, companySlug, businessType, country, countryName,
         </div>
 
         {/* POS Profile Section */}
-        <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+        <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
           <div className="flex items-center gap-3 mb-4">
-            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-900/30">
-              <Target size={16} className="text-orange-600 dark:text-orange-400" />
+            <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-warning-soft">
+              <Target size={16} className="text-pp-warning" />
             </div>
             <div>
-              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">POS Profile</h3>
-              <p className="text-[11px] text-gray-400 dark:text-gray-500">Default profile configuration</p>
+              <h3 className="text-sm font-semibold text-pp-fg">POS Profile</h3>
+              <p className="text-[11px] text-pp-fg-muted">Default profile configuration</p>
             </div>
           </div>
           <div className="space-y-3">

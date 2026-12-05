@@ -74,6 +74,16 @@ const sweptPaths = [
   'src/app/c/\\[slug\\]/page.tsx',
   'src/app/c/\\[slug\\]/dashboard/**',
   'src/components/dashboard/**',
+  // P2.19 unmapped routes (chat, auth pages, setup) and their components
+  'src/app/c/\\[slug\\]/chat/**',
+  'src/app/c/\\[slug\\]/forgot-password/**',
+  'src/app/c/\\[slug\\]/locked/**',
+  'src/app/c/\\[slug\\]/login/**',
+  'src/app/c/\\[slug\\]/setup/**',
+  'src/components/chat/**',
+  'src/components/notifications/**',
+  'src/components/modals/AIConsentModal.tsx',
+  'src/components/modals/BugReportModal.tsx',
 ]
 
 export default sweptPaths

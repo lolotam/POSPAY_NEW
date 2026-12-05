@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Users, Plus, Trash2, User, Mail, Shield, CheckCircle, XCircle } from 'lucide-react'
 import type { SetupWizardData } from '@/lib/setup/create-seed-data'
 import { FormInput, FormSelect } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface StepUsersProps {
   data: SetupWizardData
@@ -86,42 +87,42 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
     <div className="space-y-5">
       {/* Step Header */}
       <div>
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+        <h2 className="text-lg font-bold text-pp-fg tracking-tight">
           Users & Permissions
         </h2>
-        <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">
+        <p className="text-sm text-pp-fg-muted mt-0.5">
           Invite team members by email and assign roles.
         </p>
       </div>
 
       {/* Owner Card */}
-      <div className="rounded-xl border border-emerald-200/60 dark:border-emerald-800/40 bg-gradient-to-r from-emerald-50/80 to-white dark:from-emerald-950/20 dark:to-slate-800/40 p-4 flex items-center gap-3">
-        <div className="w-10 h-10 bg-gradient-to-br from-emerald-400 to-green-500 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm shadow-emerald-500/20">
-          <User size={18} className="text-white" />
+      <div className="rounded-xl border border-pp-success bg-gradient-to-r from-pp-success-soft to-pp-surface p-4 flex items-center gap-3">
+        <div className="w-10 h-10 bg-pp-success rounded-xl flex items-center justify-center flex-shrink-0 shadow-pp-sm">
+          <User size={18} className="text-pp-primary-fg" />
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-semibold text-gray-900 dark:text-white">You (Owner)</p>
-            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 uppercase tracking-wide">
+            <p className="text-sm font-semibold text-pp-fg">You (Owner)</p>
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-pp-success-soft text-pp-success uppercase tracking-wide">
               Admin
             </span>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 truncate mt-0.5">
+          <p className="text-xs text-pp-fg-muted truncate mt-0.5">
             {session?.user?.email || 'Your email'}
           </p>
         </div>
-        <Shield size={16} className="text-emerald-400 dark:text-emerald-600 flex-shrink-0" />
+        <Shield size={16} className="text-pp-success flex-shrink-0" />
       </div>
 
       {/* Team Members Section */}
-      <div className="rounded-xl border border-gray-200/60 dark:border-gray-700/50 bg-white dark:bg-slate-800/40 p-5">
+      <div className="rounded-xl border border-pp-border bg-pp-surface p-5">
         <div className="flex items-center gap-3 mb-4">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-900/30">
-            <Users size={16} className="text-blue-600 dark:text-blue-400" />
+          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-pp-info-soft">
+            <Users size={16} className="text-pp-primary" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Team Members</h3>
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">Add up to 10 team members</p>
+            <h3 className="text-sm font-semibold text-pp-fg">Team Members</h3>
+            <p className="text-[11px] text-pp-fg-muted">Add up to 10 team members</p>
           </div>
         </div>
 
@@ -135,11 +136,11 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.2 }}
-                className="border border-gray-100 dark:border-gray-700/40 rounded-xl p-3.5 bg-gray-50/40 dark:bg-slate-800/30"
+                className="border border-pp-border rounded-xl p-3.5 bg-pp-surface-2/40"
               >
-                <div className="flex items-start gap-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-2.5">
                   {/* Email */}
-                  <div className="flex-1 min-w-0">
+                  <div className="w-full sm:flex-1 min-w-0">
                     <FormInput
                       type="email"
                       value={user.email}
@@ -149,50 +150,56 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
                       placeholder="email@company.com"
                     />
                     {emailErrors[index] && (
-                      <p className="text-[11px] text-red-500 mt-1 flex items-center gap-1">
+                      <p className="text-[11px] text-pp-danger mt-1 flex items-center gap-1">
                         <XCircle size={10} /> {emailErrors[index]}
                       </p>
                     )}
                     {user.email && !emailErrors[index] && isValidEmail(user.email) && (
-                      <p className="text-[11px] text-emerald-500 mt-1 flex items-center gap-1">
+                      <p className="text-[11px] text-pp-success mt-1 flex items-center gap-1">
                         <CheckCircle size={10} /> Valid
                       </p>
                     )}
                   </div>
 
-                  {/* Role Select */}
-                  <div className="w-40 flex-shrink-0">
-                    <FormSelect
-                      value={user.role}
-                      onChange={(e) => updateUser(index, 'role', e.target.value)}
+                  <div className="flex items-center gap-2 sm:contents">
+                    {/* Role Select */}
+                    <div className="flex-1 sm:w-40 sm:flex-none">
+                      <FormSelect
+                        value={user.role}
+                        onChange={(e) => updateUser(index, 'role', e.target.value)}
+                      >
+                        {ROLES.map((role) => (
+                          <option key={role.value} value={role.value}>
+                            {role.label}
+                          </option>
+                        ))}
+                      </FormSelect>
+                    </div>
+
+                    {/* Invite Toggle */}
+                    <label className="min-h-[44px] xl:min-h-0 flex items-center gap-1.5 sm:pt-2.5 flex-shrink-0 cursor-pointer" title="Send invite email">
+                      <input
+                        type="checkbox"
+                        checked={user.sendInvite}
+                        onChange={(e) => updateUser(index, 'sendInvite', e.target.checked)}
+                        className="w-3.5 h-3.5 rounded border-pp-border text-pp-primary focus:ring-pp-ring"
+                      />
+                      <span className="text-xs text-pp-fg-muted hidden sm:inline">Invite</span>
+                    </label>
+
+                    {/* Remove */}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeUser(index)}
+                      aria-label="Remove team member"
+                      className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 rounded-lg text-pp-fg-muted hover:text-pp-danger hover:bg-pp-danger-soft flex-shrink-0"
+                      title="Remove"
                     >
-                      {ROLES.map((role) => (
-                        <option key={role.value} value={role.value}>
-                          {role.label}
-                        </option>
-                      ))}
-                    </FormSelect>
+                      <Trash2 size={14} />
+                    </Button>
                   </div>
-
-                  {/* Invite Toggle */}
-                  <label className="flex items-center gap-1.5 pt-2.5 flex-shrink-0 cursor-pointer" title="Send invite email">
-                    <input
-                      type="checkbox"
-                      checked={user.sendInvite}
-                      onChange={(e) => updateUser(index, 'sendInvite', e.target.checked)}
-                      className="w-3.5 h-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-xs text-gray-500 dark:text-gray-400 hidden sm:inline">Invite</span>
-                  </label>
-
-                  {/* Remove */}
-                  <button
-                    onClick={() => removeUser(index)}
-                    className="p-2 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all flex-shrink-0"
-                    title="Remove"
-                  >
-                    <Trash2 size={14} />
-                  </button>
                 </div>
               </motion.div>
             ))}
@@ -201,20 +208,22 @@ export function StepUsers({ data, onChange }: StepUsersProps) {
 
         {/* Add User */}
         {invitedUsers.length < 10 && (
-          <button
+          <Button
+            type="button"
+            variant="outline"
             onClick={addUser}
-            className="mt-3 flex items-center gap-2 py-2.5 border-2 border-dashed border-gray-200 dark:border-gray-700/50 rounded-xl text-sm text-gray-400 dark:text-gray-500 hover:border-blue-300 hover:text-blue-600 dark:hover:border-blue-700 dark:hover:text-blue-400 transition-all w-full justify-center"
+            className="mt-3 w-full h-auto min-h-[44px] xl:min-h-0 py-2.5 border-2 border-dashed border-pp-border rounded-xl text-sm text-pp-fg-muted hover:border-pp-primary hover:text-pp-primary gap-2"
           >
             <Plus size={15} />
             Add Team Member
-          </button>
+          </Button>
         )}
       </div>
 
       {/* Note */}
-      <div className="flex items-start gap-2.5 px-4 py-3 bg-blue-50/60 dark:bg-blue-900/15 border border-blue-100 dark:border-blue-800/40 rounded-xl">
-        <Mail size={14} className="text-blue-500 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-blue-600 dark:text-blue-400 leading-relaxed">
+      <div className="flex items-start gap-2.5 px-4 py-3 bg-pp-info-soft/60 border border-pp-primary rounded-xl">
+        <Mail size={14} className="text-pp-primary flex-shrink-0 mt-0.5" />
+        <p className="text-xs text-pp-primary leading-relaxed">
           Invitations are sent after setup. Existing users are added immediately.
           You can always add more users later from Settings.
         </p>

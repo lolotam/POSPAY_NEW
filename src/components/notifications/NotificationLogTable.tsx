@@ -56,13 +56,13 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
 
   const getStatusBadge = (status: string) => {
     const styles = {
-      pending: 'bg-yellow-100 text-yellow-800',
-      sent: 'bg-blue-100 text-blue-800',
-      delivered: 'bg-green-100 text-green-800',
-      failed: 'bg-red-100 text-red-800',
+      pending: 'bg-pp-warning-soft text-pp-warning',
+      sent: 'bg-pp-info-soft text-pp-info',
+      delivered: 'bg-pp-success-soft text-pp-success',
+      failed: 'bg-pp-danger-soft text-pp-danger',
     }
     return (
-      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status as keyof typeof styles] || 'bg-gray-100'}`}>
+      <span className={`px-2 py-1 rounded-full text-xs font-medium ${styles[status as keyof typeof styles] || 'bg-pp-surface-2'}`}>
         {status}
       </span>
     )
@@ -70,11 +70,11 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
 
   const getChannelIcon = (ch: string) => {
     return ch === 'sms' ? (
-      <svg className="w-4 h-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <svg className="w-4 h-4 text-pp-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
       </svg>
     ) : (
-      <svg className="w-4 h-4 text-purple-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <svg className="w-4 h-4 text-pp-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
       </svg>
     )
@@ -137,8 +137,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
   return (
     <div className="space-y-4">
       {/* Filters */}
-      <div className="flex gap-4 items-center">
-        <div className="flex-1">
+      <div className="flex flex-wrap gap-3 md:gap-4 items-center">
+        <div className="flex-1 min-w-[200px]">
           <Input
             placeholder="Search by recipient, content..."
             value={search}
@@ -147,7 +147,8 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
         </div>
 
         <select
-          className="block rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 border"
+          aria-label="Filter by status"
+          className="block min-h-[44px] xl:min-h-0 rounded-md border border-pp-border-strong bg-pp-surface text-pp-fg shadow-pp-sm focus:border-pp-primary focus:ring-pp-ring text-[16px] md:text-sm px-3 py-2"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
         >
@@ -158,70 +159,76 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
           <option value="failed">Failed</option>
         </select>
 
-        <Button variant="outline" size="sm" onClick={handleExport}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleExport}
+          className="h-auto min-h-[44px] xl:min-h-0"
+        >
           Export CSV
         </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded border overflow-hidden">
+      <div className="bg-pp-surface rounded border border-pp-border overflow-hidden">
         <div className="overflow-x-auto list-container-xl">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50 table-sticky-header">
+          <table className="min-w-full divide-y divide-pp-border text-xs md:text-sm">
+            <thead className="bg-pp-surface-2 table-sticky-header">
               <tr>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Channel</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Recipient</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Content</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Related</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sent</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Channel</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Recipient</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Content</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Status</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Related</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Sent</th>
+                <th className="px-4 py-3 text-start text-xs font-medium text-pp-fg-muted uppercase">Actions</th>
               </tr>
             </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
+            <tbody className="bg-pp-surface divide-y divide-pp-border">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                     Loading...
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
+                  <td colSpan={7} className="px-4 py-8 text-center text-pp-fg-muted">
                     No notifications found
                   </td>
                 </tr>
               ) : (
                 logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-gray-50">
+                  <tr key={log.id} className="hover:bg-pp-surface-2">
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-2">
                         {getChannelIcon(log.channel)}
-                        <span className="text-sm capitalize">{log.channel}</span>
+                        <span className="text-xs md:text-sm capitalize">{log.channel}</span>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div>
                         {log.recipientName && (
-                          <div className="text-sm font-medium text-gray-900">
+                          <div className="text-xs md:text-sm font-medium text-pp-fg">
                             {log.recipientName}
                           </div>
                         )}
-                        <div className="text-sm text-gray-500">{log.recipientContact}</div>
+                        <div className="text-xs md:text-sm text-pp-fg-muted"><bdi dir="ltr">{log.recipientContact}</bdi></div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="max-w-xs">
                         {log.subject && (
-                          <div className="text-sm font-medium text-gray-900 truncate">
+                          <div className="text-xs md:text-sm font-medium text-pp-fg truncate">
                             {log.subject}
                           </div>
                         )}
-                        <div className="text-sm text-gray-500 truncate">
+                        <div className="text-xs md:text-sm text-pp-fg-muted truncate">
                           {log.content.replace(/<[^>]+>/g, '').substring(0, 50)}...
                         </div>
                         {log.templateName && (
-                          <div className="text-xs text-blue-600">
+                          <div className="text-xs text-pp-primary">
                             Template: {log.templateName}
                           </div>
                         )}
@@ -231,7 +238,7 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                       <div>
                         {getStatusBadge(log.status)}
                         {log.status === 'failed' && log.errorMessage && (
-                          <div className="text-xs text-red-600 mt-1 max-w-[150px] truncate" title={log.errorMessage}>
+                          <div className="text-xs text-pp-danger mt-1 max-w-[150px] truncate" title={log.errorMessage}>
                             {log.errorMessage}
                           </div>
                         )}
@@ -239,30 +246,31 @@ export function NotificationLogTable({ channel = 'all' }: NotificationLogTablePr
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.entityType && (
-                        <div className="text-sm">
-                          <span className="text-gray-500">{log.entityType}</span>
+                        <div className="text-xs md:text-sm">
+                          <span className="text-pp-fg-muted">{log.entityType}</span>
                           {log.entityReference && (
-                            <span className="text-gray-900 ml-1">{log.entityReference}</span>
+                            <span className="text-pp-fg ms-1"><bdi dir="ltr">{log.entityReference}</bdi></span>
                           )}
                         </div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="text-sm text-gray-500">
+                      <div className="text-xs md:text-sm text-pp-fg-muted">
                         {log.sentAt ? formatDate(log.sentAt) : formatDate(log.createdAt)}
                       </div>
                       {log.sentByName && (
-                        <div className="text-xs text-gray-400">by {log.sentByName}</div>
+                        <div className="text-xs text-pp-fg-muted">by {log.sentByName}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {log.status === 'failed' && (
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => handleResend(log)}
                           disabled={resending === log.id}
-                          className="text-xs"
+                          className="h-auto min-h-[44px] xl:min-h-0 text-xs"
                         >
                           {resending === log.id ? 'Resending...' : 'Resend'}
                         </Button>

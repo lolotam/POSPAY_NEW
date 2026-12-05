@@ -1,5 +1,7 @@
 'use client'
 
+import { Button } from '@/components/ui/button'
+
 interface StepChartOfAccountsProps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   data: any
@@ -25,8 +27,8 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
   return (
     <div>
       <div className="mb-8">
-        <h2 className="text-2xl font-bold text-gray-900 mb-2">Chart of Accounts</h2>
-        <p className="text-gray-600">
+        <h2 className="text-2xl font-bold text-pp-fg mb-2">Chart of Accounts</h2>
+        <p className="text-pp-fg-soft">
           Select a chart of accounts template that matches your business type.
         </p>
       </div>
@@ -36,10 +38,10 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
           {coaTemplates.map((template) => (
             <label
               key={template.id}
-              className={`relative flex cursor-pointer rounded border p-4 focus:outline-none ${
+              className={`relative min-h-[44px] xl:min-h-0 flex cursor-pointer rounded border p-4 focus:outline-none ${
                 data.coaTemplate === template.id
-                  ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500'
-                  : 'border-gray-300 bg-white hover:bg-gray-50'
+                  ? 'border-pp-primary bg-pp-info-soft ring-2 ring-pp-ring'
+                  : 'border-pp-border bg-pp-surface hover:bg-pp-surface-2'
               }`}
             >
               <input
@@ -56,32 +58,33 @@ export function StepChartOfAccounts({ data, onChange, onNext, onBack }: StepChar
                     type="radio"
                     checked={data.coaTemplate === template.id}
                     onChange={() => {}}
-                    className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300"
+                    className="h-4 w-4 text-pp-primary focus:ring-pp-ring border-pp-border"
                   />
                 </div>
-                <div className="ml-3 text-sm">
-                  <span className="font-medium text-gray-900">{template.name}</span>
-                  <p className="text-gray-500 mt-1">{template.description}</p>
+                <div className="ms-3 text-sm">
+                  <span className="font-medium text-pp-fg">{template.name}</span>
+                  <p className="text-pp-fg-muted mt-1">{template.description}</p>
                 </div>
               </div>
             </label>
           ))}
         </div>
 
-        <div className="flex justify-between pt-6 border-t border-gray-200">
-          <button
+        <div className="flex flex-wrap justify-between gap-3 pt-6 border-t border-pp-border">
+          <Button
             type="button"
+            variant="outline"
             onClick={onBack}
-            className="px-6 py-2.5 border border-gray-300 text-gray-700 font-medium rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Back
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            className="px-6 py-2.5 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+            className="h-auto min-h-[44px] xl:min-h-0 px-6 py-2.5"
           >
             Save & Continue
-          </button>
+          </Button>
         </div>
       </form>
     </div>

@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react'
 import { Plus, X } from 'lucide-react'
 import { AISuggestionBanner } from './AISuggestionChip'
 import { FormInput } from '@/components/ui/form-elements'
+import { Button } from '@/components/ui/button'
 
 interface SupermarketConfigProps {
   data: SetupWizardData
@@ -52,10 +53,10 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
   return (
     <div className="space-y-4">
       <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+        <label className="block text-sm font-medium text-pp-fg-soft mb-3">
           Department Categories
         </label>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
+        <p className="text-xs text-pp-fg-muted mb-3">
           Select the departments you want to start with. You can add more later.
         </p>
 
@@ -74,21 +75,21 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
           />
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
           {allCategories.map((name) => (
             <label
               key={name}
-              className={`flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
+              className={`min-h-[44px] xl:min-h-0 flex items-center gap-2 px-3 py-2.5 rounded border cursor-pointer transition-colors ${
                 data.selectedCategories.includes(name)
-                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300'
-                  : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
+                  ? 'border-pp-primary bg-pp-info-soft text-pp-primary'
+                  : 'border-pp-border hover:border-pp-border-strong'
               }`}
             >
               <input
                 type="checkbox"
                 checked={data.selectedCategories.includes(name)}
                 onChange={() => toggleCategory(name)}
-                className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                className="rounded border-pp-border text-pp-primary focus:ring-pp-ring"
               />
               <span className="text-sm">{name}</span>
             </label>
@@ -104,13 +105,17 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
           placeholder="Add custom department..."
           className="flex-1"
         />
-        <button
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
           onClick={addCustom}
           disabled={!customCategory.trim()}
-          className="px-3 py-2 bg-gray-100 dark:bg-slate-600 text-gray-700 dark:text-gray-300 rounded hover:bg-gray-200 dark:hover:bg-slate-500 transition-colors disabled:opacity-50"
+          aria-label="Add custom department"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0"
         >
           <Plus size={18} />
-        </button>
+        </Button>
       </div>
 
       {data.selectedCategories.filter(c => !supermarketCategories.find(r => r.name === c)).length > 0 && (
@@ -118,9 +123,14 @@ export function SupermarketConfig({ data, onChange, suggestions, suggestionsLoad
           {data.selectedCategories
             .filter(c => !supermarketCategories.find(r => r.name === c))
             .map(name => (
-              <span key={name} className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full text-xs">
+              <span key={name} className="inline-flex items-center gap-1 ps-2.5 pe-1 py-0.5 bg-pp-info-soft text-pp-primary rounded-full text-xs">
                 {name}
-                <button onClick={() => toggleCategory(name)} className="hover:text-blue-900 dark:hover:text-blue-100">
+                <button
+                  type="button"
+                  onClick={() => toggleCategory(name)}
+                  aria-label={`Remove ${name}`}
+                  className="min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 inline-flex items-center justify-center hover:text-pp-info"
+                >
                   <X size={14} />
                 </button>
               </span>

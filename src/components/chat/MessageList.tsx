@@ -3,6 +3,7 @@
 import { useRef, useEffect } from 'react'
 import { ChatMessage } from '@/lib/stores/chat-store'
 import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 
 function formatTime(date: string) {
   return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -70,24 +71,27 @@ export function MessageList({
 
   if (messages.length === 0 && !loading) {
     return (
-      <div className="flex-1 flex items-center justify-center text-gray-400 dark:text-gray-500 text-sm">
+      <div className="flex-1 flex items-center justify-center text-pp-fg-muted text-sm">
         No messages yet. Say hello!
       </div>
     )
   }
 
   return (
-    <div ref={containerRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+    <div ref={containerRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-1">
       {/* Load more button */}
       {hasMore && (
         <div className="text-center py-2">
-          <button
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
             onClick={onLoadMore}
             disabled={loading}
-            className="text-xs text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+            className="h-auto min-h-[44px] xl:min-h-0 text-xs"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : 'Load older messages'}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -109,7 +113,7 @@ export function MessageList({
             {/* Date label */}
             {showDate && (
               <div className="flex items-center justify-center py-2">
-                <span className="px-3 py-0.5 bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 text-[11px] font-medium rounded-full">
+                <span className="px-3 py-0.5 bg-pp-surface-3 text-pp-fg-muted text-[11px] font-medium rounded-full">
                   {formatDateLabel(msg.createdAt)}
                 </span>
               </div>
@@ -118,7 +122,7 @@ export function MessageList({
             {/* System message */}
             {isSystem ? (
               <div className="text-center py-1">
-                <span className="text-[11px] text-gray-400 dark:text-gray-500 italic">
+                <span className="text-[11px] text-pp-fg-muted italic">
                   {msg.content}
                 </span>
               </div>
@@ -128,12 +132,12 @@ export function MessageList({
                   {/* Sender name */}
                   {showSender && (
                     <div className="flex items-center gap-1.5 mb-0.5 px-1">
-                      <div className="w-5 h-5 rounded-full bg-gray-300 dark:bg-gray-600 flex items-center justify-center">
-                        <span className="text-[9px] font-medium text-gray-600 dark:text-gray-300">
+                      <div className="w-5 h-5 rounded-full bg-pp-surface-3 flex items-center justify-center">
+                        <span className="text-[9px] font-medium text-pp-fg-soft">
                           {getInitials(msg.senderName)}
                         </span>
                       </div>
-                      <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                      <span className="text-[11px] font-medium text-pp-fg-muted">
                         {msg.senderName.split(' ')[0]}
                       </span>
                     </div>
@@ -142,18 +146,18 @@ export function MessageList({
                   {/* Message bubble */}
                   <div className={`group relative rounded-2xl px-3 py-2 ${
                     isOwn
-                      ? 'bg-blue-600 text-white rounded-br-md'
-                      : 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white rounded-bl-md'
+                      ? 'bg-pp-primary text-pp-primary-fg rounded-ee-md'
+                      : 'bg-pp-surface-2 text-pp-fg rounded-es-md'
                   }`}>
                     {msg.isDeleted ? (
                       <p className="text-xs italic opacity-60">Message deleted</p>
                     ) : (
                       <p className="text-sm whitespace-pre-wrap break-words">{msg.content}</p>
                     )}
-                    <span className={`text-[10px] float-right ml-2 mt-1 ${
-                      isOwn ? 'text-blue-200' : 'text-gray-400 dark:text-gray-500'
+                    <span className={`text-[10px] float-end ms-2 mt-1 ${
+                      isOwn ? 'text-pp-primary-fg/75' : 'text-pp-fg-muted'
                     }`}>
-                      {msg.isEdited && <span className="mr-1">edited</span>}
+                      {msg.isEdited && <span className="me-1">edited</span>}
                       {formatTime(msg.createdAt)}
                     </span>
                   </div>
