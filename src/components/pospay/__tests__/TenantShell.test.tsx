@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
 import { getModuleSidebar } from '@/lib/navigation/module-sidebar'
@@ -133,7 +134,7 @@ function renderShell(
   children: React.ReactNode = <div data-testid="page-content">Page body</div>,
   overrides: Partial<TenantShellProps> = {},
 ) {
-  return render(
+  return renderWithIntl(
     <TenantShell {...DEFAULT_PROPS} {...overrides}>
       {children}
     </TenantShell>,
@@ -283,6 +284,20 @@ describe('TenantShell', () => {
 
       expect(posLinks).toHaveLength(1)
       expect(posLinks[0]).toHaveTextContent(expectedLabel!)
+    })
+  })
+
+  describe('Arabic', () => {
+    it('draws the sidebar links and the module breadcrumb in Arabic', () => {
+      mockUsePathname.mockReturnValue('/c/acme/selling')
+      const { container } = renderWithIntl(<TenantShell {...DEFAULT_PROPS}>body</TenantShell>, { locale: 'ar' })
+
+      const posLink = container.querySelector('a[href="/c/acme/pos"]')
+      expect(posLink).toHaveTextContent('نقطة البيع')
+      expect(container).not.toHaveTextContent('Point of Sale')
+      const crumbs = screen.getByRole('navigation', { name: 'مسار التنقل' })
+      expect(crumbs).toHaveTextContent('المبيعات')
+      expect(crumbs).not.toHaveTextContent('Selling')
     })
   })
 
@@ -476,7 +491,7 @@ describe('TenantShell', () => {
 
       await user.click(screen.getByRole('button', { name: 'Open navigation' }))
       await waitFor(() => {
-        expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument()
+        expect(screen.getByRole('dialog', { name: 'Module navigation' })).toBeInTheDocument()
       })
 
       change(() =>
@@ -487,7 +502,7 @@ describe('TenantShell', () => {
         ),
       )
       await waitFor(() => {
-        expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+        expect(screen.queryByRole('dialog', { name: 'Module navigation' })).toBeNull()
       })
     })
 

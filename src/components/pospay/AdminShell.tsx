@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import { usePathname } from 'next/navigation'
+import { useTranslations } from 'next-intl'
 import { Button } from '@ui-sdk/react/button'
 import {
   Drawer,
@@ -36,6 +37,8 @@ import {
   isAdminHrefActive,
 } from '@/lib/navigation/admin-sidebar'
 import { cn } from '@/lib/utils'
+import { translateNavLabel } from '@/i18n/nav-label'
+import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 
 export interface AdminShellProps {
   adminEmail: string
@@ -51,8 +54,8 @@ const SIDEBAR_COLLAPSED_KEY = 'pospay.admin.sidebar.collapsed'
  * A group whose only screen carries the same name would repeat itself, so
  * the second copy is dropped.
  */
-function adminBreadcrumbs(groupLabel?: string, itemLabel?: string): TopBarCrumb[] {
-  const crumbs: TopBarCrumb[] = [{ label: 'Admin', href: '/sys-control' }]
+function adminBreadcrumbs(adminLabel: string, groupLabel?: string, itemLabel?: string): TopBarCrumb[] {
+  const crumbs: TopBarCrumb[] = [{ label: adminLabel, href: '/sys-control' }]
   if (groupLabel) crumbs.push({ label: groupLabel })
   if (itemLabel) crumbs.push({ label: itemLabel })
   return crumbs.filter(
@@ -62,6 +65,7 @@ function adminBreadcrumbs(groupLabel?: string, itemLabel?: string): TopBarCrumb[
 
 /** The logout action of the admin area. It is a real form, so it posts. */
 function AdminLogoutForm({ buttonClassName }: { buttonClassName?: string }) {
+  const tNav = useTranslations('nav')
   return (
     <form action="/api/sys-control/auth/logout" method="POST">
       <Button
@@ -71,7 +75,7 @@ function AdminLogoutForm({ buttonClassName }: { buttonClassName?: string }) {
         className={cn('min-h-[44px] xl:min-h-0', buttonClassName)}
       >
         <LogOut aria-hidden="true" className="size-[14px]" />
-        Logout
+        {tNav('logout')}
       </Button>
     </form>
   )
@@ -79,6 +83,8 @@ function AdminLogoutForm({ buttonClassName }: { buttonClassName?: string }) {
 
 export function AdminShell({ adminEmail, children }: AdminShellProps) {
   const pathname = usePathname()
+  const tNav = useTranslations('nav')
+  const navLabel = (english: string) => translateNavLabel(tNav, english)
   const isMdUp = useBreakpoint('md', 'up')
   const isXlUp = useBreakpoint('xl', 'up')
   const isTablet = isMdUp && !isXlUp
@@ -98,15 +104,17 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
   const activeItem = getAdminNavItem(pathname)
 
   /** Every group with its pages, for the phone drawer. */
+  const translateItems = (items: (typeof ADMIN_NAV_GROUPS)[number]['items']) =>
+    items.map((item) => ({ ...item, label: navLabel(item.label) }))
   const groupSections: NavSection[] = ADMIN_NAV_GROUPS.map((group) => ({
     id: group.id,
-    title: group.label,
-    items: group.items,
+    title: navLabel(group.label),
+    items: translateItems(group.items),
   }))
 
   /** Only the pages of the active group, for the desktop and tablet sidebar. */
   const activeSections: NavSection[] = activeGroup
-    ? [{ id: activeGroup.id, title: activeGroup.label, items: activeGroup.items }]
+    ? [{ id: activeGroup.id, title: navLabel(activeGroup.label), items: translateItems(activeGroup.items) }]
     : []
 
   const isSidebarHrefActive = useCallback(
@@ -221,8 +229,8 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
   const startSlot = (
     <>
       <DrawerTrigger
-        aria-label="Open navigation"
-        title="Open navigation"
+        aria-label={tNav('openNavigation')}
+        title={tNav('openNavigation')}
         className={cn(railIconClass, 'md:hidden')}
         onClick={() => setDrawerOpen(true)}
       >
@@ -233,8 +241,8 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
         <Button
           ref={tabletToggleRef}
           data-variant="ghost"
-          aria-label="Toggle navigation"
-          title="Toggle navigation"
+          aria-label={tNav('toggleNavigation')}
+          title={tNav('toggleNavigation')}
           className="hidden size-[44px] md:inline-flex xl:hidden"
           onClick={() => {
             if (tabletOverlayOpen) {
@@ -253,8 +261,8 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
       {hasSidebar ? (
         <Button
           data-variant="ghost"
-          aria-label="Toggle sidebar"
-          title="Toggle sidebar"
+          aria-label={tNav('toggleSidebar')}
+          title={tNav('toggleSidebar')}
           className="hidden size-[44px] xl:inline-flex xl:size-[36px]"
           onClick={() => setCollapsed(!sidebarCollapsed)}
         >
@@ -266,6 +274,7 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
 
   const actionsSlot = (
     <>
+      <LanguageSwitch className="hidden md:inline-flex" />
       <AdminSessionTimer />
       {/* The email is a hint here; the phone drawer always shows it. */}
       <span className="hidden max-w-[200px] truncate text-pp-sm text-pp-fg-muted xl:inline">
@@ -279,9 +288,13 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
 
   const topBar = (
     <TopBar
-      breadcrumbs={adminBreadcrumbs(activeGroup?.label, activeItem?.label)}
-      breadcrumbLabel="Breadcrumb"
-      searchLabel="Search"
+      breadcrumbs={adminBreadcrumbs(
+        tNav('admin'),
+        activeGroup ? navLabel(activeGroup.label) : undefined,
+        activeItem ? navLabel(activeItem.label) : undefined,
+      )}
+      breadcrumbLabel={tNav('breadcrumb')}
+      searchLabel={tNav('search')}
       start={startSlot}
       search={<></>}
       actions={actionsSlot}
@@ -293,9 +306,9 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
   const drawerContent = (
     <div className="flex h-full flex-col bg-pp-surface">
       <div className="flex items-center gap-[8px] border-b border-pp-border px-[12px] py-[10px]">
-        <span className="truncate text-pp-md font-semibold text-pp-fg">Admin</span>
+        <span className="truncate text-pp-md font-semibold text-pp-fg">{tNav('admin')}</span>
         <DrawerClose
-          aria-label="Close navigation"
+          aria-label={tNav('closeNavigation')}
           className="ms-auto flex size-[44px] shrink-0 items-center justify-center rounded-pp-md text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <X aria-hidden="true" className="size-[18px]" />
@@ -312,8 +325,11 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
 
       <div className="border-t border-pp-border px-[8px] py-[8px]">
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          Account
+          {tNav('account')}
         </p>
+        <div className="px-[8px] pb-[8px]">
+          <LanguageSwitch className="w-full" />
+        </div>
         <p className="truncate px-[8px] pb-[8px] text-pp-sm text-pp-fg-soft">
           <bdi dir="ltr">{adminEmail}</bdi>
         </p>
@@ -328,7 +344,7 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
     <Drawer open={drawerOpen} onOpenChange={(open) => setDrawerOpen(open)} side="start">
       <DrawerBackdrop className="bg-[color:var(--pp-overlay)]" />
       <DrawerContent className="h-full max-h-none w-[300px] max-w-[85vw] gap-0 border-0 border-e border-pp-border bg-pp-surface p-0">
-        <DrawerTitle className="sr-only">Navigation</DrawerTitle>
+        <DrawerTitle className="sr-only">{tNav('adminNavigation')}</DrawerTitle>
         {drawerContent}
       </DrawerContent>
 
@@ -340,25 +356,26 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
           <IconRail
             modules={ADMIN_NAV_GROUPS.map((group) => ({
               id: group.id,
-              label: group.label,
+              label: navLabel(group.label),
               icon: group.icon,
               href: group.items[0].href,
             }))}
             activeId={activeGroup?.id ?? ''}
             onSelect={handleRailSelect}
             logoHref="/sys-control"
+            logoLabel={navLabel('Dashboard')}
           />
         </div>
 
         {hasSidebar ? (
           <div className="sticky top-0 z-20 hidden h-dvh shrink-0 xl:block">
             <AppSidebar
-              title="Admin"
+              title={tNav('admin')}
               sections={activeSections}
               isActive={isSidebarHrefActive}
               collapsed={sidebarCollapsed}
               onCollapsedChange={setCollapsed}
-              collapseLabel="Collapse sidebar"
+              collapseLabel={tNav('collapseSidebar')}
             />
           </div>
         ) : null}
@@ -374,17 +391,17 @@ export function AdminShell({ adminEmail, children }: AdminShellProps) {
               ref={overlayRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Admin navigation"
+              aria-label={tNav('adminNavigation')}
               onKeyDown={handleOverlayKeyDown}
               className="fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
             >
               <AppSidebar
-                title="Admin"
+                title={tNav('admin')}
                 sections={activeSections}
                 isActive={isSidebarHrefActive}
                 collapsed={false}
                 onCollapsedChange={() => setTabletOverlayOpen(false)}
-                collapseLabel="Close navigation"
+                collapseLabel={tNav('closeNavigation')}
                 overlay
                 onLinkClick={() => setTabletOverlayOpen(false)}
               />

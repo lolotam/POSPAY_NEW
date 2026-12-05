@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 
 const mockPush = jest.fn()
@@ -81,7 +82,7 @@ function createFetchMock(overrides?: {
 async function renderLoginPage(slug = 'acme') {
   let result: ReturnType<typeof render> | undefined
   await act(async () => {
-    result = render(<CompanyLoginPage params={Promise.resolve({ slug })} />)
+    result = renderWithIntl(<CompanyLoginPage params={Promise.resolve({ slug })} />)
   })
   return result!
 }

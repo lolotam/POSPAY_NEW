@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
+import createNextIntlPlugin from 'next-intl/plugin';
 import packageJson from './package.json';
+
+// The app's translations (docs/pospay/specs/i18n-foundation.md). Only the
+// app-side layouts render the provider; the landing site is not wrapped.
+const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
   env: {
@@ -86,4 +91,4 @@ const nextConfig: NextConfig = {
   }
 };
 
-export default nextConfig;
+export default withNextIntl(nextConfig);

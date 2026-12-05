@@ -139,6 +139,7 @@
     "src/app/c/[slug]/locked/page.tsx": "unreviewed",
     "src/app/c/[slug]/setup/page.tsx": "unreviewed",
     "src/app/sys-control/(protected)/page.tsx": "unreviewed",
+    "src/i18n/account-language.ts": "reads accounts.language (global table, no RLS) for the signed-in session's own account id; no tenant rows",
     "src/lib/admin/audit.ts": "unreviewed",
     "src/lib/admin/companies.ts": "sys-control",
     "src/lib/admin/rate-limit.ts": "unreviewed",

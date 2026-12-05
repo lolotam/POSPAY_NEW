@@ -21,13 +21,24 @@ import { TenantShell } from '@/components/pospay/TenantShell'
 import { POSPAY_PHASE2_ENABLED } from '@/lib/navigation/product-theme'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
 import { isPublicTenantPath } from '@/lib/navigation/tenant-public-paths'
+import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
 
 interface CompanyLayoutProps {
   children: React.ReactNode
   params: Promise<{ slug: string }>
 }
 
-export default async function CompanyLayout({
+/**
+ * Every company page, signed in or not, renders in the user's language.
+ * The content resolves first, so its redirects still happen before anything
+ * renders.
+ */
+export default async function CompanyLayout(props: CompanyLayoutProps) {
+  const content = await CompanyLayoutContent(props)
+  return <AppIntlProvider>{content}</AppIntlProvider>
+}
+
+async function CompanyLayoutContent({
   children,
   params,
 }: CompanyLayoutProps) {

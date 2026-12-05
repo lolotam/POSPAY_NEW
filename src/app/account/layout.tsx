@@ -4,6 +4,7 @@ import { SessionProvider } from 'next-auth/react'
 import { AccountShell } from '@/components/account/AccountShell'
 import { SessionValidator } from '@/components/auth/SessionValidator'
 import { ActivityTracker } from '@/components/auth/ActivityTracker'
+import { AppIntlProvider } from '@/components/i18n/AppIntlProvider'
 import { SystemAnnouncement } from '@/components/layout/SystemAnnouncement'
 import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
@@ -33,6 +34,7 @@ export default async function AccountLayout({
   }
 
   return (
+    <AppIntlProvider>
     <SessionProvider basePath="/api/account-auth" session={session} refetchInterval={840}>
       <SessionValidator
         validateUrl="/api/account-auth/validate"
@@ -51,5 +53,6 @@ export default async function AccountLayout({
         </div>
       </SessionValidator>
     </SessionProvider>
+    </AppIntlProvider>
   )
 }

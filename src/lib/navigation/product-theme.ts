@@ -7,6 +7,8 @@
  * product always agree on when the scope is on.
  */
 
+import { DEFAULT_LOCALE } from '@/i18n/config'
+
 /**
  * Build-time flag, on by default (owner, 2026-12-03). Only the value `0` turns
  * the product scope off and keeps the legacy chrome and styling; unset or any
@@ -258,6 +260,7 @@ export function buildThemeBootScript(config: {
     reservedSubdomains: config.reservedSubdomains,
     landingPaths: config.landingPaths ?? LANDING_PATHS,
     landingHost,
+    defaultLocale: DEFAULT_LOCALE,
     // `<` becomes `<`, so a value can never close the surrounding <script> tag.
   }).replace(/</g, '\\u003c')
 
@@ -317,6 +320,18 @@ export function buildThemeBootScript(config: {
 
     if (scoped) {
       document.documentElement.dataset.theme = 'pospay';
+    }
+
+    // The app's language and direction before the first paint. The landing
+    // site and the design-system preview set their own; every other page
+    // reads the pp_locale cookie, the default language when it is missing.
+    var isDesignSystem = pathname === '/design-system' || pathname.indexOf('/design-system/') === 0;
+    var isLanding = isLandingHost || (isLandingPath(pathname) && !isTenant);
+    if (!isDesignSystem && !isLanding) {
+      var match = document.cookie.match(/(?:^|;\\s*)pp_locale=([^;]*)/);
+      var locale = match && (match[1] === 'en' || match[1] === 'ar') ? match[1] : config.defaultLocale;
+      document.documentElement.lang = locale;
+      document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
     }
   } catch (e) {}
 })();`

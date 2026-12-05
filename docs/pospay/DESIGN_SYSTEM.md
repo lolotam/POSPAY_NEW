@@ -252,8 +252,10 @@ phone and tablet behaviour above when the shell is wired into the app.
 - Do not wrap an amount together with its Arabic currency (`124.500 د.ك`) in `<bdi dir="ltr">`: the
   currency would jump to the wrong side. Plain text already puts the number first.
 
-The app has no translation layer yet. The preview switches language with its own dictionary
-(`src/components/design-system/strings.ts`).
+The app translates with `next-intl` (`src/i18n`, `messages/<locale>/<namespace>.json`); see
+`docs/pospay/specs/i18n-foundation.md`. `<html lang dir>` is set before the first paint by the boot
+script in the root layout. The landing site and the design-system preview keep their own dictionaries
+(`src/components/landing/i18n`, `src/components/design-system/strings.ts`).
 
 ## Do and don't
 

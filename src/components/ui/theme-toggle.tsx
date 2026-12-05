@@ -36,6 +36,8 @@ interface ThemeToggleProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onOpenChangeComplete?: (open: boolean) => void
+  /** Translated texts; English by default. */
+  labels?: { toggle?: string; light?: string; dark?: string; system?: string }
 }
 
 export function ThemeToggle({
@@ -45,6 +47,7 @@ export function ThemeToggle({
   open: controlledOpen,
   onOpenChange,
   onOpenChangeComplete,
+  labels,
 }: ThemeToggleProps) {
   const { theme, setTheme, resolvedTheme } = useTheme()
   const [internalOpen, setInternalOpen] = useState(false)
@@ -80,7 +83,7 @@ export function ThemeToggle({
           'h-auto border-0 bg-transparent text-inherit font-normal',
           className,
         )}
-        aria-label="Toggle theme"
+        aria-label={labels?.toggle ?? 'Toggle theme'}
       >
         <CurrentIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
       </MenuTrigger>
@@ -116,7 +119,7 @@ export function ThemeToggle({
                 <MenuItemIcon>
                   <Icon className="w-4 h-4" />
                 </MenuItemIcon>
-                {option.label}
+                {labels?.[option.value] ?? option.label}
                 <MenuItemIndicator className="static ms-auto text-blue-600 dark:text-blue-400 before:hidden">
                   ✓
                 </MenuItemIndicator>

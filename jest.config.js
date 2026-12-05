@@ -12,9 +12,12 @@ module.exports = {
       tsconfig: 'tsconfig.json',
     }],
   },
-  // @ui-sdk/react and @ui-sdk/core ship ESM, so their files have to reach the
-  // transformer for the CommonJS Jest runtime.
-  transformIgnorePatterns: ['/node_modules/(?!@ui-sdk/(?:react|core)/)'],
+  // @ui-sdk/react, @ui-sdk/core and next-intl (with its message-format
+  // dependencies) ship ESM, so their files have to reach the transformer for
+  // the CommonJS Jest runtime.
+  transformIgnorePatterns: [
+    '/node_modules/(?!(?:@ui-sdk/(?:react|core)|next-intl|use-intl|intl-messageformat|icu-minify|@formatjs|@schummar)/)',
+  ],
   testMatch: [
     '**/__tests__/**/*.[jt]s?(x)',
     '**/?(*.)+(spec|test).[jt]s?(x)',

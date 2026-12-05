@@ -57,6 +57,8 @@ interface AlertBellProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onOpenChangeComplete?: (open: boolean) => void
+  /** The translated name of the bell; English by default. */
+  label?: string
 }
 
 function isPlainLeftClick(event: React.MouseEvent): boolean {
@@ -77,6 +79,7 @@ export function AlertBell({
   open: controlledOpen,
   onOpenChange,
   onOpenChangeComplete,
+  label = 'AI Alerts',
 }: AlertBellProps) {
   const { tenantSlug } = useCompany()
   const router = useRouter()
@@ -210,8 +213,8 @@ export function AlertBell({
         style={{ color: 'var(--sidebar-text-muted)' }}
         onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--sidebar-hover-bg)'}
         onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
-        title="AI Alerts"
-        aria-label="AI Alerts"
+        title={label}
+        aria-label={label}
       >
         <Bell size={18} />
         {unreadCount > 0 && (

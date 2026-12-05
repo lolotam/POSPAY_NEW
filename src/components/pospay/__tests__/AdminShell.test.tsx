@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { AdminShell, type AdminShellProps } from '@/components/pospay/AdminShell'
 
@@ -6,6 +7,7 @@ const mockUsePathname = jest.fn<string, []>()
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockUsePathname(),
+  useRouter: () => ({ refresh: jest.fn() }),
 }))
 
 jest.mock('@/components/admin/AdminSessionTimer', () => ({
@@ -73,7 +75,7 @@ function renderAdminShell(
   children: React.ReactNode = <div data-testid="admin-page-content">Admin Body</div>,
   overrides: Partial<AdminShellProps> = {},
 ) {
-  return render(
+  return renderWithIntl(
     <AdminShell adminEmail={ADMIN_EMAIL} {...overrides}>
       {children}
     </AdminShell>,
@@ -174,7 +176,7 @@ describe('AdminShell', () => {
     renderAdminShell()
 
     expect(screen.getByRole('button', { name: 'Open navigation' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Admin navigation' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Payments' })).toBeNull()
   })
 
@@ -185,7 +187,7 @@ describe('AdminShell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open navigation' }))
 
-    const drawer = await screen.findByRole('dialog', { name: 'Navigation' })
+    const drawer = await screen.findByRole('dialog', { name: 'Admin navigation' })
     expect(within(drawer).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument()
     expect(within(drawer).getByRole('link', { name: 'Companies' })).toBeInTheDocument()
     expect(within(drawer).getByRole('link', { name: 'Users' })).toBeInTheDocument()

@@ -1,0 +1,28 @@
+import type { AppLocale } from './config'
+import type enCommon from '../../messages/en/common.json'
+import type enNav from '../../messages/en/nav.json'
+
+/**
+ * The namespaces of the app; one JSON file per namespace per language in
+ * `messages/<locale>/`. A station adds its namespace here and to
+ * `AppMessages`, and nowhere else.
+ */
+export const NAMESPACES = ['common', 'nav'] as const
+export type Namespace = (typeof NAMESPACES)[number]
+
+/** The English files are the type source, so a missing key fails `tsc`. */
+export interface AppMessages {
+  common: typeof enCommon
+  nav: typeof enNav
+}
+
+export async function loadMessages(locale: AppLocale): Promise<AppMessages> {
+  const entries = await Promise.all(
+    NAMESPACES.map(async (namespace) => {
+      const loaded = await import(`../../messages/${locale}/${namespace}.json`)
+      return [namespace, loaded.default] as const
+    }),
+  )
+  return Object.fromEntries(entries) as unknown as AppMessages
+}
+

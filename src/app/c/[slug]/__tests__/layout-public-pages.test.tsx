@@ -14,6 +14,9 @@ jest.mock('next/headers', () => ({
 }))
 jest.mock('@/lib/db', () => ({ db: {}, withTenant: jest.fn() }))
 // The layout imports client components; this test only checks the auth gate, so stub them.
+jest.mock('@/components/i18n/AppIntlProvider', () => ({
+  AppIntlProvider: ({ children }: { children: React.ReactNode }) => children,
+}))
 jest.mock('next-auth/react', () => new Proxy({}, { get: (_t, key) => (key === '__esModule' ? true : () => null) }))
 jest.mock('@/components/layout/ConditionalSidebar', () => new Proxy({}, { get: (_t, key) => (key === '__esModule' ? true : () => null) }))
 jest.mock('@/components/layout/Navbar', () => new Proxy({}, { get: (_t, key) => (key === '__esModule' ? true : () => null) }))
