@@ -60,3 +60,17 @@ export function computeDeletionCredit(
     originalEnd: endDate,
   }
 }
+
+/**
+ * Whether a stored credit can still build a company. A credit ends where the deleted plan
+ * ended: once that date has passed it carries nothing over, and a trial credit without an
+ * end date never counts.
+ */
+export function isUsableCredit(
+  credit: { type: string; originalEnd: Date | string | null } | null | undefined,
+  now: Date,
+): boolean {
+  if (!credit) return false
+  if (!credit.originalEnd) return credit.type !== 'trial'
+  return new Date(credit.originalEnd).getTime() > now.getTime()
+}

@@ -469,4 +469,61 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect((await createFirstCompany('prefs-trial')).status).toBe(201)
     expect((await (await getPreferences()).json()).trialUsed).toBe(true)
   })
+
+  it('reactivating a cancelled subscription by extending it unlocks the company', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('cancel-extend')).status).toBe(201)
+    const { subscription } = await loadCompany('cancel-extend')
+    const url = `http://localhost/api/sys-control/subscriptions/${subscription!.id}`
+    const params = { params: Promise.resolve({ id: subscription!.id }) }
+
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { status: 'cancelled' }), params)).status).toBe(200)
+    expect((await updateSubscription(buildJsonRequest(url, 'PUT', { adjustMonths: 1 }), params)).status).toBe(200)
+
+    const state = await loadCompany('cancel-extend')
+    expect(state.subscription?.status).toBe('active')
+    expect(state.tenant?.status).toBe('active')
+    expect(state.tenant?.lockedReason).toBeNull()
+    expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
+  })
+
+  it('spends a usable credit before asking a trial-used account to pay, whatever tier the form sent', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId,
+      tierId: paidTier!.id,
+      billingCycle: 'monthly',
+      type: 'paid',
+      remainingDays: 12,
+      originalEnd: new Date(Date.now() + 12 * DAY_MS),
+    })
+    const prefs = await (await getPreferences()).json()
+    expect(prefs.trialUsed).toBe(true)
+    expect(prefs.hasUsableCredit).toBe(true)
+
+    const res = await createCompany(
+      buildJsonRequest('http://localhost/api/account/companies', 'POST', {
+        name: 'Credit Store',
+        slug: 'credit-before-pay',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'DD/MM/YYYY',
+        timeFormat: '12h',
+        tierId: paidTier!.id,
+        billingCycle: 'monthly',
+      })
+    )
+    expect(res.status).toBe(201)
+
+    const { subscription } = await loadCompany('credit-before-pay')
+    expect(subscription?.status).toBe('active')
+    const left = (subscription?.currentPeriodEnd?.getTime() ?? 0) - Date.now()
+    expect(left).toBeGreaterThan(11 * DAY_MS)
+    expect(left).toBeLessThan(13 * DAY_MS)
+    const pending = await testDb.query.pendingCompanies.findFirst({
+      where: eq(schema.pendingCompanies.slug, 'credit-before-pay'),
+    })
+    expect(pending).toBeUndefined()
+  })
 })

@@ -255,7 +255,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           const tenant = await db.query.tenants.findFirst({
             where: eq(tenants.slug, tenantSlug),
           })
-          if (!tenant || tenant.status !== 'active') {
+          if (!tenant || tenant.status !== 'active' || isPlanPastGrace(tenant.planExpiresAt, new Date())) {
             throw new Error('Company not found or inactive')
           }
 

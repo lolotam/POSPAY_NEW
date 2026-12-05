@@ -15,8 +15,20 @@ import { deleteTenantFiles } from '@/lib/files/storage'
 import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
-import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
+import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
 import { isFreeSubscription } from '@/lib/billing/pricing'
+import { tierNameToPlan } from '@/lib/billing/activate-company'
+
+/** The account's newest unspent credit (the one a new company would use). */
+async function findLatestUnusedCredit(accountId: string) {
+  const [credit] = await db
+    .select({ type: accountSubscriptionCredits.type, originalEnd: accountSubscriptionCredits.originalEnd })
+    .from(accountSubscriptionCredits)
+    .where(and(eq(accountSubscriptionCredits.accountId, accountId), isNull(accountSubscriptionCredits.usedAt)))
+    .orderBy(desc(accountSubscriptionCredits.createdAt))
+    .limit(1)
+  return credit
+}
 
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
@@ -244,9 +256,13 @@ export async function POST(request: NextRequest) {
 
     const hasExistingCompanies = existingMemberships.length > 0
 
-    // Flow B: User already has companies, or has used its free trial and chose a paid
-    // plan → require payment (create pending company)
-    if (hasExistingCompanies || (account.trialUsedAt && tierId)) {
+    // Flow B: User already has companies, or has used its free trial, holds no usable
+    // credit and chose a paid plan → require payment (create pending company). A usable
+    // credit is always spent first (Flow A), whatever tier the form sent.
+    const hasUsableCredit = !hasExistingCompanies && account.trialUsedAt
+      ? isUsableCredit(await findLatestUnusedCredit(accountId), new Date())
+      : false
+    if (hasExistingCompanies || (account.trialUsedAt && tierId && !hasUsableCredit)) {
       if (!tierId) {
         return NextResponse.json({ error: 'Pricing tier is required for additional companies' }, { status: 400 })
       }
@@ -359,13 +375,9 @@ export async function POST(request: NextRequest) {
         .for('update')
         .limit(1)
 
-      // A trial credit whose original end has passed carries nothing over: the trial is
-      // spent, so the request falls through to the one-trial-per-account check.
-      const unusedCredit =
-        latestCredit?.type === 'trial' &&
-        (!latestCredit.originalEnd || new Date(latestCredit.originalEnd).getTime() <= now.getTime())
-          ? undefined
-          : latestCredit
+      // A credit whose original end has passed carries nothing over: the request falls
+      // through to the one-trial-per-account check.
+      const unusedCredit = isUsableCredit(latestCredit, now) ? latestCredit : undefined
 
       // Determine subscription parameters based on credit or default free plan
       let subscriptionTierId: string
@@ -383,7 +395,7 @@ export async function POST(request: NextRequest) {
         periodEnd.setDate(periodEnd.getDate() + unusedCredit.remainingDays)
         // The credit ends where the deleted plan ended: remainingDays is rounded up to whole
         // days, so rebuilding from it would add up to a day on every delete and recreate.
-        if (unusedCredit.originalEnd && new Date(unusedCredit.originalEnd).getTime() > now.getTime()) {
+        if (unusedCredit.originalEnd) {
           periodEnd = new Date(unusedCredit.originalEnd)
         }
         // A company built from a credit has had its free company already.
@@ -394,12 +406,11 @@ export async function POST(request: NextRequest) {
             where: eq(pricingTiers.id, unusedCredit.tierId),
           })
           subscriptionStatus = 'active'
-          tenantPlan = (creditTier?.name as typeof tenantPlan) || 'standard'
+          // Tier names (starter, professional, ...) are not plan enum values: map them
+          tenantPlan = tierNameToPlan(creditTier?.name)
         } else {
           // Time left on a deleted company's free trial: the new company carries on the
           // same trial clock and locks when it runs out.
-          // The trial keeps its original end: deleting and recreating never extends it.
-          if (unusedCredit.originalEnd) periodEnd = new Date(unusedCredit.originalEnd)
           subscriptionStatus = 'trial'
           tenantPlan = 'trial'
           trialEndsAt = periodEnd

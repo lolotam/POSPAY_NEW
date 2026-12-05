@@ -197,7 +197,8 @@ function NewCompanyForm() {
           const companies = await res.json()
           const prefs = prefsRes.ok ? await prefsRes.json() : null
           // An account that already used its free trial needs a paid plan, as an additional company does
-          const needsPaidPlan = companies.length > 0 || prefs?.trialUsed === true
+          const needsPaidPlan =
+            companies.length > 0 || (prefs?.trialUsed === true && prefs?.hasUsableCredit !== true)
           setHasExistingCompanies(needsPaidPlan)
           if (!needsPaidPlan) {
             setStep(typeFromUrl ? 2 : 1)

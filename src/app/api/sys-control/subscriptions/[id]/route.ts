@@ -132,6 +132,8 @@ export async function PUT(
       // Extend subscription period (legacy: extendMonths)
       const monthsToAdjust = adjustMonths ?? (extendMonths && extendMonths > 0 ? extendMonths : null)
 
+      let clearTenantLock = false
+
       if (setEndDate) {
         // Set exact end date
         const newEnd = new Date(setEndDate)
@@ -157,16 +159,7 @@ export async function PUT(
           updateData.currentPeriodStart = now
           auditDetails.reactivated = true
 
-          if (subscription.status === 'locked') {
-            await db.update(tenants)
-              .set({
-                status: 'active',
-                lockedAt: null,
-                lockedReason: null,
-                deletionScheduledAt: null,
-              })
-              .where(eq(tenants.id, subscription.tenantId))
-          }
+          clearTenantLock = ['locked', 'cancelled'].includes(subscription.status)
         }
       } else if (monthsToAdjust !== null && monthsToAdjust !== undefined && monthsToAdjust !== 0) {
         const now = new Date()
@@ -201,17 +194,8 @@ export async function PUT(
           updateData.currentPeriodStart = now
           auditDetails.reactivated = true
 
-          // Also clear lockout on tenant if it was locked
-          if (subscription.status === 'locked') {
-            await db.update(tenants)
-              .set({
-                status: 'active',
-                lockedAt: null,
-                lockedReason: null,
-                deletionScheduledAt: null,
-              })
-              .where(eq(tenants.id, subscription.tenantId))
-          }
+          // A locked or cancelled subscription locked the tenant too; reactivating clears it
+          clearTenantLock = ['locked', 'cancelled'].includes(subscription.status)
         }
       }
 
@@ -231,20 +215,44 @@ export async function PUT(
         auditDetails.overrideFileStorageBytes = overrideFileStorageBytes
       }
 
-      await db.update(subscriptions)
-        .set(updateData)
-        .where(eq(subscriptions.id, id))
+      // One transaction: the subscription, the tenant's plan expiry and its lock move together.
+      // The row is locked and re-checked first, so a renewal that landed after the read above
+      // is never overwritten with an end computed from the old period.
+      const stale = await db.transaction(async (tx) => {
+        const [current] = await tx.select({
+          status: subscriptions.status,
+          currentPeriodEnd: subscriptions.currentPeriodEnd,
+        }).from(subscriptions).where(eq(subscriptions.id, id)).for('update')
+        if (
+          !current ||
+          current.status !== subscription.status ||
+          (current.currentPeriodEnd?.getTime() ?? null) !== (subscription.currentPeriodEnd?.getTime() ?? null)
+        ) {
+          return true
+        }
 
-      // A new period end moves the tenant's plan expiry with it (the company login checks it)
-      if (updateData.currentPeriodEnd) {
-        await db.update(tenants)
-          .set({
-            planExpiresAt: planExpiresAtFor(
-              (updateData.status as string | undefined) ?? subscription.status,
-              updateData.currentPeriodEnd as Date,
-            ),
-          })
-          .where(eq(tenants.id, subscription.tenantId))
+        await tx.update(subscriptions)
+          .set(updateData)
+          .where(eq(subscriptions.id, id))
+
+        const tenantUpdate: Partial<typeof tenants.$inferInsert> = {}
+        // A new period end moves the tenant's plan expiry with it (the company login checks it)
+        if (updateData.currentPeriodEnd) {
+          tenantUpdate.planExpiresAt = planExpiresAtFor(
+            (updateData.status as string | undefined) ?? subscription.status,
+            updateData.currentPeriodEnd as Date,
+          )
+        }
+        if (clearTenantLock) {
+          Object.assign(tenantUpdate, { status: 'active', lockedAt: null, lockedReason: null, deletionScheduledAt: null })
+        }
+        if (Object.keys(tenantUpdate).length > 0) {
+          await tx.update(tenants).set(tenantUpdate).where(eq(tenants.id, subscription.tenantId))
+        }
+        return false
+      })
+      if (stale) {
+        return NextResponse.json({ error: 'Subscription changed meanwhile; reload and try again' }, { status: 409 })
       }
     }
 

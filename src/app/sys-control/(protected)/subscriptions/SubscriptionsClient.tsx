@@ -120,6 +120,9 @@ function StorageMiniBar({ used, limit, className = '' }: { used: number; limit: 
   )
 }
 
+// A locked or cancelled subscription locks the company, so both offer Unlock
+const isCompanyLocked = (status: string) => status === 'locked' || status === 'cancelled'
+
 export default function SubscriptionsPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [loading, setLoading] = useState(true)
@@ -249,7 +252,7 @@ export default function SubscriptionsPage() {
 
   const toggleLock = async (subscriptionId: string, tenantId: string, isLocked: boolean) => {
     if (!confirm(isLocked
-      ? 'Unlock this company? It will be reactivated and the deletion timer will be cleared.'
+      ? 'Unlock this company? It will be reactivated for one month.'
       : 'Lock this company? Users will be unable to access it.'
     )) return
 
@@ -466,20 +469,20 @@ export default function SubscriptionsPage() {
                         </Button>
                         <Button
                           data-variant="ghost"
-                          aria-label={sub.status === 'locked' ? 'Unlock Company' : 'Lock Company'}
-                          title={sub.status === 'locked' ? 'Unlock Company' : 'Lock Company'}
+                          aria-label={isCompanyLocked(sub.status) ? 'Unlock Company' : 'Lock Company'}
+                          title={isCompanyLocked(sub.status) ? 'Unlock Company' : 'Lock Company'}
                           disabled={locking === sub.id}
                           className={cn(
                             iconButtonClass,
-                            sub.status === 'locked'
+                            isCompanyLocked(sub.status)
                               ? 'text-pp-success hover:bg-pp-success-soft'
                               : 'text-pp-danger hover:bg-pp-danger-soft'
                           )}
-                          onClick={() => { void toggleLock(sub.id, sub.tenantId, sub.status === 'locked') }}
+                          onClick={() => { void toggleLock(sub.id, sub.tenantId, isCompanyLocked(sub.status)) }}
                         >
                           {locking === sub.id ? (
                             <Loader2 className="size-[16px] animate-spin" aria-hidden="true" />
-                          ) : sub.status === 'locked' ? (
+                          ) : isCompanyLocked(sub.status) ? (
                             <Unlock className="size-[16px]" aria-hidden="true" />
                           ) : (
                             <Lock className="size-[16px]" aria-hidden="true" />
