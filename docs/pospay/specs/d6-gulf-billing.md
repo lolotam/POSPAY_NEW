@@ -78,14 +78,15 @@ landing. **No landing change is needed for D6.**
 |---|---|
 | D6-1 | Platform billing is in **KWD for every account**: plans, wallet, deposits and card payments. |
 | D6-2 | **No single gateway.** Tap, MyFatoorah and UPayments are all built as optional **payment connectors**, used on two sides: PosPay's own subscription billing, and each tenant's own sales (section 4). |
-| D6-3 | **No tiers.** One subscription includes every service. The super admin sets its price on the super-admin dashboard. The default is **50 KWD a month**. The data model must leave room for paid add-ons later, but add-ons are not built now (section 5). |
-| D6-4 | **Every LKR row is converted at one fixed rate**: tiers, subscriptions, history and wallets. The rate is the market rate on the day the migration runs, and the migration records the rate and the date. The owner approves the rate before it runs (section 6). |
+| D6-3 | **No tiers, yearly only.** One yearly subscription includes every service; there is no monthly plan. The default is **50 KWD a year**. The price lives in **one place**, the super-admin dashboard (section 5.2). Paid add-ons come later; the model leaves room for them, but they are not built now. |
+| D6-4 | **Every LKR row is converted at one fixed rate**, recorded in the migration. There are no paying subscribers yet, so this only has to be correct for dev and test data (section 6). |
 | D6-5 | **PayHere is removed in the same release.** `payhere_transactions` stays as a read-only table. |
 | D6-6 | **Liability cap = the fees the customer paid in the last 12 months.** A lawyer reviews the final wording. |
 
-**Assumption for the owner to confirm:** the default yearly price is
-**500 KWD (10 × monthly)**, two months free, as with today's tiers. The super
-admin can change it.
+Storage (owner, 2026-12-05): one fair-use cap set by the super admin, raisable
+per company; extra storage becomes a paid add-on later.
+
+There are no paying subscribers yet: the product is still in development.
 
 ## 4. Payment connectors
 
@@ -232,30 +233,52 @@ Unique on `(scope, tenant_id, connector, mode)`.
 ### 5.1 Model
 
 - **`subscription_plans`.** A single row, `code = 'standard'`, with
-  `price_monthly` and `price_yearly` (numeric(14,3), KWD), `currency`, and
-  `updated_by` / `updated_at`. A super-admin page edits it.
-- **`plan_price_history`.** Every price change is recorded: old price, new
-  price, who changed it and when. Existing subscriptions keep the price they
-  bought until renewal. Renewal uses the current price, and the owner is told
-  of the change before renewal (14 days' notice, to be confirmed by the owner).
-- **Subscriptions.** `subscriptions.plan_id` replaces the tier reference.
-  `subscribed_price_*` stays as the price snapshot.
-- **Limits.** Today's tier limits (users, sales, database and file storage)
-  become one set of values on the plan. "Includes all services" means no
-  feature flags; the storage caps stay as fair-use limits that the super admin
-  sets.
+  `price_yearly` (numeric(14,3), KWD, default **50.000**), `currency`,
+  `storage_cap_bytes` (the fair-use cap), and `updated_by` / `updated_at`.
+  There is no monthly price column: billing is yearly only.
+- **`plan_price_history`.** Each change records the old price, the new
+  price, who made it and when. This is the admin audit trail; there is no
+  customer notice period.
+- **Subscriptions.** `subscriptions.plan_id` replaces the tier reference,
+  and the billing cycle is always yearly. `subscribed_price_yearly` stays as
+  the snapshot of what was charged for the current year, for receipts. It is
+  never shown as the current price.
+- **Storage.** One fair-use cap on the plan. A per-company override,
+  `tenants.storage_cap_override_bytes` (null means the plan cap), is set by
+  the super admin from the company page. Extra storage becomes a paid add-on
+  later (5.3). The user and sales limits of today's tiers are dropped:
+  "includes all services".
 - **Trial.** The one-month free trial (PR #68) is unchanged.
 
-### 5.2 Room for add-ons (not built now)
+### 5.2 One source for the price
 
-- **`addon_services`** (code, name, price monthly and yearly, active).
+The super-admin dashboard is the only place the price is set. Every place
+that shows or charges it reads it from `subscription_plans` through one
+server function, `getCurrentPlanPrice()`:
+
+- the super-admin dashboard and subscriptions list;
+- checkout and renewal amounts, computed on the server (R1 snapshots the
+  amount on the checkout row, for that payment only);
+- the account subscription, new-company, payments and wallet pages;
+- the register LegalModal and any legal text that names a price, rendered
+  from the value rather than written into the text;
+- the landing page, if it ever shows a price.
+
+No number is written into code, copy, translations or seeds other than the
+50.000 default in the migration. A test fails if a page or the legal text
+contains a hard-coded plan price. Pages read the price at request time, so a
+change on the dashboard shows everywhere on the next load.
+
+### 5.3 Room for add-ons (not built now)
+
+- **`addon_services`** (code, name, yearly price, active). Extra storage is the first expected add-on.
 - **`subscription_addons`** (subscription id, addon id, price snapshot,
   started at, ended at).
 - **Invoice lines.** A checkout's amount is a list of lines: the plan plus any
   add-ons. Checkout rows store those lines from the start, so add-ons need no
   change to the payment flow later.
 
-### 5.3 Removing tiers
+### 5.4 Removing tiers
 
 - **Drop.** `pricing_tiers` is retired after the migration in section 6. Also
   dropped: the tier picker on the new-company page, the upgrade/downgrade and
@@ -266,27 +289,24 @@ Unique on `(scope, tenant_id, connector, mode)`.
 
 ## 6. LKR conversion (D6-4)
 
-One migration, written once the slot number comes from the PM:
+There are no paying subscribers, so this only has to leave dev and test data
+consistent. One migration (slot from the PM):
 
-1. **Record the rate.** A `fx_conversions` row (from LKR, to KWD, the rate,
-   the rate date, the source, the approver) is inserted first. The migration
-   file holds the rate and the date as literals. **The owner approves the rate
-   before the migration runs.**
-2. **Convert every LKR amount** to KWD with half-up rounding to 3 decimals
-   (owner decision on money, 2026-12-03), and set `currency = 'KWD'`. This
-   covers `pricing_tiers` (before retirement), `subscriptions.subscribed_price_*`,
-   `payment_deposits`, `credit_transactions` (the wallet ledger),
-   `payhere_transactions` and `accounts.wallet_balance`.
-3. **Keep the trail.** Every converted row keeps its original amount and
-   currency in `original_amount` / `original_currency` columns, and gets
-   `fx_conversion_id`, so old receipts can still show what was paid.
-4. **Reconcile the wallets.** After conversion, each account's wallet balance
-   must equal the sum of its converted ledger. The migration fails if any
-   account is off by more than 0.001 KWD per ledger row (rounding).
-5. **Switch the defaults.** The four tables now default to `'KWD'`.
+1. **The rate.** `LKR_TO_KWD` and its date are constants at the top of the
+   migration file, with a comment naming the source. The owner signs off on
+   the value in the PR.
+2. **Convert every LKR amount** to KWD with half-up rounding to 3 decimals,
+   and set `currency = 'KWD'`. This covers `subscriptions.subscribed_price_*`,
+   `payment_deposits`, `credit_transactions`, `payhere_transactions` and
+   `accounts.wallet_balance`. `pricing_tiers` is dropped in PR 2, so it is not
+   converted.
+3. **Recompute the wallets.** Each `accounts.wallet_balance` is recomputed
+   from its converted ledger, so the balance and the ledger cannot disagree
+   by rounding.
+4. **Switch the defaults.** The four billing tables now default to `'KWD'`.
 
-Because conversion rounds per row, the sum of the converted rows can differ
-from the converted total by the rounding. The reconcile step allows for that.
+There are no `original_amount` columns and no reconciliation report: there is
+no customer history to preserve.
 
 ## 7. Payment races left over from PR #71
 
@@ -308,8 +328,8 @@ come from the PM when each PR starts.
 
 | PR | Scope | Migration |
 |---|---|---|
-| 1 | **KWD switch and LKR conversion.** `PLATFORM_BILLING_CURRENCY = 'KWD'`; Gulf rows in `FALLBACK_RATES`; the hard-coded `'LKR'` in sections 2.3 and 2.4 replaced by the constant; the section 6 migration; LegalModal wording for D6-6 (lawyer review pending). | Yes, and the owner approves the rate before it runs |
-| 2 | **One subscription.** `subscription_plans` and `plan_price_history`; super-admin price page (defaults 50 / 500 KWD); add-on tables left empty; tiers, the tier picker, the upgrade route and proration removed. | Yes |
+| 1 | **KWD switch and LKR conversion.** `PLATFORM_BILLING_CURRENCY = 'KWD'`; Gulf rows in `FALLBACK_RATES`; the hard-coded `'LKR'` in sections 2.3 and 2.4 replaced by the constant; the section 6 migration; LegalModal wording for D6-6 (lawyer review pending). | Yes; the owner signs off on the rate constant |
+| 2 | **One yearly subscription.** `subscription_plans` (50 KWD a year) and `plan_price_history`; `getCurrentPlanPrice()` used by every place in 5.2, with the no-hard-coded-price test; the super-admin price and storage-cap page plus the per-company cap override; add-on tables left empty; tiers, the monthly cycle, the tier picker, the upgrade route and proration removed. | Yes |
 | 3 | **Connector core and the first platform adapter.** The `PaymentConnector` interface, `secret-box`, `payment_connections` (platform rows), `payment_events`, webhook routes, the super-admin connectors page, and owner checkout through visible connectors. The races R1 to R3 are fixed here. Tap is the first adapter. | Yes |
 | 4 | **The other two platform adapters and PayHere removal.** MyFatoorah and UPayments adapters; saved-card renewal; PayHere routes, lib and settings deleted; `payhere_transactions` made read-only. | Small (grants only) |
 | 5 | **Tenant connectors.** Tenant rows in `payment_connections` with RLS; company settings page (owner only); isolation tests. | Yes |
@@ -332,8 +352,6 @@ Tests per PR:
 
 ## 10. Open points for the owner
 
-1. The default yearly price of 500 KWD (10 × monthly).
-2. Notice before a price change reaches a renewal: 14 days is proposed.
-3. Whether the storage caps stay as fair-use limits on the single plan, and their values.
-4. The conversion rate, on the day PR 1's migration is ready.
-5. Lawyer-reviewed wording for the liability cap.
+1. The LKR to KWD rate constant, when PR 1 is ready.
+2. Lawyer-reviewed wording for the liability cap.
+3. The default fair-use storage cap value.
