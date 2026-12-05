@@ -1539,4 +1539,253 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
       .where(eq(schema.warehouseStock.itemId, ITEM_ID))
     expect(stock.currentStock).toBe('3.000')
   })
+
+  it('refuses a cash return of a customer sale when customerId is omitted and writes nothing', async () => {
+    const originalSale = await createOriginalSale(KWD_STORE)
+    const { customerId: _omitted, ...bodyWithoutCustomer } = posReturnBody({
+      store: KWD_STORE,
+      refundMethod: 'cash',
+      returnAgainst: originalSale.id,
+      lines: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: 1,
+          unitPrice: 1.235,
+        },
+      ],
+    })
+
+    const response = await postSalesRoute(bodyWithoutCustomer)
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('The return must use the customer of the original sale')
+    expect(await testDb.select().from(schema.sales)).toHaveLength(1)
+    expect(await testDb.select().from(schema.saleItems)).toHaveLength(1)
+    expect(await testDb.select().from(schema.payments)).toHaveLength(1)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+    expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+    const [customer] = await testDb
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.id, CUSTOMER_ID))
+    expect(customer.balance).toBe('5.000')
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
+
+  it('processes a linked multi-line return when client subtotal and total carry a float summation tail', async () => {
+    const [originalSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: TENANT_ID,
+        invoiceNo: 'INV-000004',
+        customerId: CUSTOMER_ID,
+        warehouseId: WAREHOUSE_ID,
+        subtotal: '0.300',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        total: '0.300',
+        paidAmount: '0.300',
+        paymentMethod: 'cash',
+        status: 'completed',
+        isReturn: false,
+        createdBy: USER_ID,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values([
+      {
+        tenantId: TENANT_ID,
+        saleId: originalSale.id,
+        itemId: ITEM_ID,
+        itemName: 'Returnable Item',
+        quantity: '1.000',
+        unitPrice: '0.100',
+        discount: '0.000',
+        taxAmount: '0.000',
+        taxRate: '0',
+        total: '0.100',
+      },
+      {
+        tenantId: TENANT_ID,
+        saleId: originalSale.id,
+        itemId: ITEM_ID,
+        itemName: 'Returnable Item',
+        quantity: '1.000',
+        unitPrice: '0.200',
+        discount: '0.000',
+        taxAmount: '0.000',
+        taxRate: '0',
+        total: '0.200',
+      },
+    ])
+
+    const response = await postSalesRoute({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: -1,
+          unitPrice: 0.1,
+        },
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: -1,
+          unitPrice: 0.2,
+        },
+      ],
+      paymentMethod: 'cash',
+      subtotal: -(0.1 + 0.2),
+      discount: 0,
+      tax: 0,
+      total: -(0.1 + 0.2),
+      amountPaid: 0,
+      creditAmount: 0,
+      isReturn: true,
+      returnAgainst: originalSale.id,
+      refundAmount: 0.3,
+      refundMethod: 'cash',
+    })
+
+    expect(response.status).toBe(200)
+    const created = (await response.json()) as { id: string }
+
+    const [returnSale] = await testDb
+      .select()
+      .from(schema.sales)
+      .where(eq(schema.sales.id, created.id))
+    expect(returnSale.total).toBe('0.300')
+
+    const refundRows = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, created.id))
+    expect(refundRows).toHaveLength(1)
+    expect(refundRows[0].amount).toBe('0.300')
+  })
+
+  it('refuses a normal sale when subtotal or total has more decimals than the currency allows', async () => {
+    const excessSubtotalRes = await postSalesRoute({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: 1,
+          unitPrice: 1.234,
+        },
+      ],
+      paymentMethod: 'cash',
+      subtotal: 1.2345,
+      discount: 0,
+      tax: 0,
+      total: 1.234,
+      amountPaid: 1.234,
+      isReturn: false,
+    })
+
+    expect(excessSubtotalRes.status).toBe(400)
+    expect((await excessSubtotalRes.json()).error).toBe('subtotal is not valid for KWD: too_many_decimals')
+    await expectNothingWritten()
+
+    const excessTotalRes = await postSalesRoute({
+      customerId: CUSTOMER_ID,
+      warehouseId: WAREHOUSE_ID,
+      cartItems: [
+        {
+          itemId: ITEM_ID,
+          name: 'Returnable Item',
+          quantity: 1,
+          unitPrice: 1.234,
+        },
+      ],
+      paymentMethod: 'cash',
+      subtotal: 1.234,
+      discount: 0,
+      tax: 0,
+      total: 1.2345,
+      amountPaid: 1.234,
+      isReturn: false,
+    })
+
+    expect(excessTotalRes.status).toBe(400)
+    expect((await excessTotalRes.json()).error).toBe('total is not valid for KWD: too_many_decimals')
+    await expectNothingWritten()
+  })
+
+  it('refuses a credit refund against a walk-in sale when customerId does not exist and writes nothing', async () => {
+    const [walkInSale] = await testDb
+      .insert(schema.sales)
+      .values({
+        tenantId: TENANT_ID,
+        invoiceNo: 'INV-000005',
+        customerId: null,
+        warehouseId: WAREHOUSE_ID,
+        subtotal: '1.235',
+        discountAmount: '0.000',
+        taxAmount: '0.000',
+        total: '1.235',
+        paidAmount: '1.235',
+        paymentMethod: 'cash',
+        status: 'completed',
+        isReturn: false,
+        createdBy: USER_ID,
+      })
+      .returning()
+
+    await testDb.insert(schema.saleItems).values({
+      tenantId: TENANT_ID,
+      saleId: walkInSale.id,
+      itemId: ITEM_ID,
+      itemName: 'Returnable Item',
+      quantity: '1.000',
+      unitPrice: '1.235',
+      discount: '0.000',
+      taxAmount: '0.000',
+      taxRate: '0',
+      total: '1.235',
+    })
+
+    const unknownCustomerId = '77777777-7777-4777-8777-777777777777'
+    const response = await postSalesRoute(
+      posReturnBody({
+        store: { ...KWD_STORE, customerId: unknownCustomerId },
+        refundMethod: 'credit',
+        returnAgainst: walkInSale.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      })
+    )
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Customer not found')
+    expect(await testDb.select().from(schema.sales)).toHaveLength(1)
+    expect(await testDb.select().from(schema.saleItems)).toHaveLength(1)
+    expect(await testDb.select().from(schema.payments)).toHaveLength(0)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(0)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(0)
+    expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
+    expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
 })

@@ -330,13 +330,13 @@ export async function POST(request: NextRequest) {
 
       // A money amount must fit the decimals of the currency of the tenant.
       const moneyInputs: Array<[string, number | string]> = [
-        ['subtotal', subtotal],
         ['discount', discount],
         ['tax', tax],
-        ['total', total],
         ['amountPaid', amountPaid ?? 0],
         ['creditAmount', creditAmount ?? 0],
       ]
+      // A return's header subtotal and total are never used: the amounts come from the original sale.
+      if (!isReturn) moneyInputs.push(['subtotal', subtotal], ['total', total])
       if (refundAmount !== undefined) moneyInputs.push(['refundAmount', refundAmount])
       if (tipAmount !== undefined) moneyInputs.push(['tipAmount', tipAmount])
       for (const [name, value] of moneyInputs) {
@@ -545,10 +545,10 @@ export async function POST(request: NextRequest) {
     }
 
     // The amounts the client sends are rounded at the currency's decimals.
-    let finalSubtotal = moneyNumber(subtotal, currency)
+    let finalSubtotal = isReturn ? 0 : moneyNumber(subtotal, currency)
     const finalDiscount = moneyNumber(discount || 0, currency)
     const finalTax = moneyNumber(tax || 0, currency)
-    let finalTotal = moneyNumber(total, currency)
+    let finalTotal = isReturn ? 0 : moneyNumber(total, currency)
 
     // Server-side tax recalculation result (populated when client doesn't send taxBreakdown)
     let serverTaxResult: Awaited<ReturnType<typeof recalculateDocumentTax>> | null = null
@@ -837,9 +837,19 @@ export async function POST(request: NextRequest) {
           if (originalSale.status === 'void') {
             return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
           }
-          // Prevent crediting or reversing loyalty on a different customer than the original sale.
-          if (originalSale.customerId && customerId && originalSale.customerId !== customerId) {
+          // Prevent crediting or reversing loyalty on a different or missing customer than the original sale.
+          if (originalSale.customerId && originalSale.customerId !== customerId) {
             return { errorResponse: NextResponse.json({ error: 'The return must use the customer of the original sale' }, { status: 400 }) }
+          }
+          if (effectiveRefundMethod === 'credit' && customerId) {
+            const [refundCustomer] = await tx
+              .select({ id: customers.id })
+              .from(customers)
+              .where(eq(customers.id, customerId))
+              .for('update')
+            if (!refundCustomer) {
+              return { errorResponse: NextResponse.json({ error: 'Customer not found' }, { status: 400 }) }
+            }
           }
 
           const originalSaleItems = await tx

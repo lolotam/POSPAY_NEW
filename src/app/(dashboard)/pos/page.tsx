@@ -819,13 +819,14 @@ export default function POSPage() {
 
         if (res.ok) {
           const sale = await res.json()
-          setLastSale({ invoiceNo: sale.invoiceNo, total: Number.isFinite(Math.abs(parseFloat(sale.total))) ? Math.abs(parseFloat(sale.total)) : refundAmount, isReturn: true })
+          const serverRefundAmount = Number.isFinite(Math.abs(parseFloat(sale.total))) ? Math.abs(parseFloat(sale.total)) : refundAmount
+          setLastSale({ invoiceNo: sale.invoiceNo, total: serverRefundAmount, isReturn: true })
           clearCart()
           setShowPayment(false)
           setAmountPaid('')
           setCreditAmount('')
           fetchItems(debouncedItemSearch || undefined) // Refresh stock with current filters
-          toast.success(`Return processed. Refund amount: ${currencyCode} ${displayMoney(refundAmount, currencyCode)}`)
+          toast.success(`Return processed. Refund amount: ${currencyCode} ${displayMoney(serverRefundAmount, currencyCode)}`)
         } else {
           const error = await res.json()
           toast.error(error.error || 'Failed to process return. Please try again.')
