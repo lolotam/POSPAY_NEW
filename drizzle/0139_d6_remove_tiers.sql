@@ -51,7 +51,9 @@ ALTER TABLE "subscriptions" ADD COLUMN "is_paid" boolean NOT NULL DEFAULT false;
 --   - an approved subscription deposit (a wallet top-up is not a subscription payment),
 --   - a paid credit that was consumed by the company,
 --   - or a yearly price that a payment locked (a payment always locks the price it paid).
-UPDATE "subscriptions" s SET "is_paid" = (
+-- The price branch reads a nullable column, so it can be NULL on its own; the whole
+-- expression is wrapped in COALESCE, because is_paid is NOT NULL.
+UPDATE "subscriptions" s SET "is_paid" = COALESCE(
   s."status" <> 'trial'
   AND (
     EXISTS (
@@ -66,8 +68,9 @@ UPDATE "subscriptions" s SET "is_paid" = (
       SELECT 1 FROM "account_subscription_credits" c
       WHERE c."type" = 'paid' AND c."used_at" IS NOT NULL AND c."used_tenant_id" = s."tenant_id"
     )
-    OR (s."subscribed_price_yearly" > 0 AND s."price_locked_at" IS NOT NULL)
-  )
+    OR (s."subscribed_price_yearly" IS NOT NULL AND s."subscribed_price_yearly" > 0 AND s."price_locked_at" IS NOT NULL)
+  ),
+  false
 );
 --> statement-breakpoint
 -- The deposit match is stored with the deposit, so the admin list keeps showing what was

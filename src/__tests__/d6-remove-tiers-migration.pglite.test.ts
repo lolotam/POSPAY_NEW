@@ -53,6 +53,8 @@ const REACTIVATED_TENANT_ID = '22222222-2222-4222-8222-2222222222f5'
 const REACTIVATED_SUB_ID = '44444444-4444-4444-8444-4444444444f5'
 const MONTHLY_TENANT_ID = '22222222-2222-4222-8222-2222222222aa'
 const OVERRIDE_TENANT_ID = '22222222-2222-4222-8222-2222222222bb'
+const LOCKED_PRICE_TENANT_ID = '22222222-2222-4222-8222-2222222222f6'
+const LOCKED_PRICE_SUB_ID = '44444444-4444-4444-8444-4444444444f6'
 
 function statementsOf(tag: string): string[] {
   const sql = fs.readFileSync(path.join(DRIZZLE_DIR, `${tag}.sql`), 'utf8')
@@ -222,9 +224,10 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Paid Card Company', 'paid-card-company', 'paid-card@example.com', $2)`,
       [PAID_CARD_TENANT_ID, ACCOUNT_ID]
     )
+    // No price and no locked price: the card payment alone is the evidence.
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly, price_locked_at)
-       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000', NOW())`,
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly')`,
       [PAID_CARD_SUB_ID, PAID_CARD_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     await pglite.query(
@@ -237,9 +240,10 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Paid Deposit Company', 'paid-deposit-company', 'paid-deposit@example.com', $2)`,
       [PAID_DEPOSIT_TENANT_ID, ACCOUNT_ID]
     )
+    // No price and no locked price: the approved deposit alone is the evidence.
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly, price_locked_at)
-       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000', NOW())`,
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly')`,
       [PAID_DEPOSIT_SUB_ID, PAID_DEPOSIT_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     await pglite.query(
@@ -288,6 +292,17 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly)
        VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000')`,
       [REACTIVATED_SUB_ID, REACTIVATED_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    // A subscription that carries a locked price but no price at all: the price branch
+    // must not make it NULL and break the NOT NULL flag.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Locked Price Company', 'locked-price-company', 'locked-price@example.com', $2)`,
+      [LOCKED_PRICE_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', NOW())`,
+      [LOCKED_PRICE_SUB_ID, LOCKED_PRICE_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     // A coupon that still carries the old tier list.
     await pglite.query(
@@ -490,6 +505,23 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
     )
     // The price is there, it simply does not say that anything was paid.
     expect(subRes.rows[0]?.subscribed_price_yearly).toBe('120.000')
+  })
+
+  it('leaves a subscription without a price unpaid, even when a price was locked', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const byId = await isPaidById([LOCKED_PRICE_SUB_ID])
+    // A locked price without a price is not a payment, and the backfill must still be
+    // a definite false, because is_paid is NOT NULL.
+    expect(byId.get(LOCKED_PRICE_SUB_ID)).toBe(false)
+
+    const subRes = await pglite.query<{ subscribed_price_yearly: string | null }>(
+      `SELECT subscribed_price_yearly FROM subscriptions WHERE id = $1`,
+      [LOCKED_PRICE_SUB_ID]
+    )
+    expect(subRes.rows[0]?.subscribed_price_yearly).toBeNull()
   })
 
   it('does not count an approved wallet top-up as a subscription payment', async () => {
