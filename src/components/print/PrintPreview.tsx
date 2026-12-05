@@ -31,12 +31,15 @@ export function PrintPreview({
   const [loading, setLoading] = useState(true)
   const contentRef = useRef<HTMLDivElement>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Remember updatedAt from the dialog's load so concurrent edits since open are caught
+  const updatedAtRef = useRef<string | null>(null)
 
   const loadSettings = useCallback(async () => {
     setLoading(true)
     try {
       const res = await fetch('/api/print-settings')
       if (res.ok) {
+        updatedAtRef.current = res.headers?.get('X-Settings-Updated-At') || null
         const allSettings = await res.json()
         if (allSettings[documentType]) {
           setSettings(allSettings[documentType])
@@ -79,15 +82,31 @@ export function PrintPreview({
       const res = await fetch('/api/print-settings')
       const allSettings = res.ok ? await res.json() : DEFAULT_PRINT_SETTINGS
 
+      const payload: Record<string, unknown> = {
+        ...allSettings,
+        [documentType]: newSettings,
+      }
+      if (updatedAtRef.current) {
+        payload.expectedUpdatedAt = updatedAtRef.current
+      }
+
       const saveRes = await fetch('/api/print-settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...allSettings,
-          [documentType]: newSettings
-        })
+        body: JSON.stringify(payload),
       })
-      if (!saveRes.ok) {
+      if (saveRes.status === 409) {
+        const data = await saveRes.json().catch(() => ({}))
+        toast.error(data.error || 'Print settings were changed by someone else. Reload to see the latest settings.')
+        await loadSettings()
+        return
+      }
+      if (saveRes.ok) {
+        const nextUpdatedAt = saveRes.headers?.get('X-Settings-Updated-At') || null
+        if (nextUpdatedAt) {
+          updatedAtRef.current = nextUpdatedAt
+        }
+      } else {
         toast.error('Failed to save print settings')
       }
     } catch (error) {

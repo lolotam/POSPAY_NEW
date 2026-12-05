@@ -11,6 +11,16 @@ import { validateBody } from '@/lib/validation'
 import { updatePrintSettingsSchema } from '@/lib/validation/schemas/users'
 
 const PRINT_SETTINGS_KEY = 'print_settings'
+const SETTINGS_UPDATED_AT_HEADER = 'X-Settings-Updated-At'
+const CONFLICT_MESSAGE = 'Print settings were changed by someone else. Reload to see the latest settings.'
+
+function jsonWithUpdatedAt(data: DocumentPrintSettings, updatedAt?: Date | string | null) {
+  const response = NextResponse.json(data)
+  if (updatedAt) {
+    response.headers.set(SETTINGS_UPDATED_AT_HEADER, new Date(updatedAt).toISOString())
+  }
+  return response
+}
 
 // GET print settings
 export async function GET() {
@@ -27,20 +37,23 @@ export async function GET() {
         orderBy: sql`${settings.tenantId} IS NULL`,
       })
 
+      // Only expose updatedAt for the tenant's own row, not a shared fallback row
+      const ownUpdatedAt = result?.tenantId === session.user.tenantId ? result.updatedAt : null
+
       if (result?.value) {
         try {
           const parsed = JSON.parse(result.value) as DocumentPrintSettings
           // Merge with defaults to ensure all fields exist
-          return NextResponse.json({
+          return jsonWithUpdatedAt({
             ...DEFAULT_PRINT_SETTINGS,
             ...parsed,
-          })
+          }, ownUpdatedAt)
         } catch {
-          return NextResponse.json(DEFAULT_PRINT_SETTINGS)
+          return jsonWithUpdatedAt(DEFAULT_PRINT_SETTINGS, ownUpdatedAt)
         }
       }
 
-      return NextResponse.json(DEFAULT_PRINT_SETTINGS)
+      return jsonWithUpdatedAt(DEFAULT_PRINT_SETTINGS, ownUpdatedAt)
     })
   } catch (error) {
     logError('api/print-settings', error)
@@ -61,7 +74,8 @@ export async function PUT(request: NextRequest) {
 
     const parsed = await validateBody(request, updatePrintSettingsSchema)
     if (!parsed.success) return parsed.response
-    const body = parsed.data as Partial<DocumentPrintSettings>
+    const { expectedUpdatedAt, ...rawBody } = parsed.data
+    const body = rawBody as Partial<DocumentPrintSettings>
 
     // Validate and clamp settings
     function validateSettings(s: PrintSettings): PrintSettings {
@@ -77,46 +91,89 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    // Merge with defaults and validate each document type
-    const merged = { ...DEFAULT_PRINT_SETTINGS, ...body }
-    const newSettings: DocumentPrintSettings = {
-      receipt: validateSettings(merged.receipt),
-      work_order: validateSettings(merged.work_order),
-      estimate: validateSettings(merged.estimate),
-      invoice: validateSettings(merged.invoice),
-      purchase_order: validateSettings(merged.purchase_order),
-      purchase_invoice: validateSettings(merged.purchase_invoice),
-      stock_transfer: validateSettings(merged.stock_transfer),
-      sales_order: validateSettings(merged.sales_order),
-    }
-
-    // Execute with RLS tenant context
+    // withTenant runs inside a single transaction, so FOR UPDATE holds the row lock until commit
     return await withTenant(session.user.tenantId, async (db) => {
       // Own row only: RLS also exposes shared rows, which this tenant cannot update
-      const existing = await db.query.settings.findFirst({
-        where: and(eq(settings.key, PRINT_SETTINGS_KEY), eq(settings.tenantId, session.user.tenantId)),
-      })
+      const [existing] = await db
+        .select()
+        .from(settings)
+        .where(and(eq(settings.key, PRINT_SETTINGS_KEY), eq(settings.tenantId, session.user.tenantId)))
+        .for('update')
 
+      if (existing && expectedUpdatedAt) {
+        const clientTime = new Date(expectedUpdatedAt).getTime()
+        const serverTime = new Date(existing.updatedAt).getTime()
+        if (serverTime > clientTime) {
+          return NextResponse.json(
+            {
+              error: CONFLICT_MESSAGE,
+              updatedAt: new Date(existing.updatedAt).toISOString(),
+            },
+            { status: 409 }
+          )
+        }
+      }
+
+      let storedSettings: Partial<DocumentPrintSettings> = {}
+      if (existing?.value) {
+        try {
+          storedSettings = JSON.parse(existing.value) as Partial<DocumentPrintSettings>
+        } catch {
+          storedSettings = {}
+        }
+      }
+
+      // Skip undefined keys so partial updates preserve stored document types
+      const definedBody: Partial<DocumentPrintSettings> = {}
+      for (const key of Object.keys(DEFAULT_PRINT_SETTINGS) as (keyof DocumentPrintSettings)[]) {
+        if (body[key] !== undefined) {
+          definedBody[key] = body[key]
+        }
+      }
+
+      // Merge defaults, stored row, and request updates before clamping each document type
+      const merged = { ...DEFAULT_PRINT_SETTINGS, ...storedSettings, ...definedBody }
+      const newSettings: DocumentPrintSettings = {
+        receipt: validateSettings(merged.receipt),
+        work_order: validateSettings(merged.work_order),
+        estimate: validateSettings(merged.estimate),
+        invoice: validateSettings(merged.invoice),
+        purchase_order: validateSettings(merged.purchase_order),
+        purchase_invoice: validateSettings(merged.purchase_invoice),
+        stock_transfer: validateSettings(merged.stock_transfer),
+        sales_order: validateSettings(merged.sales_order),
+      }
+
+      // Advance updatedAt by at least 1ms so same-millisecond concurrent saves still conflict
+      const nextUpdatedAt = existing
+        ? new Date(Math.max(Date.now(), new Date(existing.updatedAt).getTime() + 1))
+        : new Date()
+
+      let savedUpdatedAt: Date
       if (existing) {
-        await db.update(settings)
+        const [updated] = await db.update(settings)
           .set({
             value: JSON.stringify(newSettings),
-            updatedAt: new Date(),
+            updatedAt: nextUpdatedAt,
           })
           .where(eq(settings.id, existing.id))
+          .returning({ updatedAt: settings.updatedAt })
+        savedUpdatedAt = updated.updatedAt
       } else {
-        await db.insert(settings).values({
+        const [inserted] = await db.insert(settings).values({
           tenantId: session.user.tenantId,
           key: PRINT_SETTINGS_KEY,
           value: JSON.stringify(newSettings),
           type: 'json',
-        })
+          updatedAt: nextUpdatedAt,
+        }).returning({ updatedAt: settings.updatedAt })
+        savedUpdatedAt = inserted.updatedAt
       }
 
       // Broadcast settings update
       logAndBroadcast(session.user.tenantId, 'settings', 'updated', PRINT_SETTINGS_KEY)
 
-      return NextResponse.json(newSettings)
+      return jsonWithUpdatedAt(newSettings, savedUpdatedAt)
     })
   } catch (error) {
     logError('api/print-settings', error)

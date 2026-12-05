@@ -51,7 +51,8 @@ export const updatePrintSettingsSchema = z.object({
   purchase_order: printDocSettingsSchema,
   purchase_invoice: printDocSettingsSchema,
   stock_transfer: printDocSettingsSchema,
-})
+  sales_order: printDocSettingsSchema,
+}).merge(optimisticLockSchema)
 
 // PUT /api/sms-settings
 export const updateSmsSettingsSchema = z.object({
