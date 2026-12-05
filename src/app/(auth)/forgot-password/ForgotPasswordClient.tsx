@@ -48,7 +48,7 @@ export default function ForgotPasswordClient() {
       <div className="w-full max-w-md relative z-10">
         {/* Logo */}
         <div className="flex items-center justify-center mb-8">
-          <Logo variant="full" size={44} subtitle="Point of Sale System" />
+          <Logo variant="full" size={44} onDark subtitle="Point of Sale System" />
         </div>
 
         {/* Form card */}

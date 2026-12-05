@@ -96,7 +96,7 @@ function LoginForm() {
         {/* Content */}
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
           <div>
-            <Logo variant="full" size={44} subtitle="Point of Sale System" />
+            <Logo variant="full" size={44} onDark subtitle="Point of Sale System" />
           </div>
 
           <div>
@@ -164,7 +164,7 @@ function LoginForm() {
         <div className="w-full max-w-md relative z-10">
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center justify-center mb-8">
-            <Logo variant="full" size={44} subtitle="Point of Sale System" />
+            <Logo variant="full" size={44} onDark subtitle="Point of Sale System" />
           </div>
 
           {/* Form card */}
