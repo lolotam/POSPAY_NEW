@@ -65,9 +65,23 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
+// The activation is wrapped so a test can make it fail: the legacy monthly grant is
+// logged only after the activation committed, never before.
+jest.mock('@/lib/billing/activate-company', () => {
+  const actual = jest.requireActual('@/lib/billing/activate-company')
+  return {
+    ...actual,
+    activateCompanyFromPending: jest.fn((...args: unknown[]) =>
+      (actual.activateCompanyFromPending as (...a: unknown[]) => unknown)(...args)
+    ),
+  }
+})
+
+
 import { POST as payhereNotifyPost } from '@/app/api/payhere/notify/route'
 import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 import { logError } from '@/lib/ai/error-logger'
+import { activateCompanyFromPending } from '@/lib/billing/activate-company'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
@@ -340,6 +354,8 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     // The amount that was paid is snapshotted, so the receipt can name it later.
     expect(sub?.subscribedPriceYearly).toBe('50.000')
     expect(sub?.priceLockedAt).not.toBeNull()
+    // The card payment was made, so the subscription is paid for.
+    expect(sub?.isPaid).toBe(true)
 
     // The company moves to the paid plan.
     const tenant = await testDb.query.tenants.findFirst({ where: eq(schema.tenants.id, TENANT_ID) })
@@ -406,6 +422,8 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(sub?.status).toBe('active')
     expect(sub?.subscribedPriceYearly).toBe('50.000')
     expect(sub?.priceLockedAt).not.toBeNull()
+    // The card payment was made, so the new company is paid for.
+    expect(sub?.isPaid).toBe(true)
   })
 
   it('bad signature returns 403 and leaves transaction pending and wallet unchanged', async () => {
@@ -1024,6 +1042,8 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       })
       expect(sub?.billingCycle).toBe('yearly')
       expect(sub?.planId).toBe(planId)
+      // The card payment was made, so the subscription is paid for.
+      expect(sub?.isPaid).toBe(true)
 
       // The renewal starts a fresh yearly period from now
       const start = sub!.currentPeriodStart as Date
@@ -1032,6 +1052,115 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       const expectedEnd = new Date(start)
       expectedEnd.setFullYear(expectedEnd.getFullYear() + 1)
       expect(end.getTime()).toBe(expectedEnd.getTime())
+    })
+  })
+
+  // D6: a checkout that was created before the yearly plan buys the month it paid for.
+  // The grant is logged only after the activation committed, so a failed activation
+  // never leaves a log line that says the month was granted.
+  describe('legacy monthly checkout', () => {
+    it('a legacy monthly renewal grants one month, marks the subscription paid and logs the grant once', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await testDb.insert(schema.subscriptions).values({
+          id: SUBSCRIPTION_ID,
+          tenantId: TENANT_ID,
+          billingAccountId: ACCOUNT_ID,
+          planId,
+          status: 'active',
+          billingCycle: 'yearly',
+          currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
+          currentPeriodEnd: new Date('2027-01-01T00:00:00.000Z'),
+        })
+
+        const orderId = 'ORD-LEGACY-MONTHLY-1'
+        await testDb.insert(schema.payhereTransactions).values({
+          accountId: ACCOUNT_ID,
+          subscriptionId: SUBSCRIPTION_ID,
+          orderId,
+          amount: '20.00',
+          currency: 'LKR',
+          status: 'pending',
+          billingCycle: 'monthly',
+          newTierId: null,
+          walletCreditApplied: '0.00',
+        })
+
+        const res = await payhereNotifyPost(
+          buildWebhookRequest({ orderId, amount: '20.00', currency: 'LKR', statusCode: '2' })
+        )
+        expect(res.status).toBe(200)
+
+        const sub = await testDb.query.subscriptions.findFirst({
+          where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+        })
+        // The payment was made, so the subscription is paid for.
+        expect(sub?.isPaid).toBe(true)
+        // The money bought the month it paid for, not a year.
+        const start = sub!.currentPeriodStart as Date
+        const end = sub!.currentPeriodEnd as Date
+        const days = (end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)
+        expect(days).toBeGreaterThan(27)
+        expect(days).toBeLessThan(32)
+
+        // The grant is logged exactly once.
+        const grantLogs = warnSpy.mock.calls.filter((call) =>
+          String(call[0]).includes('legacy monthly checkout')
+        )
+        expect(grantLogs).toHaveLength(1)
+        expect(String(grantLogs[0]?.[0])).toContain(orderId)
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
+
+    it('does not log the legacy monthly grant when the activation fails', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const pendingId = '88888888-8888-4888-8888-8888888888f1'
+        await testDb.insert(schema.pendingCompanies).values({
+          id: pendingId,
+          accountId: ACCOUNT_ID,
+          name: 'Failing Monthly Company',
+          slug: 'failing-monthly-company',
+          businessType: 'retail',
+          country: 'LK',
+          dateFormat: 'YYYY-MM-DD',
+          timeFormat: '24h',
+          billingCycle: 'monthly',
+          status: 'pending_payment',
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        })
+
+        const orderId = 'ORD-LEGACY-MONTHLY-FAIL-1'
+        await testDb.insert(schema.payhereTransactions).values({
+          accountId: ACCOUNT_ID,
+          pendingCompanyId: pendingId,
+          orderId,
+          amount: '20.00',
+          currency: 'LKR',
+          status: 'pending',
+          billingCycle: 'monthly',
+          walletCreditApplied: '0.00',
+        })
+
+        // The activation fails, so the month was never granted.
+        ;(activateCompanyFromPending as jest.Mock).mockRejectedValueOnce(
+          new Error('activation failed')
+        )
+
+        const res = await payhereNotifyPost(
+          buildWebhookRequest({ orderId, amount: '20.00', currency: 'LKR', statusCode: '2' })
+        )
+        expect(res.status).toBe(500)
+
+        const grantLogs = warnSpy.mock.calls.filter((call) =>
+          String(call[0]).includes('legacy monthly checkout')
+        )
+        expect(grantLogs).toHaveLength(0)
+      } finally {
+        warnSpy.mockRestore()
+      }
     })
   })
 })

@@ -410,6 +410,8 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     expect(sub?.billingCycle).toBe('yearly')
     expect(sub?.planId).toBe(standardPlan.id)
     expect(sub?.subscribedPriceYearly).toBe('62.125')
+    // The deposit was paid for, so the subscription is paid for.
+    expect(sub?.isPaid).toBe(true)
   })
 
   it('renewal deposit approval also moves the tenant to the standard plan', async () => {
@@ -734,6 +736,8 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     })
     expect(sub?.subscribedPriceYearly).toBe('50.125')
     expect(sub?.billingCycle).toBe('yearly')
+    // The deposit was paid for, so the new company is paid for.
+    expect(sub?.isPaid).toBe(true)
   })
 
   it('pending-company deposit approval snapshots subscribedPriceYearly from the paid deposit amount when plan price changed after submission', async () => {
@@ -782,6 +786,8 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     })
     expect(sub?.subscribedPriceYearly).toBe('50.125')
     expect(sub?.billingCycle).toBe('yearly')
+    // The deposit was paid for, so the new company is paid for.
+    expect(sub?.isPaid).toBe(true)
   })
 
   describe('PUT /api/sys-control/payments/[id] LEGACY_DEPOSIT guards (B)', () => {
@@ -1065,6 +1071,58 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       expect(legacyRow?.amountMatches).toBe(false)
     })
 
+    it('shows the price a deposit was accepted at, even when the plan price moved on inside the 14-day window', async () => {
+      const plan = await getCurrentPlan()
+      const now = new Date()
+      const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000)
+
+      // The plan price moves on three days ago: the old price is still inside the window,
+      // so the deposit is accepted at it.
+      await testDb
+        .update(schema.subscriptionPlans)
+        .set({ priceYearly: '60.375' })
+        .where(eq(schema.subscriptionPlans.id, plan.id))
+      await testDb.insert(schema.planPriceHistory).values({
+        planId: plan.id,
+        field: 'price_yearly',
+        oldValue: '50.125',
+        newValue: '60.375',
+        changedBy: SUPER_ADMIN_ID,
+        changedAt: threeDaysAgo,
+      })
+
+      const submitRes = await submitDeposit(
+        buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+          subscriptionId: SUBSCRIPTION_ID,
+          amount: 50.125,
+          depositDate: now.toISOString().slice(0, 10),
+          periodMonths: 12,
+        })
+      )
+      expect(submitRes.status).toBe(200)
+      const submitted = (await submitRes.json()) as { id: string }
+
+      // The deposit carries the price it was accepted for.
+      const stored = await testDb.query.paymentDeposits.findFirst({
+        where: eq(schema.paymentDeposits.id, submitted.id),
+      })
+      expect(stored?.expectedAmount).toBe('50.125')
+      expect(stored?.amountMatched).toBe(true)
+
+      // The admin list shows that accepted price, not the price of the day.
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+      }>
+      const row = body.find((entry) => entry.id === submitted.id)
+      expect(row?.expectedAmount).toBe('50.125')
+      expect(row?.amountMatches).toBe(true)
+    })
     it('labels a pending company deposit with the company name', async () => {
       await testDb.insert(schema.pendingCompanies).values({
         id: PENDING_COMPANY_ID,

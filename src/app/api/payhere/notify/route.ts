@@ -149,9 +149,15 @@ export async function POST(request: NextRequest) {
         }
         return null
       }
-      if (status !== 'success') return { subscriptionId: null }
+      if (status !== 'success') return { subscriptionId: null, grantedMonths: null }
       return applySubscriptionPayment(tx, transaction)
     })
+
+    // The grant is logged only after the transaction committed: a renewal that rolled back
+    // granted nothing, so it must not leave a log line that says it did.
+    if (outcome?.grantedMonths && outcome.grantedMonths !== 12) {
+      logLegacyMonthlyGrant(transaction.orderId, outcome.grantedMonths)
+    }
 
     // outcome is null when a concurrent delivery already moved the row to a terminal status. Side
     // effects of the winning delivery (broadcasts) are skipped, but pending-company activation below
@@ -228,7 +234,8 @@ function grantedMonths(billingCycle: string | null): number {
 }
 
 // The grant is logged, because it is the one place where a payment buys less than the
-// yearly period: the money was collected for a month.
+// yearly period: the money was collected for a month. It runs after the change that
+// granted the month committed, so the log never claims a grant that was rolled back.
 function logLegacyMonthlyGrant(orderId: string, months: number): void {
   console.warn(
     `[api/payhere/notify] legacy monthly checkout ${orderId}: granted ${months} month instead of 12`
@@ -246,8 +253,9 @@ async function activatePendingCompany(transaction: { pendingCompanyId: string | 
     // The amount that was paid is what the company is activated with, not the price
     // the plan happens to have today.
     const months = grantedMonths(transaction.billingCycle)
-    if (months !== 12) logLegacyMonthlyGrant(transaction.orderId, months)
     await activateCompanyFromPending(pending, transaction.amount, months)
+    // Logged only after the activation committed: a failed activation granted nothing.
+    if (months !== 12) logLegacyMonthlyGrant(transaction.orderId, months)
   }
 }
 
@@ -311,8 +319,8 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   amount: string
   billingCycle: string | null
   walletCreditApplied: string | null
-}): Promise<{ subscriptionId: string | null }> {
-  if (!transaction.subscriptionId) return { subscriptionId: null }
+}): Promise<{ subscriptionId: string | null; grantedMonths: number | null }> {
+  if (!transaction.subscriptionId) return { subscriptionId: null, grantedMonths: null }
 
   const billingCycle = 'yearly' as const
 
@@ -324,7 +332,7 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   const [subscription] = await tx.select().from(subscriptions)
     .where(eq(subscriptions.id, transaction.subscriptionId))
     .for('update')
-  if (!subscription) return { subscriptionId: null }
+  if (!subscription) return { subscriptionId: null, grantedMonths: null }
 
   const newerPaidSibling = await hasNewerPaidPayment(tx, transaction.id, subscription.id)
   if (isDuplicatePayment({ newerPaidSibling })) {
@@ -333,7 +341,7 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
       logMessage: (creditStr) =>
         `Duplicate payment for order ${transaction.orderId}: ${creditStr} credited to wallet instead of re-applying the change`,
     })
-    return { subscriptionId: subscription.id }
+    return { subscriptionId: subscription.id, grantedMonths: null }
   }
 
   const now = new Date()
@@ -353,7 +361,6 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   // Renewal: start a new billing period. A legacy monthly checkout buys the month it
   // paid for, not a year.
   const months = grantedMonths(transaction.billingCycle)
-  if (months !== 12) logLegacyMonthlyGrant(transaction.orderId, months)
   const { periodStart, periodEnd } = months === 12
     ? getNextPeriodDates(now)
     : getPeriodDates(now, months)
@@ -378,5 +385,5 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
     })
     .where(eq(tenants.id, subscription.tenantId))
 
-  return { subscriptionId: subscription.id }
+  return { subscriptionId: subscription.id, grantedMonths: months }
 }

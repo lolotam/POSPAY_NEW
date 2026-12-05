@@ -43,10 +43,31 @@ UPDATE "account_subscription_credits" SET "billing_cycle" = 'yearly' WHERE "bill
 -- snapshot at all (an old credit that does not know the amount), and a free company can carry one.
 ALTER TABLE "subscriptions" ADD COLUMN "is_paid" boolean NOT NULL DEFAULT false;
 --> statement-breakpoint
--- The backfill runs after the price copy above: a subscription that was paid for carries a
--- yearly amount above zero and is not a trial.
-UPDATE "subscriptions" SET "is_paid" = (
-  "status" <> 'trial' AND "subscribed_price_yearly" IS NOT NULL AND "subscribed_price_yearly" > 0
+-- The backfill runs after the price copy above, but a price alone does not say that anything
+-- was paid for: an admin-reactivated trial keeps the price the trial carried, and a company
+-- built from an old paid credit carries no price at all. So the flag is set from the payment
+-- evidence instead:
+--   - a successful card payment for the subscription,
+--   - an approved subscription deposit (a wallet top-up is not a subscription payment),
+--   - a paid credit that was consumed by the company,
+--   - or a yearly price that a payment locked (a payment always locks the price it paid).
+UPDATE "subscriptions" s SET "is_paid" = (
+  s."status" <> 'trial'
+  AND (
+    EXISTS (
+      SELECT 1 FROM "payhere_transactions" p
+      WHERE p."status" = 'success' AND p."subscription_id" = s."id"
+    )
+    OR EXISTS (
+      SELECT 1 FROM "payment_deposits" d
+      WHERE d."status" = 'approved' AND d."is_wallet_deposit" = false AND d."subscription_id" = s."id"
+    )
+    OR EXISTS (
+      SELECT 1 FROM "account_subscription_credits" c
+      WHERE c."type" = 'paid' AND c."used_at" IS NOT NULL AND c."used_tenant_id" = s."tenant_id"
+    )
+    OR (s."subscribed_price_yearly" > 0 AND s."price_locked_at" IS NOT NULL)
+  )
 );
 --> statement-breakpoint
 -- The deposit match is stored with the deposit, so the admin list keeps showing what was

@@ -40,6 +40,17 @@ const TRIAL_TENANT_ID = '22222222-2222-4222-8222-2222222222ee'
 const SUBSCRIPTION_WITH_OVERRIDE_ID = '44444444-4444-4444-8444-4444444444bb'
 const MONTHLY_CREDIT_ID = '66666666-6666-4666-8666-6666666666aa'
 const COUPON_ID = 'aaaaaaaa-0000-4000-8000-000000000001'
+const PAID_CARD_TENANT_ID = '22222222-2222-4222-8222-2222222222f1'
+const PAID_CARD_SUB_ID = '44444444-4444-4444-8444-4444444444f1'
+const PAID_DEPOSIT_TENANT_ID = '22222222-2222-4222-8222-2222222222f2'
+const PAID_DEPOSIT_SUB_ID = '44444444-4444-4444-8444-4444444444f2'
+const WALLET_DEPOSIT_TENANT_ID = '22222222-2222-4222-8222-2222222222f3'
+const WALLET_DEPOSIT_SUB_ID = '44444444-4444-4444-8444-4444444444f3'
+const CREDIT_BUILT_TENANT_ID = '22222222-2222-4222-8222-2222222222f4'
+const CREDIT_BUILT_SUB_ID = '44444444-4444-4444-8444-4444444444f4'
+const CONSUMED_CREDIT_ID = '66666666-6666-4666-8666-6666666666f1'
+const REACTIVATED_TENANT_ID = '22222222-2222-4222-8222-2222222222f5'
+const REACTIVATED_SUB_ID = '44444444-4444-4444-8444-4444444444f5'
 const MONTHLY_TENANT_ID = '22222222-2222-4222-8222-2222222222aa'
 const OVERRIDE_TENANT_ID = '22222222-2222-4222-8222-2222222222bb'
 
@@ -154,8 +165,8 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       [MONTHLY_TENANT_ID, ACCOUNT_ID]
     )
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly)
-       VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000')`,
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000', NOW())`,
       [SUBSCRIPTION_WITH_MONTHLY_ID, MONTHLY_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     // A monthly subscription that also carries a yearly amount: the amount paid for
@@ -165,8 +176,8 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       [BOTH_TENANT_ID, ACCOUNT_ID]
     )
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly)
-       VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000', '120.000')`,
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'monthly', '10.000', '120.000', NOW())`,
       [SUBSCRIPTION_WITH_BOTH_ID, BOTH_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     // A yearly subscription that carries both amounts: the yearly one was paid for.
@@ -175,8 +186,8 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       [YEARLY_TENANT_ID, ACCOUNT_ID]
     )
     await pglite.query(
-      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly)
-       VALUES ($1, $2, $3, $4, 'active', 'yearly', '10.000', '120.000')`,
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_monthly, subscribed_price_yearly, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '10.000', '120.000', NOW())`,
       [SUBSCRIPTION_YEARLY_ID, YEARLY_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     // A trial that carries a yearly amount: it was never paid for.
@@ -205,6 +216,78 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
       `INSERT INTO account_subscription_credits (id, account_id, tier_id, billing_cycle, type, remaining_days, original_end)
        VALUES ($1, $2, $3, 'monthly', 'paid', 5, NOW() + INTERVAL '5 days')`,
       [MONTHLY_CREDIT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    // A subscription that was paid for by card: the card payment is the evidence.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Paid Card Company', 'paid-card-company', 'paid-card@example.com', $2)`,
+      [PAID_CARD_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000', NOW())`,
+      [PAID_CARD_SUB_ID, PAID_CARD_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    await pglite.query(
+      `INSERT INTO payhere_transactions (id, account_id, subscription_id, order_id, amount, currency, status, billing_cycle)
+       VALUES ($1, $2, $3, 'D6-PAID-CARD-ORDER-1', '120.000', 'KWD', 'success', 'yearly')`,
+      ['77777777-7777-4777-8777-7777777777f1', ACCOUNT_ID, PAID_CARD_SUB_ID]
+    )
+    // A subscription that was paid for by a bank deposit: the approved deposit is the evidence.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Paid Deposit Company', 'paid-deposit-company', 'paid-deposit@example.com', $2)`,
+      [PAID_DEPOSIT_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly, price_locked_at)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000', NOW())`,
+      [PAID_DEPOSIT_SUB_ID, PAID_DEPOSIT_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    await pglite.query(
+      `INSERT INTO payment_deposits (id, account_id, subscription_id, amount, currency, deposit_date, period_months, is_wallet_deposit, status)
+       VALUES ($1, $2, $3, '120.000', 'KWD', CURRENT_DATE, 12, false, 'approved')`,
+      ['88888888-8888-4888-8888-8888888888f2', ACCOUNT_ID, PAID_DEPOSIT_SUB_ID]
+    )
+    // A wallet top-up is not a subscription payment: it never makes a subscription paid.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Wallet Deposit Company', 'wallet-deposit-company', 'wallet-deposit@example.com', $2)`,
+      [WALLET_DEPOSIT_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000')`,
+      [WALLET_DEPOSIT_SUB_ID, WALLET_DEPOSIT_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    await pglite.query(
+      `INSERT INTO payment_deposits (id, account_id, subscription_id, amount, currency, deposit_date, period_months, is_wallet_deposit, status)
+       VALUES ($1, $2, $3, '25.000', 'KWD', CURRENT_DATE, 0, true, 'approved')`,
+      ['88888888-8888-4888-8888-8888888888f3', ACCOUNT_ID, WALLET_DEPOSIT_SUB_ID]
+    )
+    // A company rebuilt from a consumed paid credit: it was paid for, even though the
+    // credit does not know the amount and the subscription carries no price at all.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Credit Built Company', 'credit-built-company', 'credit-built@example.com', $2)`,
+      [CREDIT_BUILT_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly')`,
+      [CREDIT_BUILT_SUB_ID, CREDIT_BUILT_TENANT_ID, ACCOUNT_ID, TIER_ID]
+    )
+    await pglite.query(
+      `INSERT INTO account_subscription_credits (id, account_id, tier_id, billing_cycle, type, remaining_days, original_end, used_at, used_tenant_id)
+       VALUES ($1, $2, $3, 'yearly', 'paid', 200, NOW() + INTERVAL '200 days', NOW(), $4)`,
+      [CONSUMED_CREDIT_ID, ACCOUNT_ID, TIER_ID, CREDIT_BUILT_TENANT_ID]
+    )
+    // A trial an admin reactivated: it runs 'active', it carries the price the trial
+    // carried, but nothing was ever paid for it.
+    await pglite.query(
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, 'Reactivated Trial Company', 'reactivated-trial-company', 'reactivated@example.com', $2)`,
+      [REACTIVATED_TENANT_ID, ACCOUNT_ID]
+    )
+    await pglite.query(
+      `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle, subscribed_price_yearly)
+       VALUES ($1, $2, $3, $4, 'active', 'yearly', '120.000')`,
+      [REACTIVATED_SUB_ID, REACTIVATED_TENANT_ID, ACCOUNT_ID, TIER_ID]
     )
     // A coupon that still carries the old tier list.
     await pglite.query(
@@ -328,7 +411,7 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
     expect(res.rows[0]?.subscribed_price_yearly).toBe('120.000')
   })
 
-  it('adds the is_paid flag and backfills it from what was paid', async () => {
+  it('adds the is_paid flag with a false default', async () => {
     await seedTierRows()
 
     await applyRemoveTiers()
@@ -340,25 +423,82 @@ describe('D6 migration 0138 removes the pricing tiers (PGlite)', () => {
     expect(columnRes.rows).toHaveLength(1)
     expect(columnRes.rows[0]?.is_nullable).toBe('NO')
     expect(columnRes.rows[0]?.column_default).toContain('false')
+  })
 
+  async function isPaidById(ids: string[]): Promise<Map<string, boolean>> {
     const res = await pglite.query<{ id: string; is_paid: boolean }>(
       `SELECT id, is_paid FROM subscriptions WHERE id = ANY($1::uuid[])`,
-      [[
-        SUBSCRIPTION_ID,
-        SUBSCRIPTION_WITH_MONTHLY_ID,
-        SUBSCRIPTION_WITH_BOTH_ID,
-        SUBSCRIPTION_YEARLY_ID,
-        SUBSCRIPTION_TRIAL_ID,
-      ]]
+      [ids]
     )
-    const byId = new Map(res.rows.map((row) => [row.id, row.is_paid]))
-    // A subscription that carries a paid amount is paid for.
+    return new Map(res.rows.map((row) => [row.id, row.is_paid]))
+  }
+
+  it('backfills is_paid from the payment evidence', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const byId = await isPaidById([
+      SUBSCRIPTION_WITH_MONTHLY_ID,
+      SUBSCRIPTION_WITH_BOTH_ID,
+      SUBSCRIPTION_YEARLY_ID,
+      PAID_CARD_SUB_ID,
+      PAID_DEPOSIT_SUB_ID,
+    ])
+    // A payment locks the price it was paid at, and that is what says the company was paid for.
     expect(byId.get(SUBSCRIPTION_WITH_MONTHLY_ID)).toBe(true)
     expect(byId.get(SUBSCRIPTION_WITH_BOTH_ID)).toBe(true)
     expect(byId.get(SUBSCRIPTION_YEARLY_ID)).toBe(true)
+    // A successful card payment is the evidence.
+    expect(byId.get(PAID_CARD_SUB_ID)).toBe(true)
+    // An approved subscription deposit is the evidence.
+    expect(byId.get(PAID_DEPOSIT_SUB_ID)).toBe(true)
+  })
+
+  it('marks a company rebuilt from a consumed paid credit as paid, even without a price', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const byId = await isPaidById([CREDIT_BUILT_SUB_ID])
+    // The credit was paid for and was consumed by this company, so the company was paid for,
+    // even though the credit does not know the amount and the subscription carries no price.
+    expect(byId.get(CREDIT_BUILT_SUB_ID)).toBe(true)
+
+    const subRes = await pglite.query<{ subscribed_price_yearly: string | null }>(
+      `SELECT subscribed_price_yearly FROM subscriptions WHERE id = $1`,
+      [CREDIT_BUILT_SUB_ID]
+    )
+    expect(subRes.rows[0]?.subscribed_price_yearly).toBeNull()
+  })
+
+  it('leaves an admin-reactivated trial free: a stored price alone is not a payment', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const byId = await isPaidById([REACTIVATED_SUB_ID, SUBSCRIPTION_TRIAL_ID, SUBSCRIPTION_ID])
+    // The reactivated trial carries the price the trial carried, but nothing was paid for it.
+    expect(byId.get(REACTIVATED_SUB_ID)).toBe(false)
     // A trial was never paid for, and a subscription without any amount neither.
     expect(byId.get(SUBSCRIPTION_TRIAL_ID)).toBe(false)
     expect(byId.get(SUBSCRIPTION_ID)).toBe(false)
+
+    const subRes = await pglite.query<{ subscribed_price_yearly: string | null }>(
+      `SELECT subscribed_price_yearly FROM subscriptions WHERE id = $1`,
+      [REACTIVATED_SUB_ID]
+    )
+    // The price is there, it simply does not say that anything was paid.
+    expect(subRes.rows[0]?.subscribed_price_yearly).toBe('120.000')
+  })
+
+  it('does not count an approved wallet top-up as a subscription payment', async () => {
+    await seedTierRows()
+
+    await applyRemoveTiers()
+
+    const byId = await isPaidById([WALLET_DEPOSIT_SUB_ID])
+    expect(byId.get(WALLET_DEPOSIT_SUB_ID)).toBe(false)
   })
 
   it('adds the expected amount and the match flag to the deposit table', async () => {
