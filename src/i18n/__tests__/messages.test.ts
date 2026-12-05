@@ -41,8 +41,11 @@ describe('message files', () => {
     }
     const terminology = fs.readFileSync(path.join(process.cwd(), 'src/lib/terminology.ts'), 'utf8')
     for (const field of ['items', 'categories', 'customers', 'sales', 'stockModule', 'sellingModule']) {
-      for (const match of terminology.matchAll(new RegExp(`\b${field}: '([^']+)'`, 'g'))) english.add(match[1])
+      for (const match of terminology.matchAll(new RegExp(`\\b${field}: '([^']+)'`, 'g'))) english.add(match[1])
     }
+    // Guards the scan itself: these come only from terminology.ts.
+    expect(english.has('Menu Items')).toBe(true)
+    expect(english.has('Pantry')).toBe(true)
 
     const labels = readNamespace('ar', 'nav.json').labels as Record<string, string>
     const missing = [...english].filter((label) => !(navLabelKey(label) in labels))

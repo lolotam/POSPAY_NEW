@@ -7,7 +7,6 @@ import { useSession, signOut } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { translateNavLabel } from '@/i18n/nav-label'
 import { LanguageMenuGroup, LanguageSwitch } from '@/components/i18n/LanguageSwitch'
-import { clearLocaleCookie } from '@/i18n/cookie'
 import { Button } from '@ui-sdk/react/button'
 import {
   Drawer,
@@ -428,7 +427,6 @@ export function TenantShell({
   async function handleLogout() {
     broadcastAuthEvent('logout', 'company')
     await signOut({ redirect: false })
-    clearLocaleCookie()
     window.location.href = `${basePath}/login?logout=true`
   }
 
@@ -637,7 +635,7 @@ export function TenantShell({
             {tNav('activityLog')}
           </MenuItem>
           <MenuSeparator />
-          <LanguageMenuGroup saveToAccount />
+          <LanguageMenuGroup />
           <MenuSeparator />
           <MenuItem className="min-h-[44px]" destructive onSelect={() => { void handleLogout() }}>
             <LogOut aria-hidden="true" className="size-[14px]" />
@@ -929,7 +927,7 @@ export function TenantShell({
           {tNav('account')}
         </p>
         <div className="px-[8px] py-[4px]">
-          <LanguageSwitch saveToAccount className="w-full" />
+          <LanguageSwitch className="w-full" />
         </div>
         <Link
           href={`${basePath}/settings`}

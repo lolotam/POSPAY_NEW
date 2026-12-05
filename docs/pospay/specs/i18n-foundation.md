@@ -268,9 +268,13 @@ Where these differ from the sections above, these win.
   so it cannot hide an account's language. Signing out of the company app clears the cookie, so a shared
   till goes back to each user's own language.
 - **Registration saves the visitor's language** into `accounts.language` (PM, 2026-12-05).
-- **Company users without an account** keep the language in the cookie only. The switch calls
-  `PUT /api/account/preferences` (not PATCH), which needs the account session. Follow-up: persist the
-  language for company users.
+- **The company app's switch writes the cookie only.** `PUT /api/account/preferences` acts on the account
+  session, which can belong to someone else on the same browser, so the company shell never calls it.
+  The account area's settings page still saves to the account. Follow-up: persist the language for
+  company users through their own company session.
+- **Session by area.** With no cookie, a company page reads the language of the company session's
+  account and every other page the account session's; a sign-out of one never brings back the other's.
+  Every company sign-out (button, expiry, idle) clears the cookie through `broadcastAuthEvent`.
 - **Nav keys** come from the English label (`Barcode & Labels` becomes `nav.labels.barcodeAndLabels`),
   because the labels are picked by business type in `module-sidebar.ts` and `terminology.ts`; they are
   translated where the shell draws them. Other namespaces use meaning keys as above.

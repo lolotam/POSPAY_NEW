@@ -1,3 +1,4 @@
+import { clearLocaleCookie } from '@/i18n/cookie'
 // Cross-tab authentication event utilities
 // Uses localStorage events for instant cross-tab communication
 
@@ -38,6 +39,9 @@ export function broadcastAuthEvent(type: AuthEventType, scope: AuthScope): void 
     localStorage.setItem(getSessionFlagKey(scope), 'true')
   } else {
     localStorage.removeItem(getSessionFlagKey(scope))
+    // Every company sign-out (button, expiry, idle) passes here; forgetting the
+    // language keeps a shared till from handing it to the next user.
+    if (scope === 'company') clearLocaleCookie()
   }
 }
 

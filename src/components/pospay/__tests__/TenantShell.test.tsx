@@ -288,14 +288,16 @@ describe('TenantShell', () => {
   })
 
   describe('Arabic', () => {
-    it('draws the sidebar, the module crumb and the account menu labels in Arabic', () => {
+    it('draws the sidebar links and the module breadcrumb in Arabic', () => {
       mockUsePathname.mockReturnValue('/c/acme/selling')
       const { container } = renderWithIntl(<TenantShell {...DEFAULT_PROPS}>body</TenantShell>, { locale: 'ar' })
 
       const posLink = container.querySelector('a[href="/c/acme/pos"]')
       expect(posLink).toHaveTextContent('نقطة البيع')
       expect(container).not.toHaveTextContent('Point of Sale')
-      expect(container.querySelector('[aria-label="الحساب"], [aria-label="فتح القائمة"]')).not.toBeNull()
+      const crumbs = screen.getByRole('navigation', { name: 'مسار التنقل' })
+      expect(crumbs).toHaveTextContent('المبيعات')
+      expect(crumbs).not.toHaveTextContent('Selling')
     })
   })
 
