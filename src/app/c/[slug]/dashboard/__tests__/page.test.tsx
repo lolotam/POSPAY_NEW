@@ -168,6 +168,14 @@ function renderDashboard(company: CompanyContext = BASE_COMPANY) {
   )
 }
 
+// The page sends local today + 7 days as a UTC calendar date. With the clock frozen at 2026-12-05 local noon that
+// is 2026-12-12 in UTC and nearby zones and 2026-12-11 east of UTC+12, so derive it the same way.
+function expiringItemsUrl() {
+  const cutoff = new Date()
+  cutoff.setDate(cutoff.getDate() + 7)
+  return `/api/items?expiringBefore=${cutoff.toISOString().split('T')[0]}&pageSize=10`
+}
+
 describe('DashboardPage', () => {
   const originalFetch = global.fetch
 
@@ -263,7 +271,7 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Loading...')).toBeInTheDocument()
 
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith('/api/items?expiringBefore=2026-12-12&pageSize=10')
+      expect(global.fetch).toHaveBeenCalledWith(expiringItemsUrl())
     })
 
     expect(await screen.findByText('Fresh Milk 1L')).toBeInTheDocument()
@@ -397,7 +405,7 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('Restocked Butter')).toBeInTheDocument()
     expect(screen.queryByText('Fresh Milk 1L')).not.toBeInTheDocument()
     const itemCalls = (global.fetch as jest.Mock).mock.calls.filter(
-      ([url]) => url === '/api/items?expiringBefore=2026-12-12&pageSize=10',
+      ([url]) => url === expiringItemsUrl(),
     )
     expect(itemCalls).toHaveLength(2)
   })

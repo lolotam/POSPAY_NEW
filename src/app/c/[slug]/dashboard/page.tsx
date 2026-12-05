@@ -118,7 +118,7 @@ function ExpiringItemsWidget() {
                 className="flex items-center justify-between gap-2 py-2 px-3 rounded-pp-md hover:bg-pp-surface-2 transition-colors"
               >
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-pp-fg truncate">
+                  <div className="text-sm font-medium text-pp-fg wrap-anywhere">
                     {item.name}
                   </div>
                   {item.sku && (
