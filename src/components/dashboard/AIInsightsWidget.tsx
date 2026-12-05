@@ -120,7 +120,7 @@ export function AIInsightsWidget() {
           size="icon"
           onClick={() => fetchInsights(true)}
           disabled={refreshing}
-          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:ring-pp-ring focus-visible:ring-offset-pp-surface rounded-pp-md"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted focus-visible:ring-offset-pp-surface rounded-pp-md"
           title="Refresh insights"
           aria-label="Refresh insights"
         >
