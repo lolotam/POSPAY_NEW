@@ -13,6 +13,7 @@ import { Card } from '@/components/pospay/Card'
 import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
 import { Modal } from '@/components/ui/modal'
 import { cn } from '@/lib/utils'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 interface Subscription {
   id: string
@@ -413,8 +414,8 @@ export default function SubscriptionsPage() {
                       <p className="text-pp-fg">{sub.tier?.displayName || sub.tier?.name || 'N/A'}</p>
                       <p className="text-pp-xs text-pp-fg-muted tabular-nums">
                         {sub.subscribedPriceMonthly
-                          ? `${formatCurrencyWithSymbol(Number(sub.subscribedPriceMonthly), 'LKR')}/mo`
-                          : sub.tier?.priceMonthly ? `${formatCurrencyWithSymbol(Number(sub.tier.priceMonthly), 'LKR')}/mo` : ''}
+                          ? `${formatCurrencyWithSymbol(Number(sub.subscribedPriceMonthly), PLATFORM_BILLING_CURRENCY)}/mo`
+                          : sub.tier?.priceMonthly ? `${formatCurrencyWithSymbol(Number(sub.tier.priceMonthly), PLATFORM_BILLING_CURRENCY)}/mo` : ''}
                       </p>
                       {sub.subscribedPriceMonthly && sub.tier?.priceMonthly && Number(sub.subscribedPriceMonthly) !== Number(sub.tier.priceMonthly) && (
                         <Badge tone="warning" className="mt-1">Grandfathered</Badge>

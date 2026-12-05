@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { ContactModal } from '@/components/modals'
+import { currencyDecimals } from '@/lib/money/currencies'
 
 interface PricingTier {
   id: string
@@ -273,7 +274,7 @@ export default function PlansPage() {
                   <>
                     <div className="flex items-baseline gap-1">
                       <span className="text-3xl font-bold text-gray-900 dark:text-white">
-                        {formatCurrencyWithSymbol(Math.round(monthlyEquivalent * 100) / 100, tier.currency)}
+                        {formatCurrencyWithSymbol(Math.round(monthlyEquivalent * 10 ** currencyDecimals(tier.currency)) / 10 ** currencyDecimals(tier.currency), tier.currency)}
                       </span>
                       <span className="text-gray-500 dark:text-gray-400 text-sm">/mo</span>
                     </div>

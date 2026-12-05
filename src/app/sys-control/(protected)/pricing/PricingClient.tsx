@@ -8,6 +8,7 @@ import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 import { Badge } from '@/components/pospay/Badge'
 import { Card, CardHeader, CardTitle } from '@/components/pospay/Card'
 import { cn } from '@/lib/utils'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 interface PricingTier {
   id: string
@@ -100,7 +101,7 @@ export default function PricingPage() {
           ...formData,
           priceMonthly: formData.priceMonthly ? parseFloat(formData.priceMonthly) : null,
           priceYearly: formData.priceYearly ? parseFloat(formData.priceYearly) : (formData.priceMonthly ? parseFloat(formData.priceMonthly) * 10 : null),
-          currency: 'LKR',
+          currency: PLATFORM_BILLING_CURRENCY,
           maxUsers: null,
           maxSalesMonthly: null,
           maxDatabaseBytes: gbToBytes(formData.maxDatabaseGB),
@@ -160,7 +161,7 @@ export default function PricingPage() {
           displayName: editData.displayName,
           priceMonthly: editData.priceMonthly ? parseFloat(String(editData.priceMonthly)) : null,
           priceYearly: editData.priceYearly ? parseFloat(String(editData.priceYearly)) : null,
-          currency: 'LKR',
+          currency: PLATFORM_BILLING_CURRENCY,
           maxDatabaseBytes: editData.maxDatabaseGB ? gbToBytes(String(editData.maxDatabaseGB)) : null,
           maxFileStorageBytes: editData.maxFileStorageGB ? gbToBytes(String(editData.maxFileStorageGB)) : null,
           sortOrder: editData.sortOrder,
@@ -221,7 +222,7 @@ export default function PricingPage() {
           <h1 className="text-pp-2xl font-semibold text-pp-fg">
             Pricing Tiers
           </h1>
-          <p className="mt-1 text-pp-md text-pp-fg-muted">Manage subscription plans and storage limits (all prices in LKR)</p>
+          <p className="mt-1 text-pp-md text-pp-fg-muted">Manage subscription plans and storage limits (all prices in {PLATFORM_BILLING_CURRENCY})</p>
         </div>
         <Button
           data-variant="primary"
@@ -284,13 +285,13 @@ export default function PricingPage() {
             <div />
             <div>
               <label htmlFor="tier-price-monthly" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                Monthly Price (LKR)
+                Monthly Price ({PLATFORM_BILLING_CURRENCY})
               </label>
               <Input
                 id="tier-price-monthly"
                 name="priceMonthly"
                 type="number"
-                step="0.01"
+                step="0.001"
                 value={formData.priceMonthly}
                 onChange={(e) => setFormData({ ...formData, priceMonthly: e.target.value })}
                 placeholder="Leave blank for custom"
@@ -299,13 +300,13 @@ export default function PricingPage() {
             </div>
             <div>
               <label htmlFor="tier-price-yearly" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                Yearly Price (LKR)
+                Yearly Price ({PLATFORM_BILLING_CURRENCY})
               </label>
               <Input
                 id="tier-price-yearly"
                 name="priceYearly"
                 type="number"
-                step="0.01"
+                step="0.001"
                 value={formData.priceYearly}
                 onChange={(e) => setFormData({ ...formData, priceYearly: e.target.value })}
                 placeholder="Auto or blank for custom"
@@ -375,8 +376,8 @@ export default function PricingPage() {
           <thead>
             <tr>
               <th className={tableHeadClass}>Plan</th>
-              <th className={cn(tableHeadClass, 'text-end')}>Monthly (LKR)</th>
-              <th className={cn(tableHeadClass, 'text-end')}>Yearly (LKR)</th>
+              <th className={cn(tableHeadClass, 'text-end')}>Monthly ({PLATFORM_BILLING_CURRENCY})</th>
+              <th className={cn(tableHeadClass, 'text-end')}>Yearly ({PLATFORM_BILLING_CURRENCY})</th>
               <th className={tableHeadClass}>DB Storage</th>
               <th className={tableHeadClass}>File Storage</th>
               <th className={cn(tableHeadClass, 'text-end')}>Subscribers</th>
@@ -404,7 +405,7 @@ export default function PricingPage() {
                       <Input
                         aria-label="Monthly Price"
                         type="number"
-                        step="0.01"
+                        step="0.001"
                         value={String(editData.priceMonthly || '')}
                         onChange={(e) => setEditData({ ...editData, priceMonthly: e.target.value })}
                         className="w-28 min-h-[44px] xl:min-h-0"
@@ -414,7 +415,7 @@ export default function PricingPage() {
                       <Input
                         aria-label="Yearly Price"
                         type="number"
-                        step="0.01"
+                        step="0.001"
                         value={String(editData.priceYearly || '')}
                         onChange={(e) => setEditData({ ...editData, priceYearly: e.target.value })}
                         className="w-28 min-h-[44px] xl:min-h-0"

@@ -11,7 +11,8 @@ import {
   lockAccount,
   paymentInProgressBody,
 } from '@/lib/billing/wallet-reservations'
-import { generateOrderId, generateCheckoutParams, isPayhereConfigured } from '@/lib/payhere'
+import { generateOrderId, generateCheckoutParams, isPayhereConfigured, canPayhereCharge } from '@/lib/payhere'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { payhereCheckoutSchema } from '@/lib/validation/schemas/public'
@@ -21,6 +22,14 @@ export async function POST(request: NextRequest) {
   try {
     if (!isPayhereConfigured()) {
       return NextResponse.json({ error: 'Payment gateway not configured' }, { status: 503 })
+    }
+    // Fail closed: PayHere cannot charge the platform billing currency, and sending a KWD
+    // amount under another currency's label would charge the wrong sum.
+    if (!canPayhereCharge(PLATFORM_BILLING_CURRENCY)) {
+      return NextResponse.json(
+        { error: 'Card payment is not available yet. Pay from your wallet or by bank deposit.', code: 'CARD_PAYMENT_UNAVAILABLE' },
+        { status: 503 }
+      )
     }
 
     const session = await auth()
@@ -190,8 +199,7 @@ export async function POST(request: NextRequest) {
         pendingCompanyId: pendingCompanyId || null,
         orderId,
         amount: price.toFixed(2),
-        // TODO(gulf-currencies): LKR/2dp is hardcoded until GCC currency support lands
-        currency: 'LKR',
+        currency: PLATFORM_BILLING_CURRENCY,
         status: 'pending',
         description,
         periodMonths,
@@ -203,7 +211,7 @@ export async function POST(request: NextRequest) {
       const params = generateCheckoutParams({
         orderId,
         amount: price,
-        currency: 'LKR',
+        currency: PLATFORM_BILLING_CURRENCY,
         itemDescription: description,
         customerName: account.fullName,
         customerEmail: account.email,

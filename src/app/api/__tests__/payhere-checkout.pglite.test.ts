@@ -8,6 +8,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { eq } from 'drizzle-orm'
 import { NextRequest } from 'next/server'
 import * as schema from '@/lib/db/schema'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 const { PGlite } = (
   Module as unknown as {
@@ -69,10 +70,18 @@ jest.mock('@/lib/auth/account-auth', () => ({
   accountAuth: jest.fn(),
 }))
 
-jest.mock('@/lib/payhere', () => ({
-  ...jest.requireActual('@/lib/payhere'),
-  isPayhereConfigured: () => true,
-}))
+// PayHere cannot charge KWD (D6), so the real route refuses every card checkout. The
+// reservation and pricing logic below is still live until PayHere is removed (D6 PR 4),
+// so these tests let PayHere "accept" the platform currency; the last test does not.
+let mockPayhereAcceptsPlatformCurrency = true
+jest.mock('@/lib/payhere', () => {
+  const actual = jest.requireActual('@/lib/payhere')
+  return {
+    ...actual,
+    isPayhereConfigured: () => true,
+    canPayhereCharge: (currency: string) => mockPayhereAcceptsPlatformCurrency || actual.canPayhereCharge(currency),
+  }
+})
 
 import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
@@ -324,13 +333,13 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
 
       // The wire string keeps the provider's two decimals, while the stored row keeps three.
       expect(body.params.amount).toBe('40.00')
-      expect(body.params.currency).toBe('LKR')
+      expect(body.params.currency).toBe(PLATFORM_BILLING_CURRENCY)
       // The hash signs the two-decimal wire amount, not the three-decimal stored one.
       expect(body.params.hash).toBe(
-        computePayhereCheckoutHash(body.orderId, '40.00', 'LKR'),
+        computePayhereCheckoutHash(body.orderId, '40.00', PLATFORM_BILLING_CURRENCY),
       )
       expect(body.params.hash).not.toBe(
-        computePayhereCheckoutHash(body.orderId, '40.000', 'LKR'),
+        computePayhereCheckoutHash(body.orderId, '40.000', PLATFORM_BILLING_CURRENCY),
       )
 
       const rows = await testDb
@@ -491,6 +500,27 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
           .set({ billingCycle: 'monthly', pendingBillingCycle: null })
           .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
       }
+    })
+  })
+
+  describe('card checkout while PayHere cannot charge the billing currency (KWD)', () => {
+    afterEach(() => {
+      mockPayhereAcceptsPlatformCurrency = true
+    })
+
+    it('refuses with 503 CARD_PAYMENT_UNAVAILABLE and writes no checkout row', async () => {
+      mockPayhereAcceptsPlatformCurrency = false
+      const before = await testDb.select().from(schema.payhereTransactions)
+
+      const res = await payhereCheckoutPost(
+        buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID, billingCycle: 'monthly' })
+      )
+
+      expect(res.status).toBe(503)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('CARD_PAYMENT_UNAVAILABLE')
+      const after = await testDb.select().from(schema.payhereTransactions)
+      expect(after).toHaveLength(before.length)
     })
   })
 })

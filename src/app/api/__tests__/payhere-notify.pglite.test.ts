@@ -1217,6 +1217,40 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(credits).toHaveLength(0)
   })
 
+  it('a pending notification does not reopen a checkout cancelled by migration 0134', async () => {
+    const orderId = 'ORD-CANCELLED-BY-0134'
+    await testDb.insert(schema.payhereTransactions).values({
+      accountId: ACCOUNT_ID,
+      orderId,
+      amount: '4.646',
+      currency: 'KWD',
+      status: 'cancelled',
+      billingCycle: 'monthly',
+      walletCreditApplied: '0.931',
+    })
+
+    const res = await payhereNotifyPost(
+      buildWebhookRequest({ orderId, amount: '4990.00', currency: 'LKR', statusCode: '0' })
+    )
+    expect(res.status).toBe(200)
+
+    const txRow = await testDb.query.payhereTransactions.findFirst({
+      where: eq(schema.payhereTransactions.orderId, orderId),
+    })
+    // Still cancelled, so it holds no wallet reservation
+    expect(txRow?.status).toBe('cancelled')
+
+    // A late success (in the old currency) neither reopens nor applies it
+    await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '4990.00', currency: 'LKR', statusCode: '2' }))
+    await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '4990.00', currency: 'LKR', statusCode: '0' }))
+    const afterLate = await testDb.query.payhereTransactions.findFirst({
+      where: eq(schema.payhereTransactions.orderId, orderId),
+    })
+    expect(afterLate?.status).toBe('cancelled')
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(Number(account?.walletBalance)).toBe(100)
+  })
+
   // AC2 (owner decision 2026-12-02): switch at renewal
   describe('AC2 scheduled billing cycle renewal', () => {
     it('renewal success notification applies transaction billingCycle and clears pendingBillingCycle', async () => {

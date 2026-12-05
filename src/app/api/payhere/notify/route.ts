@@ -71,6 +71,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ status: 'ok' })
     }
 
+    // A cancelled checkout (by the customer, or by migration 0134 when billing moved to KWD)
+    // is final: reopening it would bring back its wallet reservation. A success that still
+    // arrives for one is logged for manual review and changes nothing.
+    if (transaction.status === 'cancelled') {
+      if (status === 'success') {
+        logError('api/payhere/notify', new Error(`success notification for cancelled order ${orderId}: manual review`))
+      }
+      return NextResponse.json({ status: 'ok' })
+    }
+
     if (status === 'success') {
       const mismatch = findPaymentMismatch(transaction, payhereAmount, payhereCurrency)
       if (mismatch) {
@@ -107,7 +117,12 @@ export async function POST(request: NextRequest) {
           paidAt: status === 'success' ? new Date() : null,
           updatedAt: new Date(),
         })
-        .where(and(eq(payhereTransactions.id, transaction.id), notInArray(payhereTransactions.status, [...TERMINAL_STATUSES])))
+        .where(and(
+          eq(payhereTransactions.id, transaction.id),
+          // Re-checked here, not only on the earlier read: a checkout cancelled in between
+          // (by migration 0134, say) stays cancelled.
+          notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+        ))
         .returning({ id: payhereTransactions.id })
 
       if (!won) return null
@@ -123,7 +138,14 @@ export async function POST(request: NextRequest) {
       broadcastAccountChange(transaction.accountId, 'account-wallet', 'updated', transaction.accountId)
     }
 
-    if (status === 'success') await activatePendingCompany(transaction)
+    // Activate only from a payment the database records as successful: a checkout cancelled
+    // between the read above and the transition (by migration 0134, say) must not activate.
+    if (status === 'success') {
+      const [current] = await db.select({ status: payhereTransactions.status })
+        .from(payhereTransactions)
+        .where(eq(payhereTransactions.id, transaction.id))
+      if (current?.status === 'success') await activatePendingCompany(transaction)
+    }
 
     return NextResponse.json({ status: 'ok' })
   } catch (error) {
@@ -133,7 +155,7 @@ export async function POST(request: NextRequest) {
 }
 
 // Statuses a notification must never move a row out of
-const TERMINAL_STATUSES = ['success', 'charged_back', 'refunded'] as const
+const TERMINAL_STATUSES = ['success', 'charged_back', 'refunded', 'cancelled'] as const
 
 // A success message only counts when it carries exactly what the order was created for. A missing
 // amount is a mismatch too: without it nothing shows what was actually paid.

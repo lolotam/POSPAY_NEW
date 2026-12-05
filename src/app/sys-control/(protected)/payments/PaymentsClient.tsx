@@ -13,6 +13,7 @@ import { Card } from '@/components/pospay/Card'
 import { PageTabs, type PageTabItem } from '@/components/pospay/PageTabs'
 import { Modal } from '@/components/ui/modal'
 import { cn } from '@/lib/utils'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 interface Payment {
   id: string
@@ -270,7 +271,7 @@ export default function PaymentsPage() {
                     <Clock className="size-[20px] text-pp-warning" aria-hidden="true" />
                     <span className="text-pp-sm font-medium text-pp-fg">
                       {pendingCount} pending payment{pendingCount !== 1 ? 's' : ''} totaling{' '}
-                      <strong>{formatCurrencyWithSymbol(pendingTotal, 'USD')}</strong>
+                      <strong>{formatCurrencyWithSymbol(pendingTotal, PLATFORM_BILLING_CURRENCY)}</strong>
                     </span>
                   </div>
                 </Card>

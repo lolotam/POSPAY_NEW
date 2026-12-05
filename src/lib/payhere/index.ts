@@ -8,6 +8,16 @@ export { generateCheckoutHash, verifyNotificationHash } from './hash'
 export { currencyDecimals, isExactPaidAmount } from './amount'
 
 /**
+ * The currencies PayHere can charge. Platform billing is in KWD (D6), which PayHere
+ * does not take, so card checkout stays closed until the Gulf payment connector ships.
+ */
+export const PAYHERE_CURRENCIES: readonly string[] = ['LKR', 'USD', 'GBP', 'EUR', 'AUD']
+
+export function canPayhereCharge(currency: string): boolean {
+  return PAYHERE_CURRENCIES.includes(currency)
+}
+
+/**
  * Generate a unique order ID for PayHere
  * Format: RSPOS-{timestamp}-{random}
  */
@@ -46,7 +56,7 @@ export interface PayhereCheckoutParams {
 export function generateCheckoutParams(options: {
   orderId: string
   amount: number
-  currency?: string
+  currency: string
   itemDescription: string
   customerName: string
   customerEmail: string
@@ -58,7 +68,7 @@ export function generateCheckoutParams(options: {
   cancelUrl: string
   notifyUrl: string
 }): PayhereCheckoutParams {
-  const currency = options.currency || 'LKR'
+  const currency = options.currency
   const hash = generateCheckoutHash(options.orderId, options.amount, currency)
 
   // Split name into first/last

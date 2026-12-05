@@ -9,8 +9,8 @@
  * 'Asia/Colombo', and 0045/0049 created the accounting tables with 'LKR'. A schema.ts default that
  * differs from the database default would leave a fresh database on the old values.
  *
- * The four platform-billing tables keep their LKR default on purpose: the platform
- * still prices and charges in LKR until the billing rework (owner decision 1.1).
+ * The four platform-billing tables kept an LKR default until migration 0134, which
+ * moved platform billing to KWD (D6-1, owner decision 2026-12-05).
  */
 
 import fs from 'node:fs'
@@ -99,17 +99,17 @@ describe('GCC currency and time-zone column defaults (PGlite catalog)', () => {
     { table: 'payment_deposits', column: 'currency' },
     { table: 'credit_transactions', column: 'currency' },
     { table: 'payhere_transactions', column: 'currency' },
-  ])('$table.$column keeps the platform billing default', async ({ table, column }) => {
+  ])('$table.$column defaults to the platform billing currency (KWD)', async ({ table, column }) => {
     const raw = await columnDefault(table, column)
     expect(raw).not.toBeNull()
-    expect(raw).toMatch(/^'LKR'::/)
+    expect(raw).toMatch(/^'KWD'::/)
   })
 
-  it('the four platform-billing tables keep the LKR default in the schema', () => {
-    expect(pricingTiers.currency.default).toBe('LKR')
-    expect(paymentDeposits.currency.default).toBe('LKR')
-    expect(creditTransactions.currency.default).toBe('LKR')
-    expect(payhereTransactions.currency.default).toBe('LKR')
+  it('the four platform-billing tables default to KWD in the schema', () => {
+    expect(pricingTiers.currency.default).toBe('KWD')
+    expect(paymentDeposits.currency.default).toBe('KWD')
+    expect(creditTransactions.currency.default).toBe('KWD')
+    expect(payhereTransactions.currency.default).toBe('KWD')
   })
 
   it('a wallet credit transaction without a currency is denominated in the platform billing currency', async () => {
@@ -124,11 +124,11 @@ describe('GCC currency and time-zone column defaults (PGlite catalog)', () => {
 
     const res = await pglite.query<{ currency: string }>(
       `INSERT INTO credit_transactions (account_id, type, amount, description, balance_after)
-            VALUES ('11111111-1111-4111-8111-111111111111', 'credit', '25.00', 'Wallet top up', '25.00')
+            VALUES ('11111111-1111-4111-8111-111111111111', 'credit', '25.000', 'Wallet top up', '25.000')
        RETURNING currency`
     )
 
-    expect(res.rows[0]?.currency).toBe('LKR')
+    expect(res.rows[0]?.currency).toBe('KWD')
   })
 
   it('the four columns PR 2 changed are the only ones the schema moved off Sri Lanka', () => {

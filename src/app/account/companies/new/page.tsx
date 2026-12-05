@@ -13,7 +13,7 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { AIConsentModal } from '@/components/modals'
-import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { PLATFORM_BILLING_CURRENCY, DEFAULT_CURRENCY_CODE, currencyDecimals } from '@/lib/money/currencies'
 import { countries, dateFormats, timeFormats, getCountryDefaults } from '@/lib/utils/countries'
 import { formatCurrencyWithSymbol, getExchangeRate } from '@/lib/utils/currency'
 import { Button } from '@ui-sdk/react/button'
@@ -318,8 +318,9 @@ function NewCompanyForm() {
   }, [typeFromUrl, hasExistingCompanies, checkingCompanies])
 
   const convertPrice = useCallback((tierPrice: number) => {
-    return Math.round(tierPrice * exchangeRate * 100) / 100
-  }, [exchangeRate])
+    const factor = 10 ** currencyDecimals(exchangeRate !== 1 ? accountCurrency : tierCurrency)
+    return Math.round(tierPrice * exchangeRate * factor) / factor
+  }, [exchangeRate, accountCurrency, tierCurrency])
 
   // Show prices in account currency if conversion available, otherwise in tier currency
   const displayCurrency = exchangeRate !== 1 ? accountCurrency : tierCurrency

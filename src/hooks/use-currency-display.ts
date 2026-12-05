@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
+import { PLATFORM_BILLING_CURRENCY, currencyDecimals } from '@/lib/money/currencies'
 import { 
   formatCurrencyAuto, 
   formatCurrencyWithSymbol,
@@ -15,8 +16,9 @@ interface CurrencyDisplayResult {
   symbol: string
   country: string
   loading: boolean
-  convertFromLKR: (amountLKR: number) => number
-  formatPrice: (amountLKR: number) => string
+  /** Converts an amount in the platform billing currency to the display currency. */
+  convertFromBilling: (amount: number) => number
+  formatPrice: (amount: number) => string
   // Enhanced methods
   format: (amount: number | string, options?: { precision?: number; showSymbol?: boolean }) => string
   formatWithSymbol: (amount: number | string) => string
@@ -41,9 +43,9 @@ export function useCurrencyDisplay(
   mode: 'geoip' | 'profile' | 'tenant' = 'geoip',
   tenantCurrency?: string
 ): CurrencyDisplayResult {
-  const [currency, setCurrency] = useState('LKR')
-  const [symbol, setSymbol] = useState('Rs')
-  const [country, setCountry] = useState('LK')
+  const [currency, setCurrency] = useState(PLATFORM_BILLING_CURRENCY)
+  const [symbol, setSymbol] = useState(getCurrencySymbol(PLATFORM_BILLING_CURRENCY))
+  const [country, setCountry] = useState('KW')
   const [rates, setRates] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
 
@@ -66,16 +68,16 @@ export function useCurrencyDisplay(
           const accRes = await fetch('/api/account')
           if (!cancelled && accRes.ok) {
             const acc = await accRes.json()
-            const cur = acc.currency || 'LKR'
+            const cur = acc.currency || PLATFORM_BILLING_CURRENCY
             setCurrency(cur)
             setSymbol(CURRENCY_SYMBOLS[cur] || cur)
-            setCountry(acc.country || 'LK')
+            setCountry(acc.country || 'KW')
           }
         } else if (mode === 'tenant' && tenantCurrency) {
           // Use tenant currency
           setCurrency(tenantCurrency)
           setSymbol(getCurrencySymbol(tenantCurrency))
-          setCountry('LK') // Default for tenant context
+          setCountry('KW') // Default for tenant context
         }
 
         // Fetch exchange rates
@@ -85,7 +87,7 @@ export function useCurrencyDisplay(
           setRates(data.rates || {})
         }
       } catch (error) {
-        console.warn('Currency detection failed, using LKR:', error)
+        console.warn(`Currency detection failed, using ${PLATFORM_BILLING_CURRENCY}:`, error)
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -95,43 +97,42 @@ export function useCurrencyDisplay(
     return () => { cancelled = true }
   }, [mode, tenantCurrency])
 
-  const convertFromLKR = useCallback((amountLKR: number): number => {
-    if (currency === 'LKR') return amountLKR
+  const convertFromBilling = useCallback((amount: number): number => {
+    if (currency === PLATFORM_BILLING_CURRENCY) return amount
 
-    const lkrRate = rates['LKR']
+    const baseRate = rates[PLATFORM_BILLING_CURRENCY]
     const targetRate = rates[currency]
 
-    if (!lkrRate || !targetRate) return amountLKR
+    if (!baseRate || !targetRate) return amount
 
-    // Convert: LKR → USD → target currency
-    const amountUsd = amountLKR / lkrRate
-    const converted = amountUsd * targetRate
-
-    return Math.round(converted * 100) / 100
+    // Convert: billing currency → USD → target currency
+    const converted = (amount / baseRate) * targetRate
+    const factor = 10 ** currencyDecimals(currency)
+    return Math.round(converted * factor) / factor
   }, [currency, rates])
 
-  const formatPrice = useCallback((amountLKR: number): string => {
-    const converted = convertFromLKR(amountLKR)
+  const formatPrice = useCallback((amount: number): string => {
+    const converted = convertFromBilling(amount)
     return formatCurrencyWithSymbol(converted, currency)
-  }, [convertFromLKR, currency])
+  }, [convertFromBilling, currency])
 
   // Enhanced formatting methods
   const format = useCallback((amount: number | string, options?: { precision?: number; showSymbol?: boolean }): string => {
     const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
     if (isNaN(numAmount)) return '0'
     
-    // For LKR amounts, convert if needed
-    const convertedAmount = mode === 'geoip' || mode === 'profile' ? convertFromLKR(numAmount) : numAmount
+    // Amounts are in the platform billing currency; convert if needed
+    const convertedAmount = mode === 'geoip' || mode === 'profile' ? convertFromBilling(numAmount) : numAmount
     return formatCurrencyAuto(convertedAmount, currency, options)
-  }, [currency, convertFromLKR, mode])
+  }, [currency, convertFromBilling, mode])
 
   const formatWithSymbol = useCallback((amount: number | string): string => {
     const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount
     if (isNaN(numAmount)) return '0'
     
-    const convertedAmount = mode === 'geoip' || mode === 'profile' ? convertFromLKR(numAmount) : numAmount
+    const convertedAmount = mode === 'geoip' || mode === 'profile' ? convertFromBilling(numAmount) : numAmount
     return formatCurrencyWithSymbol(convertedAmount, currency)
-  }, [currency, convertFromLKR, mode])
+  }, [currency, convertFromBilling, mode])
 
   const getFormatter = useCallback((context?: Partial<CurrencyContext>) => {
     const finalContext: CurrencyContext = {
@@ -148,7 +149,7 @@ export function useCurrencyDisplay(
     symbol, 
     country, 
     loading, 
-    convertFromLKR, 
+    convertFromBilling, 
     formatPrice,
     format,
     formatWithSymbol,
@@ -224,9 +225,9 @@ export function useTenantCurrency(tenantId?: string, fallbackCurrency: string = 
 /**
  * Hook for account-specific currency formatting
  * @param accountId - Account ID to fetch currency from
- * @param fallbackCurrency - Fallback currency if account not found (defaults to 'LKR')
+ * @param fallbackCurrency - Fallback currency if account not found (defaults to the platform billing currency)
  */
-export function useAccountCurrency(accountId?: string, fallbackCurrency: string = 'LKR') {
+export function useAccountCurrency(accountId?: string, fallbackCurrency: string = PLATFORM_BILLING_CURRENCY) {
   const [accountCurrency, setAccountCurrency] = useState(fallbackCurrency)
   const [loading, setLoading] = useState(true)
 

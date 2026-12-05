@@ -477,7 +477,7 @@ export default function SubscriptionPage({
 
           {currentTier && (
             <div className="flex items-baseline gap-2 mb-4">
-              <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(currentTier.priceMonthly), 'LKR')}</span>
+              <span className="text-4xl font-bold">{formatCurrencyWithSymbol(Number(currentTier.priceMonthly), PLATFORM_BILLING_CURRENCY)}</span>
               <span className="text-gray-400">/month</span>
             </div>
           )}
@@ -658,12 +658,12 @@ export default function SubscriptionPage({
                     <>
                       <div className="flex items-baseline gap-1">
                         <span className="text-2xl font-bold text-gray-900 dark:text-white">
-                          {formatCurrencyWithSymbol(Number(displayPrice), 'LKR')}
+                          {formatCurrencyWithSymbol(Number(displayPrice), PLATFORM_BILLING_CURRENCY)}
                         </span>
                         <span className="text-gray-500 dark:text-gray-400 text-sm">/{billingCycle === 'yearly' ? 'yr' : 'mo'}</span>
                       </div>
                       {monthlyEquiv && (
-                        <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">~{formatCurrencyWithSymbol(Number(monthlyEquiv), 'LKR')}/mo</p>
+                        <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">~{formatCurrencyWithSymbol(Number(monthlyEquiv), PLATFORM_BILLING_CURRENCY)}/mo</p>
                       )}
                     </>
                   )}
@@ -840,7 +840,7 @@ export default function SubscriptionPage({
                 <div className="flex-1 text-center">
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Current</p>
                   <p className="font-semibold text-gray-900 dark:text-white text-sm">{prorationPreview.currentTier.name}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{formatCurrencyWithSymbol(prorationPreview.currentTier.price, 'LKR')}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{formatCurrencyWithSymbol(prorationPreview.currentTier.price, PLATFORM_BILLING_CURRENCY)}</p>
                 </div>
                 <div className="text-gray-300 dark:text-gray-600">
                   <ArrowUpRight className="w-5 h-5" />
@@ -849,7 +849,7 @@ export default function SubscriptionPage({
                   <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">New</p>
                   <p className="font-semibold text-gray-900 dark:text-white text-sm">{prorationPreview.newTier.name}</p>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {formatCurrencyWithSymbol(prorationPreview.newTier.price, 'LKR')}/{billingCycle === 'yearly' ? 'yr' : 'mo'}
+                    {formatCurrencyWithSymbol(prorationPreview.newTier.price, PLATFORM_BILLING_CURRENCY)}/{billingCycle === 'yearly' ? 'yr' : 'mo'}
                   </p>
                 </div>
               </div>
@@ -943,7 +943,7 @@ export default function SubscriptionPage({
                     {prorationPreview.noProration ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                         <CreditCard className="w-4 h-4" />
-                        <span>The full amount will be charged via PayHere</span>
+                        <span>This upgrade is paid by card, which is not available yet. It opens when card payment in KWD is added.</span>
                       </div>
                     ) : modalWallet >= prorationPreview.amountDue ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
@@ -958,13 +958,13 @@ export default function SubscriptionPage({
                         </div>
                         <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                           <CreditCard className="w-4 h-4" />
-                          <span>{formatCurrencyWithSymbol(prorationPreview.amountDue - modalWallet, walletCurrency)} via PayHere</span>
+                          <span>{formatCurrencyWithSymbol(prorationPreview.amountDue - modalWallet, walletCurrency)} by card, which is not available yet: top up your wallet by bank deposit</span>
                         </div>
                       </>
                     ) : (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                         <CreditCard className="w-4 h-4" />
-                        <span>Will be charged via PayHere</span>
+                        <span>Due by card, which is not available yet: top up your wallet by bank deposit</span>
                       </div>
                     )}
                   </div>

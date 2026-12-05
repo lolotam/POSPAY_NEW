@@ -178,14 +178,14 @@ function PaymentsContent() {
         const data = await res.json()
         setPendingCompany(data)
 
-        // Calculate amount directly in LKR
+        // The tier price is in the platform billing currency (KWD, 3 decimals)
         const price = data.billingCycle === 'yearly'
           ? data.tier.priceYearly || data.tier.priceMonthly * 12 * 0.83
           : data.tier.priceMonthly
 
         setFormData(prev => ({
           ...prev,
-          amount: String(Math.round(price * 100) / 100),
+          amount: String(Math.round(price * 1000) / 1000),
           periodMonths: data.billingCycle === 'yearly' ? 12 : 1,
         }))
       }
@@ -339,7 +339,7 @@ function PaymentsContent() {
         </button>
       </div>
 
-      {/* Bank Details Card - LKR domestic, no SWIFT */}
+      {/* Bank Details Card */}
       <div className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-2xl border border-blue-200 dark:border-blue-800 overflow-hidden">
         <div className="px-6 py-4 border-b border-blue-200 dark:border-blue-800 flex items-center gap-3">
           <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/40 rounded-md flex items-center justify-center">
@@ -490,7 +490,7 @@ function PaymentsContent() {
                           setFormData({
                             ...formData,
                             subscriptionId: e.target.value,
-                            amount: String(Math.round(price * formData.periodMonths * 100) / 100),
+                            amount: String(Math.round(price * formData.periodMonths * 1000) / 1000),
                           })
                         }}
                         required
@@ -516,7 +516,7 @@ function PaymentsContent() {
                           setFormData({
                             ...formData,
                             periodMonths: months,
-                            amount: String(Math.round(monthlyPrice * months * 100) / 100),
+                            amount: String(Math.round(monthlyPrice * months * 1000) / 1000),
                           })
                         }}
                         required
@@ -541,8 +541,8 @@ function PaymentsContent() {
                     onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                     required
                     min="0"
-                    step="0.01"
-                    placeholder="0.00"
+                    step="0.001"
+                    placeholder="0.000"
                     className="w-full px-4 py-3 border border-gray-200 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-gray-900 dark:focus:ring-gray-100 focus:border-gray-900 dark:focus:border-gray-100 dark:bg-gray-700 dark:text-white"
                   />
                   {depositType === 'subscription' && monthlyPrice > 0 && (
