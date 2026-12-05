@@ -12,7 +12,7 @@
 | المصدر | GitHub `lolotam/POSPAY_NEW`، فرع `main`، نشر تلقائي عند الدفع (push) |
 | أمر التشغيل | `/bin/sh -c "npm run db:migrate && npm start"`، فالـ migrations تعمل تلقائياً قبل كل تشغيل (قرار المالك 2026-12-05) |
 | قاعدة البيانات | خدمة Postgres 16 داخل نفس المشروع، تبدأ فارغة |
-| Redis | خدمة Redis داخل نفس المشروع. **الكود الحالي لا يستخدم Redis**، فلا يوجد متغير يشير إليه بعد |
+| Redis | **لا يوجد.** الكود لا يستخدم Redis: الكاش في ذاكرة التطبيق، والتحديث اللحظي عبر `pg_notify` وWebSocket، وعدّادات الدخول في قاعدة البيانات. نحتاجه فقط عند تشغيل أكثر من نسخة من التطبيق |
 | النسخ الاحتياطي | يومي إلى Cloudflare R2 |
 
 الدومينات:
@@ -53,9 +53,42 @@
            resolvers: ["1.1.1.1:53", "1.0.0.1:53"]
    ```
 ٤. يُعاد تشغيل Traefik، فتتوقف كل مواقع السيرفر **ثوانٍ**.
-٥. يُضاف دومين التطبيق `*.pospay.systems` بنوع شهادة `custom` و resolver `letsencrypt-dns`. بعدها نقرأ إعداد Traefik المولَّد للتأكد أن:
-   - القاعدة wildcard فعلاً؛
-   - أولويتها **أقل** من الدومينات الصريحة للمشاريع الأخرى، حتى لا تسرق `plan` أو `ntfy` أو `supabase` أو `app2`.
+٥. Dokploy (v0.31.4) يرفض دومين `*.pospay.systems` في الـ API (خطأ 400)، لذلك الـ wildcard **ملف Traefik ديناميكي مستقل** خارج دومينات Dokploy:
+   `/etc/dokploy/traefik/dynamic/pospay-prod-wildcard.yml` (يُكتب من Dokploy → Settings → Traefik File System، أو `settings.updateTraefikFile`؛ يُحمَّل فوراً بلا إعادة تشغيل):
+   ```yaml
+   http:
+     routers:
+       pospay-prod-wildcard-web:
+         rule: HostRegexp(`^[a-z0-9-]+\.pospay\.systems$`)
+         priority: 1
+         service: pospay-prod-wildcard-service
+         middlewares:
+           - redirect-to-https
+         entryPoints:
+           - web
+       pospay-prod-wildcard-websecure:
+         rule: HostRegexp(`^[a-z0-9-]+\.pospay\.systems$`)
+         priority: 1
+         service: pospay-prod-wildcard-service
+         entryPoints:
+           - websecure
+         tls:
+           certResolver: letsencrypt-dns
+           domains:
+             - main: "*.pospay.systems"
+     services:
+       pospay-prod-wildcard-service:
+         loadBalancer:
+           servers:
+             - url: http://pospay-prod-app-wrmu5p:3000
+           passHostHeader: true
+   ```
+   - `priority: 1` إلزامي: بدونه تأخذ القاعدة أولوية بطول نصها فتسرق `plan` و`ntfy` و`supabase` و`app2`.
+   - الـ regex يطابق مستوى واحداً فقط، فلا يلمس `*.staging.pospay.systems`.
+   - `tls.domains` إلزامي: مع `HostRegexp` لا يعرف Traefik اسم الشهادة وحده.
+   - `pospay-prod-app-wrmu5p` هو appName خدمة التطبيق؛ لو تغيّر يجب تحديث الملف.
+   - تحقّق 2026-12-06: الشهادة `CN=*.pospay.systems` من Let's Encrypt، والمواقع الأخرى تردّ كما قبل.
+   - لا تقرأ محتوى `acme-dns.json` أبداً (فيه مفاتيح خاصة).
 
 ## ٤. خدمات قاعدة البيانات (ينشئها المالك من الواجهة)
 
@@ -70,10 +103,7 @@
   - لا تفتح منفذاً خارجياً.
 
   مستخدم الحاوية هو superuser، وهو الدخول الممتاز (privileged).
-- **Redis:** Create Service ← Database ← Redis:
-  - الاسم `pospay-redis`؛
-  - كلمة مرور قوية؛
-  - لا منفذ خارجي.
+- **Redis:** لا يُنشأ (انظر القسم ١).
 
 ## ٥. أدوار قاعدة البيانات (قبل أول نشر)
 
@@ -93,7 +123,7 @@ ALTER ROLE pospay_tenant PASSWORD '<كلمة سرية>';
 
 يلصقها المالك في Environment للتطبيق. متغيرات `NEXT_PUBLIC_*` تُقرأ **وقت البناء**، فأي تغيير فيها يحتاج إعادة نشر.
 
-العنوان الداخلي لقاعدة البيانات يظهر في صفحة خدمة `pospay-db` باسم **Internal Host**، وهو اسم يبدأ بـ `pospay-db-`.
+العنوان الداخلي لقاعدة البيانات يظهر في صفحة خدمة `pospay-db` باسم **Internal Host** (في هذا السيرفر: `pospayproduction-pospaydb-tl5hjb`).
 
 ### مطلوبة
 
