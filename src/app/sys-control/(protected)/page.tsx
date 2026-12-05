@@ -14,6 +14,7 @@ import { Badge } from '@/components/pospay/Badge'
 import { Card, CardBody, CardHeader, CardTitle } from '@/components/pospay/Card'
 import { StatCard } from '@/components/pospay/StatCard'
 import { cn } from '@/lib/utils'
+import { requireAdminPage } from '@/lib/admin/page-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,6 +72,9 @@ function MetricTile({
 }
 
 export default async function AdminDashboard() {
+  // Before any query: a visitor with no valid session gets no dashboard data.
+  await requireAdminPage()
+
   const now = new Date()
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
 
