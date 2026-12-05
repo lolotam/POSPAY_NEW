@@ -834,6 +834,10 @@ export async function POST(request: NextRequest) {
           if (originalSale.status === 'void') {
             return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
           }
+          // Prevent crediting or reversing loyalty on a different customer than the original sale.
+          if (originalSale.customerId && customerId && originalSale.customerId !== customerId) {
+            return { errorResponse: NextResponse.json({ error: 'The return must use the customer of the original sale' }, { status: 400 }) }
+          }
 
           const originalSaleItems = await tx
             .select()
