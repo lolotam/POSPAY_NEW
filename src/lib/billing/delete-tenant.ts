@@ -153,8 +153,14 @@ export async function cascadeDeleteTenant(tenantId: string): Promise<void> {
     // 22. Tenant usage
     await tx.delete(tenantUsage).where(eq(tenantUsage.tenantId, tenantId))
 
-    // 23. PayHere transactions referencing subscriptions (clear subscription_id)
-    await tx.execute(sql`UPDATE payhere_transactions SET subscription_id = NULL WHERE subscription_id IN (SELECT id FROM subscriptions WHERE tenant_id = ${tenantId})`)
+    // 23. Account-level money records (wallet ledger, deposits, card payments) outlive the
+    // company: detach them from its subscription instead of deleting them
+    // (the same statements as detachBillingHistory, for every subscription of the tenant)
+    const tenantSubscriptionIds = sql`(SELECT id FROM subscriptions WHERE tenant_id = ${tenantId})`
+    await tx.execute(sql`UPDATE payhere_transactions SET status = 'cancelled', status_message = 'Cancelled: the company was deleted', updated_at = now() WHERE subscription_id IN ${tenantSubscriptionIds} AND status = 'pending'`)
+    await tx.execute(sql`UPDATE credit_transactions SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
+    await tx.execute(sql`UPDATE payment_deposits SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
+    await tx.execute(sql`UPDATE payhere_transactions SET subscription_id = NULL WHERE subscription_id IN ${tenantSubscriptionIds}`)
 
     // 24. Subscriptions
     await tx.delete(subscriptions).where(eq(subscriptions.tenantId, tenantId))

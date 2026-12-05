@@ -11,6 +11,7 @@ import bcrypt from 'bcryptjs'
 import { getCountryByCode, getCurrencyByCountry } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
+import { detachBillingHistory } from '@/lib/billing/detach-billing-history'
 import { deleteTenantFiles } from '@/lib/files/storage'
 import { validateBody } from '@/lib/validation/helpers'
 import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schemas/account'
@@ -664,11 +665,11 @@ export async function DELETE(request: NextRequest) {
         }
       }
 
-      // ── Step 1: Clean up account-level tables that reference subscriptions.id ──
+      // ── Step 1: Detach account-level money records from the subscription ──
+      // The wallet ledger, deposits and card payments belong to the account and must outlive the
+      // company: deleting them would leave the wallet balance out of step with its ledger.
       if (subscriptionRow) {
-        await adminClient.query('DELETE FROM credit_transactions WHERE subscription_id = $1', [subscriptionRow.id])
-        await adminClient.query('DELETE FROM payment_deposits WHERE subscription_id = $1', [subscriptionRow.id])
-        await adminClient.query('DELETE FROM payhere_transactions WHERE subscription_id = $1', [subscriptionRow.id])
+        await detachBillingHistory(adminClient, subscriptionRow.id)
       }
 
       // ── Step 2: Remove account-tenant memberships and subscriptions ──

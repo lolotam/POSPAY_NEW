@@ -223,9 +223,11 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       BEGIN;
       SET LOCAL session_replication_role = 'replica';
       DELETE FROM admin_audit_logs;
+      DELETE FROM credit_transactions;
       DELETE FROM payment_deposits;
       DELETE FROM subscriptions;
       DELETE FROM tenants;
+      UPDATE accounts SET wallet_balance = '0';
       COMMIT;
     `)
   })
@@ -398,5 +400,70 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     })
     expect(subscription?.currentPeriodEnd).toBeTruthy()
     expect(monthDiff(initialEnd, subscription!.currentPeriodEnd!)).toBe(12)
+  })
+
+  test('PUT approve on a pending wallet deposit credits the wallet once and writes one ledger row', async () => {
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID,
+      accountId: ACCOUNT_ID,
+      amount: '12.345',
+      currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01',
+      periodMonths: 0,
+      isWalletDeposit: true,
+      status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(res!.status).toBe(200)
+
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(account?.walletBalance).toBe('12.345')
+
+    const ledger = await testDb.select().from(schema.creditTransactions)
+      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0]).toMatchObject({
+      type: 'credit',
+      amount: '12.345',
+      currency: PLATFORM_BILLING_CURRENCY,
+      balanceAfter: '12.345',
+      paymentDepositId: DEPOSIT_ID,
+    })
+
+    // A second approval is refused and credits nothing more
+    const again = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'approved' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(again!.status).toBe(400)
+    const after = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(after?.walletBalance).toBe('12.345')
+  })
+
+  test('PUT reject on a pending wallet deposit leaves the wallet untouched', async () => {
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID,
+      accountId: ACCOUNT_ID,
+      amount: '5.000',
+      currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01',
+      periodMonths: 0,
+      isWalletDeposit: true,
+      status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildAdminPutRequest(DEPOSIT_ID, { status: 'rejected' }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(res!.status).toBe(200)
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, ACCOUNT_ID) })
+    expect(account?.walletBalance).toBe('0.000')
+    const ledger = await testDb.select().from(schema.creditTransactions)
+    expect(ledger).toHaveLength(0)
   })
 })

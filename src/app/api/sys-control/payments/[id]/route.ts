@@ -5,8 +5,11 @@ import {
   subscriptions,
   pendingCompanies,
   tenants,
+  accounts,
+  creditTransactions,
 } from '@/lib/db/schema'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
@@ -63,6 +66,7 @@ export async function PUT(
       }
 
       let renewedSubscriptionId: string | null = null
+      let walletCredited = false
 
       // Handle approval — perform activation BEFORE marking payment as approved
       if (status === 'approved') {
@@ -144,7 +148,33 @@ export async function PUT(
             renewedSubscriptionId = subscription.id
           }
         }
-        // Case 3: Wallet deposit is handled by another flow (credit transaction)
+        // Case 3: Wallet top-up - credit the wallet and record it in the ledger
+        else if (payment.isWalletDeposit) {
+          if (payment.currency !== PLATFORM_BILLING_CURRENCY) {
+            return {
+              error: NextResponse.json({
+                error: `Wallet deposits are credited in ${PLATFORM_BILLING_CURRENCY}; this deposit is in ${payment.currency}`,
+              }, { status: 400 }),
+            }
+          }
+          const [credited] = await tx.update(accounts)
+            .set({ walletBalance: sql`${accounts.walletBalance} + ${payment.amount}::numeric`, updatedAt: new Date() })
+            .where(eq(accounts.id, payment.accountId))
+            .returning({ walletBalance: accounts.walletBalance })
+          if (!credited) {
+            return { error: NextResponse.json({ error: 'Account not found' }, { status: 404 }) }
+          }
+          await tx.insert(creditTransactions).values({
+            accountId: payment.accountId,
+            type: 'credit',
+            amount: payment.amount,
+            currency: PLATFORM_BILLING_CURRENCY,
+            description: 'Wallet top-up by bank deposit',
+            balanceAfter: credited.walletBalance,
+            paymentDepositId: payment.id,
+          })
+          walletCredited = true
+        }
       }
 
       // Now mark payment as approved/rejected (after activation succeeded); conditional on still pending
@@ -163,11 +193,15 @@ export async function PUT(
         throw new PaymentAlreadyProcessedError()
       }
 
-      return { payment, renewedSubscriptionId }
+      return { payment, renewedSubscriptionId, walletCredited }
     })
 
     if ('error' in outcome) return outcome.error
-    const { payment, renewedSubscriptionId } = outcome
+    const { payment, renewedSubscriptionId, walletCredited } = outcome
+
+    if (walletCredited && payment.accountId) {
+      broadcastAccountChange(payment.accountId, 'account-wallet', 'updated', payment.accountId)
+    }
 
     // Broadcast subscription renewal (after commit)
     if (renewedSubscriptionId && payment.accountId) {
