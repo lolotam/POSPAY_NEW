@@ -41,24 +41,17 @@ describe('request locale: cookie, then the signed-in account, then Arabic', () =
     withCookie(undefined)
   })
 
-  it('reads a valid cookie and skips the account lookup even when the account has another preference', async () => {
-    withCookie('en')
-    accountLanguage.mockResolvedValue('ar')
+  it.each([
+    ['en', 'ar'],
+    ['ar', 'en'],
+  ] as const)('valid %s cookie wins and skips the account lookup when the account prefers %s', async (cookie, account) => {
+    withCookie(cookie)
+    accountLanguage.mockResolvedValue(account)
     const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
 
-    expect(config.locale).toBe('en')
+    expect(config.locale).toBe(cookie)
     expect(accountLanguage).not.toHaveBeenCalled()
-    expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.en)
-  })
-
-  it('reads a valid Arabic cookie and skips the account lookup even when the account prefers English', async () => {
-    withCookie('ar')
-    accountLanguage.mockResolvedValue('en')
-    const config = await requestConfig({ requestLocale: Promise.resolve(undefined) })
-
-    expect(config.locale).toBe('ar')
-    expect(accountLanguage).not.toHaveBeenCalled()
-    expect(config.messages?.common?.save).toBe(LOCALE_MARKERS.ar)
+    expect(config.messages?.common?.save).toBe(LOCALE_MARKERS[cookie])
   })
 
   it('uses the account preference when there is no valid cookie', async () => {
