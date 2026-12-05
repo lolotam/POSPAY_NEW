@@ -48,7 +48,7 @@ export const createSaleSchema = z.object({
   vehicleDescription: z.string().max(500).optional(),
   cartItems: z.array(saleCartItemSchema).min(1, 'Cart cannot be empty').max(200, 'Maximum 200 items'),
   paymentMethod: paymentMethodSchema.optional(),
-  subtotal: z.coerce.number().min(0),
+  subtotal: z.coerce.number(),
   discount: z.coerce.number().min(0).default(0),
   discountType: discountTypeSchema.optional(),
   discountReason: z.string().max(500).optional(),
@@ -56,7 +56,7 @@ export const createSaleSchema = z.object({
   taxRate: z.coerce.number().min(0).optional(),
   taxInclusive: z.boolean().optional(),
   taxBreakdown: z.array(taxBreakdownItemSchema).optional(),
-  total: z.coerce.number().min(0),
+  total: z.coerce.number(),
   amountPaid: z.coerce.number().min(0).optional(),
   creditAmount: z.coerce.number().min(0).default(0),
   addOverpaymentToCredit: z.boolean().optional(),
@@ -72,6 +72,24 @@ export const createSaleSchema = z.object({
   restaurantOrderId: optionalUuid,
   tipAmount: z.coerce.number().min(0).optional(),
   giftCardId: optionalUuid,
+}).superRefine((data, ctx) => {
+  // Returns carry negative totals; keep >= 0 enforced for regular sales.
+  if (!data.isReturn) {
+    if (data.subtotal < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['subtotal'],
+        message: 'Too small: expected number to be >=0',
+      })
+    }
+    if (data.total < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['total'],
+        message: 'Too small: expected number to be >=0',
+      })
+    }
+  }
 })
 
 // ==================== SALES ORDERS ====================
