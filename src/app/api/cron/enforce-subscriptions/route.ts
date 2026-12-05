@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { tenants, subscriptions, lockoutEvents, accountNotifications } from '@/lib/db/schema'
-import { eq, and, lt, isNull, isNotNull, sql, or } from 'drizzle-orm'
+import { eq, and, lt, isNull, isNotNull, sql, or, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { isValidCronAuthorization } from '@/lib/security/internal-secret'
 
@@ -76,7 +76,8 @@ export async function POST(request: NextRequest) {
       stats.trialsExpired++
     }
 
-    // 2. Expire paid subscriptions: status='active' AND currentPeriodEnd < NOW() - 3 days grace
+    // 2. Expire paid subscriptions: currentPeriodEnd < NOW() - 3 days grace. Step 3 below moves
+    // them to past_due when the period ends, so the lock must match past_due as well.
     const threeDaysAgo = new Date(now)
     threeDaysAgo.setDate(threeDaysAgo.getDate() - 3)
 
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
       .from(subscriptions)
       .innerJoin(tenants, eq(tenants.id, subscriptions.tenantId))
       .where(and(
-        eq(subscriptions.status, 'active'),
+        inArray(subscriptions.status, ['active', 'past_due']),
         lt(subscriptions.currentPeriodEnd, threeDaysAgo),
         eq(tenants.status, 'active'),
       ))

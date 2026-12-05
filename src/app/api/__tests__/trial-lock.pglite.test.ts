@@ -255,16 +255,18 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(tenant).toBeUndefined()
   })
 
-  it('carries time left on a deleted trial into the new company as the same trial', async () => {
-    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+  it('carries a deleted trial into the new company with its original end, and marks the trial used', async () => {
+    sessionAccountId = await createAccount()
     const trialTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'trial') })
+    const originalEnd = new Date(Date.now() + 3 * DAY_MS)
     await testDb.insert(schema.accountSubscriptionCredits).values({
       accountId: sessionAccountId,
       tierId: trialTier!.id,
       billingCycle: 'monthly',
       type: 'trial',
+      // Rounded up on delete; the original end, not this count, decides the new trial's end.
       remainingDays: 10,
-      originalEnd: new Date(Date.now() + 10 * DAY_MS),
+      originalEnd,
     })
 
     const res = await createFirstCompany('trial-credit')
@@ -272,10 +274,57 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
 
     const { tenant, subscription } = await loadCompany('trial-credit')
     expect(subscription?.status).toBe('trial')
+    // Ends near the original end (3 days), not 10 days from now; the bound allows for the
+    // timestamp-without-time-zone round trip through the test driver.
     const left = (subscription?.trialEndsAt?.getTime() ?? 0) - Date.now()
-    expect(left).toBeGreaterThan(9 * DAY_MS)
-    expect(left).toBeLessThanOrEqual(10 * DAY_MS)
+    expect(left).toBeGreaterThan(2 * DAY_MS)
+    expect(left).toBeLessThan(4 * DAY_MS)
     expect(tenant?.planExpiresAt).toBeNull()
+
+    const account = await testDb.query.accounts.findFirst({ where: eq(schema.accounts.id, sessionAccountId) })
+    expect(account?.trialUsedAt).not.toBeNull()
+  })
+
+  it('sends an account that used its trial and chose a paid plan to the paid path', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
+
+    const res = await createCompany(
+      buildJsonRequest('http://localhost/api/account/companies', 'POST', {
+        name: 'Paid Replacement',
+        slug: 'trial-paid-replacement',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'DD/MM/YYYY',
+        timeFormat: '12h',
+        tierId: paidTier!.id,
+        billingCycle: 'monthly',
+      })
+    )
+    expect(res.status).toBeLessThan(300)
+
+    expect((await loadCompany('trial-paid-replacement')).tenant).toBeUndefined()
+    const pending = await testDb.query.pendingCompanies.findFirst({
+      where: eq(schema.pendingCompanies.slug, 'trial-paid-replacement'),
+    })
+    expect(pending?.accountId).toBe(sessionAccountId)
+  })
+
+  it('locks a subscription left past_due after its grace period', async () => {
+    sessionAccountId = await createAccount()
+    expect((await createFirstCompany('trial-past-due')).status).toBe(201)
+    const { subscription } = await loadCompany('trial-past-due')
+    await testDb.update(schema.subscriptions)
+      .set({ status: 'past_due', trialEndsAt: null, currentPeriodEnd: new Date(Date.now() - 5 * DAY_MS) })
+      .where(eq(schema.subscriptions.id, subscription!.id))
+
+    await runCron()
+
+    const state = await loadCompany('trial-past-due')
+    expect(state.tenant?.status).toBe('locked')
+    expect(state.tenant?.lockedReason).toBe('subscription_expired')
+    expect(state.tenant?.deletionScheduledAt).toBeNull()
+    expect(state.subscription?.status).toBe('locked')
   })
 
   it('locks an ended trial without scheduling deletion, and keeps it on later runs', async () => {

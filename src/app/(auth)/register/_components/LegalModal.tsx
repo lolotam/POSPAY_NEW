@@ -94,7 +94,7 @@ function TermsContent() {
       <section>
         <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Free Forever Plan</h3>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>Your first company (business) per account is <span className="text-white font-medium">free forever</span> with all features included</li>
+          <li>Your first company (business) per account gets a <span className="text-white font-medium">one-month free trial</span> with all features included; one free trial per account</li>
           <li>The Free plan includes 20 MB database storage and 20 MB file storage</li>
           <li>No credit card is required to start</li>
           <li>No time limit or trial expiry on your first company</li>
@@ -127,8 +127,8 @@ function TermsContent() {
         <ul className="list-disc pl-5 space-y-1.5">
           <li>You may cancel your subscription at any time; service continues until the end of your billing period</li>
           <li>Expired and unrenewed subscriptions enter a 3-day grace period, then are locked (read-only)</li>
-          <li>Locked companies are scheduled for permanent deletion 7 days after locking</li>
-          <li>You will receive email warnings before expiry and before deletion</li>
+          <li>When a free trial ends the company is locked; locked companies and their data are kept until reactivated</li>
+          <li>You will receive warnings before expiry</li>
         </ul>
       </section>
 
@@ -332,7 +332,7 @@ function PrivacyContent() {
         <ul className="list-disc pl-5 space-y-1.5">
           <li>Data retained while your account is active</li>
           <li>Company deletion permanently removes all associated data</li>
-          <li>Locked companies deleted 7 days after locking with email warnings</li>
+          <li>Locked companies are not deleted automatically; their data is kept until reactivated or until you delete the company</li>
           <li>Backups may retain deleted data for up to 30 days</li>
         </ul>
       </section>

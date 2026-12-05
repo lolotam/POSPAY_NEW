@@ -20,6 +20,17 @@ import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
 // Length of the one free trial a new account's first company gets.
 const FREE_TRIAL_MONTHS = 1
 
+/** Adds calendar months, clamping to the last day of a shorter month (31 Jan + 1 = 28/29 Feb). */
+function addCalendarMonths(from: Date, months: number): Date {
+  const result = new Date(from)
+  const day = result.getUTCDate()
+  result.setUTCDate(1)
+  result.setUTCMonth(result.getUTCMonth() + months)
+  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate()
+  result.setUTCDate(Math.min(day, lastDay))
+  return result
+}
+
 // Admin pool for destructive operations (needs superuser for FK bypass)
 let adminPool: Pool | null = null
 function getAdminPool(): Pool {
@@ -232,8 +243,9 @@ export async function POST(request: NextRequest) {
 
     const hasExistingCompanies = existingMemberships.length > 0
 
-    // Flow B: User already has companies → require payment (create pending company)
-    if (hasExistingCompanies) {
+    // Flow B: User already has companies, or has used its free trial and chose a paid
+    // plan → require payment (create pending company)
+    if (hasExistingCompanies || (account.trialUsedAt && tierId)) {
       if (!tierId) {
         return NextResponse.json({ error: 'Pricing tier is required for additional companies' }, { status: 400 })
       }
@@ -353,13 +365,15 @@ export async function POST(request: NextRequest) {
       let periodEnd: Date
       let tenantPlan: 'trial' | 'basic' | 'standard' | 'premium'
       let trialEndsAt: Date | null = null
-      let startsFreeTrial = false
+      let consumesTrial = false
 
       if (unusedCredit) {
         subscriptionTierId = unusedCredit.tierId
         subscriptionBillingCycle = unusedCredit.billingCycle
         periodEnd = new Date()
         periodEnd.setDate(periodEnd.getDate() + unusedCredit.remainingDays)
+        // A company built from a credit has had its free company already.
+        consumesTrial = true
 
         if (unusedCredit.type === 'paid') {
           const creditTier = await tx.query.pricingTiers.findFirst({
@@ -370,6 +384,8 @@ export async function POST(request: NextRequest) {
         } else {
           // Time left on a deleted company's free trial: the new company carries on the
           // same trial clock and locks when it runs out.
+          // The trial keeps its original end: deleting and recreating never extends it.
+          if (unusedCredit.originalEnd) periodEnd = new Date(unusedCredit.originalEnd)
           subscriptionStatus = 'trial'
           tenantPlan = 'trial'
           trialEndsAt = periodEnd
@@ -380,9 +396,8 @@ export async function POST(request: NextRequest) {
         if (lockedAccount?.trialUsedAt) {
           throw new Error('TRIAL_ALREADY_USED')
         }
-        startsFreeTrial = true
-        periodEnd = new Date(now)
-        periodEnd.setMonth(periodEnd.getMonth() + FREE_TRIAL_MONTHS)
+        consumesTrial = true
+        periodEnd = addCalendarMonths(now, FREE_TRIAL_MONTHS)
         trialEndsAt = periodEnd
         subscriptionStatus = 'trial'
         tenantPlan = 'trial'
@@ -427,7 +442,7 @@ export async function POST(request: NextRequest) {
         billingCycle: subscriptionBillingCycle,
       })
 
-      if (startsFreeTrial) {
+      if (consumesTrial && !lockedAccount?.trialUsedAt) {
         await tx.update(accounts).set({ trialUsedAt: now }).where(eq(accounts.id, accountId))
       }
 
