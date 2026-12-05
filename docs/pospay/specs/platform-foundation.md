@@ -239,7 +239,7 @@ Each migration: journal entry, snapshot, `db:generate` clean, PGlite from-empty 
 
 1. Every new table carries `tenant_id`, `ENABLE`+`FORCE` RLS and the standard policy; added to the isolation allowlist test, so the ratchet fails if a policy is missing.
 2. Cross-tenant references are blocked structurally by composite FKs `(tenant_id, x_id) → parent(tenant_id, id)`, not only by RLS.
-3. Branch scope is an application rule with RESTRICTIVE RLS backing on the money tables (1.9). `app.branch_ids` defaults to `*` when unset so existing code paths keep working until migrated; the ratchet tracks them.
+3. Branch scope is an application rule with RESTRICTIVE RLS backing on the money tables (1.9). A missing or unloadable branch context denies access (fail closed, see §8 R1); company scope is an explicit stored mode, never inferred from an empty grant list.
 4. Outbox worker and idempotency purge run cross-tenant through the reviewed system path (same as cron routes); handlers re-enter `withTenant` per event.
 5. Device secret and PIN are hashed; no raw secret in DB or logs.
 
@@ -248,7 +248,7 @@ Each migration: journal entry, snapshot, `db:generate` clean, PGlite from-empty 
 | # | PR | Depends on | Size | Review |
 |---|---|---|---|---|
 | 1 | 1.10 Idempotency + invoice number fix | — | ~1200 | full (money) |
-| 2 | 1.11 Outbox | — (parallel with 1) | ~1100 | full |
+| 2 | 1.11 Outbox | built in parallel, merged after 1 and rebased on its sale-transaction changes (§8 R15) | ~1100 | full |
 | 3 | 1.7 Activity + branch | — (parallel) | ~1400 | full (migration) |
 | 4 | 1.8 Branch on operations | 3 | ~1500 | full (money, migration) |
 | 5 | 1.9 Scoped permissions | 4 | ~1300 | full (security) |
@@ -267,6 +267,28 @@ Why this order: 1.10 and 1.11 fix live correctness risks (double sale, invoice r
 - **C7 PIN session reach.** (1) POS and shift screens only; anything else asks for the password. (2) Full role permissions after PIN.
 - **C8 Order.** (1) Idempotency and outbox first, then activity → branch → scopes → PIN. (2) Activity/branch first, then the rest.
 
+- **C9 Return in another branch.** (1) Allowed if the cashier may work in the original sale's branch too; stock goes back to the returning branch, money to its shift. (2) Returns only in the original branch.
+
 ## 7. Not in this stage
 
 Offline POS queue (uses the 1.10 key later), salon/laundry business types (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
+
+## 8. Plan-critique revisions (Codex gpt-6.2-sol, 2026-12-05)
+
+These are binding on the implementation PRs and override the station text where they differ.
+
+- **R1 Fail-closed scope (1.9).** Membership stores `access_mode` (`company` | `scoped`) explicitly; deleting the last grant of a scoped user leaves no access, not company access. `withTenant` and `withTenantTransaction` both set `app.branch_ids` inside the transaction; unset or failed load = deny, never `*`. Scoped memberships are only enabled once read, write, detail, export and child-table paths are covered by the ratchet.
+- **R2 Composite keys everywhere (1.7–1.12).** `branches (tenant_id, activity_id) → activities`; `user_scopes (tenant_id, user_id) → users(tenant_id, id)`; `devices (tenant_id, branch_id, pos_profile_id) → pos_profiles(tenant_id, branch_id, id)`; `payments`/`pos_closing_entries` reference their parent by `(tenant_id, branch_id, id)` so a child cannot carry another branch than its parent. Returns store `original_sale_id` and their own branch explicitly.
+- **R3 One branch source per sale (1.8).** Inside the write transaction the server checks open shift ↔ user assignment ↔ POS profile ↔ warehouse agree, and refuses a mismatch; a client `warehouseId` that disagrees is rejected. Profile → branch/warehouse reassignment is refused while a shift is open. Cross-branch return policy = choice C9; both origin and destination scope are checked.
+- **R4 Idempotent replay is bound to its owner (1.10).** Key row stores membership, operation, route resource ids and branch; the hash covers path params plus canonical body. Before replaying, current branch access is re-checked.
+- **R5 Outbox leases (1.11).** Each claim writes a `claim_token` and `locked_until`; expired `processing` rows are reclaimed; status updates require the matching token; long handlers renew the lease. Providers get a stable per-send idempotency key where supported; an unknown outcome is marked `unknown` for manual review, not blindly retried. Delivery is at-least-once; the spec does not promise exactly-once to external providers. Test: worker killed after provider accepted.
+- **R6 PIN session as a real server session (1.12).** PIN login creates an `account_sessions`-style row bound to company membership, device and shift (works when `users.account_id` is null), with absolute expiry. Every request checks session, device and membership; a failed DB check denies (unlike today's keep-session behaviour). The POS allowlist is enforced at the route entry, not in the UI.
+- **R7 Realtime follows scope (1.9, 1.12).** `/api/auth/ws-token` carries branch scope and session id; WS and SSE broadcasts are filtered by branch; open connections are dropped on grant change, device revoke and shift close.
+- **R8 Document numbering (1.10).** `INV`/`RTN` already use advisory locks, but `nextDocumentNumber` reads `MAX` of rows visible under RLS, which breaks once branch RLS hides rows. Replace with a `document_counters (tenant_id, series)` row incremented under the shared lock, seeded from the highest numeric suffix; dedupe check before the unique index; parallel numbering test across branches.
+- **R9 Worker database path (1.11).** The cross-tenant claim/update/purge uses a dedicated limited role for `outbox_events` and `idempotency_keys` only; handlers receive an explicit tenant-bound `TenantDb` for every read (customer, template). `triggerNotification` is refactored to take that handle instead of the shared `db`.
+- **R10 PIN brute force (1.12).** Counters live in a `pin_attempts (tenant_id, user_id, device_id)` table updated atomically, plus cumulative per-user and per-device limits. PIN set/reset is a separate route; PIN values are never logged. Concurrent-attempt test.
+- **R11 Reservation order (1.10).** After auth, permission and input validation, reserve the key *before* mutable checks such as stock; read the existing row with a separate statement after a conflict; replay the stored `response_status`. The client persists the key (sessionStorage) before the first send so a reload keeps it; retry window ≤ the 7-day purge.
+- **R12 Notifications per transition (1.11).** One outbox job per transition × template × channel × recipient, keyed by a transition id (not status name); each send records an explicit result; only the failed channel retries.
+- **R13 Full writer map (1.8, 1.10).** Before 1.8 starts, list every writer of the tables in 1.8 (POS, restaurant, workshop, layaway, sales orders, vehicle sales, transfers) with its branch source; add `pos_opening_entry_id` to `held_sales`; consuming a hold and creating the sale happen in one transaction.
+- **R14 Rollout order for branch columns (1.7–1.8).** Add each `branch_id` once (1.7 for warehouses/profiles, 1.8 for the rest), ship all writers including company activation (`activate-company.ts`) and seed paths first, then a resumable backfill that reports leftovers and conflicts, then `NOT NULL` in a following migration. The branch is stored at operation time, so later moves of a warehouse or profile do not rewrite history. Upgrade test from seeded data under the real migration and app roles.
+- **R15 Merge order of 1.10 and 1.11.** Both change the sale transaction boundary (`db.transaction` inside `withTenant` is a savepoint; side effects run before the outer commit today). 1.10 lands first and moves workshop update, audit row and side-effect calls inside the owning transaction; 1.11 rebases and replaces those calls with `enqueue`; a replay skips both execution and enqueue. Test outer-transaction rollback.
