@@ -32,7 +32,7 @@ import {
   Star,
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
-import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { PLATFORM_BILLING_CURRENCY, currencyDecimals } from '@/lib/money/currencies'
 import { toast } from '@/components/ui/toast'
 import { BUSINESS_TYPES, getBusinessTypeLabel, getBusinessTypeEmoji } from '@/lib/constants/business-types'
 import { PageSkeleton } from '@/components/ui/skeleton'
@@ -508,7 +508,7 @@ function PricingCard({
       <div className="text-center mb-6">
         <div className="flex items-baseline justify-center gap-1">
           <span className="text-3xl font-bold text-gray-900 dark:text-white">
-            {formatCurrencyWithSymbol(Math.round(price), tier.currency)}
+            {formatCurrencyWithSymbol(Math.round(price * 10 ** currencyDecimals(tier.currency)) / 10 ** currencyDecimals(tier.currency), tier.currency)}
           </span>
           <span className="text-gray-500 dark:text-gray-400">/mo</span>
         </div>

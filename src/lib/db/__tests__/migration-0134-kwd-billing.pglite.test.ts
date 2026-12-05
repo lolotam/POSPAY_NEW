@@ -82,7 +82,9 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
       INSERT INTO billing_invoices (account_id, invoice_number, period_start, period_end, subtotal, volume_discount, total, line_items)
       VALUES ('${ACCOUNT}', 'INV-1', '2026-11-01', '2026-11-30', '10000.000', '500.000', '9500.000',
               '[{"tenantName": "Shop", "amount": 10000}, {"tenantName": "Note"}]'),
-             ('${ACCOUNT}', 'INV-2', '2026-11-01', '2026-11-30', '0', '0', '0', 'null'::jsonb);
+             ('${ACCOUNT}', 'INV-2', '2026-11-01', '2026-11-30', '0', '0', '0', 'null'::jsonb),
+             ('${ACCOUNT}', 'INV-3', '2026-11-01', '2026-11-30', '1000.000', '0', '1000.000',
+              '[{"tenantName": "A", "amount": 500}, {"tenantName": "B", "amount": 500}]');
     `)
 
     for (const piece of statementsOf(MIGRATION_TAG)) await pglite.exec(piece)
@@ -159,6 +161,16 @@ describe('migration 0134: platform billing LKR to KWD (PGlite)', () => {
       `SELECT line_items FROM billing_invoices WHERE invoice_number = 'INV-2'`
     )
     expect(empty.line_items).toBeNull()
+  })
+
+  it('keeps an invoice adding up after per-line rounding', async () => {
+    const inv = await one<{ subtotal: string; total: string; line_items: Array<{ amount: number }> }>(
+      `SELECT subtotal, total, line_items FROM billing_invoices WHERE invoice_number = 'INV-3'`
+    )
+    // Each 500 LKR line is 0.466 KWD; the 1000 LKR subtotal alone would round to 0.931.
+    expect(inv.line_items.map((l) => l.amount)).toEqual([0.466, 0.466])
+    expect(inv.subtotal).toBe('0.932')
+    expect(inv.total).toBe('0.932')
   })
 
   it('switches the four billing defaults to KWD', async () => {

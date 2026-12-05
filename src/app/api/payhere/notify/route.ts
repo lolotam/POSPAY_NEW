@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { payhereTransactions, subscriptions, tenants, pendingCompanies, pricingTiers, accounts, creditTransactions } from '@/lib/db/schema'
-import { eq, and, notInArray, gte, sql } from 'drizzle-orm'
+import { eq, and, ne, notInArray, gte, sql } from 'drizzle-orm'
 import { verifyNotificationHash, getPayhereStatusFromCode, isPayhereConfigured, isExactPaidAmount } from '@/lib/payhere'
 import { getNextPeriodDates } from '@/lib/billing/proration'
 import { isFreeSubscription } from '@/lib/billing/pricing'
@@ -114,7 +114,13 @@ export async function POST(request: NextRequest) {
           paidAt: status === 'success' ? new Date() : null,
           updatedAt: new Date(),
         })
-        .where(and(eq(payhereTransactions.id, transaction.id), notInArray(payhereTransactions.status, [...TERMINAL_STATUSES])))
+        .where(and(
+          eq(payhereTransactions.id, transaction.id),
+          notInArray(payhereTransactions.status, [...TERMINAL_STATUSES]),
+          // Re-checked here, not only on the earlier read: a checkout cancelled in between
+          // (by migration 0134, say) must not be reopened by a non-success notification.
+          status === 'success' ? undefined : ne(payhereTransactions.status, 'cancelled'),
+        ))
         .returning({ id: payhereTransactions.id })
 
       if (!won) return null

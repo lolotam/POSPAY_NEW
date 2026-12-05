@@ -66,6 +66,19 @@ SET "line_items" = (
 )
 WHERE jsonb_typeof("line_items") = 'array';--> statement-breakpoint
 
+-- Where the line items carry amounts, the subtotal is their converted sum, so the invoice
+-- still adds up after per-line rounding; the total follows the subtotal.
+UPDATE "billing_invoices" AS bi
+SET "subtotal" = sums.line_total,
+    "total" = sums.line_total - bi."volume_discount"
+FROM (
+  SELECT b."id", sum((item ->> 'amount')::numeric) AS line_total
+  FROM "billing_invoices" b, jsonb_array_elements(b."line_items") AS item
+  WHERE jsonb_typeof(b."line_items") = 'array' AND jsonb_typeof(item -> 'amount') = 'number'
+  GROUP BY b."id"
+) AS sums
+WHERE bi."id" = sums."id";--> statement-breakpoint
+
 ALTER TABLE "credit_transactions" ALTER COLUMN "currency" SET DEFAULT 'KWD';--> statement-breakpoint
 ALTER TABLE "payhere_transactions" ALTER COLUMN "currency" SET DEFAULT 'KWD';--> statement-breakpoint
 ALTER TABLE "payment_deposits" ALTER COLUMN "currency" SET DEFAULT 'KWD';--> statement-breakpoint

@@ -943,7 +943,7 @@ export default function SubscriptionPage({
                     {prorationPreview.noProration ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                         <CreditCard className="w-4 h-4" />
-                        <span>The full amount will be charged via PayHere</span>
+                        <span>The full amount is due by card, which is not available yet: top up your wallet by bank deposit</span>
                       </div>
                     ) : modalWallet >= prorationPreview.amountDue ? (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
@@ -958,13 +958,13 @@ export default function SubscriptionPage({
                         </div>
                         <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                           <CreditCard className="w-4 h-4" />
-                          <span>{formatCurrencyWithSymbol(prorationPreview.amountDue - modalWallet, walletCurrency)} via PayHere</span>
+                          <span>{formatCurrencyWithSymbol(prorationPreview.amountDue - modalWallet, walletCurrency)} by card, which is not available yet: top up your wallet by bank deposit</span>
                         </div>
                       </>
                     ) : (
                       <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-400">
                         <CreditCard className="w-4 h-4" />
-                        <span>Will be charged via PayHere</span>
+                        <span>Due by card, which is not available yet: top up your wallet by bank deposit</span>
                       </div>
                     )}
                   </div>
