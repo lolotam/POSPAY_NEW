@@ -3,8 +3,8 @@
 import { DEFAULT_LOCALE, dirOf, intlLocaleOf, isAppLocale, resolveLocale, toAppLocale } from '../config'
 
 describe('app locale config', () => {
-  it('defaults to Arabic (owner decision A1)', () => {
-    expect(DEFAULT_LOCALE).toBe('ar')
+  it('defaults to English until station 2.3 lands (owner, 2026-12-05)', () => {
+    expect(DEFAULT_LOCALE).toBe('en')
   })
 
   it('accepts only Arabic and English', () => {
@@ -32,13 +32,13 @@ describe('app locale config', () => {
     })
 
     it('falls back to the account preference when the cookie is missing or unknown', () => {
-      expect(resolveLocale(undefined, 'en')).toBe('en')
-      expect(resolveLocale('fr', 'en')).toBe('en')
+      expect(resolveLocale(undefined, 'ar')).toBe('ar')
+      expect(resolveLocale('fr', 'ar')).toBe('ar')
     })
 
-    it('falls back to Arabic when neither is usable', () => {
-      expect(resolveLocale(undefined, undefined)).toBe('ar')
-      expect(resolveLocale('de', 'es')).toBe('ar')
+    it('falls back to the product default when neither is usable', () => {
+      expect(resolveLocale(undefined, undefined)).toBe(DEFAULT_LOCALE)
+      expect(resolveLocale('de', 'es')).toBe(DEFAULT_LOCALE)
     })
   })
 })

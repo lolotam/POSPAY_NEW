@@ -11,6 +11,7 @@ import { getClientIp } from '@/lib/http/client-ip'
 import { validateBody } from '@/lib/validation'
 import { registerSchema } from '@/lib/validation/schemas/auth'
 import { EMAIL_VERIFICATION_AUDIENCE } from '@/lib/auth/token-audience'
+import { DEFAULT_LOCALE, LOCALE_COOKIE, toAppLocale } from '@/i18n/config'
 
 export async function POST(request: NextRequest) {
   try {
@@ -100,6 +101,8 @@ export async function POST(request: NextRequest) {
 
       // Create account with country and currency
       const currency = getCurrencyByCountry(country)
+      // The language the visitor was using when they registered.
+      const language = toAppLocale(request.cookies.get(LOCALE_COOKIE)?.value) ?? DEFAULT_LOCALE
       const [newAccount] = await tx.insert(accounts).values({
         email: email.toLowerCase(),
         passwordHash,
@@ -107,6 +110,7 @@ export async function POST(request: NextRequest) {
         phone: phone.trim(),
         country,
         currency,
+        language,
         emailVerified,
         tosAcceptedAt: tosAcceptedAt ? new Date(tosAcceptedAt) : null,
       }).returning()

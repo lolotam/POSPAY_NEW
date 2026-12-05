@@ -2,6 +2,7 @@
 
 import vm from 'node:vm'
 import { RESERVED_SUBDOMAINS, buildThemeBootScript } from '@/lib/navigation/product-theme'
+import { DEFAULT_LOCALE, dirOf } from '../config'
 
 const LANDING_HOST = 'pospay.systems'
 
@@ -25,8 +26,14 @@ function runBoot({ hostname, pathname, cookie = '' }: { hostname: string; pathna
 }
 
 describe('boot script: language and direction before the first paint', () => {
-  it('sets Arabic right to left on a company page without a cookie', () => {
+  it('sets the default language on a company page without a cookie', () => {
     const root = runBoot({ hostname: 'acme.pospay.systems', pathname: '/dashboard' })
+    expect(root.lang).toBe(DEFAULT_LOCALE)
+    expect(root.dir).toBe(dirOf(DEFAULT_LOCALE))
+  })
+
+  it('sets Arabic right to left from the cookie', () => {
+    const root = runBoot({ hostname: 'acme.pospay.systems', pathname: '/dashboard', cookie: 'pp_locale=ar' })
     expect(root.lang).toBe('ar')
     expect(root.dir).toBe('rtl')
   })
@@ -39,7 +46,7 @@ describe('boot script: language and direction before the first paint', () => {
 
   it('ignores an unknown cookie value', () => {
     const root = runBoot({ hostname: 'app.pospay.systems', pathname: '/account', cookie: 'pp_locale=fr' })
-    expect(root.lang).toBe('ar')
+    expect(root.lang).toBe(DEFAULT_LOCALE)
   })
 
   it('leaves the landing site and the design-system preview alone', () => {

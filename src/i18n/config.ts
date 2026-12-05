@@ -2,15 +2,18 @@
  * The languages of the app (not the landing site, which keeps its own
  * URL-based dictionary in `src/components/landing/i18n`).
  *
- * Owner decisions 2026-12-05 (docs/pospay/specs/i18n-foundation.md):
- * Arabic is the default, only Arabic and English are offered, and Arabic
- * text uses Latin digits.
+ * Owner decisions 2026-12-05 (docs/pospay/specs/i18n-foundation.md): only
+ * Arabic and English are offered, and Arabic text uses Latin digits.
  */
 
 export const LOCALES = ['ar', 'en'] as const
 export type AppLocale = (typeof LOCALES)[number]
 
-export const DEFAULT_LOCALE: AppLocale = 'ar'
+/**
+ * English until station 2.3 has translated the sales and POS screens (owner,
+ * 2026-12-05). Then this one line turns to `'ar'` (decision A1).
+ */
+export const DEFAULT_LOCALE: AppLocale = 'en'
 
 /** The cookie that caches the chosen language for every request. */
 export const LOCALE_COOKIE = 'pp_locale'

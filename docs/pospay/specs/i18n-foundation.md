@@ -69,7 +69,7 @@ The cookie is written in three places:
 
 - **Login (both auths):** set from `accounts.language`.
 - **Language switch:** sets the cookie and, when signed in, calls the existing
-  `PATCH /api/account/preferences`. The page then refreshes with `router.refresh()`, with no full
+  `PUT /api/account/preferences`. The page then refreshes with `router.refresh()`, with no full
   reload.
 - **Signed-out switch** on the company login page: cookie only.
 
@@ -255,6 +255,30 @@ Recorded from the owner on PR #81; C was a technical call by the PM.
 | E | E1: Arabic and English only | The six other picker entries are removed; validation is `z.enum(["ar","en"])`. |
 
 The choices below are kept as the record of what was offered.
+
+## Changes made while building 2.1
+
+Where these differ from the sections above, these win.
+
+- **Default is English for now** (owner, 2026-12-05). `DEFAULT_LOCALE` is `'en'` until station 2.3
+  has translated the sales and POS screens; then it turns to `'ar'` in one line (A1). Before that,
+  untranslated English screens would render right to left.
+- **Sign-in does not write the cookie; sign-out clears it** (PM, 2026-12-05). With no cookie, the request
+  reads the signed-in account's language and `AppLocale` caches it. The product default is never cached,
+  so it cannot hide an account's language. Signing out of the company app clears the cookie, so a shared
+  till goes back to each user's own language.
+- **Registration saves the visitor's language** into `accounts.language` (PM, 2026-12-05).
+- **Company users without an account** keep the language in the cookie only. The switch calls
+  `PUT /api/account/preferences` (not PATCH), which needs the account session. Follow-up: persist the
+  language for company users.
+- **Nav keys** come from the English label (`Barcode & Labels` becomes `nav.labels.barcodeAndLabels`),
+  because the labels are picked by business type in `module-sidebar.ts` and `terminology.ts`; they are
+  translated where the shell draws them. Other namespaces use meaning keys as above.
+- **Not built in 2.1:** `useAppLocale()`/`getAppLocale()` (2.7 adds them with the formatters;
+  `intlLocaleOf()` in `src/i18n/config.ts` holds the D1 tag) and per-layout `pick` (two small namespaces
+  so far; revisit when a station adds a large one).
+- **Shell scope:** the phase 2 shells (`TenantShell`, `AdminShell`) are translated. The legacy `Navbar`
+  and `ModuleSidebar` (phase 2 flag off) and the account area's header and sidebar are not.
 
 ## Open choices for the owner (decided)
 
