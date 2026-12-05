@@ -28,7 +28,7 @@ export async function PUT(
     const { id } = paramsParsed.data
     const parsed = await validateBody(request, sysUpdateSubscriptionSchema)
     if (!parsed.success) return parsed.response
-    const { extendMonths, adjustMonths, setEndDate, reason, status, overrideDatabaseBytes, overrideFileStorageBytes, lock, unlock, lockReason } = parsed.data
+    const { extendMonths, adjustMonths, setEndDate, reason, status, lock, unlock, lockReason } = parsed.data
 
     // Get the subscription
     const subscription = await db.query.subscriptions.findFirst({
@@ -131,7 +131,7 @@ export async function PUT(
           .where(eq(subscriptions.id, id))
       })
     } else {
-      // Non-lock/unlock operations (extend, status change, storage overrides)
+      // Non-lock/unlock operations (extend, status change)
 
       // Extend subscription period (legacy: extendMonths)
       const monthsToAdjust = adjustMonths ?? (extendMonths && extendMonths > 0 ? extendMonths : null)
@@ -214,16 +214,6 @@ export async function PUT(
         if (!updateData.currentPeriodEnd) {
           statusOnlyPlanExpiry = planExpiresAtFor(status, subscription.currentPeriodEnd)
         }
-      }
-
-      // Storage overrides
-      if (overrideDatabaseBytes !== undefined) {
-        updateData.overrideDatabaseBytes = overrideDatabaseBytes
-        auditDetails.overrideDatabaseBytes = overrideDatabaseBytes
-      }
-      if (overrideFileStorageBytes !== undefined) {
-        updateData.overrideFileStorageBytes = overrideFileStorageBytes
-        auditDetails.overrideFileStorageBytes = overrideFileStorageBytes
       }
 
       // One transaction: the subscription, the tenant's plan expiry and its lock move together.

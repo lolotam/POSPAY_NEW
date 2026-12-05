@@ -22,7 +22,7 @@ type PgQueryConfig = {
 }
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_ID = '33333333-3333-4333-8333-333333333331'
+const PLAN_ID = '33333333-3333-4333-8333-333333333331'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 let pglite: PGliteType
 let testDb: ReturnType<typeof drizzle<typeof schema>>
@@ -107,12 +107,13 @@ describe('cascadeDeleteTenant keeps the wallet ledger, deposits and card payment
       id: ACCOUNT_ID, email: 'owner@example.com', passwordHash: 'hash', fullName: 'Owner', phone: '+96550000003',
       walletBalance: '7.000',
     })
-    await testDb.insert(schema.pricingTiers).values({ id: TIER_ID, name: 'standard', displayName: 'Standard' })
+    await testDb.delete(schema.subscriptionPlans)
+    await testDb.insert(schema.subscriptionPlans).values({ id: PLAN_ID, code: 'standard', priceYearly: '50.000' })
     await testDb.insert(schema.tenants).values({
       id: TENANT_ID, name: 'Gone Co', slug: 'gone-co', email: 'gone@example.com', primaryOwnerId: ACCOUNT_ID,
     })
     await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID, tenantId: TENANT_ID, billingAccountId: ACCOUNT_ID, tierId: TIER_ID, status: 'active',
+      id: SUBSCRIPTION_ID, tenantId: TENANT_ID, billingAccountId: ACCOUNT_ID, planId: PLAN_ID, status: 'active',
     })
     await testDb.insert(schema.creditTransactions).values([
       { accountId: ACCOUNT_ID, type: 'credit', amount: '10.000', description: 'Top up', balanceAfter: '10.000' },

@@ -6,7 +6,7 @@ import { eq, desc, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { toDbAmount } from '@/lib/money'
-import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, isAcceptableYearlyAmount } from '@/lib/billing/plan'
+import { AMOUNT_INTEGER_DIGITS, getCurrentPlanPrice, matchAcceptableYearlyAmount } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
 import { createPaymentDepositSchema } from '@/lib/validation/schemas/account'
@@ -25,7 +25,6 @@ export async function GET() {
         subscription: {
           with: {
             tenant: true,
-            tier: true,
           },
         },
       },
@@ -59,10 +58,15 @@ export async function POST(request: NextRequest) {
       isWalletDeposit,
     } = parsed.data
 
-    // A wallet top-up is paid into the wallet only: it cannot also pay a subscription or company
-    if (isWalletDeposit && (subscriptionId || pendingCompanyId)) {
+    // Wallet top-ups are paused (owner decision 2026-12-05): wallet money cannot pay the
+    // yearly plan yet, so no new top-up is accepted. Existing balances and top-ups that
+    // were submitted before the pause stay untouched: an admin can still settle them.
+    if (isWalletDeposit) {
       return NextResponse.json(
-        { error: 'A wallet deposit cannot also be for a subscription or a pending company' },
+        {
+          error: 'Wallet top-ups are paused. Pay for your plan by bank deposit.',
+          code: 'WALLET_TOPUP_PAUSED',
+        },
         { status: 400 }
       )
     }
@@ -76,8 +80,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // For subscription payments (not wallet, not pending company), validate subscriptionId
-    if (!isWalletDeposit && !subscriptionId && !pendingCompanyId) {
+    // A deposit pays for a subscription or a pending company
+    if (!subscriptionId && !pendingCompanyId) {
       return NextResponse.json(
         { error: 'Subscription or pending company is required' },
         { status: 400 }
@@ -89,7 +93,7 @@ export async function POST(request: NextRequest) {
     const userCurrency = PLATFORM_BILLING_CURRENCY
 
     // For subscription payments, verify subscription belongs to user
-    if (!isWalletDeposit && subscriptionId) {
+    if (subscriptionId) {
       const subscription = await db.query.subscriptions.findFirst({
         where: and(
           eq(subscriptions.id, subscriptionId),
@@ -129,25 +133,25 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Non-wallet deposits (subscription renewal or pending company) are always yearly (12 months)
+    // Deposits (subscription renewal or pending company) are always yearly (12 months)
     // and must match the current yearly plan price or a price in effect during the last 14 days.
-    let depositAmount = String(amount)
-    if (!isWalletDeposit) {
-      const accepted = await isAcceptableYearlyAmount(amount)
-      if (!accepted) {
-        const planPrice = await getCurrentPlanPrice()
-        return NextResponse.json(
-          {
-            error: `Deposit amount must match the yearly plan price (${planPrice.amount} ${userCurrency})`,
-            code: 'DEPOSIT_AMOUNT_MISMATCH',
-            expectedAmount: planPrice.amount,
-            currency: userCurrency,
-          },
-          { status: 400 }
-        )
-      }
-      depositAmount = toDbAmount(amount, userCurrency, AMOUNT_INTEGER_DIGITS)
+    // The price the deposit was accepted for is stored with it: the admin list keeps
+    // showing that reference price, even after the 14-day window of the price history
+    // has passed.
+    const acceptedPrice = await matchAcceptableYearlyAmount(amount)
+    if (!acceptedPrice) {
+      const planPrice = await getCurrentPlanPrice()
+      return NextResponse.json(
+        {
+          error: `Deposit amount must match the yearly plan price (${planPrice.amount} ${userCurrency})`,
+          code: 'DEPOSIT_AMOUNT_MISMATCH',
+          expectedAmount: planPrice.amount,
+          currency: userCurrency,
+        },
+        { status: 400 }
+      )
     }
+    const depositAmount = toDbAmount(amount, userCurrency, AMOUNT_INTEGER_DIGITS)
 
     // Create payment deposit
     // Format depositDate as YYYY-MM-DD string for Drizzle date type
@@ -156,16 +160,20 @@ export async function POST(request: NextRequest) {
     const [payment] = await db.insert(paymentDeposits)
       .values({
         accountId: session.user.accountId,
-        subscriptionId: isWalletDeposit ? null : subscriptionId || null,
+        subscriptionId: subscriptionId || null,
         pendingCompanyId: pendingCompanyId || null,
         amount: depositAmount,
         currency: userCurrency,
         bankReference: bankReference || null,
         depositDate: formattedDepositDate,
         notes: notes || null,
-        periodMonths: isWalletDeposit ? 0 : 12,
-        isWalletDeposit,
+        periodMonths: 12,
+        isWalletDeposit: false,
         status: 'pending',
+        // What the deposit was accepted against, stored so the admin list never has to
+        // recompute it from a price history that has moved on.
+        expectedAmount: toDbAmount(acceptedPrice, userCurrency, AMOUNT_INTEGER_DIGITS),
+        amountMatched: true,
       })
       .returning()
 

@@ -57,7 +57,7 @@ jest.mock('@/lib/db', () => {
 import { listAdminCompanies } from '@/lib/admin/companies'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
-const TIER_ID = '22222222-2222-4222-8222-222222222222'
+const PLAN_ID = '22222222-2222-4222-8222-222222222222'
 const TENANT_WITH_SUB_ID = '33333333-3333-4333-8333-333333333331'
 const TENANT_WITHOUT_SUB_ID = '33333333-3333-4333-8333-333333333332'
 const TENANT_OLDER_ID = '33333333-3333-4333-8333-333333333333'
@@ -120,12 +120,11 @@ describe('listAdminCompanies (PGlite)', () => {
       phone: '+96550000099',
     })
 
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_ID,
-      name: 'standard',
-      displayName: 'Standard',
-      priceMonthly: '20.00',
-      priceYearly: '200.00',
+    await testDb.delete(schema.subscriptionPlans)
+    await testDb.insert(schema.subscriptionPlans).values({
+      id: PLAN_ID,
+      code: 'standard',
+      priceYearly: '200.000',
     })
   }, 240_000)
 
@@ -174,7 +173,7 @@ describe('listAdminCompanies (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_WITH_SUB_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_ID,
+      planId: PLAN_ID,
       status: 'past_due',
       trialEndsAt,
       currentPeriodEnd,

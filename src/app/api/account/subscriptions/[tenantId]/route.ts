@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { subscriptions, tenants, pricingTiers, tenantUsage } from '@/lib/db/schema'
+import { subscriptions, tenants, tenantUsage } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateSubscriptionSchema } from '@/lib/validation/schemas/account'
+import { getCurrentPlan, getFileStorageCapBytes } from '@/lib/billing/plan'
 import { z } from 'zod'
 
-// NOTE: Tier changes (upgrades/downgrades) must go through the /upgrade endpoint
-// which handles proration. This PUT endpoint only handles cancellation toggling.
+// NOTE: There is one yearly plan only. This PUT endpoint only handles cancellation toggling.
 
 // GET /api/account/subscriptions/[tenantId] - Get subscription details
 export async function GET(
@@ -54,16 +54,9 @@ export async function GET(
       return NextResponse.json({ error: 'Not authorized to view subscription' }, { status: 403 })
     }
 
-    // Get tier details
-    const tier = await db.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.id, subscription.tierId),
-    })
-
-    // Get all available tiers
-    const availableTiers = await db.query.pricingTiers.findMany({
-      where: eq(pricingTiers.isActive, true),
-      orderBy: (t, { asc }) => [asc(t.sortOrder)],
-    })
+    // The single active plan and the effective file storage cap
+    const plan = await getCurrentPlan()
+    const fileStorageCapBytes = await getFileStorageCapBytes(tenantId)
 
     // Get storage usage
     const usage = await db.query.tenantUsage.findFirst({
@@ -79,32 +72,15 @@ export async function GET(
         trialEndsAt: subscription.trialEndsAt,
         cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
         billingCycle: subscription.billingCycle,
-        pendingBillingCycle: subscription.pendingBillingCycle,
       },
-      currentTier: tier ? {
-        id: tier.id,
-        name: tier.name,
-        displayName: tier.displayName,
-        priceMonthly: tier.priceMonthly,
-        priceYearly: tier.priceYearly,
-        maxUsers: tier.maxUsers,
-        maxSalesMonthly: tier.maxSalesMonthly,
-        maxDatabaseBytes: tier.maxDatabaseBytes,
-        maxFileStorageBytes: tier.maxFileStorageBytes,
-        features: tier.features,
-      } : null,
-      availableTiers: availableTiers.map(t => ({
-        id: t.id,
-        name: t.name,
-        displayName: t.displayName,
-        priceMonthly: t.priceMonthly,
-        priceYearly: t.priceYearly,
-        maxUsers: t.maxUsers,
-        maxSalesMonthly: t.maxSalesMonthly,
-        maxDatabaseBytes: t.maxDatabaseBytes,
-        maxFileStorageBytes: t.maxFileStorageBytes,
-        features: t.features,
-      })),
+      plan: {
+        id: plan.id,
+        name: 'standard',
+        displayName: 'Standard',
+        priceYearly: plan.priceYearly,
+        currency: plan.currency,
+        fileStorageCapBytes,
+      },
       usage: usage ? {
         databaseBytes: usage.storageBytes || 0,
         fileStorageBytes: usage.fileStorageBytes || 0,
@@ -133,16 +109,7 @@ export async function PUT(
     const { tenantId } = paramsParsed.data
     const parsed = await validateBody(request, updateSubscriptionSchema)
     if (!parsed.success) return parsed.response
-    const { cancelAtPeriodEnd, tierId } = parsed.data
-
-    // Tier changes (tierId) must go through POST /upgrade endpoint for proper proration.
-    // This endpoint only handles cancellation toggling.
-    if (tierId) {
-      return NextResponse.json(
-        { error: 'Tier changes must use the /upgrade endpoint for proper proration billing' },
-        { status: 400 }
-      )
-    }
+    const { cancelAtPeriodEnd } = parsed.data
 
     // Verify user is the billing account
     const subscription = await db.query.subscriptions.findFirst({
@@ -170,7 +137,6 @@ export async function PUT(
     return NextResponse.json({
       id: updated.id,
       status: updated.status,
-      tierId: updated.tierId,
       cancelAtPeriodEnd: updated.cancelAtPeriodEnd,
     })
   } catch (error) {

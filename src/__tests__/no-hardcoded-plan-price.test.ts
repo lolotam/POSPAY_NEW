@@ -46,8 +46,6 @@ const ALLOWED_PRICE_ASSIGNMENT_PATHS = new Set([
   'src/app/c/[slug]/restaurant/modifiers/page.tsx',
   // Marketing landing page static POS food menu mockup items
   'src/components/landing/mockups/MockPOS.tsx',
-  // Legacy 0009 migration script that seeds retired pricing_tiers (removed in D6 PR 2b)
-  'scripts/migrate-to-multi-company.ts',
 ])
 
 function isTestFileName(name: string): boolean {

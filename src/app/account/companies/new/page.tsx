@@ -32,16 +32,10 @@ import {
 } from '@ui-sdk/react/select'
 import { BUSINESS_TYPES } from '@/lib/constants/business-types'
 
-interface PricingTier {
-  id: string
-  name: string
-  displayName: string
-  priceMonthly: number
-  priceYearly: number
+interface Plan {
+  priceYearly: string
   currency: string
-  maxUsers: number | null
-  maxSalesMonthly: number | null
-  features: Record<string, boolean>
+  fileStorageCapBytes: number
 }
 
 function generateParticles() {
@@ -173,12 +167,7 @@ function NewCompanyForm() {
   const [hasExistingCompanies, setHasExistingCompanies] = useState<boolean | null>(null)
   const [checkingCompanies, setCheckingCompanies] = useState(true)
 
-  const [tiers, setTiers] = useState<PricingTier[]>([])
-  const [selectedTier, setSelectedTier] = useState('')
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
-  const [accountCurrency, setAccountCurrency] = useState(DEFAULT_CURRENCY_CODE)
-  const [tierCurrency, setTierCurrency] = useState(PLATFORM_BILLING_CURRENCY)
-  const [exchangeRate, setExchangeRate] = useState(1)
+  const [plan, setPlan] = useState<Plan | null>(null)
 
   const [step, setStep] = useState(0)
   const [selectedType, setSelectedType] = useState(typeFromUrl || '')
@@ -264,47 +253,17 @@ function NewCompanyForm() {
 
   useEffect(() => {
     if (hasExistingCompanies) {
-      async function fetchTiers() {
+      async function fetchPlan() {
         try {
-          const [tiersRes, preferencesRes] = await Promise.all([
-            fetch('/api/account/pricing-tiers'),
-            fetch('/api/account/preferences'),
-          ])
-
-          let paidTiers: PricingTier[] = []
-          if (tiersRes.ok) {
-            const tiersData = await tiersRes.json()
-            paidTiers = tiersData.filter((t: PricingTier) =>
-              t.name !== 'trial' && t.name !== 'free'
-            )
-            setTiers(paidTiers)
-            // Store the currency tiers are priced in
-            if (paidTiers.length > 0) {
-              setTierCurrency(paidTiers[0].currency || PLATFORM_BILLING_CURRENCY)
-            }
-          }
-
-          if (preferencesRes.ok) {
-            const preferences = await preferencesRes.json()
-            // The account's display currency is a preference; the wallet is always in the
-            // platform billing currency, so it cannot be the source of the target currency.
-            const userCurrency = preferences.currency || DEFAULT_CURRENCY_CODE
-            setAccountCurrency(userCurrency)
-
-            // Convert from tier currency to account currency
-            const baseCurrency = paidTiers.length > 0 ? (paidTiers[0].currency || PLATFORM_BILLING_CURRENCY) : PLATFORM_BILLING_CURRENCY
-            if (userCurrency !== baseCurrency) {
-              const rate = await getExchangeRate(baseCurrency, userCurrency)
-              if (rate) {
-                setExchangeRate(rate)
-              }
-            }
+          const res = await fetch('/api/plan')
+          if (res.ok) {
+            setPlan(await res.json())
           }
         } catch (error) {
-          console.error('Failed to fetch tiers:', error)
+          console.error('Failed to fetch plan:', error)
         }
       }
-      fetchTiers()
+      fetchPlan()
     }
   }, [hasExistingCompanies])
 
@@ -316,14 +275,6 @@ function NewCompanyForm() {
       }
     }
   }, [typeFromUrl, hasExistingCompanies, checkingCompanies])
-
-  const convertPrice = useCallback((tierPrice: number) => {
-    const factor = 10 ** currencyDecimals(exchangeRate !== 1 ? accountCurrency : tierCurrency)
-    return Math.round(tierPrice * exchangeRate * factor) / factor
-  }, [exchangeRate, accountCurrency, tierCurrency])
-
-  // Show prices in account currency if conversion available, otherwise in tier currency
-  const displayCurrency = exchangeRate !== 1 ? accountCurrency : tierCurrency
 
   const generateSlug = (name: string) => {
     return name
@@ -372,11 +323,6 @@ function NewCompanyForm() {
         aiEnabled,
       }
 
-      if (hasExistingCompanies) {
-        payload.tierId = selectedTier
-        payload.billingCycle = billingCycle
-      }
-
       const res = await fetch('/api/account/companies', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -418,7 +364,6 @@ function NewCompanyForm() {
   }
 
   const selectedTypeInfo = BUSINESS_TYPES.find(t => t.value === selectedType)
-  const selectedTierInfo = tiers.find(t => t.id === selectedTier)
 
   if (checkingCompanies) {
     return (
@@ -504,68 +449,35 @@ function NewCompanyForm() {
             </div>
           </nav>
 
-          {/* Step 0: Select plan */}
+          {/* Step 0: The plan */}
           {step === 0 && hasExistingCompanies && (
-            <div className="space-y-6" role="region" aria-label="Select a plan">
+            <div className="space-y-6" role="region" aria-label="Your plan">
               <h3 className="font-semibold text-pp-fg text-center text-lg">
-                Select a plan for your new business
+                Your plan for the new business
               </h3>
 
-              <div className="flex justify-center">
-                <SegmentedControl
-                  aria-label="Billing cycle"
-                  value={billingCycle}
-                  onValueChange={(value) => { if (value) setBillingCycle(value as 'monthly' | 'yearly') }}
-                >
-                  <SegmentedControlIndicator />
-                  <SegmentedControlItem value="monthly" className="min-h-[44px] xl:min-h-0">Monthly</SegmentedControlItem>
-                  <SegmentedControlItem value="yearly" className="min-h-[44px] xl:min-h-0">Yearly (Save ~17%)</SegmentedControlItem>
-                </SegmentedControl>
+              <div className="rounded-md border border-pp-border bg-pp-surface p-6 text-center">
+                <div className="text-lg font-semibold text-pp-fg">Standard Plan</div>
+                <div className="mt-2 text-3xl font-bold text-pp-fg">
+                  {plan
+                    ? formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency || PLATFORM_BILLING_CURRENCY)
+                    : ''}
+                </div>
+                <div className="text-sm text-pp-fg-muted">/ year</div>
+                <div className="mt-3 text-sm text-pp-fg-muted">
+                  Unlimited users and transactions. Billed once a year.
+                </div>
               </div>
 
-              <RadioGroup
-                className="grid gap-4"
-                aria-label="Pricing plan"
-                value={selectedTier || null}
-                onValueChange={(value) => { if (value) setSelectedTier(value as string) }}
-              >
-                {tiers.map((tier) => {
-                  const price = billingCycle === 'monthly' ? tier.priceMonthly : tier.priceYearly / 12
-                  const isTierSelected = selectedTier === tier.id
-                  return (
-                    <label key={tier.id} className={choiceCard(isTierSelected)}>
-                      <Radio value={tier.id} className="absolute top-3 end-3">
-                        <RadioIndicator />
-                      </Radio>
-                      <div className="flex items-center justify-between gap-4 pe-8">
-                        <div>
-                          <div className="font-semibold text-pp-fg">{tier.displayName}</div>
-                          <div className="text-sm text-pp-fg-muted mt-1">
-                            {tier.maxUsers ? `Up to ${tier.maxUsers} users` : 'Unlimited users'}
-                            {tier.maxSalesMonthly && ` - ${tier.maxSalesMonthly.toLocaleString()} sales/month`}
-                          </div>
-                        </div>
-                        <div className="text-end">
-                          <div className="text-2xl font-bold text-pp-fg">
-                            {formatCurrencyWithSymbol(convertPrice(price), displayCurrency)}
-                          </div>
-                          <div className="text-sm text-pp-fg-muted">/month</div>
-                        </div>
-                      </div>
-                    </label>
-                  )
-                })}
-              </RadioGroup>
-
-              {tiers.length === 0 && (
+              {!plan && (
                 <div className="text-center py-8 text-pp-fg-muted">
                   <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" aria-hidden="true" />
-                  Loading plans...
+                  Loading the plan...
                 </div>
               )}
 
               <div className="flex justify-end pt-4">
-                <Button data-variant="primary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)} disabled={!selectedTier}>
+                <Button data-variant="primary" className="min-h-[44px] xl:min-h-0" onClick={() => setStep(1)}>
                   Continue
                 </Button>
               </div>
@@ -575,14 +487,14 @@ function NewCompanyForm() {
           {/* Step 1: Select business type */}
           {step === 1 && (
             <div className="space-y-6" role="region" aria-label="Select business type">
-              {hasExistingCompanies && selectedTierInfo && (
+              {hasExistingCompanies && plan && (
                 <div className="flex items-center gap-3 p-4 bg-pp-info-soft rounded-md border border-pp-border">
                   <CreditCard className="w-5 h-5 text-pp-info" aria-hidden="true" />
                   <span className="text-sm font-medium text-pp-fg">
-                    {selectedTierInfo.displayName} - {formatCurrencyWithSymbol(
-                      convertPrice(billingCycle === 'monthly' ? selectedTierInfo.priceMonthly : selectedTierInfo.priceYearly / 12),
-                      displayCurrency
-                    )}/month
+                    Standard Plan - {formatCurrencyWithSymbol(
+                      Number(plan.priceYearly),
+                      plan.currency || PLATFORM_BILLING_CURRENCY
+                    )}/year
                   </span>
                   <Button data-variant="ghost" className="ms-auto min-h-[44px] xl:min-h-0" onClick={() => setStep(0)}>
                     Change

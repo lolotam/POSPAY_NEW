@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { accountTenants, tenants, subscriptions, pricingTiers } from '@/lib/db/schema'
+import { accountTenants, tenants, subscriptions } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 
 /**
@@ -36,14 +36,10 @@ export async function GET() {
         subscription: {
           status: subscriptions.status,
         },
-        tier: {
-          name: pricingTiers.name,
-        },
       })
       .from(accountTenants)
       .innerJoin(tenants, eq(accountTenants.tenantId, tenants.id))
       .leftJoin(subscriptions, eq(subscriptions.tenantId, tenants.id))
-      .leftJoin(pricingTiers, eq(subscriptions.tierId, pricingTiers.id))
       .where(
         and(
           eq(accountTenants.accountId, session.user.accountId),
@@ -62,7 +58,7 @@ export async function GET() {
       subscription: m.subscription
         ? {
             status: m.subscription.status,
-            tierName: m.tier?.name || 'Free',
+            planName: 'Standard',
           }
         : null,
     }))

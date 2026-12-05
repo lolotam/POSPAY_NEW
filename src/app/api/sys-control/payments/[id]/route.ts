@@ -127,7 +127,7 @@ export async function PUT(
           try {
             // Runs in its own transaction (cannot join this one); the deposit row lock above still
             // serializes concurrent approvals of the same deposit.
-            await activateCompanyFromPending(pending, 'yearly', payment.amount)
+            await activateCompanyFromPending(pending, payment.amount)
           } catch (err) {
             if (err instanceof ActivationError) {
               return { error: NextResponse.json({ error: err.message, code: err.code }, { status: 400 }) }
@@ -162,10 +162,10 @@ export async function PUT(
                 status: 'active',
                 planId: currentPlan.id,
                 billingCycle: 'yearly',
-                pendingBillingCycle: null,
-                subscribedPriceMonthly: null,
                 subscribedPriceYearly: payment.amount,
                 priceLockedAt: now,
+                // The deposit was paid for, so the subscription is paid for.
+                isPaid: true,
                 currentPeriodStart: subscription.currentPeriodStart || now,
                 currentPeriodEnd: newEnd,
                 lastPaymentAt: now,
@@ -173,11 +173,12 @@ export async function PUT(
               })
               .where(eq(subscriptions.id, payment.subscriptionId))
 
-            // Unlock tenant if locked
+            // Unlock tenant if locked and move it to the paid plan
             if (subscription.tenantId) {
               await tx.update(tenants)
                 .set({
                   status: 'active',
+                  plan: 'standard',
                   lockedAt: null,
                   lockedReason: null,
                   deletionScheduledAt: null,

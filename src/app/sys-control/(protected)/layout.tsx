@@ -74,12 +74,6 @@ export default async function AdminProtectedLayout({
                   Error Logs
                 </Link>
                 <Link
-                  href="/sys-control/pricing"
-                  className="text-gray-300 hover:text-white transition-colors"
-                >
-                  Pricing
-                </Link>
-                <Link
                   href="/sys-control/messages"
                   className="text-gray-300 hover:text-white transition-colors"
                 >

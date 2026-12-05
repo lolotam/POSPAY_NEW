@@ -126,7 +126,6 @@ export interface CompanyCreationOptions {
   accountEmail: string
   accountFullName: string
   accountPasswordHash: string
-  tierId?: string
   billingCycle?: string
 }
 

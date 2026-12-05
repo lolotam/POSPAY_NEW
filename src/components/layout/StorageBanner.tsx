@@ -89,7 +89,7 @@ export function StorageBanner({ companySlug }: StorageBannerProps) {
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           <a
-            href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account/plans`}
+            href={`${process.env.NEXT_PUBLIC_APP_DOMAIN ? `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}` : ''}/account`}
             className="inline-flex items-center gap-1 px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-sm font-medium rounded transition-colors"
           >
             {t('storageBanner.upgradePlan')}

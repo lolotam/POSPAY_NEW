@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { pendingCompanies, pricingTiers, accounts, tenants } from '@/lib/db/schema'
+import { pendingCompanies, accounts, tenants } from '@/lib/db/schema'
 import { eq, and, sql, gt, count } from 'drizzle-orm'
 import { getCountryByCode } from '@/lib/utils/countries'
 import { logError } from '@/lib/ai/error-logger'
@@ -23,10 +23,8 @@ export async function GET() {
     const pending = await db
       .select({
         pendingCompany: pendingCompanies,
-        tier: pricingTiers,
       })
       .from(pendingCompanies)
-      .innerJoin(pricingTiers, eq(pendingCompanies.tierId, pricingTiers.id))
       .where(
         and(
           eq(pendingCompanies.accountId, session.user.accountId),
@@ -46,12 +44,6 @@ export async function GET() {
         status: p.pendingCompany.status,
         expiresAt: p.pendingCompany.expiresAt,
         createdAt: p.pendingCompany.createdAt,
-        tier: {
-          id: p.tier.id,
-          name: p.tier.name,
-          displayName: p.tier.displayName,
-          priceMonthly: Number(p.tier.priceMonthly),
-        },
         billingCycle: p.pendingCompany.billingCycle,
       }))
     )
@@ -83,7 +75,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, createPendingCompanySchema)
     if (!parsed.success) return parsed.response
-    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId } = parsed.data
+    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat } = parsed.data
 
     // Validate country
     const countryData = getCountryByCode(country)
@@ -134,20 +126,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Business code is reserved by a pending company' }, { status: 400 })
     }
 
-    // Validate tier exists and is not trial/free
-    const tier = await db.query.pricingTiers.findFirst({
-      where: and(
-        eq(pricingTiers.id, tierId),
-        eq(pricingTiers.isActive, true)
-      ),
-    })
-    if (!tier) {
-      return NextResponse.json({ error: 'Invalid pricing tier' }, { status: 400 })
-    }
-    if (tier.name === 'trial' || tier.name === 'free') {
-      return NextResponse.json({ error: 'Cannot select trial or free tier for additional companies' }, { status: 400 })
-    }
-
     // Get account for email
     const account = await db.query.accounts.findFirst({
       where: eq(accounts.id, session.user.accountId),
@@ -171,7 +149,6 @@ export async function POST(request: NextRequest) {
       country,
       dateFormat,
       timeFormat,
-      tierId,
       billingCycle: 'yearly',
       status: 'pending_payment',
       expiresAt,

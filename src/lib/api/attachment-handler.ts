@@ -75,25 +75,30 @@ export function createAttachmentHandler(options: AttachmentHandlerOptions) {
       const permError = requirePermission(session, options.permission)
       if (permError) return permError
 
-      const quotaError = await requireQuota(session.user.tenantId, 'file')
+      const { id } = await params
+
+      // The file is read and the quota is checked before the tenant transaction opens:
+      // the quota lookup reads the usage and the plan cap through the pool, and a second
+      // checkout while the transaction already holds a connection can deadlock the request.
+      const formData = await request.formData()
+      const file = formData.get('file') as File | null
+      if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
+
+      // The quota is checked against the uploaded file's own size, so a file bigger than
+      // the remaining space is refused before anything is stored.
+      const quotaError = await requireQuota(session.user.tenantId, 'file', file.size)
       if (quotaError) return quotaError
 
-      const { id } = await params
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf',
+        'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'text/csv']
+      const validation = validateFile(file, { allowedTypes, maxSize: 10 * 1024 * 1024 })
+      if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 })
 
       return await withTenant(session.user.tenantId, async (db) => {
         const exists = await options.validateEntity(db, id)
         if (!exists) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-
-        const formData = await request.formData()
-        const file = formData.get('file') as File | null
-        if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 })
-
-        const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf',
-          'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'text/csv']
-        const validation = validateFile(file, { allowedTypes, maxSize: 10 * 1024 * 1024 })
-        if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 })
 
         const bytes = await file.arrayBuffer()
         const buffer = Buffer.from(bytes)

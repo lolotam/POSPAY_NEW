@@ -16,7 +16,6 @@ import {
   FileText,
   Wallet,
   Banknote,
-  Sparkles,
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
@@ -36,11 +35,6 @@ const navigation = [
     name: 'Billing',
     href: '/account/billing',
     icon: CreditCard,
-  },
-  {
-    name: 'Plans',
-    href: '/account/plans',
-    icon: Sparkles,
   },
   {
     name: 'Payments',

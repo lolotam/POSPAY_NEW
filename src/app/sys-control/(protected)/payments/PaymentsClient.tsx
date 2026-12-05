@@ -37,15 +37,19 @@ interface Payment {
     id: string
     tenantId: string
     status: string
-    tier?: {
-      priceMonthly: string
-      displayName: string
-    }
     tenant?: {
       name: string
       slug: string
     }
   } | null
+  /** The yearly plan price in effect when the deposit was submitted, in the platform currency. */
+  expectedAmount: string | null
+  /** Whether the deposit amount equals one of the amounts accepted at submission, exactly at 3 decimals. */
+  amountMatches: boolean | null
+  /** The plan the deposit pays for: the pending company name, or "Standard". */
+  planLabel: string
+  /** The yearly plan price today, in the platform currency. */
+  currentPrice: string | null
 }
 
 interface PayhereTransaction {
@@ -70,7 +74,6 @@ interface PayhereTransaction {
   subscription: {
     id: string
     tenant: { name: string; slug: string } | null
-    tier: { displayName: string } | null
   } | null
 }
 
@@ -311,6 +314,7 @@ export default function PaymentsPage() {
                         <th className={tableHeadClass}>Company</th>
                         <th className={cn(tableHeadClass, 'text-end')}>Amount</th>
                         <th className={cn(tableHeadClass, 'text-end')}>Expected</th>
+                        <th className={cn(tableHeadClass, 'text-end')}>Current price</th>
                         <th className={cn(tableHeadClass, 'text-end')}>Period</th>
                         <th className={tableHeadClass}>Reference</th>
                         <th className={tableHeadClass}>Status</th>
@@ -319,10 +323,8 @@ export default function PaymentsPage() {
                     </thead>
                     <tbody className="divide-y divide-pp-border">
                       {payments.map((payment) => {
-                        const expectedAmount = payment.subscription?.tier?.priceMonthly
-                          ? Number(payment.subscription.tier.priceMonthly) * payment.periodMonths
-                          : null
-                        const amountMatches = expectedAmount !== null && Math.abs(Number(payment.amount) - expectedAmount) < 1
+                        const expectedAmount = payment.expectedAmount
+                        const amountMatches = payment.amountMatches
 
                         return (
                           <tr key={payment.id} className="transition-colors hover:bg-pp-surface-2">
@@ -337,7 +339,7 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{payment.subscription?.tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">{payment.subscription?.tier?.displayName || ''}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">{payment.planLabel}</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>
@@ -349,10 +351,19 @@ export default function PaymentsPage() {
                               {expectedAmount !== null ? (
                                 <div>
                                   <p className={cn('font-medium tabular-nums', amountMatches ? 'text-pp-success' : 'text-pp-danger')}>
-                                    {formatCurrencyWithSymbol(expectedAmount, payment.currency)}
+                                    {formatCurrencyWithSymbol(expectedAmount, PLATFORM_BILLING_CURRENCY)}
                                   </p>
                                   {!amountMatches && <p className="text-pp-xs text-pp-danger">Mismatch</p>}
                                 </div>
+                              ) : (
+                                <span className="text-pp-fg-muted">N/A</span>
+                              )}
+                            </td>
+                            <td className={cn(tableCellClass, 'text-end')}>
+                              {payment.currentPrice ? (
+                                <p className="font-medium tabular-nums text-pp-fg-soft">
+                                  {formatCurrencyWithSymbol(payment.currentPrice, PLATFORM_BILLING_CURRENCY)}
+                                </p>
                               ) : (
                                 <span className="text-pp-fg-muted">N/A</span>
                               )}
@@ -475,7 +486,7 @@ export default function PaymentsPage() {
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">Company</p>
                         <p className="font-medium text-pp-fg">{viewingPayment.subscription?.tenant?.name || '-'}</p>
-                        <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.subscription?.tier?.displayName || ''}</p>
+                        <p className="text-pp-sm text-pp-fg-muted">{viewingPayment.planLabel}</p>
                       </div>
                     </div>
 
@@ -491,8 +502,19 @@ export default function PaymentsPage() {
                       <div>
                         <p className="text-pp-sm text-pp-fg-muted">Expected Amount</p>
                         <p className="text-pp-xl font-semibold text-pp-fg tabular-nums">
-                          {viewingPayment.subscription?.tier?.priceMonthly
-                            ? formatCurrencyWithSymbol(Number(viewingPayment.subscription.tier.priceMonthly) * viewingPayment.periodMonths, viewingPayment.currency)
+                          {viewingPayment.expectedAmount
+                            ? formatCurrencyWithSymbol(viewingPayment.expectedAmount, PLATFORM_BILLING_CURRENCY)
+                            : 'N/A'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <p className="text-pp-sm text-pp-fg-muted">Current price</p>
+                        <p className="font-medium text-pp-fg tabular-nums">
+                          {viewingPayment.currentPrice
+                            ? formatCurrencyWithSymbol(viewingPayment.currentPrice, PLATFORM_BILLING_CURRENCY)
                             : 'N/A'}
                         </p>
                       </div>
@@ -608,7 +630,6 @@ export default function PaymentsPage() {
                         const sub = Array.isArray(tx.subscription) ? tx.subscription[0] : tx.subscription
                         const account = Array.isArray(tx.account) ? tx.account[0] : tx.account
                         const tenant = sub?.tenant ? (Array.isArray(sub.tenant) ? sub.tenant[0] : sub.tenant) : null
-                        const tier = sub?.tier ? (Array.isArray(sub.tier) ? sub.tier[0] : sub.tier) : null
 
                         return (
                           <tr key={tx.id} className="transition-colors hover:bg-pp-surface-2">
@@ -631,7 +652,7 @@ export default function PaymentsPage() {
                             <td className={tableCellClass}>
                               <div>
                                 <p className="text-pp-fg">{tenant?.name || '-'}</p>
-                                <p className="text-pp-xs text-pp-fg-muted">{tier?.displayName || ''}</p>
+                                <p className="text-pp-xs text-pp-fg-muted">Standard plan</p>
                               </div>
                             </td>
                             <td className={cn(tableCellClass, 'text-end')}>

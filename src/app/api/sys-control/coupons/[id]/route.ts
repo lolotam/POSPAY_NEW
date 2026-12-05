@@ -32,8 +32,6 @@ export async function PUT(
       description,
       discountType,
       discountValue,
-      applicableTiers,
-      minBillingCycle,
       maxUses,
       maxUsesPerAccount,
       validFrom,
@@ -55,8 +53,6 @@ export async function PUT(
     if (description !== undefined) updateData.description = description
     if (discountType !== undefined) updateData.discountType = discountType
     if (discountValue !== undefined) updateData.discountValue = String(discountValue)
-    if (applicableTiers !== undefined) updateData.applicableTiers = applicableTiers
-    if (minBillingCycle !== undefined) updateData.minBillingCycle = minBillingCycle
     if (maxUses !== undefined) updateData.maxUses = maxUses
     if (maxUsesPerAccount !== undefined) updateData.maxUsesPerAccount = maxUsesPerAccount
     if (validFrom !== undefined) updateData.validFrom = validFrom ? new Date(validFrom) : null

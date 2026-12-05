@@ -1,9 +1,10 @@
 import { auth } from '@/lib/auth'
 import { redirect } from 'next/navigation'
 import { db } from '@/lib/db'
-import { tenants, subscriptions, tenantUsage, pricingTiers, accountTenants } from '@/lib/db/schema'
+import { tenants, subscriptions, tenantUsage, accountTenants } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import Link from 'next/link'
+import { getFileStorageCapBytes } from '@/lib/billing/plan'
 
 interface LockedPageProps {
   params: Promise<{ slug: string }>
@@ -12,8 +13,9 @@ interface LockedPageProps {
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
   const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  // The index stays inside the unit list, so a size beyond the terabyte still reads.
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1)
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
 }
 
@@ -59,26 +61,18 @@ export default async function LockedPage({ params }: LockedPageProps) {
     where: eq(tenantUsage.tenantId, tenant.id),
   })
 
-  let tier = null
-  if (subscription?.tierId) {
-    tier = await db.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.id, subscription.tierId),
-    })
-  }
+  const fileLimit = await getFileStorageCapBytes(tenant.id)
 
-  const dbUsage = usage?.storageBytes || 0
   const fileUsage = usage?.fileStorageBytes || 0
-  const dbLimit = tier?.maxDatabaseBytes || 0
-  const fileLimit = tier?.maxFileStorageBytes || 0
 
   const reasonMessages: Record<string, { title: string; description: string }> = {
     trial_expired: {
       title: 'Your free trial has ended',
-      description: 'Your one-month free trial has ended and your company is locked. Your data is kept: upgrade to a paid plan or contact support to reactivate it.',
+      description: 'Your one-month free trial has ended and your company is locked. Your data is kept: subscribe to the yearly plan or contact support to reactivate it.',
     },
     storage_full: {
       title: 'Storage limit exceeded',
-      description: 'Your company has exceeded its storage limits. Upgrade to a higher plan to get more storage.',
+      description: 'Your company has exceeded its file storage limit. Contact support to raise the limit.',
     },
     subscription_expired: {
       title: 'Your subscription has expired',
@@ -88,7 +82,7 @@ export default async function LockedPage({ params }: LockedPageProps) {
 
   const reason = reasonMessages[tenant.lockedReason || ''] || {
     title: 'Company access locked',
-    description: 'Your company access has been restricted. Please contact support or upgrade your plan.',
+    description: 'Your company access has been restricted. Please contact support or subscribe to the yearly plan.',
   }
 
   return (
@@ -112,23 +106,9 @@ export default async function LockedPage({ params }: LockedPageProps) {
         </p>
 
         {/* Storage Usage */}
-        {(dbLimit > 0 || fileLimit > 0) && (
+        {fileLimit > 0 && (
           <div className="bg-pp-surface-2 rounded p-4 mb-6 space-y-3">
             <h3 className="font-medium text-pp-fg text-sm">Storage Usage</h3>
-            {dbLimit > 0 && (
-              <div>
-                <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
-                  <span>Database</span>
-                  <span><bdi dir="ltr">{formatBytes(dbUsage)} / {formatBytes(dbLimit)}</bdi></span>
-                </div>
-                <div className="w-full bg-pp-surface-3 rounded-full h-2">
-                  <div
-                    className={`h-2 rounded-full ${dbUsage > dbLimit ? 'bg-pp-danger' : dbUsage > dbLimit * 0.8 ? 'bg-pp-warning' : 'bg-pp-primary'}`}
-                    style={{ width: `${Math.min(100, (dbUsage / dbLimit) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
             {fileLimit > 0 && (
               <div>
                 <div className="flex justify-between text-sm text-pp-fg-soft mb-1">
@@ -152,7 +132,7 @@ export default async function LockedPage({ params }: LockedPageProps) {
             href={`/account/subscription/${tenant.id}`}
             className="w-full flex items-center justify-center min-h-[44px] px-4 py-3 bg-pp-primary text-pp-primary-fg rounded font-medium hover:bg-pp-primary-hover transition-colors"
           >
-            Upgrade Now
+            Subscribe Now
           </Link>
           <Link
             href="/account"

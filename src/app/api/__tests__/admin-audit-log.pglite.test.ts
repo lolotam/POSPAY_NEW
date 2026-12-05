@@ -90,7 +90,7 @@ jest.mock('@/lib/admin/rate-limit', () => ({
 
 import { validateAdminSession } from '@/lib/admin/session'
 import { logAdminAction } from '@/lib/admin'
-import { POST as postPricingTier } from '@/app/api/sys-control/pricing-tiers/route'
+import { POST as postCoupon } from '@/app/api/sys-control/coupons/route'
 import {
   POST as postNotification,
   DELETE as deleteNotifications,
@@ -223,26 +223,25 @@ describe('admin audit log is written against super_admins (migration 0126, PGlit
     expect(consoleErrorSpy).toHaveBeenCalledWith('Failed to log admin action:', expect.anything())
   })
 
-  it('POST /api/sys-control/pricing-tiers produces an audit row for the acting super admin', async () => {
-    const res = await postPricingTier(
-      jsonRequest('/api/sys-control/pricing-tiers', 'POST', {
-        name: 'audit_tier',
-        displayName: 'Audit Tier',
-        priceMonthly: 10,
-        currency: 'KWD',
+  it('POST /api/sys-control/coupons produces an audit row for the acting super admin', async () => {
+    const res = await postCoupon(
+      jsonRequest('/api/sys-control/coupons', 'POST', {
+        code: 'AUDIT_COUPON',
+        discountType: 'percentage',
+        discountValue: 10,
       })
     )
     expect(res.status).toBe(201)
-    const tier = (await res.json()) as { id: string }
+    const coupon = (await res.json()) as { id: string }
 
     const rows = await readAuditRows()
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       super_admin_id: SUPER_ADMIN_ID,
       action: 'create',
-      resource: 'pricing_tier',
-      resource_id: tier.id,
-      details: { name: 'audit_tier', displayName: 'Audit Tier', priceMonthly: 10 },
+      resource: 'coupon',
+      resource_id: coupon.id,
+      details: { code: 'AUDIT_COUPON', discountType: 'percentage', discountValue: '10.000' },
     })
     expect(consoleErrorSpy).not.toHaveBeenCalled()
   })

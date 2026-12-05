@@ -19,8 +19,6 @@ export const sysCreateCouponSchema = z.object({
   description: z.string().max(500).optional(),
   discountType: z.enum(['percentage', 'fixed_amount']).default('percentage'),
   discountValue: z.coerce.number().positive('Discount value must be greater than 0').optional(),
-  applicableTiers: z.array(z.string()).optional(),
-  minBillingCycle: z.string().max(20).optional(),
   maxUses: z.coerce.number().int().min(1).optional(),
   maxUsesPerAccount: z.coerce.number().int().min(1).default(1),
   validFrom: z.string().optional(),
@@ -34,8 +32,6 @@ export const sysUpdateCouponSchema = z.object({
   description: z.string().max(500).optional(),
   discountType: z.enum(['percentage', 'fixed_amount']).optional(),
   discountValue: z.coerce.number().positive('Discount value must be greater than 0').optional(),
-  applicableTiers: z.array(z.string()).optional(),
-  minBillingCycle: z.string().max(20).optional(),
   maxUses: z.coerce.number().int().min(1).optional(),
   maxUsesPerAccount: z.coerce.number().int().min(1).optional(),
   validFrom: z.string().optional(),
@@ -69,38 +65,6 @@ export const sysDeleteNotificationsSchema = z.object({
   ids: z.array(uuidSchema).min(1, 'Notification IDs required'),
 })
 
-// ==================== PRICING TIERS ====================
-
-// POST /api/sys-control/pricing-tiers
-export const sysCreatePricingTierSchema = z.object({
-  name: shortTextSchema,
-  displayName: shortTextSchema,
-  priceMonthly: z.coerce.number().min(0).optional(),
-  priceYearly: z.coerce.number().min(0).optional(),
-  currency: z.literal(PLATFORM_BILLING_CURRENCY).default(PLATFORM_BILLING_CURRENCY),
-  maxUsers: z.coerce.number().int().min(1).optional(),
-  maxSalesMonthly: z.coerce.number().int().min(1).optional(),
-  maxDatabaseBytes: z.coerce.number().int().min(0).optional(),
-  maxFileStorageBytes: z.coerce.number().int().min(0).optional(),
-  features: z.record(z.string(), z.unknown()).default({}),
-  sortOrder: z.coerce.number().int().min(0).default(0),
-})
-
-// PUT /api/sys-control/pricing-tiers/[id]
-export const sysUpdatePricingTierSchema = z.object({
-  displayName: z.string().trim().min(1).max(255).optional(),
-  priceMonthly: z.coerce.number().min(0).optional(),
-  priceYearly: z.coerce.number().min(0).optional(),
-  currency: z.literal(PLATFORM_BILLING_CURRENCY).optional(),
-  maxUsers: z.coerce.number().int().min(1).optional(),
-  maxSalesMonthly: z.coerce.number().int().min(1).optional(),
-  maxDatabaseBytes: z.coerce.number().int().min(0).optional(),
-  maxFileStorageBytes: z.coerce.number().int().min(0).optional(),
-  features: z.record(z.string(), z.unknown()).optional(),
-  sortOrder: z.coerce.number().int().min(0).optional(),
-  isActive: z.boolean().optional(),
-})
-
 // ==================== SUBSCRIPTIONS ====================
 
 // PUT /api/sys-control/subscriptions/[id]
@@ -110,8 +74,6 @@ export const sysUpdateSubscriptionSchema = z.object({
   setEndDate: z.string().optional(),
   reason: z.string().max(1000).optional(),
   status: z.enum(['trial', 'active', 'past_due', 'cancelled', 'locked']).optional(),
-  overrideDatabaseBytes: z.coerce.number().int().min(0).optional(),
-  overrideFileStorageBytes: z.coerce.number().int().min(0).optional(),
   lock: z.boolean().optional(),
   unlock: z.boolean().optional(),
   lockReason: z.string().max(500).optional(),

@@ -38,14 +38,6 @@ interface Subscription {
     name: string
     slug: string
   } | null
-  tier: {
-    id: string
-    name: string
-    displayName: string
-    priceMonthly: string
-    priceYearly: string
-    currency: string
-  } | null
 }
 
 interface Payment {
@@ -64,15 +56,7 @@ interface Payment {
     tenant: {
       name: string
     } | null
-    tier: {
-      displayName: string
-    } | null
   } | null
-}
-
-interface WalletInfo {
-  balance: number
-  currency: string
 }
 
 interface PlanInfo {
@@ -87,34 +71,24 @@ interface PendingCompany {
   businessType: string
   status: string
   expiresAt: string
-  tier: {
-    id: string
-    name: string
-    displayName: string
-    priceMonthly: number
-    priceYearly: number
-    currency: string
-  }
   billingCycle: string
 }
 
 
 function PaymentsContent() {
   const searchParams = useSearchParams()
-  const isWalletDeposit = searchParams.get('type') === 'wallet'
   const pendingCompanyId = searchParams.get('pendingCompany')
 
   const [payments, setPayments] = useState<Payment[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
   const [bankDetails, setBankDetails] = useState<BankDetails | null>(null)
-  const [wallet, setWallet] = useState<WalletInfo>({ balance: 0, currency: PLATFORM_BILLING_CURRENCY })
   const [plan, setPlan] = useState<PlanInfo | null>(null)
   const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(isWalletDeposit || !!pendingCompanyId)
+  const [showForm, setShowForm] = useState(!!pendingCompanyId)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [depositType, setDepositType] = useState<'subscription' | 'wallet' | 'pending_company'>(
-    pendingCompanyId ? 'pending_company' : isWalletDeposit ? 'wallet' : 'subscription'
+  const [depositType, setDepositType] = useState<'subscription' | 'pending_company'>(
+    pendingCompanyId ? 'pending_company' : 'subscription'
   )
   const [pendingCompany, setPendingCompany] = useState<PendingCompany | null>(null)
 
@@ -165,18 +139,6 @@ function PaymentsContent() {
     }
   }, [])
 
-  const fetchWallet = useCallback(async () => {
-    try {
-      const res = await fetch('/api/account/wallet')
-      if (res.ok) {
-        const data = await res.json()
-        setWallet({ balance: data.balance || 0, currency: data.currency || PLATFORM_BILLING_CURRENCY })
-      }
-    } catch (error) {
-      console.error('Failed to fetch wallet:', error)
-    }
-  }, [])
-
   const fetchPlan = useCallback(async (): Promise<PlanInfo | null> => {
     try {
       const res = await fetch('/api/plan')
@@ -214,10 +176,10 @@ function PaymentsContent() {
   }, [pendingCompanyId, plan, fetchPlan])
 
   useEffect(() => {
-    Promise.all([fetchPayments(), fetchSubscriptions(), fetchBankDetails(), fetchWallet(), fetchPlan()]).finally(() => {
+    Promise.all([fetchPayments(), fetchSubscriptions(), fetchBankDetails(), fetchPlan()]).finally(() => {
       setLoading(false)
     })
-  }, [fetchPayments, fetchSubscriptions, fetchBankDetails, fetchWallet, fetchPlan])
+  }, [fetchPayments, fetchSubscriptions, fetchBankDetails, fetchPlan])
 
   useEffect(() => {
     if (pendingCompanyId && !loading) {
@@ -233,15 +195,7 @@ function PaymentsContent() {
     try {
       let payload: Record<string, unknown>
 
-      if (depositType === 'wallet') {
-        payload = {
-          amount: formData.amount,
-          bankReference: formData.bankReference,
-          depositDate: formData.depositDate,
-          notes: formData.notes,
-          isWalletDeposit: true,
-        }
-      } else if (depositType === 'pending_company' && pendingCompany) {
+      if (depositType === 'pending_company' && pendingCompany) {
         payload = {
           amount: formData.amount,
           bankReference: formData.bankReference,
@@ -358,7 +312,7 @@ function PaymentsContent() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Payments</h1>
           <p className="text-gray-500 dark:text-gray-400 mt-1">
-            Submit bank deposit receipts for subscription payments or wallet credits
+            Submit bank deposit receipts for subscription payments
           </p>
         </div>
         <button
@@ -448,14 +402,14 @@ function PaymentsContent() {
                       <span className="font-semibold text-blue-900 dark:text-blue-100">New Business: {pendingCompany.name}</span>
                     </div>
                     <p className="text-sm text-blue-700 dark:text-blue-300 mb-2">
-                      Plan: {pendingCompany.tier.displayName} ({pendingCompany.billingCycle})
+                      Plan: Standard ({pendingCompany.billingCycle})
                     </p>
                     <p className="text-sm text-blue-600 dark:text-blue-400">
                       Submit your bank deposit to activate this business.
                     </p>
                   </div>
                 )}
-                <div className={`grid gap-4 ${pendingCompany ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                <div className="grid gap-4 grid-cols-1">
                   {pendingCompany ? (
                     <button
                       type="button"
@@ -470,7 +424,7 @@ function PaymentsContent() {
                       <div className="text-left">
                         <p className="font-semibold text-gray-900 dark:text-white">Payment for {pendingCompany.name}</p>
                         <p className="text-sm text-gray-500 dark:text-gray-400">
-                          {pendingCompany.tier.displayName} - {pendingCompany.billingCycle === 'yearly' ? 'Annual' : 'Monthly'} plan
+                          Standard - Annual plan
                         </p>
                       </div>
                     </button>
@@ -489,21 +443,6 @@ function PaymentsContent() {
                         <div className="text-left">
                           <p className="font-semibold text-gray-900 dark:text-white">Subscription Payment</p>
                           <p className="text-sm text-gray-500 dark:text-gray-400">Pay for a specific subscription</p>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDepositType('wallet')}
-                        className={`flex items-center gap-4 p-5 rounded-md border-2 transition-all ${
-                          depositType === 'wallet'
-                            ? 'border-gray-900 dark:border-gray-100 bg-gray-50 dark:bg-gray-700'
-                            : 'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500'
-                        }`}
-                      >
-                        <Wallet className={`w-6 h-6 ${depositType === 'wallet' ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500'}`} />
-                        <div className="text-left">
-                          <p className="font-semibold text-gray-900 dark:text-white">Wallet Credit</p>
-                          <p className="text-sm text-gray-500 dark:text-gray-400">Add funds to your wallet</p>
                         </div>
                       </button>
                     </>
@@ -536,7 +475,7 @@ function PaymentsContent() {
                         <option value="">Select a subscription</option>
                         {subscriptions.map((sub) => (
                           <option key={sub.id} value={sub.id}>
-                            {sub.tenant?.name || 'Unknown'} - {sub.tier?.displayName || sub.tier?.name || 'N/A'}
+                            {sub.tenant?.name || 'Unknown'} - Standard
                           </option>
                         ))}
                       </select>
@@ -557,7 +496,7 @@ function PaymentsContent() {
                   </>
                 )}
 
-                <div className={depositType === 'wallet' ? 'md:col-span-1' : ''}>
+                <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
                     Amount
                   </label>
@@ -574,11 +513,6 @@ function PaymentsContent() {
                   {(depositType === 'subscription' || depositType === 'pending_company') && plan && (
                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
                       Expected (12 months): {formatCurrencyWithSymbol(plan.priceYearly, plan.currency)}
-                    </p>
-                  )}
-                  {depositType === 'wallet' && (
-                    <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                      Current wallet balance: {formatCurrencyWithSymbol(wallet.balance, wallet.currency)}
                     </p>
                   )}
                 </div>
@@ -703,7 +637,7 @@ function PaymentsContent() {
                     <p className="text-sm text-gray-500 dark:text-gray-400">
                       {payment.isWalletDeposit
                         ? 'Adding funds to wallet'
-                        : `${payment.subscription?.tier?.displayName || 'Subscription'} - ${payment.periodMonths} month${payment.periodMonths > 1 ? 's' : ''}`}
+                        : `Standard - ${payment.periodMonths} month${payment.periodMonths > 1 ? 's' : ''}`}
                     </p>
                     <div className="flex items-center gap-4 mt-2 text-sm text-gray-500 dark:text-gray-400">
                       <span className="flex items-center gap-1.5">

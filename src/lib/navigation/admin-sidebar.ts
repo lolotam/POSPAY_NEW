@@ -10,7 +10,6 @@ import {
   MessageSquare,
   ScrollText,
   Settings,
-  Tag,
   TriangleAlert,
   Users,
   Wallet,
@@ -87,7 +86,6 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { href: '/sys-control/payments', label: 'Payments', icon: Banknote },
       { href: '/sys-control/plan', label: 'Plan', icon: Layers },
-      { href: '/sys-control/pricing', label: 'Pricing', icon: Tag },
     ],
   },
 ]

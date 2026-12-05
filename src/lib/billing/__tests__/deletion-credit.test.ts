@@ -2,7 +2,6 @@ import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-cr
 
 const FIXED_NOW = new Date('2026-06-01T12:00:00.000Z')
 const DAY_MS = 86_400_000
-const TIER_ID = '33333333-3333-4333-8333-333333333331'
 
 describe('computeDeletionCredit', () => {
   test.each([
@@ -10,14 +9,10 @@ describe('computeDeletionCredit', () => {
       scenario: 'trial with future trialEndsAt returns trial credit and rounds up partial day',
       subscription: {
         status: 'trial',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: new Date(FIXED_NOW.getTime() + 2 * DAY_MS + 3 * 3600 * 1000),
         currentPeriodEnd: null,
       },
       expected: {
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         type: 'trial',
         remainingDays: 3,
         originalEnd: new Date(FIXED_NOW.getTime() + 2 * DAY_MS + 3 * 3600 * 1000),
@@ -27,14 +22,10 @@ describe('computeDeletionCredit', () => {
       scenario: 'active with future currentPeriodEnd returns paid credit and rounds up partial day',
       subscription: {
         status: 'active',
-        tierId: TIER_ID,
-        billingCycle: 'yearly',
         trialEndsAt: null,
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 9 * DAY_MS + 1000),
       },
       expected: {
-        tierId: TIER_ID,
-        billingCycle: 'yearly',
         type: 'paid',
         remainingDays: 10,
         originalEnd: new Date(FIXED_NOW.getTime() + 9 * DAY_MS + 1000),
@@ -44,42 +35,19 @@ describe('computeDeletionCredit', () => {
       scenario: 'past_due with future currentPeriodEnd returns paid credit',
       subscription: {
         status: 'past_due',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: null,
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
       expected: {
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         type: 'paid',
         remainingDays: 5,
         originalEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
     },
     {
-      scenario: 'billingCycle null falls back to monthly',
-      subscription: {
-        status: 'active',
-        tierId: TIER_ID,
-        billingCycle: null,
-        trialEndsAt: null,
-        currentPeriodEnd: new Date(FIXED_NOW.getTime() + 4 * DAY_MS),
-      },
-      expected: {
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
-        type: 'paid',
-        remainingDays: 4,
-        originalEnd: new Date(FIXED_NOW.getTime() + 4 * DAY_MS),
-      },
-    },
-    {
       scenario: 'cancelled status returns null',
       subscription: {
         status: 'cancelled',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
@@ -89,8 +57,6 @@ describe('computeDeletionCredit', () => {
       scenario: 'expired status returns null',
       subscription: {
         status: 'expired',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
@@ -100,21 +66,8 @@ describe('computeDeletionCredit', () => {
       scenario: 'end date in the past returns null',
       subscription: {
         status: 'active',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: null,
         currentPeriodEnd: new Date(FIXED_NOW.getTime() - 1000),
-      },
-      expected: null,
-    },
-    {
-      scenario: 'tierId null returns null',
-      subscription: {
-        status: 'active',
-        tierId: null,
-        billingCycle: 'monthly',
-        trialEndsAt: null,
-        currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
       expected: null,
     },
@@ -122,8 +75,6 @@ describe('computeDeletionCredit', () => {
       scenario: 'relevant end date null returns null',
       subscription: {
         status: 'trial',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: null,
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
       },
@@ -133,15 +84,11 @@ describe('computeDeletionCredit', () => {
       scenario: 'free plan running active (admin-reactivated trial) returns trial credit, not paid',
       subscription: {
         status: 'active',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         trialEndsAt: null,
         currentPeriodEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),
         isFree: true,
       },
       expected: {
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
         type: 'trial',
         remainingDays: 5,
         originalEnd: new Date(FIXED_NOW.getTime() + 5 * DAY_MS),

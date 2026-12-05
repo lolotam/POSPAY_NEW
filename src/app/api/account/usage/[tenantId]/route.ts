@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { tenantUsage, subscriptions, pricingTiers, tenants } from '@/lib/db/schema'
+import { tenantUsage, subscriptions, tenants } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getFileStorageCapBytes } from '@/lib/billing/plan'
 import { validateParams } from '@/lib/validation/helpers'
 import { z } from 'zod'
 
@@ -45,12 +46,7 @@ export async function GET(
       where: eq(subscriptions.tenantId, tenantId),
     })
 
-    let tier = null
-    if (subscription?.tierId) {
-      tier = await db.query.pricingTiers.findFirst({
-        where: eq(pricingTiers.id, subscription.tierId),
-      })
-    }
+    const fileStorageCapBytes = await getFileStorageCapBytes(tenantId)
 
     return NextResponse.json({
       tenant: {
@@ -74,14 +70,8 @@ export async function GET(
         currentPeriodEnd: subscription.currentPeriodEnd,
         trialEndsAt: subscription.trialEndsAt,
       } : null,
-      tier: tier ? {
-        id: tier.id,
-        name: tier.name,
-        displayName: tier.displayName,
-      } : null,
       limits: {
-        maxStorageBytes: tier?.maxDatabaseBytes || null,
-        maxFileStorageBytes: tier?.maxFileStorageBytes || null,
+        maxFileStorageBytes: fileStorageCapBytes,
       },
       canManage: tenant.primaryOwnerId === session.user.accountId || subscription?.billingAccountId === session.user.accountId,
     })

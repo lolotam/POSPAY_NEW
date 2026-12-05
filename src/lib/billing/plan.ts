@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull } from 'drizzle-orm'
+import { and, asc, eq, isNotNull } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { planPriceHistory, subscriptionPlans, tenants } from '@/lib/db/schema'
 import { compareMoney, compareMoneyExact, toDbAmount, type MoneyInput } from '@/lib/money'
@@ -7,7 +7,7 @@ import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 export const STANDARD_PLAN_CODE = 'standard'
 const YEARLY_GRACE_WINDOW_MS = 14 * 24 * 60 * 60 * 1000
 
-type DbReader = Pick<typeof db, 'select'>
+export type DbReader = Pick<typeof db, 'select'>
 
 export class PlanChangedError extends Error {
   readonly code = 'PLAN_CHANGED'
@@ -114,6 +114,73 @@ function matchesYearlyAmount(amount: MoneyInput, candidate: string): boolean {
  * Returns true if `amount` equals (exact 3 decimals in platform currency) the current yearly
  * plan price or any yearly plan price that was in effect at some moment during the last 14 days.
  */
+export interface YearlyPriceAcceptance {
+  /** The yearly plan price that was in effect at that moment, in the platform currency. */
+  priceAt: string
+  /** Every yearly price that was acceptable for a deposit submitted at that moment. */
+  acceptableAmounts: string[]
+}
+
+/**
+ * Returns the yearly plan prices that were acceptable for a deposit submitted at `at`:
+ * the price in effect at that moment and every price that was in effect during the 14 days
+ * before it. This is the rule the submission path uses, with the deposit's own creation
+ * time as "now", so a deposit written at an old price still matches after the price moved.
+ */
+export async function getYearlyPriceAcceptance(
+  at: Date,
+  client: DbReader = db
+): Promise<YearlyPriceAcceptance> {
+  const plan = await getCurrentPlan(client)
+
+  if (plan.currency !== PLATFORM_BILLING_CURRENCY) {
+    return { priceAt: plan.priceYearly, acceptableAmounts: [] }
+  }
+
+  const changes = await client
+    .select({
+      oldValue: planPriceHistory.oldValue,
+      newValue: planPriceHistory.newValue,
+      changedAt: planPriceHistory.changedAt,
+    })
+    .from(planPriceHistory)
+    .where(
+      and(
+        eq(planPriceHistory.planId, plan.id),
+        eq(planPriceHistory.field, 'price_yearly'),
+        isNotNull(planPriceHistory.oldValue)
+      )
+    )
+    .orderBy(asc(planPriceHistory.changedAt))
+
+  const cutoff = new Date(at.getTime() - YEARLY_GRACE_WINDOW_MS)
+
+  // The price in effect at that moment: the newest change before it, or the price the
+  // first change replaced when every change came later.
+  const changesBefore = changes.filter((row) => row.changedAt.getTime() <= at.getTime())
+  const priceAt = changesBefore.length > 0
+    ? changesBefore[changesBefore.length - 1].newValue ?? plan.priceYearly
+    : changes.length > 0
+      ? changes[0].oldValue ?? plan.priceYearly
+      : plan.priceYearly
+
+  // Every price that was in effect during the 14 days before it.
+  const amounts = new Set<string>([priceAt])
+  for (const row of changes) {
+    const changedAt = row.changedAt.getTime()
+    if (changedAt > cutoff.getTime() && changedAt <= at.getTime()) {
+      if (row.oldValue) amounts.add(row.oldValue)
+      if (row.newValue) amounts.add(row.newValue)
+    }
+  }
+
+  return { priceAt, acceptableAmounts: [...amounts] }
+}
+
+/**
+ * Returns true if `amount` equals (exact 3 decimals in platform currency) the current yearly
+ * plan price or any yearly plan price that was in effect at some moment during the last 14 days.
+ */
 export async function isAcceptableYearlyAmount(
   amount: MoneyInput,
   now: Date = new Date(),
@@ -125,31 +192,32 @@ export async function isAcceptableYearlyAmount(
     return false
   }
 
-  const plan = await getCurrentPlan(client)
-  if (plan.currency !== PLATFORM_BILLING_CURRENCY) {
-    return false
+  const { acceptableAmounts } = await getYearlyPriceAcceptance(now, client)
+
+  return acceptableAmounts.some((candidate) => matchesYearlyAmount(amount, candidate))
+}
+
+/**
+ * Returns the yearly plan price that `amount` matches at `now`, or null when it matches none.
+ *
+ * This is the price a deposit was accepted for. It is stored with the deposit, so the admin
+ * list keeps showing the reference price that was accepted at submission, long after the
+ * 14-day window of the price history has passed.
+ */
+export async function matchAcceptableYearlyAmount(
+  amount: MoneyInput,
+  now: Date = new Date(),
+  client: DbReader = db
+): Promise<string | null> {
+  try {
+    if (compareMoneyExact(amount, '0') <= 0) return null
+  } catch {
+    return null
   }
 
-  if (matchesYearlyAmount(amount, plan.priceYearly)) {
-    return true
-  }
+  const { acceptableAmounts } = await getYearlyPriceAcceptance(now, client)
 
-  const cutoff = new Date(now.getTime() - YEARLY_GRACE_WINDOW_MS)
-  const recentChanges = await client
-    .select({ oldValue: planPriceHistory.oldValue })
-    .from(planPriceHistory)
-    .where(
-      and(
-        eq(planPriceHistory.planId, plan.id),
-        eq(planPriceHistory.field, 'price_yearly'),
-        gte(planPriceHistory.changedAt, cutoff),
-        isNotNull(planPriceHistory.oldValue)
-      )
-    )
-
-  return recentChanges.some(
-    (row) => row.oldValue !== null && matchesYearlyAmount(amount, row.oldValue)
-  )
+  return acceptableAmounts.find((candidate) => matchesYearlyAmount(amount, candidate)) ?? null
 }
 
 /**
@@ -277,4 +345,31 @@ export async function getFileStorageCapBytes(
   ])
 
   return tenant?.fileStorageCapOverrideBytes ?? plan.fileStorageCapBytes
+}
+
+/**
+ * Returns the start and end of the next yearly billing period.
+ * There is one billing cycle only: yearly.
+ */
+export function getNextPeriodDates(startDate: Date): { periodStart: Date; periodEnd: Date } {
+  const periodStart = new Date(startDate)
+  const periodEnd = new Date(startDate)
+  periodEnd.setFullYear(periodEnd.getFullYear() + 1)
+  return { periodStart, periodEnd }
+}
+
+/**
+ * Returns the start and end of a billing period of `months` months.
+ * The day is clamped to the last day of a shorter month (31 Jan + 1 month = 28/29 Feb).
+ * A legacy monthly checkout is granted one month, not the yearly period.
+ */
+export function getPeriodDates(startDate: Date, months: number): { periodStart: Date; periodEnd: Date } {
+  const periodStart = new Date(startDate)
+  const periodEnd = new Date(startDate)
+  const day = periodEnd.getDate()
+  periodEnd.setDate(1)
+  periodEnd.setMonth(periodEnd.getMonth() + months)
+  const lastDay = new Date(periodEnd.getFullYear(), periodEnd.getMonth() + 1, 0).getDate()
+  periodEnd.setDate(Math.min(day, lastDay))
+  return { periodStart, periodEnd }
 }

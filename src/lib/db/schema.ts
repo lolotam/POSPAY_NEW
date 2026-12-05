@@ -268,26 +268,6 @@ export const accountSessions = pgTable('account_sessions', {
   index('idx_account_sessions_token').on(table.sessionToken),
 ])
 
-// Pricing tiers for subscriptions
-export const pricingTiers = pgTable('pricing_tiers', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: varchar('name', { length: 50 }).notNull(), // 'trial', 'starter', 'professional', 'business', 'enterprise'
-  displayName: varchar('display_name', { length: 100 }).notNull(),
-  priceMonthly: decimal('price_monthly', { precision: 14, scale: 3 }),
-  priceYearly: decimal('price_yearly', { precision: 14, scale: 3 }),
-  currency: varchar('currency', { length: 3 }).notNull().default('KWD'), // ISO 4217 currency code
-  maxUsers: integer('max_users'),
-  maxSalesMonthly: integer('max_sales_monthly'),
-  maxDatabaseBytes: bigint('max_database_bytes', { mode: 'number' }),
-  maxFileStorageBytes: bigint('max_file_storage_bytes', { mode: 'number' }),
-  features: jsonb('features').default('{}'),
-  isActive: boolean('is_active').notNull().default(true),
-  sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-}, (table) => [
-  unique('pricing_tiers_name_unique').on(table.name),
-])
-
 // ==================== MULTI-TENANT CORE ====================
 
 // Tenants (Your customers - the businesses)
@@ -401,22 +381,21 @@ export const subscriptions = pgTable('subscriptions', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id).unique(),
   billingAccountId: uuid('billing_account_id').notNull().references(() => accounts.id),
-  tierId: uuid('tier_id').notNull().references(() => pricingTiers.id),
-  planId: uuid('plan_id').references(() => subscriptionPlans.id),
+  planId: uuid('plan_id').notNull().references(() => subscriptionPlans.id),
   status: subscriptionStatusEnum('status').notNull().default('trial'),
   currentPeriodStart: timestamp('current_period_start'),
   currentPeriodEnd: timestamp('current_period_end'),
   trialEndsAt: timestamp('trial_ends_at'),
   cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
-  overrideDatabaseBytes: bigint('override_database_bytes', { mode: 'number' }),
-  overrideFileStorageBytes: bigint('override_file_storage_bytes', { mode: 'number' }),
-  billingCycle: varchar('billing_cycle', { length: 20 }).default('monthly'),
-  pendingBillingCycle: varchar('pending_billing_cycle', { length: 20 }),
+  billingCycle: varchar('billing_cycle', { length: 20 }).default('yearly'),
   payhereSubscriptionId: varchar('payhere_subscription_id', { length: 100 }),
   lastPaymentAt: timestamp('last_payment_at'),
-  subscribedPriceMonthly: decimal('subscribed_price_monthly', { precision: 14, scale: 3 }),
   subscribedPriceYearly: decimal('subscribed_price_yearly', { precision: 14, scale: 3 }),
   priceLockedAt: timestamp('price_locked_at'),
+  // Whether this subscription was paid for. It is the flag the billing totals and the deletion
+  // credit read, because the paid snapshot alone cannot tell: a paid year can carry no snapshot
+  // (an old credit that does not know the amount), and a free company can carry one.
+  isPaid: boolean('is_paid').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
@@ -425,11 +404,13 @@ export const subscriptions = pgTable('subscriptions', {
 export const accountSubscriptionCredits = pgTable('account_subscription_credits', {
   id: uuid('id').primaryKey().defaultRandom(),
   accountId: uuid('account_id').notNull().references(() => accounts.id),
-  tierId: uuid('tier_id').notNull().references(() => pricingTiers.id),
-  billingCycle: varchar('billing_cycle', { length: 20 }).notNull().default('monthly'),
+  billingCycle: varchar('billing_cycle', { length: 20 }).notNull().default('yearly'),
   type: varchar('type', { length: 20 }).notNull().default('trial'), // 'trial' | 'paid'
   remainingDays: integer('remaining_days').notNull(),
   originalEnd: timestamp('original_end'),
+  // The yearly amount that was paid for the deleted company. A company rebuilt from this
+  // credit keeps that price, not the plan price of the day.
+  paidPriceYearly: decimal('paid_price_yearly', { precision: 14, scale: 3 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   usedAt: timestamp('used_at'),
   usedTenantId: uuid('used_tenant_id'),
@@ -512,6 +493,12 @@ export const paymentDeposits = pgTable('payment_deposits', {
   reviewedAt: timestamp('reviewed_at'),
   reviewNotes: text('review_notes'), // Admin notes
   periodMonths: integer('period_months').notNull().default(1), // How many months this payment covers
+  // The yearly plan price that was accepted when the deposit was submitted. It is stored with
+  // the deposit so the admin list keeps showing the accepted reference price after the 14-day
+  // price window has passed. Null on a row written before the column existed (legacy rows).
+  expectedAmount: decimal('expected_amount', { precision: 14, scale: 3 }),
+  // Whether the deposit carried the accepted price at submission. Null on a legacy row.
+  amountMatched: boolean('amount_matched'),
   // For wallet credit deposits (not subscription payments)
   isWalletDeposit: boolean('is_wallet_deposit').notNull().default(false),
   // For pending company payments
@@ -541,8 +528,7 @@ export const pendingCompanies = pgTable('pending_companies', {
   dateFormat: varchar('date_format', { length: 20 }).notNull(),
   timeFormat: varchar('time_format', { length: 10 }).notNull(),
   // Selected plan
-  tierId: uuid('tier_id').notNull().references(() => pricingTiers.id),
-  billingCycle: varchar('billing_cycle', { length: 20 }).notNull().default('monthly'),
+  billingCycle: varchar('billing_cycle', { length: 20 }).notNull().default('yearly'),
   // Status
   status: pendingCompanyStatusEnum('status').notNull().default('pending_payment'),
   paymentDepositId: uuid('payment_deposit_id'),
@@ -778,8 +764,6 @@ export const couponCodes = pgTable('coupon_codes', {
   description: text('description'),
   discountType: varchar('discount_type', { length: 20 }).notNull().default('percentage'), // 'percentage' | 'fixed_amount'
   discountValue: decimal('discount_value', { precision: 14, scale: 3 }).notNull().default('0'),
-  applicableTiers: jsonb('applicable_tiers'), // array of tier IDs, null = all
-  minBillingCycle: varchar('min_billing_cycle', { length: 20 }), // null | 'monthly' | 'annual'
   maxUses: integer('max_uses'), // null = unlimited
   usedCount: integer('used_count').notNull().default(0),
   maxUsesPerAccount: integer('max_uses_per_account').notNull().default(1),
@@ -4029,16 +4013,9 @@ export const accountTenantsRelations = relations(accountTenants, ({ one }) => ({
   invitedByAccount: one(accounts, { fields: [accountTenants.invitedBy], references: [accounts.id] }),
 }))
 
-// Pricing tier relations
-export const pricingTiersRelations = relations(pricingTiers, ({ many }) => ({
-  subscriptions: many(subscriptions),
-  pendingCompanies: many(pendingCompanies),
-}))
-
 // Pending company relations
 export const pendingCompaniesRelations = relations(pendingCompanies, ({ one }) => ({
   account: one(accounts, { fields: [pendingCompanies.accountId], references: [accounts.id] }),
-  tier: one(pricingTiers, { fields: [pendingCompanies.tierId], references: [pricingTiers.id] }),
 }))
 
 // Subscription plan relations
@@ -4055,7 +4032,6 @@ export const planPriceHistoryRelations = relations(planPriceHistory, ({ one }) =
 export const subscriptionsRelations = relations(subscriptions, ({ one }) => ({
   tenant: one(tenants, { fields: [subscriptions.tenantId], references: [tenants.id] }),
   billingAccount: one(accounts, { fields: [subscriptions.billingAccountId], references: [accounts.id] }),
-  tier: one(pricingTiers, { fields: [subscriptions.tierId], references: [pricingTiers.id] }),
   plan: one(subscriptionPlans, { fields: [subscriptions.planId], references: [subscriptionPlans.id] }),
 }))
 
@@ -5057,13 +5033,14 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   paymentMethod: varchar('payment_method', { length: 50 }),
   description: text('description'),
   periodMonths: integer('period_months').notNull().default(1),
-  billingCycle: varchar('billing_cycle', { length: 20 }).default('monthly'),
+  billingCycle: varchar('billing_cycle', { length: 20 }).default('yearly'),
   statusCode: varchar('status_code', { length: 10 }),
   statusMessage: text('status_message'),
   md5sig: varchar('md5sig', { length: 100 }),
   cardHolderName: varchar('card_holder_name', { length: 255 }),
   cardNo: varchar('card_no', { length: 20 }),
-  newTierId: uuid('new_tier_id').references(() => pricingTiers.id),
+  // History only: kept as a plain uuid after the pricing tiers were removed.
+  newTierId: uuid('new_tier_id'),
   walletCreditApplied: decimal('wallet_credit_applied', { precision: 14, scale: 3 }).default('0'),
   paidAt: timestamp('paid_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -5080,7 +5057,6 @@ export const payhereTransactionsRelations = relations(payhereTransactions, ({ on
   account: one(accounts, { fields: [payhereTransactions.accountId], references: [accounts.id] }),
   subscription: one(subscriptions, { fields: [payhereTransactions.subscriptionId], references: [subscriptions.id] }),
   pendingCompany: one(pendingCompanies, { fields: [payhereTransactions.pendingCompanyId], references: [pendingCompanies.id] }),
-  newTier: one(pricingTiers, { fields: [payhereTransactions.newTierId], references: [pricingTiers.id] }),
 }))
 
 // Lockout events - audit trail for lockout lifecycle

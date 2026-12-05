@@ -32,7 +32,7 @@ import {
   Star,
 } from 'lucide-react'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
-import { PLATFORM_BILLING_CURRENCY, currencyDecimals } from '@/lib/money/currencies'
+import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { toast } from '@/components/ui/toast'
 import { BUSINESS_TYPES, getBusinessTypeLabel, getBusinessTypeEmoji } from '@/lib/constants/business-types'
 import { PageSkeleton } from '@/components/ui/skeleton'
@@ -50,7 +50,6 @@ interface Company {
   setupCompletedAt: string | null
   subscription: {
     status: string
-    tierName: string
     trialEndsAt: string | null
     currentPeriodEnd: string | null
   } | null
@@ -60,7 +59,6 @@ interface Company {
     updatedAt: string | null
   } | null
   limits: {
-    maxDatabaseBytes: number | null
     maxFileStorageBytes: number | null
   }
 }
@@ -75,18 +73,10 @@ interface DashboardStats {
   currency: string
 }
 
-interface PricingTier {
-  id: string
-  name: string
-  displayName: string
-  priceMonthly: number
-  priceYearly: number
+interface Plan {
+  priceYearly: string
   currency: string
-  maxUsers: number | null
-  maxSalesMonthly: number | null
-  maxDatabaseBytes: number | null
-  maxFileStorageBytes: number | null
-  features: Record<string, unknown>
+  fileStorageCapBytes: number
 }
 
 interface FAQ {
@@ -96,20 +86,20 @@ interface FAQ {
 
 const faqs: FAQ[] = [
   {
-    question: 'Can I change my plan later?',
-    answer: 'Yes, you can upgrade or downgrade your plan at any time. Changes take effect immediately, and we\'ll prorate your billing accordingly.',
+    question: 'What does the plan cost?',
+    answer: 'There is one yearly plan. Its price and your file storage limit are shown on the subscription page of each company.',
   },
   {
     question: 'What happens when my subscription ends?',
-    answer: 'Your first company gets a one-month free trial with full access to all features; after it, the company is locked until you subscribe. Additional companies require a paid plan. If a paid subscription expires, your company will be locked — upgrade within 7 days to keep your data.',
+    answer: 'Your first company gets a one-month free trial with full access to all features; after it, the company is locked until you subscribe. Additional companies require a paid plan. If a paid subscription expires, your company will be locked. A locked company keeps its data, so you can return to it once the payment is settled.',
   },
   {
     question: 'What happens if my company gets locked?',
-    answer: 'When locked (subscription expired or storage exceeded), you cannot access your company data. You have 7 days to upgrade or renew before data is permanently deleted.',
+    answer: 'When locked (subscription expired or storage exceeded), you cannot access your company data. The data is kept, not deleted: settle the payment or ask support for more file storage and the company opens again.',
   },
   {
-    question: 'Are all features really included on every plan?',
-    answer: 'Yes! Every plan includes all features, unlimited users, and unlimited transactions. Plans only differ by database and file storage limits.',
+    question: 'Are all features really included?',
+    answer: 'Yes! The plan includes all features, unlimited users, and unlimited transactions. Only the file storage limit applies.',
   },
 ]
 
@@ -320,7 +310,7 @@ function CompanyCard({
                 ? 'Free'
                 : company.subscription.status === 'locked'
                 ? 'Locked'
-                : company.subscription.tierName || company.subscription.status}
+                : company.subscription.status}
             </span>
           )}
         </div>
@@ -336,14 +326,11 @@ function CompanyCard({
                 <span className="text-xs font-medium text-gray-600 dark:text-gray-400">Database</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">
                   {formatBytes(company.usage?.databaseBytes || 0)}
-                  {company.limits.maxDatabaseBytes && (
-                    <span className="text-gray-400"> / {formatBytes(company.limits.maxDatabaseBytes)}</span>
-                  )}
                 </span>
               </div>
               <StorageProgressBar
                 used={company.usage?.databaseBytes || 0}
-                limit={company.limits.maxDatabaseBytes}
+                limit={null}
                 color="purple"
               />
             </div>
@@ -384,7 +371,7 @@ function CompanyCard({
                   href={`/account/subscription/${company.id}`}
                   className="text-sm font-medium text-red-700 hover:text-red-900 underline underline-offset-2"
                 >
-                  Upgrade to restore access
+                  Settle the payment to restore access
                 </Link>
               </div>
             </div>
@@ -470,67 +457,37 @@ function CompanyCard({
   )
 }
 
-// Pricing Card Component
-function PricingCard({
-  tier,
-  isPopular,
-  billingCycle,
-}: {
-  tier: PricingTier
-  isPopular: boolean
-  billingCycle: 'monthly' | 'yearly'
-}) {
-  const price = billingCycle === 'monthly' ? tier.priceMonthly : tier.priceYearly / 12
-
+// Plan Card Component — there is one yearly plan only
+function PlanCard({ plan }: { plan: Plan }) {
   return (
-    <div className={`relative bg-white dark:bg-gray-800 rounded-2xl border-2 p-6 transition-all hover:shadow-xl ${
-      isPopular ? 'border-blue-500 shadow-lg scale-105' : 'border-gray-100 dark:border-gray-700 hover:border-gray-200'
-    }`}>
-      {isPopular && (
-        <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-          <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold rounded-full shadow-lg">
-            <Star className="w-3.5 h-3.5" />
-            Most Popular
-          </span>
-        </div>
-      )}
+    <div className="relative bg-white dark:bg-gray-800 rounded-2xl border-2 border-blue-500 shadow-lg p-6 transition-all hover:shadow-xl max-w-md mx-auto w-full">
+      <div className="absolute -top-4 left-1/2 -translate-x-1/2">
+        <span className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-semibold rounded-full shadow-lg">
+          <Star className="w-3.5 h-3.5" />
+          Standard Plan
+        </span>
+      </div>
 
       <div className="text-center mb-6">
-        <h3 className="text-xl font-bold text-gray-900 dark:text-white">{tier.displayName}</h3>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-          {tier.name === 'starter' && 'For small businesses'}
-          {tier.name === 'professional' && 'For growing teams'}
-          {tier.name === 'business' && 'For established businesses'}
-          {tier.name === 'enterprise' && 'For large organizations'}
-        </p>
+        <h3 className="text-xl font-bold text-gray-900 dark:text-white">Standard</h3>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Everything your business needs</p>
       </div>
 
       <div className="text-center mb-6">
         <div className="flex items-baseline justify-center gap-1">
           <span className="text-3xl font-bold text-gray-900 dark:text-white">
-            {formatCurrencyWithSymbol(Math.round(price * 10 ** currencyDecimals(tier.currency)) / 10 ** currencyDecimals(tier.currency), tier.currency)}
+            {formatCurrencyWithSymbol(Number(plan.priceYearly), plan.currency)}
           </span>
-          <span className="text-gray-500 dark:text-gray-400">/mo</span>
+          <span className="text-gray-500 dark:text-gray-400">/ year</span>
         </div>
-        {billingCycle === 'yearly' && (
-          <p className="text-sm text-green-600 font-medium mt-1">
-            Save {formatCurrencyWithSymbol(tier.priceMonthly * 12 - tier.priceYearly, tier.currency)}/year
-          </p>
-        )}
       </div>
 
-      {/* Storage Limits */}
+      {/* Storage Limit */}
       <div className="space-y-2 mb-4 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-md">
-        <div className="flex items-center gap-2 text-sm">
-          <Database className="w-4 h-4 text-purple-500" />
-          <span className="font-medium text-gray-900 dark:text-white">
-            {tier.maxDatabaseBytes ? formatBytes(tier.maxDatabaseBytes) : 'Custom'} DB
-          </span>
-        </div>
         <div className="flex items-center gap-2 text-sm">
           <HardDrive className="w-4 h-4 text-green-500" />
           <span className="font-medium text-gray-900 dark:text-white">
-            {tier.maxFileStorageBytes ? formatBytes(tier.maxFileStorageBytes) : 'Custom'} Files
+            {formatBytes(plan.fileStorageCapBytes)} file storage
           </span>
         </div>
       </div>
@@ -546,21 +503,15 @@ function PricingCard({
           <div className="w-5 h-5 rounded-full bg-green-100 flex items-center justify-center">
             <Check className="w-3 h-3 text-green-600" />
           </div>
-          <span className="text-gray-700 dark:text-gray-300">
-            {(tier.features as Record<string, unknown>)?.advancedReports ? 'Advanced' : 'Basic'} Reports
-          </span>
+          <span className="text-gray-700 dark:text-gray-300">All features included</span>
         </li>
       </ul>
 
       <Link
-        href="/account/plans"
-        className={`block w-full py-3 px-4 rounded-md font-medium text-center transition-all ${
-          isPopular
-            ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg'
-            : 'bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-white hover:bg-gray-200'
-        }`}
+        href="/account/billing"
+        className="block w-full py-3 px-4 rounded-md font-medium text-center transition-all bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-700 hover:to-indigo-700 shadow-md hover:shadow-lg"
       >
-        Get Started
+        View Subscription
       </Link>
     </div>
   )
@@ -600,11 +551,10 @@ function FAQItem({ faq, isOpen, onToggle, id }: { faq: FAQ; isOpen: boolean; onT
 export default function AccountDashboard() {
   const { data: session } = useSession()
   const [companies, setCompanies] = useState<Company[]>([])
-  const [pricingTiers, setPricingTiers] = useState<PricingTier[]>([])
+  const [plan, setPlan] = useState<Plan | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentTime, setCurrentTime] = useState(() => Date.now())
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly')
   const [openFAQ, setOpenFAQ] = useState<number | null>(null)
   const [stats, setStats] = useState<DashboardStats>({
     totalSites: 0,
@@ -632,10 +582,10 @@ export default function AccountDashboard() {
   const fetchData = useCallback(async () => {
     setError(null)
     try {
-      const [companiesRes, walletRes, tiersRes] = await Promise.all([
+      const [companiesRes, walletRes, planRes] = await Promise.all([
         fetch('/api/account/companies'),
         fetch('/api/account/wallet'),
-        fetch('/api/account/pricing-tiers'),
+        fetch('/api/plan'),
       ])
 
       if (companiesRes.ok) {
@@ -716,9 +666,9 @@ export default function AccountDashboard() {
         }))
       }
 
-      if (tiersRes.ok) {
-        const tiersData = await tiersRes.json()
-        setPricingTiers(tiersData.filter((t: PricingTier) => t.name !== 'trial'))
+      if (planRes.ok) {
+        const planData = await planRes.json()
+        setPlan(planData)
       }
     } catch (err) {
       console.error('Failed to fetch data:', err)
@@ -925,56 +875,20 @@ export default function AccountDashboard() {
         </div>
       </div>
 
-      {/* Pricing Section */}
-      {pricingTiers.length > 0 && (
+      {/* Plan Section */}
+      {plan && (
         <div className="bg-gradient-to-b from-gray-50 to-white dark:from-gray-800 dark:to-gray-900 rounded-3xl p-8 md:p-12">
           <div className="text-center mb-10">
             <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-3">
-              Choose the Right Plan for You
+              One Plan, Everything Included
             </h2>
             <p className="text-gray-500 dark:text-gray-400 max-w-2xl mx-auto">
-              All plans include unlimited users and unlimited transactions. Choose based on your storage needs.
+              The yearly plan includes unlimited users and unlimited transactions. Only the file storage limit applies.
             </p>
-
-            {/* Billing Toggle */}
-            <div className="flex justify-center mt-6">
-              <div className="bg-gray-100 dark:bg-gray-700 p-1.5 rounded-md inline-flex">
-                <button
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`px-5 py-2.5 text-sm font-medium rounded transition-all ${
-                    billingCycle === 'monthly'
-                      ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm'
-                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
-                  }`}
-                >
-                  Monthly
-                </button>
-                <button
-                  onClick={() => setBillingCycle('yearly')}
-                  className={`px-5 py-2.5 text-sm font-medium rounded transition-all ${
-                    billingCycle === 'yearly'
-                      ? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-white shadow-sm'
-                      : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
-                  }`}
-                >
-                  Yearly
-                  <span className="ml-2 text-xs text-green-600 font-semibold bg-green-100 px-2 py-0.5 rounded-full">
-                    Save ~17%
-                  </span>
-                </button>
-              </div>
-            </div>
           </div>
 
-          <div className="grid gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-4 max-w-6xl mx-auto">
-            {pricingTiers.map((tier, index) => (
-              <PricingCard
-                key={tier.id}
-                tier={tier}
-                isPopular={tier.name === 'professional' || index === 1}
-                billingCycle={billingCycle}
-              />
-            ))}
+          <div className="max-w-6xl mx-auto">
+            <PlanCard plan={plan} />
           </div>
 
           {/* Trust Badges */}
@@ -1001,21 +915,6 @@ export default function AccountDashboard() {
 
       {/* Quick Actions */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        <Link
-          href="/account/wallet"
-          className="group bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6 hover:shadow-lg hover:border-green-200 transition-all"
-        >
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-green-100 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Zap className="w-7 h-7 text-green-600" />
-            </div>
-            <div>
-              <p className="font-semibold text-gray-900 dark:text-white text-lg">Add Credits</p>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Top up your wallet balance</p>
-            </div>
-          </div>
-        </Link>
-
         <Link
           href="/account/billing"
           className="group bg-white dark:bg-gray-800 rounded-2xl border border-gray-100 dark:border-gray-700 p-6 hover:shadow-lg hover:border-blue-200 transition-all"

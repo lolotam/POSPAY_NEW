@@ -28,19 +28,19 @@ interface FAQItem {
 const faqs: FAQItem[] = [
   {
     question: 'How do I add a new site/company?',
-    answer: 'Go to the Sites page and click "New Site". Fill in your business details, select a plan, and you\'re ready to go. You can add multiple sites under the same account.',
+    answer: 'Go to the Sites page and click "New Site". Fill in your business details and you\'re ready to go. You can add multiple sites under the same account.',
   },
   {
     question: 'How does billing work with multiple sites?',
-    answer: 'Each site has its own subscription. We offer volume discounts: 15% off for 2-5 sites, 25% off for 6-10 sites, and 30% off for 11+ sites. All charges are consolidated into a single monthly invoice.',
+    answer: 'Each company is paid for separately: the yearly plan is per company per year, and it includes all the services of that company. We offer volume discounts: 15% off for 2-5 companies, 25% off for 6-10 companies, and 30% off for 11+ companies.',
   },
   {
     question: 'Can I invite team members to multiple sites?',
     answer: 'Yes! When inviting a team member, you can assign them to one or more sites with different roles (owner, manager, cashier, technician) for each site.',
   },
   {
-    question: 'How do I upgrade or downgrade my plan?',
-    answer: 'Go to the Billing page, find the site you want to change, and click "Manage Subscription". You can upgrade instantly or schedule a downgrade for the next billing cycle.',
+    question: 'How do I pay for a company?',
+    answer: 'The yearly plan is paid per company per year and includes all the services of that company. Open the subscription page of the company and pay by bank deposit. If you need more file storage than the plan includes, contact support and we will arrange it for you.',
   },
   {
     question: 'What payment methods do you accept?',
@@ -184,7 +184,7 @@ export default function SupportPage() {
             <div>
               <h3 className="font-semibold text-gray-900 dark:text-white">Phone Support</h3>
               <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{contactPhone}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Pro & Enterprise plans</p>
+              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">Priority support</p>
             </div>
           </div>
         </div>

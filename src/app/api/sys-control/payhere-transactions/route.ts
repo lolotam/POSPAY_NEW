@@ -26,7 +26,6 @@ export async function GET(request: NextRequest) {
         subscription: {
           with: {
             tenant: true,
-            tier: true,
           },
         },
       },

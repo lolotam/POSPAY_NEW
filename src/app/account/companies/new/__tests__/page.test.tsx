@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import NewCompanyPage from '../page'
 
@@ -42,14 +42,20 @@ beforeAll(() => {
 
 type Prefs = { trialUsed?: boolean; hasUsableCredit?: boolean }
 
-function mockApi(companies: unknown[], prefs: Prefs, tiers: unknown[] = []) {
+const PLAN = {
+  priceYearly: '50.000',
+  currency: 'KWD',
+  fileStorageCapBytes: 5 * 1024 * 1024 * 1024,
+}
+
+function mockApi(companies: unknown[], prefs: Prefs, plan: unknown = PLAN) {
   global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response
     if (url.startsWith('/api/account/companies/check-slug')) return json({ available: true })
     if (url.startsWith('/api/account/companies') && init?.method !== 'POST') return json(companies)
     if (url.startsWith('/api/account/preferences')) return json({ currency: 'KWD', ...prefs })
-    if (url.startsWith('/api/account/pricing-tiers')) return json(tiers)
+    if (url.startsWith('/api/plan')) return json(plan)
     return json({ id: 'c1' })
   }) as jest.Mock
 }
@@ -64,13 +70,16 @@ describe('new company page', () => {
     expect(screen.getByText(/one-month free trial/)).toBeInTheDocument()
   })
 
-  it('asks an account that used its trial to pick a paid plan', async () => {
+  it('shows an account that used its trial the single yearly plan', async () => {
     mockApi([], { trialUsed: true, hasUsableCredit: false })
     render(<NewCompanyPage />)
 
-    expect(await screen.findByRole('radiogroup', { name: 'Pricing plan' })).toBeInTheDocument()
-    expect(screen.getByRole('radiogroup', { name: 'Billing cycle' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(await screen.findByText('Standard Plan')).toBeInTheDocument()
+    expect(screen.getByText('/ year')).toBeInTheDocument()
+    // No plan picker and no billing-cycle toggle: there is one yearly plan only.
+    expect(screen.queryByRole('radiogroup', { name: 'Pricing plan' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Billing cycle' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
   it('lets an account that used its trial but holds a usable credit skip the plan step', async () => {
@@ -120,21 +129,12 @@ describe('new company page', () => {
     })
   })
 
-  it('sends the chosen paid plan and billing cycle for an additional business', async () => {
-    const tier = (id: string, displayName: string) => ({
-      id, name: id, displayName, priceMonthly: 10, priceYearly: 100, currency: 'KWD',
-      maxUsers: null, maxSalesMonthly: null, features: {},
-    })
-    mockApi([{ id: 'existing' }], {}, [tier('basic', 'Basic'), tier('pro', 'Pro')])
+  it('sends no tier or billing cycle for an additional business', async () => {
+    mockApi([{ id: 'existing' }], {})
     const user = userEvent.setup()
     render(<NewCompanyPage />)
 
-    const plans = within(await screen.findByRole('radiogroup', { name: 'Pricing plan' }))
-    await user.click(await plans.findByRole('radio', { name: /Basic/ }))
-    await user.keyboard('{ArrowDown}')
-    await waitFor(() => expect(plans.getByRole('radio', { name: /Pro/ })).toHaveAttribute('aria-checked', 'true'))
-    await user.click(screen.getByRole('radio', { name: /Yearly/ }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
 
     await user.click(await screen.findByRole('radio', { name: /Retail Store/ }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -147,6 +147,9 @@ describe('new company page', () => {
     await user.click(submit)
 
     const post = (global.fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
-    expect(JSON.parse(post?.[1].body)).toMatchObject({ tierId: 'pro', billingCycle: 'yearly', businessType: 'retail' })
+    const body = JSON.parse(post?.[1].body)
+    expect(body).toMatchObject({ name: 'Second Shop', businessType: 'retail' })
+    expect(body).not.toHaveProperty('tierId')
+    expect(body).not.toHaveProperty('billingCycle')
   })
 })

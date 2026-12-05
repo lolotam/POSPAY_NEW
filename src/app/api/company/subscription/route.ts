@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
-import { withTenant, db } from '@/lib/db'
-import { pricingTiers, subscriptions } from '@/lib/db/schema'
+import { withTenant } from '@/lib/db'
+import { subscriptions } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 
@@ -24,22 +24,11 @@ export async function GET() {
         return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
       }
 
-      // Get tier name - pricingTiers is a global table without RLS
-      let tierName = 'Free'
-      if (subscription.tierId) {
-        const tier = await db.query.pricingTiers.findFirst({
-          where: eq(pricingTiers.id, subscription.tierId),
-        })
-        if (tier) {
-          tierName = tier.displayName
-        }
-      }
-
       return NextResponse.json({
         status: subscription.status,
         trialEndsAt: subscription.trialEndsAt,
         currentPeriodEnd: subscription.currentPeriodEnd,
-        tierName,
+        planName: 'Standard',
         cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
       })
     })
