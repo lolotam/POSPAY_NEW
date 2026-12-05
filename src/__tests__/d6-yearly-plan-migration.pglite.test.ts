@@ -18,6 +18,9 @@ const TENANT_ID = '22222222-2222-4222-8222-222222222222'
 const TIER_ID = '33333333-3333-4333-8333-333333333333'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const OLD_PLAN_ID = '55555555-5555-4555-8555-555555555555'
+const OLD_PAYMENT_ID = '66666666-6666-4666-8666-666666666666'
+const GUARD_ERROR_MESSAGE =
+  'D6 PR 2a: subscription_plans or subscription_payments is not empty; refusing to drop it'
 
 function statementsOf(tag: string): string[] {
   const sql = fs.readFileSync(path.join(DRIZZLE_DIR, `${tag}.sql`), 'utf8')
@@ -28,8 +31,15 @@ function statementsOf(tag: string): string[] {
 }
 
 async function applyMigration(pglite: PGliteType, tag: string): Promise<void> {
-  for (const piece of statementsOf(tag)) {
-    await pglite.exec(piece)
+  await pglite.exec('BEGIN')
+  try {
+    for (const piece of statementsOf(tag)) {
+      await pglite.exec(piece)
+    }
+    await pglite.exec('COMMIT')
+  } catch (err) {
+    await pglite.exec('ROLLBACK')
+    throw err
   }
 }
 
@@ -75,7 +85,7 @@ describe('D6 yearly-plan migration (PGlite)', () => {
       [OLD_PLAN_ID, 'legacy-plan', '10.00']
     )
 
-    await expect(applyMigration(pglite, migrationTag)).rejects.toThrow()
+    await expect(applyMigration(pglite, migrationTag)).rejects.toThrow(GUARD_ERROR_MESSAGE)
 
     const tablesRes = await pglite.query<{ plans_reg: string | null; payments_reg: string | null }>(`
       SELECT
@@ -91,20 +101,44 @@ describe('D6 yearly-plan migration (PGlite)', () => {
     expect(countRes.rows[0]?.count).toBe('1')
   })
 
-  it('succeeds when old tables are empty, seeds standard plan (50.000 KWD, 5 GB), drops subscription_payments, and backfills subscriptions.plan_id', async () => {
+  it('throws and leaves old subscription_plans and subscription_payments in place when old subscription_payments has a row', async () => {
     await pglite.exec(`DELETE FROM subscription_plans;`)
-
     await pglite.query(
-      `INSERT INTO accounts (id, email, password_hash, full_name, phone) VALUES ($1, $2, $3, $4, $5)`,
+      `INSERT INTO accounts (id, email, password_hash, full_name, phone) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
       [ACCOUNT_ID, 'owner@example.com', 'hash', 'Owner', '+96550000001']
     )
     await pglite.query(
-      `INSERT INTO pricing_tiers (id, name, display_name, price_monthly, price_yearly) VALUES ($1, $2, $3, $4, $5)`,
-      [TIER_ID, 'basic', 'Basic', '10.000', '100.000']
+      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING`,
+      [TENANT_ID, 'Migration Store', 'migration-store', 'store@example.com', ACCOUNT_ID]
     )
     await pglite.query(
-      `INSERT INTO tenants (id, name, slug, email, primary_owner_id) VALUES ($1, $2, $3, $4, $5)`,
-      [TENANT_ID, 'Migration Store', 'migration-store', 'store@example.com', ACCOUNT_ID]
+      `INSERT INTO subscription_payments (id, tenant_id, amount) VALUES ($1, $2, $3)`,
+      [OLD_PAYMENT_ID, TENANT_ID, '10.00']
+    )
+
+    await expect(applyMigration(pglite, migrationTag)).rejects.toThrow(GUARD_ERROR_MESSAGE)
+
+    const tablesRes = await pglite.query<{ plans_reg: string | null; payments_reg: string | null }>(`
+      SELECT
+        to_regclass('public.subscription_plans')::text AS plans_reg,
+        to_regclass('public.subscription_payments')::text AS payments_reg
+    `)
+    expect(tablesRes.rows[0]?.plans_reg).toBe('subscription_plans')
+    expect(tablesRes.rows[0]?.payments_reg).toBe('subscription_payments')
+
+    const countRes = await pglite.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM subscription_payments`
+    )
+    expect(countRes.rows[0]?.count).toBe('1')
+  })
+
+  it('succeeds when old tables are empty, seeds standard plan (50.000 KWD, 5 GB), drops subscription_payments, and backfills subscriptions.plan_id', async () => {
+    await pglite.exec(`DELETE FROM subscription_payments;`)
+    await pglite.exec(`DELETE FROM subscription_plans;`)
+
+    await pglite.query(
+      `INSERT INTO pricing_tiers (id, name, display_name, price_monthly, price_yearly) VALUES ($1, $2, $3, $4, $5)`,
+      [TIER_ID, 'basic', 'Basic', '10.000', '100.000']
     )
     await pglite.query(
       `INSERT INTO subscriptions (id, tenant_id, billing_account_id, tier_id, status, billing_cycle)

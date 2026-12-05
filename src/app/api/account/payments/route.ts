@@ -5,9 +5,11 @@ import { paymentDeposits, subscriptions, pendingCompanies } from '@/lib/db/schem
 import { eq, desc, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { compareMoney, compareMoneyExact } from '@/lib/money'
+import { getCurrentPlanPrice } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { validateBody } from '@/lib/validation/helpers'
-import { createPaymentDepositSchema, MAX_DEPOSIT_PERIOD_MONTHS } from '@/lib/validation/schemas/account'
+import { createPaymentDepositSchema } from '@/lib/validation/schemas/account'
 
 // GET - List user's payment deposits
 export async function GET() {
@@ -54,7 +56,6 @@ export async function POST(request: NextRequest) {
       bankReference,
       depositDate,
       notes,
-      periodMonths,
       isWalletDeposit,
     } = parsed.data
 
@@ -79,14 +80,6 @@ export async function POST(request: NextRequest) {
     if (!isWalletDeposit && !subscriptionId && !pendingCompanyId) {
       return NextResponse.json(
         { error: 'Subscription or pending company is required' },
-        { status: 400 }
-      )
-    }
-
-    // A subscription deposit must extend by at least one month; wallet deposits store 0
-    if (!isWalletDeposit && subscriptionId && !pendingCompanyId && periodMonths < 1) {
-      return NextResponse.json(
-        { error: `Period must be between 1 and ${MAX_DEPOSIT_PERIOD_MONTHS} months` },
         { status: 400 }
       )
     }
@@ -136,6 +129,30 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Non-wallet deposits (subscription renewal or pending company) are always yearly (12 months)
+    // and must match the current yearly plan price in the platform billing currency.
+    let depositAmount = String(amount)
+    if (!isWalletDeposit) {
+      const planPrice = await getCurrentPlanPrice()
+      const expectedCurrency = PLATFORM_BILLING_CURRENCY
+      if (
+        planPrice.currency !== expectedCurrency ||
+        compareMoney(amount, planPrice.amount, expectedCurrency) !== 0 ||
+        compareMoneyExact(amount, planPrice.amount) !== 0
+      ) {
+        return NextResponse.json(
+          {
+            error: `Deposit amount must match the yearly plan price (${planPrice.amount} ${expectedCurrency})`,
+            code: 'DEPOSIT_AMOUNT_MISMATCH',
+            expectedAmount: planPrice.amount,
+            currency: expectedCurrency,
+          },
+          { status: 400 }
+        )
+      }
+      depositAmount = planPrice.amount
+    }
+
     // Create payment deposit
     // Format depositDate as YYYY-MM-DD string for Drizzle date type
     const formattedDepositDate = new Date(depositDate).toISOString().split('T')[0]
@@ -145,12 +162,12 @@ export async function POST(request: NextRequest) {
         accountId: session.user.accountId,
         subscriptionId: isWalletDeposit ? null : subscriptionId || null,
         pendingCompanyId: pendingCompanyId || null,
-        amount: String(amount),
+        amount: depositAmount,
         currency: userCurrency,
         bankReference: bankReference || null,
         depositDate: formattedDepositDate,
         notes: notes || null,
-        periodMonths: isWalletDeposit ? 0 : periodMonths,
+        periodMonths: isWalletDeposit ? 0 : 12,
         isWalletDeposit,
         status: 'pending',
       })

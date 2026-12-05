@@ -166,6 +166,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       entries: Array<{ tag: string }>
     }
 
+    await pglite.exec('BEGIN')
     for (const entry of journal.entries) {
       const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
       const rawSql = fs.readFileSync(sqlPath, 'utf8')
@@ -178,6 +179,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
         await pglite.exec(piece)
       }
     }
+    await pglite.exec('COMMIT')
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -313,7 +315,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const res = await submitDeposit(
       buildPostRequest({
         subscriptionId: SUBSCRIPTION_ID,
-        amount: 240,
+        amount: 50,
         bankReference: 'REF-AC11-12M',
         depositDate: new Date().toISOString().slice(0, 10),
         periodMonths: 12,

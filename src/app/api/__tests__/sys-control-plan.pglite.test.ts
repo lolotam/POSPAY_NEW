@@ -146,6 +146,7 @@ describe('Admin & public plan APIs (PGlite)', () => {
       entries: Array<{ tag: string }>
     }
 
+    await pglite.exec('BEGIN')
     for (const entry of journal.entries) {
       const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
       const rawSql = fs.readFileSync(sqlPath, 'utf8')
@@ -158,6 +159,7 @@ describe('Admin & public plan APIs (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    await pglite.exec('COMMIT')
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -310,6 +312,52 @@ describe('Admin & public plan APIs (PGlite)', () => {
       expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
       expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
     })
+
+    it('returns 409 PLAN_CHANGED for a stale expectedUpdatedAt and leaves plan and history unchanged', async () => {
+      const getRes = await getSysPlan()
+      expect(getRes.status).toBe(200)
+      const { plan } = (await getRes.json()) as { plan: { updatedAt: string } }
+      expect(typeof plan.updatedAt).toBe('string')
+
+      const staleUpdatedAt = new Date(new Date(plan.updatedAt).getTime() - 60_000).toISOString()
+
+      const res = await putSysPlan(
+        buildPlanPutRequest({ priceYearly: '75.000', expectedUpdatedAt: staleUpdatedAt })
+      )
+      expect(res.status).toBe(409)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('PLAN_CHANGED')
+
+      const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
+      expect(dbPlan.priceYearly).toBe('50.000')
+      expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
+      expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
+      expect(await testDb.select().from(schema.adminAuditLogs)).toHaveLength(0)
+    })
+
+    it('returns 400 (not 500) for 12-integer-digit priceYearly and leaves stored values unchanged', async () => {
+      const res = await putSysPlan(
+        buildPlanPutRequest({ priceYearly: '100000000000.000' })
+      )
+      expect(res.status).toBe(400)
+
+      const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
+      expect(dbPlan.priceYearly).toBe('50.000')
+      expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
+      expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
+    })
+
+    it('returns 400 (not 500) for 10^9 GB fileStorageCapGb and leaves stored values unchanged', async () => {
+      const res = await putSysPlan(
+        buildPlanPutRequest({ fileStorageCapGb: 1e9 })
+      )
+      expect(res.status).toBe(400)
+
+      const [dbPlan] = await testDb.select().from(schema.subscriptionPlans)
+      expect(dbPlan.priceYearly).toBe('50.000')
+      expect(dbPlan.fileStorageCapBytes).toBe(DEFAULT_CAP_BYTES)
+      expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
+    })
   })
 
   describe('PUT /api/sys-control/companies/[id]/storage-cap', () => {
@@ -342,6 +390,19 @@ describe('Admin & public plan APIs (PGlite)', () => {
       expect(clearRes.status).toBe(200)
 
       tenant = await testDb.query.tenants.findFirst({
+        where: eq(schema.tenants.id, TENANT_ID),
+      })
+      expect(tenant?.fileStorageCapOverrideBytes).toBeNull()
+    })
+
+    it('returns 400 (not 500) for 10^9 GB storage cap override and leaves override unchanged', async () => {
+      const res = await putCompanyStorageCap(
+        buildStorageCapPutRequest(TENANT_ID, { fileStorageCapGb: 1e9 }),
+        { params: Promise.resolve({ id: TENANT_ID }) }
+      )
+      expect(res.status).toBe(400)
+
+      const tenant = await testDb.query.tenants.findFirst({
         where: eq(schema.tenants.id, TENANT_ID),
       })
       expect(tenant?.fileStorageCapOverrideBytes).toBeNull()

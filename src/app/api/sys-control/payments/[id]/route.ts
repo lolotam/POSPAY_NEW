@@ -15,7 +15,7 @@ import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { sysUpdatePaymentSchema } from '@/lib/validation/schemas/sys-control'
 import { activateCompanyFromPending, notifyPendingCompanyRejected, ActivationError } from '@/lib/billing/activate-company'
-import { getCurrentPlan, getCurrentPlanPrice } from '@/lib/billing/plan'
+import { getCurrentPlan } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { idParamSchema } from '@/lib/validation/schemas/common'
 import { MAX_DEPOSIT_PERIOD_MONTHS } from '@/lib/validation/schemas/account'
@@ -103,7 +103,7 @@ export async function PUT(
           try {
             // Runs in its own transaction (cannot join this one); the deposit row lock above still
             // serializes concurrent approvals of the same deposit.
-            await activateCompanyFromPending(pending, 'yearly')
+            await activateCompanyFromPending(pending, 'yearly', payment.amount)
           } catch (err) {
             if (err instanceof ActivationError) {
               return { error: NextResponse.json({ error: err.message, code: err.code }, { status: 400 }) }
@@ -128,7 +128,6 @@ export async function PUT(
             }
 
             const currentPlan = await getCurrentPlan(tx)
-            const planPrice = await getCurrentPlanPrice(tx)
             const now = new Date()
             const currentEnd = subscription.currentPeriodEnd ? new Date(subscription.currentPeriodEnd) : now
             const newEnd = new Date(Math.max(currentEnd.getTime(), now.getTime()))
@@ -140,7 +139,7 @@ export async function PUT(
                 planId: currentPlan.id,
                 billingCycle: 'yearly',
                 pendingBillingCycle: null,
-                subscribedPriceYearly: planPrice.amount,
+                subscribedPriceYearly: payment.amount,
                 priceLockedAt: now,
                 currentPeriodStart: subscription.currentPeriodStart || now,
                 currentPeriodEnd: newEnd,

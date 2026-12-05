@@ -15,6 +15,7 @@ interface SubscriptionPlan {
   priceYearly: string
   currency: string
   fileStorageCapBytes: number
+  updatedAt: string
 }
 
 interface PlanHistoryRow {
@@ -70,6 +71,8 @@ export default function PlanClient() {
 
   const [priceYearly, setPriceYearly] = useState('')
   const [fileStorageCapGb, setFileStorageCapGb] = useState('')
+  const [loadedPriceYearly, setLoadedPriceYearly] = useState('')
+  const [loadedFileStorageCapGb, setLoadedFileStorageCapGb] = useState('')
 
   const fetchPlan = useCallback(async () => {
     setError(null)
@@ -81,10 +84,13 @@ export default function PlanClient() {
         return
       }
       const data = await res.json() as { plan: SubscriptionPlan; history: PlanHistoryRow[] }
+      const initialCapGb = bytesToGbString(data.plan.fileStorageCapBytes)
       setPlan(data.plan)
       setHistory(data.history || [])
       setPriceYearly(data.plan.priceYearly)
-      setFileStorageCapGb(bytesToGbString(data.plan.fileStorageCapBytes))
+      setFileStorageCapGb(initialCapGb)
+      setLoadedPriceYearly(data.plan.priceYearly)
+      setLoadedFileStorageCapGb(initialCapGb)
     } catch {
       setError('Failed to load plan')
     } finally {
@@ -103,14 +109,35 @@ export default function PlanClient() {
 
     const trimmedPrice = priceYearly.trim()
     const trimmedCap = fileStorageCapGb.trim()
-    if (!trimmedPrice) {
-      setError('Yearly price is required')
+    const priceChanged = trimmedPrice !== loadedPriceYearly
+    const capChanged = trimmedCap !== loadedFileStorageCapGb
+
+    if (!priceChanged && !capChanged) {
+      setSuccessMessage('No changes to save')
       return
     }
-    const parsedCap = Number(trimmedCap)
-    if (trimmedCap === '' || !Number.isFinite(parsedCap) || parsedCap < 0) {
-      setError('Default file storage cap must be a non-negative number in GB')
-      return
+
+    const payload: Record<string, unknown> = {}
+
+    if (priceChanged) {
+      if (!trimmedPrice) {
+        setError('Yearly price is required')
+        return
+      }
+      payload.priceYearly = trimmedPrice
+    }
+
+    if (capChanged) {
+      const parsedCap = Number(trimmedCap)
+      if (trimmedCap === '' || !Number.isFinite(parsedCap) || parsedCap < 0) {
+        setError('Default file storage cap must be a non-negative number in GB')
+        return
+      }
+      payload.fileStorageCapGb = parsedCap
+    }
+
+    if (plan?.updatedAt) {
+      payload.expectedUpdatedAt = plan.updatedAt
     }
 
     setSaving(true)
@@ -118,15 +145,16 @@ export default function PlanClient() {
       const res = await fetch('/api/sys-control/plan', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          priceYearly: trimmedPrice,
-          fileStorageCapGb: parsedCap,
-        }),
+        body: JSON.stringify(payload),
       })
 
-      const data = await res.json().catch(() => ({}))
+      const data = await res.json().catch(() => ({})) as { error?: string; code?: string }
       if (!res.ok) {
-        setError(data.error || 'Failed to update plan')
+        if (res.status === 409 || data.code === 'PLAN_CHANGED') {
+          setError('The plan was changed by someone else; reload')
+        } else {
+          setError(data.error || 'Failed to update plan')
+        }
         return
       }
 
@@ -230,7 +258,7 @@ export default function PlanClient() {
                 id="plan-file-cap-gb"
                 name="fileStorageCapGb"
                 type="number"
-                step="0.1"
+                step="any"
                 min="0"
                 value={fileStorageCapGb}
                 onChange={(e) => setFileStorageCapGb(e.target.value)}

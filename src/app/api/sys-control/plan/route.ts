@@ -6,7 +6,7 @@ import { adminAudit, withRateLimit, adminRateLimitKey, STRICT_LIMIT, validateAdm
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody } from '@/lib/validation/helpers'
 import { sysUpdatePlanSchema } from '@/lib/validation/schemas/sys-control'
-import { getCurrentPlan, updatePlan } from '@/lib/billing/plan'
+import { getCurrentPlan, PlanChangedError, updatePlan } from '@/lib/billing/plan'
 import { invalidateAllStorageCache } from '@/lib/db/storage-quota'
 
 const BYTES_PER_GB = 1024 ** 3
@@ -60,7 +60,7 @@ export async function PUT(request: NextRequest) {
     const parsed = await validateBody(request, sysUpdatePlanSchema)
     if (!parsed.success) return parsed.response
 
-    const { priceYearly, fileStorageCapGb } = parsed.data
+    const { priceYearly, fileStorageCapGb, expectedUpdatedAt } = parsed.data
     const fileStorageCapBytes =
       fileStorageCapGb !== undefined ? Math.round(fileStorageCapGb * BYTES_PER_GB) : undefined
 
@@ -68,6 +68,7 @@ export async function PUT(request: NextRequest) {
       priceYearly,
       fileStorageCapBytes,
       changedBy: session.superAdminId,
+      expectedUpdatedAt,
     })
 
     if (fileStorageCapBytes !== undefined) {
@@ -81,6 +82,12 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json(updated)
   } catch (error) {
+    if (error instanceof PlanChangedError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 409 }
+      )
+    }
     logError('api/sys-control/plan', error)
     return NextResponse.json({ error: 'Failed to update plan' }, { status: 500 })
   }

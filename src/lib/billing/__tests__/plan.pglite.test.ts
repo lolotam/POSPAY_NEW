@@ -80,6 +80,7 @@ jest.mock('@/lib/db', () => {
 import {
   getCurrentPlanPrice,
   getFileStorageCapBytes,
+  PlanChangedError,
   STANDARD_PLAN_CODE,
   updatePlan,
 } from '@/lib/billing/plan'
@@ -107,6 +108,7 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
       entries: Array<{ tag: string }>
     }
 
+    await pglite.exec('BEGIN')
     for (const entry of journal.entries) {
       const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
       const rawSql = fs.readFileSync(sqlPath, 'utf8')
@@ -119,6 +121,7 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    await pglite.exec('COMMIT')
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -274,5 +277,28 @@ describe('src/lib/billing/plan.ts (PGlite)', () => {
 
     await expect(getFileStorageCapBytes(TENANT_DEFAULT_ID)).resolves.toBe(newDefaultCap)
     await expect(getFileStorageCapBytes(TENANT_ZERO_OVERRIDE_ID)).resolves.toBe(0)
+  })
+
+  it('updatePlan throws PlanChangedError when expectedUpdatedAt is stale and leaves plan and history unchanged', async () => {
+    const [current] = await testDb
+      .select()
+      .from(schema.subscriptionPlans)
+      .where(eq(schema.subscriptionPlans.code, STANDARD_PLAN_CODE))
+
+    const stale = new Date(current.updatedAt.getTime() - 10_000).toISOString()
+
+    await expect(
+      updatePlan({
+        priceYearly: '88.000',
+        changedBy: ADMIN_ID,
+        expectedUpdatedAt: stale,
+      })
+    ).rejects.toThrow(PlanChangedError)
+
+    await expect(getCurrentPlanPrice()).resolves.toEqual({
+      amount: '50.000',
+      currency: 'KWD',
+    })
+    expect(await testDb.select().from(schema.planPriceHistory)).toHaveLength(0)
   })
 })

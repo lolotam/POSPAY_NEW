@@ -125,6 +125,7 @@ import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { validateAdminSession } from '@/lib/admin/session'
 import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 import { getCurrentPlan, updatePlan } from '@/lib/billing/plan'
+import { POST as submitDeposit } from '@/app/api/account/payments/route'
 import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
 import { PUT as reviewDeposit } from '@/app/api/sys-control/payments/[id]/route'
 import { POST as createPendingCompany } from '@/app/api/account/pending-companies/route'
@@ -168,6 +169,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       entries: Array<{ tag: string }>
     }
 
+    await pglite.exec('BEGIN')
     for (const entry of journal.entries) {
       const sqlPath = path.join(drizzleDir, `${entry.tag}.sql`)
       const rawSql = fs.readFileSync(sqlPath, 'utf8')
@@ -180,6 +182,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
         await pglite.exec(piece)
       }
     }
+    await pglite.exec('COMMIT')
 
     testDb = drizzle(drizzleClient as never, { schema })
 
@@ -254,10 +257,19 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       fullName: 'Super Admin',
     })
 
+    await testDb.delete(schema.accountNotifications)
     await testDb.delete(schema.payhereTransactions)
     await testDb.delete(schema.paymentDeposits)
     await testDb.delete(schema.pendingCompanies)
     await testDb.delete(schema.planPriceHistory)
+    // Remove any tenants/subscriptions created by pending-company activation tests
+    await pglite.exec(`
+      DELETE FROM tenant_usage WHERE tenant_id <> '${TENANT_ID}';
+      DELETE FROM users WHERE tenant_id <> '${TENANT_ID}';
+      DELETE FROM account_tenants WHERE tenant_id <> '${TENANT_ID}';
+      DELETE FROM subscriptions WHERE id <> '${SUBSCRIPTION_ID}';
+      DELETE FROM tenants WHERE id <> '${TENANT_ID}';
+    `)
     await testDb
       .update(schema.subscriptionPlans)
       .set({ priceYearly: '50.000' })
@@ -435,5 +447,124 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       where: eq(schema.pendingCompanies.id, created.id),
     })
     expect(pending?.billingCycle).toBe('yearly')
+  })
+
+  it('POST /api/account/payments rejects non-wallet deposit with mismatched amount (49.999 vs 50.000) and inserts no row', async () => {
+    const res = await submitDeposit(
+      buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: 49.999,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 12,
+      })
+    )
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as {
+      code?: string
+      expectedAmount?: string
+      currency?: string
+    }
+    expect(body.code).toBe('DEPOSIT_AMOUNT_MISMATCH')
+    expect(body.expectedAmount).toBe('50.000')
+    expect(body.currency).toBe(PLATFORM_BILLING_CURRENCY)
+
+    const rows = await testDb.select().from(schema.paymentDeposits)
+    expect(rows).toHaveLength(0)
+  })
+
+  it('POST /api/account/payments stores periodMonths=12 for non-wallet deposits even when periodMonths=1 is sent', async () => {
+    const res = await submitDeposit(
+      buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: 50,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 1,
+      })
+    )
+    expect(res.status).toBe(200)
+
+    const rows = await testDb.select().from(schema.paymentDeposits)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].periodMonths).toBe(12)
+    expect(rows[0].currency).toBe(PLATFORM_BILLING_CURRENCY)
+  })
+
+  it('renewal deposit approval snapshots subscribedPriceYearly from the paid deposit amount when plan price changed after submission', async () => {
+    const submitRes = await submitDeposit(
+      buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: 50,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 1,
+      })
+    )
+    expect(submitRes.status).toBe(200)
+    const submitted = (await submitRes.json()) as { id: string }
+
+    // Plan price changes from 50.000 to 60.000 before admin approves
+    await updatePlan({ priceYearly: '60.000', changedBy: SUPER_ADMIN_ID })
+
+    const approveRes = await reviewDeposit(
+      buildJsonRequest(`http://localhost/api/sys-control/payments/${submitted.id}`, 'PUT', {
+        status: 'approved',
+      }),
+      { params: Promise.resolve({ id: submitted.id }) }
+    )
+    expect(approveRes!.status).toBe(200)
+
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+    })
+    expect(sub?.subscribedPriceYearly).toBe('50.000')
+    expect(sub?.billingCycle).toBe('yearly')
+  })
+
+  it('pending-company deposit approval snapshots subscribedPriceYearly from the paid deposit amount when plan price changed after submission', async () => {
+    await testDb.insert(schema.pendingCompanies).values({
+      id: PENDING_COMPANY_ID,
+      accountId: ACCOUNT_ID,
+      name: 'Deposit Snapshot Co',
+      slug: 'deposit-snapshot-co',
+      businessType: 'retail',
+      country: 'KW',
+      dateFormat: 'YYYY-MM-DD',
+      timeFormat: '12h',
+      tierId: TIER_ID,
+      billingCycle: 'yearly',
+      status: 'pending_payment',
+      expiresAt: new Date(Date.now() + 7 * 86_400_000),
+    })
+
+    const submitRes = await submitDeposit(
+      buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+        pendingCompanyId: PENDING_COMPANY_ID,
+        amount: 50,
+        depositDate: new Date().toISOString().slice(0, 10),
+        periodMonths: 1,
+      })
+    )
+    expect(submitRes.status).toBe(200)
+    const submitted = (await submitRes.json()) as { id: string; periodMonths: number }
+    expect(submitted.periodMonths).toBe(12)
+
+    await updatePlan({ priceYearly: '60.000', changedBy: SUPER_ADMIN_ID })
+
+    const approveRes = await reviewDeposit(
+      buildJsonRequest(`http://localhost/api/sys-control/payments/${submitted.id}`, 'PUT', {
+        status: 'approved',
+      }),
+      { params: Promise.resolve({ id: submitted.id }) }
+    )
+    expect(approveRes!.status).toBe(200)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'deposit-snapshot-co'),
+    })
+    expect(tenant).toBeTruthy()
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
+    })
+    expect(sub?.subscribedPriceYearly).toBe('50.000')
+    expect(sub?.billingCycle).toBe('yearly')
   })
 })

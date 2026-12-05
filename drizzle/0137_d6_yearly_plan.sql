@@ -5,6 +5,8 @@
 --    (the only place the 50.000 KWD default and the 5 GB cap are written) and backfill plan_id.
 DO $$
 BEGIN
+  -- Lock first so no row can commit between the emptiness check and the drop.
+  LOCK TABLE "subscription_payments", "subscription_plans" IN ACCESS EXCLUSIVE MODE;
   IF EXISTS (SELECT 1 FROM "subscription_payments") OR EXISTS (SELECT 1 FROM "subscription_plans") THEN
     RAISE EXCEPTION 'D6 PR 2a: subscription_plans or subscription_payments is not empty; refusing to drop it';
   END IF;

@@ -91,7 +91,6 @@ ALTER TABLE sales_order_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE cancellation_reasons ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_allocations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE storage_alerts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE subscription_payments ENABLE ROW LEVEL SECURITY;
 -- Accounting tables
 ALTER TABLE accounting_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chart_of_accounts ENABLE ROW LEVEL SECURITY;
@@ -479,10 +478,6 @@ CREATE POLICY tenant_isolation_policy ON storage_alerts
   FOR ALL USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
   WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
 
-CREATE POLICY tenant_isolation_policy ON subscription_payments
-  FOR ALL USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
-  WITH CHECK (tenant_id = current_setting('app.tenant_id', true)::uuid);
-
 -- Accounting tables
 CREATE POLICY tenant_isolation_policy ON accounting_settings
   FOR ALL USING (tenant_id = current_setting('app.tenant_id', true)::uuid)
@@ -722,7 +717,6 @@ ALTER TABLE sales_order_items FORCE ROW LEVEL SECURITY;
 ALTER TABLE cancellation_reasons FORCE ROW LEVEL SECURITY;
 ALTER TABLE payment_allocations FORCE ROW LEVEL SECURITY;
 ALTER TABLE storage_alerts FORCE ROW LEVEL SECURITY;
-ALTER TABLE subscription_payments FORCE ROW LEVEL SECURITY;
 ALTER TABLE accounting_settings FORCE ROW LEVEL SECURITY;
 ALTER TABLE chart_of_accounts FORCE ROW LEVEL SECURITY;
 ALTER TABLE gl_entries FORCE ROW LEVEL SECURITY;

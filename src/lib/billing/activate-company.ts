@@ -93,6 +93,7 @@ export class ActivationError extends Error {
 export async function activateCompanyFromPending(
   pending: PendingCompanyData,
   _billingCycle: 'monthly' | 'yearly' = 'yearly',
+  paidYearlyAmount?: string,
 ): Promise<ActivationResult> {
   const now = new Date()
   const currency = getCurrencyByCountry(pending.country)
@@ -143,7 +144,7 @@ export async function activateCompanyFromPending(
       where: eq(pricingTiers.id, pending.tierId),
     })
     const currentPlan = await getCurrentPlan(tx)
-    const currentPlanPrice = await getCurrentPlanPrice(tx)
+    const yearlyAmount = paidYearlyAmount ?? (await getCurrentPlanPrice(tx)).amount
 
     const planName = tierNameToPlan(tier?.name)
     const effectiveCycle = 'yearly' as const
@@ -182,7 +183,7 @@ export async function activateCompanyFromPending(
       billingCycle: effectiveCycle,
       lastPaymentAt: now,
       subscribedPriceMonthly: tier?.priceMonthly,
-      subscribedPriceYearly: currentPlanPrice.amount,
+      subscribedPriceYearly: yearlyAmount,
       priceLockedAt: now,
     })
 

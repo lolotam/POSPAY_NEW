@@ -7,11 +7,20 @@ export const STANDARD_PLAN_CODE = 'standard'
 
 type DbReader = Pick<typeof db, 'select'>
 
+export class PlanChangedError extends Error {
+  readonly code = 'PLAN_CHANGED'
+  constructor(message = 'The plan was changed by someone else; reload') {
+    super(message)
+    this.name = 'PlanChangedError'
+  }
+}
+
 export interface CurrentPlan {
   id: string
   priceYearly: string
   currency: string
   fileStorageCapBytes: number
+  updatedAt: Date
 }
 
 export interface CurrentPlanPrice {
@@ -23,6 +32,7 @@ export interface UpdatePlanInput {
   priceYearly?: string | number
   fileStorageCapBytes?: number
   changedBy?: string | null
+  expectedUpdatedAt?: string | Date
 }
 
 const PRICE_PATTERN = /^\d+(\.\d{1,3})?$/
@@ -61,6 +71,7 @@ export async function getCurrentPlan(client: DbReader = db): Promise<CurrentPlan
       priceYearly: subscriptionPlans.priceYearly,
       currency: subscriptionPlans.currency,
       fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+      updatedAt: subscriptionPlans.updatedAt,
     })
     .from(subscriptionPlans)
     .where(eq(subscriptionPlans.code, STANDARD_PLAN_CODE))
@@ -92,6 +103,7 @@ export async function updatePlan({
   priceYearly,
   fileStorageCapBytes,
   changedBy = null,
+  expectedUpdatedAt,
 }: UpdatePlanInput): Promise<CurrentPlan> {
   if (priceYearly === undefined && fileStorageCapBytes === undefined) {
     throw new Error('Nothing to update on subscription plan')
@@ -104,6 +116,7 @@ export async function updatePlan({
         priceYearly: subscriptionPlans.priceYearly,
         currency: subscriptionPlans.currency,
         fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+        updatedAt: subscriptionPlans.updatedAt,
       })
       .from(subscriptionPlans)
       .where(eq(subscriptionPlans.code, STANDARD_PLAN_CODE))
@@ -111,6 +124,16 @@ export async function updatePlan({
 
     if (!current) {
       throw new Error(`Subscription plan "${STANDARD_PLAN_CODE}" is not configured`)
+    }
+
+    if (expectedUpdatedAt !== undefined) {
+      const expectedMs =
+        expectedUpdatedAt instanceof Date
+          ? expectedUpdatedAt.getTime()
+          : new Date(expectedUpdatedAt).getTime()
+      if (!Number.isFinite(expectedMs) || current.updatedAt.getTime() !== expectedMs) {
+        throw new PlanChangedError('The plan was changed by someone else; reload')
+      }
     }
 
     const updates: Partial<typeof subscriptionPlans.$inferInsert> = {}
@@ -168,6 +191,7 @@ export async function updatePlan({
         priceYearly: subscriptionPlans.priceYearly,
         currency: subscriptionPlans.currency,
         fileStorageCapBytes: subscriptionPlans.fileStorageCapBytes,
+        updatedAt: subscriptionPlans.updatedAt,
       })
 
     await tx.insert(planPriceHistory).values(
