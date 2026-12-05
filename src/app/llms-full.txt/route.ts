@@ -6,13 +6,13 @@ export const dynamic = 'force-static'
 export async function GET() {
   const content = `# PosPay System — Full Product Information
 
-> AI-powered cloud POS and ERP platform for retail stores, restaurants, supermarkets, auto service centers, and vehicle dealerships. All features on every plan. Unlimited users. Free to start.
+> AI-powered cloud POS and ERP platform for retail stores, restaurants, supermarkets, auto service centers, and vehicle dealerships. All features on every plan. Unlimited users. Try it free for one month, then subscribe.
 
 ## Overview
 
 PosPay System is a multi-tenant SaaS business management system supporting five business types: retail, restaurant, supermarket, auto service, and vehicle dealership. Built with modern web technology, it provides a complete suite of business tools in a single platform with real-time synchronization and AI-powered insights.
 
-Every plan includes every feature — businesses only pay for storage as they grow. The first company per account is free forever with no credit card required.
+Every plan includes every feature — businesses only pay for storage as they grow. The first month of the first company per account is free with no credit card required; after it, continued use needs a subscription, and a company without one is locked until it subscribes.
 
 Website: https://pospay.systems
 
@@ -111,8 +111,8 @@ Website: https://pospay.systems
 
 All plans include every feature. Pricing is based on storage only.
 
-### Free Plan
-- Price: Free forever (first company per account)
+### Free First Month
+- Price: Free for one month (first company per account), then a paid plan
 - Database storage: 80 MB
 - File storage: 100 MB
 - All features included
@@ -142,7 +142,7 @@ All plans include every feature. Pricing is based on storage only.
 
 ## Getting Started
 
-1. **Register**: Create a free account at https://pospay.systems/register — no credit card needed
+1. **Register**: Create an account and start your free month at https://pospay.systems/register — no credit card needed
 2. **Create your company**: Choose your business type (retail, restaurant, supermarket, auto service, or dealership)
 3. **Configure**: Set up categories, add items or services, invite your team
 4. **Start selling**: Open the POS terminal and process your first transaction

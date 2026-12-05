@@ -36,7 +36,7 @@ const pageConfig: Record<string, { title: string; subtitle: string; gradient: st
   },
   pricing: {
     title: 'Simple Pricing',
-    subtitle: 'All Features. Unlimited Users. Free to Start.',
+    subtitle: 'All Features. Unlimited Users. First Month Free.',
     gradient: 'linear-gradient(135deg, #059669, #f59e0b, #f43f5e)',
   },
   about: {
@@ -103,7 +103,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
         {/* Bottom badges */}
         <div style={{ display: 'flex', gap: '16px', marginTop: '48px' }}>
-          {['AI-Powered', 'Unlimited Users', 'Free to Start'].map((badge) => (
+          {['AI-Powered', 'Unlimited Users', 'First Month Free'].map((badge) => (
             <div key={badge} style={{
               padding: '10px 20px', borderRadius: '50px',
               background: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(10px)',

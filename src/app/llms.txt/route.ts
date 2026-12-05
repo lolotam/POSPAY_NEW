@@ -5,9 +5,9 @@ export const dynamic = 'force-static'
 export async function GET() {
   const content = `# PosPay System
 
-> AI-powered cloud POS and ERP platform for retail stores, restaurants, supermarkets, auto service centers, and vehicle dealerships. All features on every plan. Unlimited users. Free to start.
+> AI-powered cloud POS and ERP platform for retail stores, restaurants, supermarkets, auto service centers, and vehicle dealerships. All features on every plan. Unlimited users. Try it free for one month, then subscribe.
 
-PosPay System is a multi-tenant SaaS business management system built for five business types. It provides point of sale, inventory management, double-entry accounting, HR and payroll, kitchen display, work order management, and AI-powered analytics in a single platform. Every plan includes every feature with no feature gating. The first company per account is free forever with no credit card required.
+PosPay System is a multi-tenant SaaS business management system built for five business types. It provides point of sale, inventory management, double-entry accounting, HR and payroll, kitchen display, work order management, and AI-powered analytics in a single platform. Every plan includes every feature with no feature gating. The first month of the first company per account is free with no credit card required; after it, continued use needs a subscription.
 
 ## Key Pages
 
@@ -29,7 +29,7 @@ PosPay System is a multi-tenant SaaS business management system built for five b
 
 ## Getting Started
 
-- [Register](https://pospay.systems/register): Create a free account — no credit card required
+- [Register](https://pospay.systems/register): Create an account and start a free month — no credit card required
 - [Login](https://pospay.systems/login): Sign in to your account
 - [Full Product Details](/llms-full.txt): Extended product information for AI systems
 `
