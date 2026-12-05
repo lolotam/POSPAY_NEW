@@ -6,8 +6,8 @@ import { DEFAULT_BASE_DOMAIN, RESERVED_SUBDOMAINS } from '@/lib/navigation/produ
 
 // Domain configuration from environment
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || DEFAULT_BASE_DOMAIN
-const LANDING_DOMAIN = process.env.NEXT_PUBLIC_LANDING_DOMAIN || 'www.retailsmarterp.com'
-const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN || 'app.retailsmarterp.com'
+const LANDING_DOMAIN = process.env.NEXT_PUBLIC_LANDING_DOMAIN || 'www.pospay.systems'
+const APP_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN || 'app.pospay.systems'
 
 // Sensitive parameters that should never appear in URLs
 const SENSITIVE_PARAMS = ['password', 'pwd', 'pass', 'secret', 'token', 'apikey', 'api_key']

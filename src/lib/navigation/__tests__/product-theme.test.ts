@@ -1001,8 +1001,8 @@ describe('resolveBaseDomain', () => {
 
   it('falls back to the shared default when NEXT_PUBLIC_BASE_DOMAIN is unset', () => {
     delete process.env.NEXT_PUBLIC_BASE_DOMAIN
-    expect(DEFAULT_BASE_DOMAIN).toBe('retailsmarterp.com')
-    expect(resolveBaseDomain()).toBe('retailsmarterp.com')
+    expect(DEFAULT_BASE_DOMAIN).toBe('pospay.systems')
+    expect(resolveBaseDomain()).toBe('pospay.systems')
   })
 
   it('trims and lowercases configured NEXT_PUBLIC_BASE_DOMAIN', () => {
@@ -1036,10 +1036,10 @@ describe('tenant hosts on the default base domain', () => {
     delete process.env.NEXT_PUBLIC_BASE_DOMAIN
 
     const baseDomain = resolveBaseDomain()
-    expect(baseDomain).toBe('retailsmarterp.com')
+    expect(baseDomain).toBe('pospay.systems')
 
     const expected = isPospayThemeRoute({
-      host: 'acme.retailsmarterp.com',
+      host: 'acme.pospay.systems',
       pathname: '/pos',
       enabled: true,
       baseDomain,
@@ -1054,7 +1054,7 @@ describe('tenant hosts on the default base domain', () => {
       reservedSubdomains: RESERVED_SUBDOMAINS,
     })
     const { dataset } = runBootScript(script, {
-      hostname: 'acme.retailsmarterp.com',
+      hostname: 'acme.pospay.systems',
       pathname: '/pos',
     })
     expect(dataset.theme === 'pospay').toBe(expected)

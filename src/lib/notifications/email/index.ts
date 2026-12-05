@@ -36,7 +36,7 @@ export async function sendEmail(
     }
   }
 
-  const baseDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'retailsmarterp.com'
+  const baseDomain = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'pospay.systems'
   const config: ResendConfig = {
     apiKey,
     fromName: tenant.name,

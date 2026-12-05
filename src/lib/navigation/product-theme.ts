@@ -34,7 +34,7 @@ export const RESERVED_SUBDOMAINS: readonly string[] = [
  * The middleware falls back to the same value, so the boot script and the
  * middleware agree on which hosts belong to a tenant.
  */
-export const DEFAULT_BASE_DOMAIN = 'retailsmarterp.com'
+export const DEFAULT_BASE_DOMAIN = 'pospay.systems'
 
 /**
  * The domain the deployment serves, resolved the way the middleware resolves
