@@ -831,6 +831,9 @@ export async function POST(request: NextRequest) {
           if (!originalSale) {
             return { errorResponse: NextResponse.json({ error: 'Original sale not found' }, { status: 400 }) }
           }
+          if (originalSale.isReturn) {
+            return { errorResponse: NextResponse.json({ error: 'A return cannot be made against another return' }, { status: 400 }) }
+          }
           if (originalSale.status === 'void') {
             return { errorResponse: NextResponse.json({ error: 'Cannot process return against a voided sale' }, { status: 400 }) }
           }

@@ -1453,4 +1453,90 @@ describe('POS returns through POST /api/sales (PGlite)', () => {
     expect(creditTxns[0].amount).toBe('1.235')
     expect(creditTxns[0].balanceAfter).toBe('6.235')
   })
+
+  it('refuses a return whose returnAgainst references another return and writes nothing new', async () => {
+    const originalSale = await createOriginalSale(KWD_STORE)
+
+    const firstReturnRes = await postSalesRoute(
+      posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: originalSale.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      })
+    )
+    expect(firstReturnRes.status).toBe(200)
+    const firstReturn = (await firstReturnRes.json()) as { id: string }
+
+    const paymentsBefore = await testDb.select().from(schema.payments)
+    const glBefore = await testDb.select().from(schema.glEntries)
+    const [stockBefore] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stockBefore.currentStock).toBe('4.000')
+
+    const secondReturnRes = await postSalesRoute(
+      posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: firstReturn.id,
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      })
+    )
+
+    expect(secondReturnRes.status).toBe(400)
+    expect((await secondReturnRes.json()).error).toBe('A return cannot be made against another return')
+    expect(await testDb.select().from(schema.sales)).toHaveLength(2)
+    expect(await testDb.select().from(schema.refunds)).toHaveLength(1)
+    expect(await testDb.select().from(schema.payments)).toEqual(paymentsBefore)
+    const [stockAfter] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stockAfter.currentStock).toBe(stockBefore.currentStock)
+    expect(await testDb.select().from(schema.glEntries)).toHaveLength(glBefore.length)
+  })
+
+  // Pins existing behaviour when returnAgainst does not match any sale.
+  it('refuses a return whose returnAgainst does not exist and writes nothing', async () => {
+    const response = await postSalesRoute(
+      posReturnBody({
+        store: KWD_STORE,
+        refundMethod: 'cash',
+        returnAgainst: '99999999-9999-4999-8999-999999999999',
+        lines: [
+          {
+            itemId: ITEM_ID,
+            name: 'Returnable Item',
+            quantity: 1,
+            unitPrice: 1.235,
+          },
+        ],
+      })
+    )
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBe('Original sale not found')
+    await expectNothingWritten()
+    const [stock] = await testDb
+      .select()
+      .from(schema.warehouseStock)
+      .where(eq(schema.warehouseStock.itemId, ITEM_ID))
+    expect(stock.currentStock).toBe('3.000')
+  })
 })
