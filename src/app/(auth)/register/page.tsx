@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Start Your Free Month | PosPay System',
     description: 'Try your first company free for one month, then subscribe. AI-powered POS with unlimited users, all features included. No credit card needed to start.',
-    images: [{ url: '/og/home', width: 1200, height: 630 }],
+    images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
 }
 

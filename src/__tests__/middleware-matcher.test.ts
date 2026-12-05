@@ -42,6 +42,20 @@ describe('middleware matcher', () => {
     expect(excludedSegments(pattern)).toContain('fonts')
   })
 
+  it.each([
+    '/brand/logo-mark.png',
+    '/favicon-32x32.png',
+    '/android-chrome-192x192.png',
+    '/maskable-icon-512x512.png',
+    '/apple-touch-icon.png',
+    '/mstile-150x150.png',
+    '/og-image.png',
+    '/robots.txt',
+    '/browserconfig.xml',
+  ])('keeps the brand file %s out of the middleware', (path) => {
+    expect(matches.test(path)).toBe(false)
+  })
+
   it('still matches a product path', () => {
     expect(matches.test('/pos')).toBe(true)
   })

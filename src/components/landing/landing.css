@@ -465,6 +465,33 @@
   color: var(--pp-accent);
 }
 
+.lp-wordmark {
+  align-items: center;
+  gap: 8px;
+}
+
+.lp-wordmark__mark {
+  flex: none;
+  block-size: 32px;
+  inline-size: auto;
+  object-fit: contain;
+}
+
+.lp-wordmark__mark--dark {
+  display: none;
+  border-radius: 22%;
+}
+
+.dark .lp-wordmark__mark--light,
+.lp-footer .lp-wordmark__mark--light {
+  display: none;
+}
+
+.dark .lp-wordmark__mark--dark,
+.lp-footer .lp-wordmark__mark--dark {
+  display: block;
+}
+
 /* ===== Menu and dialog (ui-sdk) ===== */
 
 .lp-root [data-slot='menu-content'] {

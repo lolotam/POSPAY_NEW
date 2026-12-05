@@ -13,17 +13,24 @@ describe('Logo', () => {
     expect(DefaultLogo).toBe(Logo)
   })
 
-  it('renders icon-only variant by default with SVG dimensions and className', () => {
+  it('renders the brand mark in a square box of the given size, decorative', () => {
     const { container } = render(<Logo size={48} className="custom-logo" />)
     const wrapper = container.firstElementChild as HTMLElement
     expect(wrapper).toHaveClass('custom-logo')
 
-    const svg = container.querySelector('svg')
-    expect(svg).toBeInTheDocument()
-    expect(svg).toHaveAttribute('width', '48')
-    expect(svg).toHaveAttribute('height', '48')
-    expect(svg).toHaveAttribute('aria-hidden', 'true')
+    const mark = container.querySelector('[data-slot="logo-mark"]') as HTMLElement
+    expect(mark).toHaveAttribute('aria-hidden', 'true')
+    expect(mark.style.width).toBe('48px')
+    expect(mark.style.height).toBe('48px')
+    const sources = Array.from(mark.querySelectorAll('img')).map((img) => img.getAttribute('src'))
+    // The detailed P from 40px up, and the cream tile for dark surfaces.
+    expect(sources).toEqual(['/brand/logo-mark.png', '/brand/logo-mark-cream.png'])
     expect(container.querySelector('[data-slot="logo-wordmark"]')).toBeNull()
+  })
+
+  it('uses the simpler cut of the P below 40px', () => {
+    const { container } = render(<Logo size={28} />)
+    expect(container.querySelector('img')).toHaveAttribute('src', '/brand/logo-mark-simple.png')
   })
 
   it('renders full variant with wordmark, subtitle, and size thresholds using pp classes', () => {
@@ -51,5 +58,10 @@ describe('Logo', () => {
     expect(root).toHaveClass('dark')
     expect(wordmark()).toHaveClass('text-pp-fg')
     expect(screen.getByText('Sub')).toHaveClass('text-pp-fg-muted')
+  })
+
+  it('puts the icon variant on its dark mark when onDark is set', () => {
+    const { container } = render(<Logo size={28} onDark />)
+    expect(container.firstElementChild).toHaveClass('dark')
   })
 })

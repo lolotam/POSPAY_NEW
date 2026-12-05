@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Sign In | PosPay System',
     description: 'Access your AI-powered business management dashboard. Unlimited users, all features included.',
-    images: [{ url: '/og/home', width: 1200, height: 630 }],
+    images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
 }
 

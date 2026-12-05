@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Forgot Password | PosPay System',
     description: 'Reset your account password securely.',
-    images: [{ url: '/og/home', width: 1200, height: 630 }],
+    images: [{ url: '/og-image.png', width: 1200, height: 630 }],
   },
 }
 

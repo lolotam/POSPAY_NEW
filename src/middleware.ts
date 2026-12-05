@@ -339,6 +339,6 @@ export const config = {
     // `fonts` is excluded too: the font files under `public/fonts/` are served
     // from the same origin on every host, and rewriting them to `/c/<slug>/…`
     // on a tenant subdomain would 404 and drop the Arabic face.
-    '/((?!api|ws|_events|_internal|_next/static|_next/image|favicon.ico|uploads|images|fonts|public|icons|sw\\.js|manifest\\.webmanifest).*)',
+    '/((?!api|ws|_events|_internal|_next/static|_next/image|favicon.ico|uploads|images|fonts|public|icons|brand/|sw\\.js|manifest\\.webmanifest|robots\\.txt|og-image\\.png|browserconfig\\.xml|favicon-|android-chrome-|maskable-icon-|apple-touch-icon|mstile-).*)',
   ],
 }

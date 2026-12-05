@@ -253,7 +253,7 @@ export function Navbar({ tenantName, userEmail, appVersion, companySlug }: Navba
         </div>
 
         {/* Logo */}
-        <Link href={`${basePath}/dashboard`} className="shrink-0">
+        <Link href={`${basePath}/dashboard`} className="shrink-0" aria-label="PosPay dashboard">
           <Logo variant="icon" size={28} onDark />
         </Link>
 

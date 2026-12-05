@@ -2,8 +2,9 @@
 
 import { useState, useEffect, use } from 'react'
 import Link from 'next/link'
-import { Store, User, Lock, Building2, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react'
+import { User, Lock, Building2, Loader2, CheckCircle, AlertCircle, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Logo } from '@/components/ui/logo'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
@@ -181,11 +182,9 @@ export default function InviteAcceptPage({
       <div className="max-w-lg w-full">
         {/* Header */}
         <div className="flex items-center justify-center gap-3 mb-8">
-          <div className="w-12 h-12 bg-blue-600 rounded-md flex items-center justify-center text-white">
-            <Store size={28} />
-          </div>
+          <Logo size={48} />
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Smart POS</h1>
+            <h1 className="text-2xl font-bold text-gray-900">PosPay</h1>
             <p className="text-gray-500 text-sm">Point of Sale System</p>
           </div>
         </div>

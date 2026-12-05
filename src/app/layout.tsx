@@ -39,13 +39,13 @@ export const metadata: Metadata = {
     siteName: 'PosPay System',
     title: 'PosPay System - AI-Powered POS & Business Management',
     description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions. All features on every plan. Try it free for one month.',
-    images: [{ url: '/og/home', width: 1200, height: 630, alt: 'PosPay System - AI-Powered POS & Business Management' }],
+    images: [{ url: '/og-image.png', width: 1200, height: 630, alt: 'PosPay System - AI-Powered POS & Business Management' }],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'PosPay System - AI-Powered POS & Business Management',
     description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions.',
-    images: ['/og/home'],
+    images: ['/og-image.png'],
   },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, 'max-video-preview': -1, 'max-image-preview': 'large' as const, 'max-snippet': -1 } },
   category: 'technology',
@@ -58,10 +58,16 @@ export const metadata: Metadata = {
     'classification': 'Business',
     'coverage': 'Worldwide',
     'distribution': 'Global',
+    'msapplication-config': '/browserconfig.xml',
+    'msapplication-TileColor': '#FBF9F5',
   },
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/icon-512.png',
+    icon: [
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
   },
 }
 
