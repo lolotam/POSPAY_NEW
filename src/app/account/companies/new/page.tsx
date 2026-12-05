@@ -431,7 +431,7 @@ function NewCompanyForm() {
               <p className="text-gray-500 dark:text-gray-400 mt-0.5">
                 {hasExistingCompanies
                   ? 'Select a plan and set up your new business'
-                  : 'Set up a new business — your first company is free forever'
+                  : 'Set up a new business — your first company starts with a one-month free trial'
                 }
               </p>
             </div>

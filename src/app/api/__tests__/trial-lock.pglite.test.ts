@@ -285,6 +285,24 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(account?.trialUsedAt).not.toBeNull()
   })
 
+  it('refuses a new trial from a trial credit whose original end has passed', async () => {
+    sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
+    const trialTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'trial') })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      accountId: sessionAccountId,
+      tierId: trialTier!.id,
+      billingCycle: 'monthly',
+      type: 'trial',
+      remainingDays: 26,
+      originalEnd: new Date(Date.now() - 30 * DAY_MS),
+    })
+
+    const res = await createFirstCompany('trial-stale-credit')
+    expect(res.status).toBe(403)
+    expect((await res.json()).code).toBe('TRIAL_ALREADY_USED')
+    expect((await loadCompany('trial-stale-credit')).tenant).toBeUndefined()
+  })
+
   it('sends an account that used its trial and chose a paid plan to the paid path', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
     const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })

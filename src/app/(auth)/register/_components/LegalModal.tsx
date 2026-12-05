@@ -92,12 +92,12 @@ function TermsContent() {
       </section>
 
       <section>
-        <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Free Forever Plan</h3>
+        <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Free Trial</h3>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>Your first company (business) per account gets a <span className="text-white font-medium">one-month free trial</span> with all features included; one free trial per account</li>
           <li>The Free plan includes 20 MB database storage and 20 MB file storage</li>
           <li>No credit card is required to start</li>
-          <li>No time limit or trial expiry on your first company</li>
+          <li>When the trial ends the company is locked until you choose a paid plan or it is reactivated; its data is kept</li>
           <li>All features, unlimited users, and unlimited locations are included on every plan</li>
         </ul>
       </section>
@@ -126,7 +126,7 @@ function TermsContent() {
         <h3 className="text-base font-semibold text-white mt-6 mb-2">6. Subscription Cancellation & Renewal</h3>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>You may cancel your subscription at any time; service continues until the end of your billing period</li>
-          <li>Expired and unrenewed subscriptions enter a 3-day grace period, then are locked (read-only)</li>
+          <li>Expired and unrenewed subscriptions enter a 3-day grace period, then are locked</li>
           <li>When a free trial ends the company is locked; locked companies and their data are kept until reactivated</li>
           <li>You will receive warnings before expiry</li>
         </ul>

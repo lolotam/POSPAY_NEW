@@ -289,7 +289,7 @@ export async function POST(request: NextRequest) {
       }, { status: 201 })
     }
 
-    // Flow A: First company → create immediately (free forever, or apply credit)
+    // Flow A: First company → create immediately (one-month free trial, or apply credit)
     // All critical checks (membership re-check, credit locking, slug uniqueness)
     // are performed inside the transaction to prevent race conditions.
     // The country decides the currency: a Gulf country gets its own currency, every other
@@ -345,7 +345,7 @@ export async function POST(request: NextRequest) {
       }
 
       // Lock and check for unused subscription credits (FOR UPDATE prevents double-spend)
-      const [unusedCredit] = await tx
+      const [latestCredit] = await tx
         .select()
         .from(accountSubscriptionCredits)
         .where(
@@ -357,6 +357,14 @@ export async function POST(request: NextRequest) {
         .orderBy(desc(accountSubscriptionCredits.createdAt))
         .for('update')
         .limit(1)
+
+      // A trial credit whose original end has passed carries nothing over: the trial is
+      // spent, so the request falls through to the one-trial-per-account check.
+      const unusedCredit =
+        latestCredit?.type === 'trial' &&
+        (!latestCredit.originalEnd || new Date(latestCredit.originalEnd).getTime() <= now.getTime())
+          ? undefined
+          : latestCredit
 
       // Determine subscription parameters based on credit or default free plan
       let subscriptionTierId: string
