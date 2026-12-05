@@ -160,8 +160,10 @@ export function ShiftCloseModal({ isOpen, shift, onClose, onShiftClosed }: Shift
     }
   }
 
-  // Check if any actual amounts have been entered
-  const hasActualAmounts = Object.values(actualAmounts).some(amount => amount > 0)
+  // A counted amount of 0 is valid: a shift with no sales and no opening cash closes at 0.
+  const hasActualAmounts =
+    Object.keys(actualAmounts).length > 0 &&
+    Object.values(actualAmounts).every(amount => Number.isFinite(amount) && amount >= 0)
 
   return (
     <Modal
