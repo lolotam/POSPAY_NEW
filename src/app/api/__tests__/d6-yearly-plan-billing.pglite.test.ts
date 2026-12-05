@@ -381,7 +381,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       }),
       { params: Promise.resolve({ id: DEPOSIT_ID }) }
     )
-    expect(res.status).toBe(200)
+    expect(res!.status).toBe(200)
 
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
