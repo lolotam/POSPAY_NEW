@@ -8,7 +8,11 @@ import { join, relative, sep } from 'path'
 import type { ReactElement } from 'react'
 
 const LOGIN_PATH = '/sys-control/login'
-const PROTECTED_DIR = join(process.cwd(), 'src', 'app', 'sys-control', '(protected)')
+const SYS_CONTROL_DIR = join(process.cwd(), 'src', 'app', 'sys-control')
+const PROTECTED_DIR = join(SYS_CONTROL_DIR, '(protected)')
+
+/** The only admin pages a visitor may open without a session. */
+const PUBLIC_PAGES = ['(auth)/login']
 
 class RedirectSignal extends Error {
   constructor(readonly path: string) {
@@ -36,17 +40,21 @@ jest.mock('@/lib/admin', () => ({
 }))
 
 // Any database access by a page counts as "the page started rendering".
-jest.mock('@/lib/db', () => ({
-  db: new Proxy(
-    {},
+jest.mock('@/lib/db', () => {
+  const reached = (name: string) => {
+    mockDbTouched(name)
+    throw new Error(`${name} reached`)
+  }
+  const db = new Proxy({}, { get: (_target, prop) => reached(`db.${String(prop)}`) })
+  // Every export of the module, so no entry point to the database goes unnoticed.
+  return new Proxy(
+    { __esModule: true, db },
     {
-      get: (_target, prop) => {
-        mockDbTouched(String(prop))
-        throw new Error(`db.${String(prop)} reached`)
-      },
+      get: (target, prop) =>
+        prop in target ? target[prop as keyof typeof target] : () => reached(String(prop)),
     },
-  ),
-}))
+  )
+})
 
 jest.mock('@/lib/admin/companies', () => ({
   listAdminCompanies: () => {
@@ -73,7 +81,7 @@ jest.mock('../(protected)/settings/SettingsClient', () => clientStub('SettingsCl
 jest.mock('../(protected)/subscriptions/SubscriptionsClient', () => clientStub('SubscriptionsClient'))
 jest.mock('../(protected)/users/UsersClient', () => clientStub('UsersClient'))
 
-type PageModule = { default: () => Promise<ReactElement> }
+type PageModule = { default: () => Promise<ReactElement>; dynamic?: string; revalidate?: unknown }
 
 /** Pages that only wrap a client component: route -> the component they must render. */
 const CLIENT_PAGES: Record<string, string> = {
@@ -93,13 +101,13 @@ const CLIENT_PAGES: Record<string, string> = {
 /** Pages that query on the server themselves. */
 const SERVER_PAGES = ['', 'companies']
 
-function findPageRoutes(dir: string): string[] {
+function findPageRoutes(dir: string, root: string = dir): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const full = join(dir, entry)
-    if (statSync(full).isDirectory()) return findPageRoutes(full)
+    if (statSync(full).isDirectory()) return findPageRoutes(full, root)
     // Every extension Next.js accepts for a page file, so a page.ts or page.jsx cannot slip past.
     if (!/^page\.(tsx|ts|jsx|js)$/.test(entry)) return []
-    return [relative(PROTECTED_DIR, dir).split(sep).join('/')]
+    return [relative(root, dir).split(sep).join('/')]
   })
 }
 
@@ -119,6 +127,20 @@ beforeEach(() => {
 describe('super admin page guards', () => {
   it('covers every page under sys-control/(protected)', () => {
     expect(findPageRoutes(PROTECTED_DIR).sort()).toEqual(ALL_ROUTES)
+  })
+
+  it('has no admin page outside (protected) except the login page', () => {
+    // (protected) is a route group: a page beside it would be served with no layout check at all.
+    const outside = findPageRoutes(SYS_CONTROL_DIR).filter((route) => !route.startsWith('(protected)'))
+
+    expect(outside.sort()).toEqual(PUBLIC_PAGES)
+  })
+
+  it.each(ALL_ROUTES)('"/%s" is rendered on every request, never cached', (route) => {
+    const page = loadPage(route)
+
+    expect(page.dynamic).toBe('force-dynamic')
+    expect(page.revalidate).toBeUndefined()
   })
 
   it.each(ALL_ROUTES)('"/%s" redirects to the login page and renders nothing without a session', async (route) => {
