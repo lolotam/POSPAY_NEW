@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { tenants, subscriptions, lockoutEvents, accountNotifications } from '@/lib/db/schema'
 import { eq, and, lt, isNull, isNotNull, sql, or } from 'drizzle-orm'
-import { cascadeDeleteTenant } from '@/lib/billing/delete-tenant'
 import { logError } from '@/lib/ai/error-logger'
 import { isValidCronAuthorization } from '@/lib/security/internal-secret'
 
 // POST /api/cron/enforce-subscriptions
-// Runs every 6 hours to enforce subscription limits and lockouts
+// Runs every 6 hours to enforce subscription limits and lockouts.
+// A locked company is never deleted: it stays locked with its data kept until a super
+// admin reactivates it or the owner pays (owner decision 2026-12-05).
 export async function POST(request: NextRequest) {
   try {
     if (!isValidCronAuthorization(request.headers.get('authorization'))) {
@@ -19,7 +20,6 @@ export async function POST(request: NextRequest) {
       trialsExpired: 0,
       subscriptionsExpired: 0,
       storageLocked: 0,
-      companiesDeleted: 0,
       warningsSent: 0,
     }
 
@@ -41,9 +41,6 @@ export async function POST(request: NextRequest) {
       ))
 
     for (const trial of expiredTrials) {
-      const deletionDate = new Date(now)
-      deletionDate.setDate(deletionDate.getDate() + 7)
-
       await db.transaction(async (tx) => {
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${trial.tenantId}, true)`)
@@ -52,7 +49,6 @@ export async function POST(request: NextRequest) {
           status: 'locked',
           lockedAt: now,
           lockedReason: 'trial_expired',
-          deletionScheduledAt: deletionDate,
           updatedAt: now,
         }).where(eq(tenants.id, trial.tenantId))
 
@@ -64,7 +60,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(lockoutEvents).values({
           tenantId: trial.tenantId,
           eventType: 'trial_expired',
-          details: { trialEndedAt: now.toISOString(), deletionScheduledAt: deletionDate.toISOString() },
+          details: { trialEndedAt: now.toISOString() },
           notificationSent: true,
         })
       })
@@ -72,8 +68,8 @@ export async function POST(request: NextRequest) {
       await db.insert(accountNotifications).values({
         accountId: trial.billingAccountId,
         type: 'subscription',
-        title: 'Subscription Expired',
-        message: 'Your subscription has expired. Upgrade to a paid plan to keep your data.',
+        title: 'Free Trial Ended',
+        message: 'Your free trial has ended and your company is locked. Your data is kept: upgrade to a paid plan to reactivate it.',
         link: `/account/subscription/${trial.tenantId}`,
       })
 
@@ -99,9 +95,6 @@ export async function POST(request: NextRequest) {
       ))
 
     for (const sub of expiredSubs) {
-      const deletionDate = new Date(now)
-      deletionDate.setDate(deletionDate.getDate() + 7)
-
       await db.transaction(async (tx) => {
         // Set tenant context for RLS on lockout_events
         await tx.execute(sql`SELECT set_config('app.tenant_id', ${sub.tenantId}, true)`)
@@ -110,7 +103,6 @@ export async function POST(request: NextRequest) {
           status: 'locked',
           lockedAt: now,
           lockedReason: 'subscription_expired',
-          deletionScheduledAt: deletionDate,
           updatedAt: now,
         }).where(eq(tenants.id, sub.tenantId))
 
@@ -122,7 +114,7 @@ export async function POST(request: NextRequest) {
         await tx.insert(lockoutEvents).values({
           tenantId: sub.tenantId,
           eventType: 'subscription_expired',
-          details: { lockedAt: now.toISOString(), deletionScheduledAt: deletionDate.toISOString() },
+          details: { lockedAt: now.toISOString() },
           notificationSent: true,
         })
       })
@@ -131,7 +123,7 @@ export async function POST(request: NextRequest) {
         accountId: sub.billingAccountId,
         type: 'subscription',
         title: 'Subscription Expired',
-        message: 'Your subscription has expired after the grace period. Renew to restore access.',
+        message: 'Your subscription has expired after the grace period and your company is locked. Your data is kept: renew to restore access.',
         link: `/account/subscription/${sub.tenantId}`,
       })
 
@@ -147,37 +139,7 @@ export async function POST(request: NextRequest) {
       lt(subscriptions.currentPeriodEnd, now),
     ))
 
-    // 4. Delete locked companies past their deletion date
-    const deletableTenants = await db
-      .select({ id: tenants.id, name: tenants.name })
-      .from(tenants)
-      .where(and(
-        eq(tenants.status, 'locked'),
-        lt(tenants.deletionScheduledAt, now),
-      ))
-
-    for (const tenant of deletableTenants) {
-      try {
-        await db.transaction(async (tx) => {
-          // Set tenant context for RLS on lockout_events
-          await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenant.id}, true)`)
-
-          await tx.insert(lockoutEvents).values({
-            tenantId: tenant.id,
-            eventType: 'deleted',
-            details: { deletedAt: now.toISOString(), tenantName: tenant.name },
-            notificationSent: false,
-          })
-        })
-
-        await cascadeDeleteTenant(tenant.id)
-        stats.companiesDeleted++
-      } catch (error) {
-        logError('api/cron/enforce-subscriptions', error)
-      }
-    }
-
-    // 5. Send subscription expiring warnings (2 days before expiry)
+    // 4. Send trial expiring warnings (2 days before expiry)
     // Only warn if trialEndsAt is set (free companies have null and never expire)
     const twoDaysFromNow = new Date(now)
     twoDaysFromNow.setDate(twoDaysFromNow.getDate() + 2)
@@ -217,8 +179,8 @@ export async function POST(request: NextRequest) {
       await db.insert(accountNotifications).values({
         accountId: trial.billingAccountId,
         type: 'subscription',
-        title: 'Subscription Expiring Soon',
-        message: 'Your subscription expires in 2 days. Upgrade now to keep your data.',
+        title: 'Free Trial Ending Soon',
+        message: 'Your free trial ends within 2 days. Upgrade to a paid plan to keep using your company without interruption.',
         link: `/account/subscription/${trial.tenantId}`,
       })
 
@@ -227,54 +189,6 @@ export async function POST(request: NextRequest) {
       }).where(eq(tenants.id, trial.tenantId))
 
       stats.warningsSent++
-    }
-
-    // 6. Send deletion warnings (4 days after lock = 3 days before deletion)
-    const fourDaysAgoDate = new Date(now)
-    fourDaysAgoDate.setDate(fourDaysAgoDate.getDate() - 4)
-
-    const deletionWarningTenants = await db
-      .select({
-        id: tenants.id,
-        primaryOwnerId: tenants.primaryOwnerId,
-      })
-      .from(tenants)
-      .where(and(
-        eq(tenants.status, 'locked'),
-        lt(tenants.lockedAt, fourDaysAgoDate),
-        or(
-          isNull(tenants.lastWarningSentAt),
-          lt(tenants.lastWarningSentAt, sql`NOW() - INTERVAL '1 day'`)
-        ),
-      ))
-
-    for (const t of deletionWarningTenants) {
-      if (t.primaryOwnerId) {
-        await db.transaction(async (tx) => {
-          // Set tenant context for RLS on lockout_events
-          await tx.execute(sql`SELECT set_config('app.tenant_id', ${t.id}, true)`)
-
-          await tx.insert(lockoutEvents).values({
-            tenantId: t.id,
-            eventType: 'deletion_warning',
-            notificationSent: true,
-          })
-        })
-
-        await db.insert(accountNotifications).values({
-          accountId: t.primaryOwnerId,
-          type: 'subscription',
-          title: 'Data Deletion Warning',
-          message: 'Your company data will be permanently deleted in 3 days. Upgrade now to prevent data loss.',
-          link: `/account/subscription/${t.id}`,
-        })
-
-        await db.update(tenants).set({
-          lastWarningSentAt: now,
-        }).where(eq(tenants.id, t.id))
-
-        stats.warningsSent++
-      }
     }
 
     return NextResponse.json({

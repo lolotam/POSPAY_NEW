@@ -17,6 +17,9 @@ import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schem
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 import { computeDeletionCredit } from '@/lib/billing/deletion-credit'
 
+// Length of the one free trial a new account's first company gets.
+const FREE_TRIAL_MONTHS = 1
+
 // Admin pool for destructive operations (needs superuser for FK bypass)
 let adminPool: Pool | null = null
 function getAdminPool(): Pool {
@@ -296,7 +299,11 @@ export async function POST(request: NextRequest) {
       // AC3: lock the account row first. FOR UPDATE on account_tenants locks nothing
       // when the account has no memberships yet, so parallel first-company requests
       // would both pass the check below; the accounts row always exists and serialises them.
-      await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('update')
+      const [lockedAccount] = await tx
+        .select({ id: accounts.id, trialUsedAt: accounts.trialUsedAt })
+        .from(accounts)
+        .where(eq(accounts.id, accountId))
+        .for('update')
 
       // Re-check membership inside transaction with FOR UPDATE to prevent
       // concurrent requests from both creating free first companies
@@ -345,7 +352,8 @@ export async function POST(request: NextRequest) {
       let subscriptionBillingCycle: string
       let periodEnd: Date
       let tenantPlan: 'trial' | 'basic' | 'standard' | 'premium'
-      let isFreeFirstCompany = false
+      let trialEndsAt: Date | null = null
+      let startsFreeTrial = false
 
       if (unusedCredit) {
         subscriptionTierId = unusedCredit.tierId
@@ -360,14 +368,24 @@ export async function POST(request: NextRequest) {
           subscriptionStatus = 'active'
           tenantPlan = (creditTier?.name as typeof tenantPlan) || 'standard'
         } else {
-          subscriptionStatus = 'active'
-          tenantPlan = 'trial'  // enum value; display name is "Free"
+          // Time left on a deleted company's free trial: the new company carries on the
+          // same trial clock and locks when it runs out.
+          subscriptionStatus = 'trial'
+          tenantPlan = 'trial'
+          trialEndsAt = periodEnd
         }
       } else {
-        isFreeFirstCompany = true
-        periodEnd = new Date('2099-12-31')
-        subscriptionStatus = 'active'
-        tenantPlan = 'trial'  // enum value; display name is "Free"
+        // One free trial per account (owner decision 2026-12-05): a month, then the
+        // company locks until a super admin reactivates it or the owner pays.
+        if (lockedAccount?.trialUsedAt) {
+          throw new Error('TRIAL_ALREADY_USED')
+        }
+        startsFreeTrial = true
+        periodEnd = new Date(now)
+        periodEnd.setMonth(periodEnd.getMonth() + FREE_TRIAL_MONTHS)
+        trialEndsAt = periodEnd
+        subscriptionStatus = 'trial'
+        tenantPlan = 'trial'
         subscriptionBillingCycle = 'monthly'
         subscriptionTierId = trialTier.id
       }
@@ -386,7 +404,9 @@ export async function POST(request: NextRequest) {
         timeFormat,
         primaryOwnerId: accountId,
         plan: tenantPlan,
-        planExpiresAt: isFreeFirstCompany ? null : periodEnd,
+        // A trial's end lives on the subscription only: the session check blocks on
+        // planExpiresAt, and an admin reactivation does not move it.
+        planExpiresAt: subscriptionStatus === 'trial' ? null : periodEnd,
         status: 'active',
         aiEnabled: !!aiEnabled,
         aiConsentAcceptedAt: aiEnabled ? new Date() : null,
@@ -401,11 +421,15 @@ export async function POST(request: NextRequest) {
         billingAccountId: accountId,
         tierId: subscriptionTierId,
         status: subscriptionStatus,
-        trialEndsAt: null,  // No trial concept — free-forever companies are always active
+        trialEndsAt,
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
         billingCycle: subscriptionBillingCycle,
       })
+
+      if (startsFreeTrial) {
+        await tx.update(accounts).set({ trialUsedAt: now }).where(eq(accounts.id, accountId))
+      }
 
       // Mark credit as used
       if (unusedCredit) {
@@ -457,6 +481,9 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : ''
     if (message === 'ALREADY_HAS_COMPANY') {
       return NextResponse.json({ error: 'You already have a company. Additional companies require a paid plan.' }, { status: 400 })
+    }
+    if (message === 'TRIAL_ALREADY_USED') {
+      return NextResponse.json({ error: 'This account has already used its free trial. Choose a paid plan to create a company.', code: 'TRIAL_ALREADY_USED' }, { status: 403 })
     }
     if (message === 'SLUG_TAKEN') {
       return NextResponse.json({ error: 'Business code is already taken' }, { status: 400 })

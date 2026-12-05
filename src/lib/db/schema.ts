@@ -217,6 +217,8 @@ export const accounts = pgTable('accounts', {
   walletBalance: decimal('wallet_balance', { precision: 14, scale: 3 }).notNull().default('0'),
   googleId: varchar('google_id', { length: 255 }),
   tosAcceptedAt: timestamp('tos_accepted_at'),
+  // When this account started its one free trial. Set once; a second free trial is refused.
+  trialUsedAt: timestamp('trial_used_at'),
   emailVerified: boolean('email_verified').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   isSuperAdmin: boolean('is_super_admin').notNull().default(false),

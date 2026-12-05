@@ -83,8 +83,8 @@ export default async function LockedPage({ params }: LockedPageProps) {
 
   const reasonMessages: Record<string, { title: string; description: string }> = {
     trial_expired: {
-      title: 'Your subscription has expired',
-      description: 'Your subscription period has ended. Upgrade to a paid plan to continue using your company.',
+      title: 'Your free trial has ended',
+      description: 'Your one-month free trial has ended and your company is locked. Your data is kept: upgrade to a paid plan or contact support to reactivate it.',
     },
     storage_full: {
       title: 'Storage limit exceeded',
