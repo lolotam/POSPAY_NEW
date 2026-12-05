@@ -4,6 +4,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useSession, signOut } from 'next-auth/react'
+import { useTranslations } from 'next-intl'
+import { translateNavLabel } from '@/i18n/nav-label'
+import { LanguageMenuGroup, LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 import { Button } from '@ui-sdk/react/button'
 import {
   Drawer,
@@ -117,6 +120,8 @@ export function TenantShell({
   const company = useCompanyOptional()
   const { theme, setTheme } = useTheme()
   const chatStore = useChatStore()
+  const tNav = useTranslations('nav')
+  const navLabel = (english: string) => translateNavLabel(tNav, english)
 
   // One module-access lookup feeds every navigation surface.
   const { isModuleEnabled } = useModuleAccess()
@@ -178,7 +183,7 @@ export function TenantShell({
     isModuleTabVisible(tab, businessType, userRole, isModuleEnabled),
   ).map((tab) => ({
     ...tab,
-    label: moduleTabLabelOverrides[tab.key] ?? tab.label,
+    label: navLabel(moduleTabLabelOverrides[tab.key] ?? tab.label),
   }))
 
   const currentModule = getModuleFromPathname(pathname, businessType)
@@ -194,10 +199,10 @@ export function TenantShell({
 
   const navSections: NavSection[] = rawSections.map((section) => ({
     id: section.title,
-    title: section.title,
+    title: navLabel(section.title),
     items: section.items.map((item) => ({
       href: `${basePath}${item.href}`,
-      label: item.label,
+      label: navLabel(item.label),
       icon: ICON_MAP[item.icon] ?? Circle,
     })),
   }))
@@ -217,8 +222,7 @@ export function TenantShell({
   const currentModuleTab = visibleTabs.find((tab) => tab.key === currentModule)
   const currentModuleLabel =
     currentModuleTab?.label ??
-    MODULE_TABS.find((tab) => tab.key === currentModule)?.label ??
-    'Dashboard'
+    navLabel(MODULE_TABS.find((tab) => tab.key === currentModule)?.label ?? 'Dashboard')
 
   const breadcrumbs: TopBarCrumb[] = [
     // A module crumb is a link only when that module is in the visible tabs.
@@ -226,7 +230,7 @@ export function TenantShell({
       ? { label: currentModuleTab.label, href: `${basePath}${currentModuleTab.href}` }
       : { label: currentModuleLabel },
   ]
-  if (activeItem) breadcrumbs.push({ label: activeItem.label })
+  if (activeItem) breadcrumbs.push({ label: navLabel(activeItem.label) })
 
   const userName = session?.user?.name || ''
   const userInitials =
@@ -572,20 +576,20 @@ export function TenantShell({
         onOpenChange={handlePanelOpenChange('help')}
         onOpenChangeComplete={handlePanelSettled('help')}
       >
-        <MenuTrigger aria-label="Help" title="Help" className={railIconClass}>
+        <MenuTrigger aria-label={tNav('help')} title={tNav('help')} className={railIconClass}>
           <HelpCircle aria-hidden="true" className="size-[18px]" />
         </MenuTrigger>
         <MenuContent side="end" align="end" sideOffset={8} className="w-[220px]">
           <MenuGroup>
             <MenuGroupLabel className="text-pp-xs font-medium text-pp-fg-muted">
               <span className="block">PosPay System</span>
-              {appVersion ? <span className="block">Version {appVersion}</span> : null}
+              {appVersion ? <span className="block">{tNav('version', { version: appVersion })}</span> : null}
             </MenuGroupLabel>
           </MenuGroup>
           <MenuSeparator />
           <MenuItem className="min-h-[44px]" onSelect={() => requestSearch()}>
             <Keyboard aria-hidden="true" className="size-[14px]" />
-            Search
+            {tNav('search')}
             <MenuShortcut>Ctrl+K</MenuShortcut>
           </MenuItem>
         </MenuContent>
@@ -596,7 +600,7 @@ export function TenantShell({
         onOpenChange={handlePanelOpenChange('account')}
         onOpenChangeComplete={handlePanelSettled('account')}
       >
-        <MenuTrigger aria-label="Account" title={userName} className={railIconClass}>
+        <MenuTrigger aria-label={tNav('account')} title={userName} className={railIconClass}>
           {session?.user?.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={session.user.avatarUrl} alt="" className="size-[28px] rounded-full object-cover" />
@@ -624,16 +628,18 @@ export function TenantShell({
           <MenuSeparator />
           <MenuItem className="min-h-[44px]" render={<Link href={`${basePath}/settings`} />}>
             <Settings aria-hidden="true" className="size-[14px]" />
-            Settings
+            {tNav('settings')}
           </MenuItem>
           <MenuItem className="min-h-[44px]" render={<Link href={`${basePath}/activity-log`} />}>
             <User aria-hidden="true" className="size-[14px]" />
-            Activity Log
+            {tNav('activityLog')}
           </MenuItem>
+          <MenuSeparator />
+          <LanguageMenuGroup saveToAccount />
           <MenuSeparator />
           <MenuItem className="min-h-[44px]" destructive onSelect={() => { void handleLogout() }}>
             <LogOut aria-hidden="true" className="size-[14px]" />
-            Logout
+            {tNav('logout')}
           </MenuItem>
         </MenuContent>
       </Menu>
@@ -655,8 +661,8 @@ export function TenantShell({
   const startSlot = isFocusMode ? (
     // The register has no rail, so the menu button stays at every width.
     <DrawerTrigger
-      aria-label="Open navigation"
-      title="Open navigation"
+      aria-label={tNav('openNavigation')}
+      title={tNav('openNavigation')}
       className={railIconClass}
       onClick={() => openDrawer()}
     >
@@ -665,8 +671,8 @@ export function TenantShell({
   ) : (
     <>
       <DrawerTrigger
-        aria-label="Open navigation"
-        title="Open navigation"
+        aria-label={tNav('openNavigation')}
+        title={tNav('openNavigation')}
         className={cn(railIconClass, 'md:hidden')}
         onClick={() => openDrawer()}
       >
@@ -679,8 +685,8 @@ export function TenantShell({
           <Button
             ref={tabletToggleRef}
             data-variant="ghost"
-            aria-label="Toggle navigation"
-            title="Toggle navigation"
+            aria-label={tNav('toggleNavigation')}
+            title={tNav('toggleNavigation')}
             className="hidden size-[44px] md:inline-flex xl:hidden"
             onClick={() => {
               if (tabletOverlayOpen) {
@@ -696,8 +702,8 @@ export function TenantShell({
           </Button>
           <Button
             data-variant="ghost"
-            aria-label="Toggle navigation"
-            title="Toggle navigation"
+            aria-label={tNav('toggleNavigation')}
+            title={tNav('toggleNavigation')}
             className="hidden size-[32px] xl:inline-flex"
             onClick={() => setCollapsed(!sidebarCollapsed)}
           >
@@ -738,8 +744,8 @@ export function TenantShell({
         <Button
           ref={searchTriggerRef}
           data-variant="ghost"
-          aria-label="Search"
-          title="Search"
+          aria-label={tNav('search')}
+          title={tNav('search')}
           onClick={() => openSearch()}
           className="relative size-[44px] xl:size-[32px]"
         >
@@ -751,13 +757,13 @@ export function TenantShell({
           onOpenChange={handlePanelOpenChange('overflow')}
           onOpenChangeComplete={handlePanelSettled('overflow')}
         >
-          <MenuTrigger aria-label="More actions" title="More actions" className={railIconClass}>
+          <MenuTrigger aria-label={tNav('moreActions')} title={tNav('moreActions')} className={railIconClass}>
             <MoreVertical aria-hidden="true" className="size-[18px]" />
           </MenuTrigger>
           <MenuContent side="bottom" align="end" sideOffset={8} className="w-[240px]">
             <MenuItem className="min-h-[44px]" onSelect={() => chatStore.toggleWidget()}>
               <MessageCircle aria-hidden="true" className="size-[14px]" />
-              Staff Chat
+              {tNav('staffChat')}
               {chatStore.totalUnreadCount > 0 ? (
                 <span className="ms-auto rounded-pp-sm bg-pp-danger px-[6px] py-[1px] text-pp-2xs font-semibold text-pp-surface">
                   {chatStore.totalUnreadCount > 9 ? '9+' : chatStore.totalUnreadCount}
@@ -766,18 +772,18 @@ export function TenantShell({
             </MenuItem>
             <MenuItem className="min-h-[44px]" onSelect={() => requestBugReport()}>
               <Bug aria-hidden="true" className="size-[14px]" />
-              Report Bug
+              {tNav('reportBug')}
             </MenuItem>
             <MenuSeparator />
             <MenuRadioGroup value={theme} onValueChange={(value) => changeTheme(value as ThemeChoice)}>
-              <MenuRadioItem className="min-h-[44px]" value="light">Light</MenuRadioItem>
-              <MenuRadioItem className="min-h-[44px]" value="dark">Dark</MenuRadioItem>
-              <MenuRadioItem className="min-h-[44px]" value="system">System</MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="light">{tNav('themeLight')}</MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="dark">{tNav('themeDark')}</MenuRadioItem>
+              <MenuRadioItem className="min-h-[44px]" value="system">{tNav('themeSystem')}</MenuRadioItem>
             </MenuRadioGroup>
             <MenuSeparator />
             <MenuGroup>
               <MenuGroupLabel className="flex items-center justify-between gap-[8px] text-pp-xs text-pp-fg-muted">
-                <span>Connection</span>
+                <span>{tNav('connection')}</span>
                 <ConnectionDot />
               </MenuGroupLabel>
             </MenuGroup>
@@ -790,8 +796,8 @@ export function TenantShell({
         <ConnectionDot />
         <Button
           data-variant="ghost"
-          aria-label="Staff Chat"
-          title="Staff Chat"
+          aria-label={tNav('staffChat')}
+          title={tNav('staffChat')}
           onClick={() => chatStore.toggleWidget()}
           className="relative size-[44px] xl:size-[32px]"
         >
@@ -804,8 +810,8 @@ export function TenantShell({
         </Button>
         <Button
           data-variant="ghost"
-          aria-label="Report a bug"
-          title="Report a bug (Ctrl+Shift+B)"
+          aria-label={tNav('reportBug')}
+          title={tNav('reportBugShortcut')}
           onClick={() => requestBugReport()}
           className="size-[44px] xl:size-[32px]"
         >
@@ -836,7 +842,7 @@ export function TenantShell({
           onOpenChangeComplete={handlePanelSettled('drawer-company')}
         />
         <DrawerClose
-          aria-label="Close navigation"
+          aria-label={tNav('closeNavigation')}
           className="ms-auto flex size-[44px] shrink-0 items-center justify-center rounded-pp-md text-pp-fg-soft hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <X aria-hidden="true" className="size-[18px]" />
@@ -845,7 +851,7 @@ export function TenantShell({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[8px] py-[8px]">
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          Modules
+          {tNav('modules')}
         </p>
         <ul className="flex flex-col gap-[2px]">
           {visibleTabs.map((tab) => {
@@ -885,7 +891,7 @@ export function TenantShell({
 
       <div className="border-t border-pp-border px-[8px] py-[8px]">
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          Alerts
+          {tNav('alerts')}
         </p>
         {/* The real bell keeps the count, the list and its actions on a phone. */}
         <div className="flex min-h-[44px] items-center gap-[8px] px-[8px]">
@@ -897,15 +903,15 @@ export function TenantShell({
             onOpenChange={handlePanelOpenChange('drawer-alert')}
             onOpenChangeComplete={handlePanelSettled('drawer-alert')}
           />
-          <span className="text-pp-sm text-pp-fg-soft">AI Alerts</span>
+          <span className="text-pp-sm text-pp-fg-soft">{tNav('aiAlerts')}</span>
         </div>
 
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          Help
+          {tNav('help')}
         </p>
         <div className="px-[8px] pb-[4px] text-pp-xs text-pp-fg-muted">
           <p>PosPay System</p>
-          {appVersion ? <p>Version {appVersion}</p> : null}
+          {appVersion ? <p>{tNav('version', { version: appVersion })}</p> : null}
         </div>
         <button
           type="button"
@@ -913,20 +919,23 @@ export function TenantShell({
           className="flex min-h-[44px] w-full items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <Keyboard aria-hidden="true" className="size-[16px] shrink-0" />
-          Search
+          {tNav('search')}
           <span className="ms-auto text-pp-2xs">Ctrl+K</span>
         </button>
 
         <p className="px-[8px] py-[6px] text-pp-2xs font-semibold uppercase tracking-[0.04em] text-pp-fg-muted">
-          Account
+          {tNav('account')}
         </p>
+        <div className="px-[8px] py-[4px]">
+          <LanguageSwitch saveToAccount className="w-full" />
+        </div>
         <Link
           href={`${basePath}/settings`}
           onClick={() => setPanelOpen('drawer', false)}
           className="flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <Settings aria-hidden="true" className="size-[16px] shrink-0" />
-          Settings
+          {tNav('settings')}
         </Link>
         <Link
           href={`${basePath}/activity-log`}
@@ -934,7 +943,7 @@ export function TenantShell({
           className="flex min-h-[44px] items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-fg-soft transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-surface-2 hover:text-pp-fg"
         >
           <User aria-hidden="true" className="size-[16px] shrink-0" />
-          Activity Log
+          {tNav('activityLog')}
         </Link>
         <button
           type="button"
@@ -942,7 +951,7 @@ export function TenantShell({
           className="flex min-h-[44px] w-full items-center gap-[8px] rounded-pp-md px-[8px] text-pp-sm text-pp-danger transition-colors duration-[var(--pp-duration-fast)] ease-[var(--pp-ease)] hover:bg-pp-danger-soft"
         >
           <LogOut aria-hidden="true" className="size-[16px] shrink-0" />
-          Logout
+          {tNav('logout')}
         </button>
       </div>
     </div>
@@ -951,8 +960,8 @@ export function TenantShell({
   const topBar = (
     <TopBar
       breadcrumbs={breadcrumbs}
-      breadcrumbLabel="Breadcrumb"
-      searchLabel="Search"
+      breadcrumbLabel={tNav('breadcrumb')}
+      searchLabel={tNav('search')}
       start={startSlot}
       beside={isXlUp ? companySwitcher : undefined}
       search={searchSlot}
@@ -1002,6 +1011,7 @@ export function TenantShell({
                 activeId={currentModule ?? ''}
                 onSelect={handleModuleSelect}
                 logoHref={`${basePath}/dashboard`}
+                logoLabel={navLabel('Dashboard')}
                 footer={railFooter}
               />
             </div>
@@ -1014,7 +1024,7 @@ export function TenantShell({
                   isActive={isSidebarHrefActive}
                   collapsed={sidebarCollapsed}
                   onCollapsedChange={setCollapsed}
-                  collapseLabel="Collapse sidebar"
+                  collapseLabel={tNav('collapseSidebar')}
                 />
               </div>
             ) : null}
@@ -1030,7 +1040,7 @@ export function TenantShell({
                   ref={overlayRef}
                   role="dialog"
                   aria-modal="true"
-                  aria-label="Module navigation"
+                  aria-label={tNav('moduleNavigation')}
                   onKeyDown={handleOverlayKeyDown}
                   className="fixed inset-y-0 start-[var(--pp-rail-width)] z-[46] w-[var(--pp-sidebar-width)] shadow-pp-lg"
                 >
@@ -1040,7 +1050,7 @@ export function TenantShell({
                     isActive={isSidebarHrefActive}
                     collapsed={false}
                     onCollapsedChange={() => setTabletOverlayOpen(false)}
-                    collapseLabel="Close navigation"
+                    collapseLabel={tNav('closeNavigation')}
                     overlay
                     onLinkClick={() => setTabletOverlayOpen(false)}
                   />

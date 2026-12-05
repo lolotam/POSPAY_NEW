@@ -13,7 +13,7 @@ export const updateAccountSchema = z.object({
 
 // PUT /api/account/preferences
 export const updatePreferencesSchema = z.object({
-  language: z.string().max(10).optional(),
+  language: z.enum(['ar', 'en']).optional(),
   timezone: z.string().max(100).optional(),
   dateFormat: z.string().max(50).optional(),
   currency: supportedCurrencySchema.optional(),

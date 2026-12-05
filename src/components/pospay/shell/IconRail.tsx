@@ -33,6 +33,8 @@ export interface IconRailProps {
   footer?: ReactNode
   /** The rail mark links here when set, so the dashboard stays reachable. */
   logoHref?: string
+  /** The accessible name of the logo link. */
+  logoLabel?: string
   className?: string
 }
 
@@ -53,6 +55,7 @@ export function IconRail({
   user,
   footer,
   logoHref,
+  logoLabel = 'Dashboard',
   className,
 }: IconRailProps) {
   const mark = (
@@ -77,7 +80,7 @@ export function IconRail({
           // The mark stays 32px, but the link takes a finger-sized target on
           // a phone and a tablet.
           className="flex size-[44px] shrink-0 items-center justify-center xl:size-[32px]"
-          aria-label="Dashboard"
+          aria-label={logoLabel}
         >
           {mark}
         </Link>

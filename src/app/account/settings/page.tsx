@@ -5,6 +5,7 @@ import { User, Lock, Bell, Palette, Monitor } from 'lucide-react'
 import { PageSkeleton } from '@/components/ui/skeleton'
 import { useUnsavedChangesWarning } from '@/hooks'
 import { DEFAULT_CURRENCY_CODE } from '@/lib/money/currencies'
+import { DEFAULT_LOCALE, toAppLocale } from '@/i18n/config'
 import { ProfileTab } from './_components/ProfileTab'
 import { SecurityTab } from './_components/SecurityTab'
 import { SessionsTab } from './_components/SessionsTab'
@@ -30,7 +31,7 @@ export default function SettingsPage() {
   })
 
   const [preferences, setPreferences] = useState({
-    language: 'en',
+    language: DEFAULT_LOCALE as string,
     timezone: 'UTC',
     dateFormat: 'MM/DD/YYYY',
     currency: DEFAULT_CURRENCY_CODE,
@@ -45,7 +46,7 @@ export default function SettingsPage() {
 
   // Track original values for unsaved changes detection
   const [originalProfile, setOriginalProfile] = useState({ fullName: '', email: '', phone: '' })
-  const [originalPreferences, setOriginalPreferences] = useState({ language: 'en', timezone: 'UTC', dateFormat: 'MM/DD/YYYY', currency: DEFAULT_CURRENCY_CODE })
+  const [originalPreferences, setOriginalPreferences] = useState<{ language: string; timezone: string; dateFormat: string; currency: string }>({ language: DEFAULT_LOCALE, timezone: 'UTC', dateFormat: 'MM/DD/YYYY', currency: DEFAULT_CURRENCY_CODE })
   const [originalNotifications, setOriginalNotifications] = useState({ email: true, billing: true, security: true, marketing: false })
 
   const hasUnsavedChanges = useMemo(() => {
@@ -81,7 +82,8 @@ export default function SettingsPage() {
       if (res.ok) {
         const data = await res.json()
         const prefs = {
-          language: data.language || 'en',
+          // A language saved before only Arabic and English were offered falls back to the default.
+          language: toAppLocale(data.language) ?? DEFAULT_LOCALE,
           timezone: data.timezone || 'UTC',
           dateFormat: data.dateFormat || 'MM/DD/YYYY',
           currency: data.currency || DEFAULT_CURRENCY_CODE,

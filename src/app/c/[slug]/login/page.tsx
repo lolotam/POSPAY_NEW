@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef, Suspense, use } from 'react'
+import { LanguageSwitch } from '@/components/i18n/LanguageSwitch'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -268,6 +269,10 @@ function CompanyLoginForm({ slug }: { slug: string }) {
 
       {/* Form panel */}
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:px-8 sm:py-12">
+        {/* A signed-out visitor picks the language here; it is kept in a cookie. */}
+        <div className="mb-4 flex w-full max-w-[420px] justify-end">
+          <LanguageSwitch />
+        </div>
         <div className="w-full max-w-[420px] animate-auth-fade-in">
           {/* Phone and tablet header: PosPay mark, then the company */}
           <div className="lg:hidden flex flex-col items-center gap-5 mb-6">

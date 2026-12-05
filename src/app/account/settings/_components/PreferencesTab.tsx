@@ -1,10 +1,13 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Palette, Sun, Moon, Monitor, Globe, Calendar, Loader2, Check } from 'lucide-react'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import { toast } from '@/components/ui/toast'
 import { CURRENCIES as SUPPORTED_CURRENCIES } from '@/lib/money/currencies'
+import { isAppLocale } from '@/i18n/config'
+import { readLocaleCookie, writeLocaleCookie } from '@/i18n/cookie'
 
 const TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
@@ -27,17 +30,11 @@ const TIMEZONES = [
   { value: 'Australia/Sydney', label: 'Sydney (Australia)' },
 ]
 
+// Arabic and English only (owner decision E1, 2026-12-05). Each name is
+// written in its own language.
 const LANGUAGES = [
+  { value: 'ar', label: 'العربية' },
   { value: 'en', label: 'English' },
-  { value: 'es', label: 'Spanish' },
-  { value: 'fr', label: 'French' },
-  { value: 'de', label: 'German' },
-  { value: 'zh', label: 'Chinese' },
-  { value: 'ja', label: 'Japanese' },
-  { value: 'ar', label: 'Arabic' },
-  { value: 'hi', label: 'Hindi' },
-  { value: 'ta', label: 'Tamil' },
-  { value: 'si', label: 'Sinhala' },
 ]
 
 const DATE_FORMATS = [
@@ -62,6 +59,7 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
   const { theme, setTheme } = useTheme()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const router = useRouter()
 
   const handleSave = async () => {
     setSaving(true)
@@ -73,6 +71,11 @@ export function PreferencesTab({ preferences, onPreferencesChange }: Preferences
       })
 
       if (res.ok) {
+        // The cookie is what each request reads, so a saved language applies now.
+        if (isAppLocale(preferences.language) && readLocaleCookie() !== preferences.language) {
+          writeLocaleCookie(preferences.language)
+          router.refresh()
+        }
         setSaved(true)
         toast.success('Preferences saved')
         setTimeout(() => setSaved(false), 2000)

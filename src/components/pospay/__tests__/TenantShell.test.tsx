@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import userEvent from '@testing-library/user-event'
 import { TenantShell, type TenantShellProps } from '@/components/pospay/TenantShell'
 import { getModuleSidebar } from '@/lib/navigation/module-sidebar'
@@ -133,7 +134,7 @@ function renderShell(
   children: React.ReactNode = <div data-testid="page-content">Page body</div>,
   overrides: Partial<TenantShellProps> = {},
 ) {
-  return render(
+  return renderWithIntl(
     <TenantShell {...DEFAULT_PROPS} {...overrides}>
       {children}
     </TenantShell>,
@@ -283,6 +284,18 @@ describe('TenantShell', () => {
 
       expect(posLinks).toHaveLength(1)
       expect(posLinks[0]).toHaveTextContent(expectedLabel!)
+    })
+  })
+
+  describe('Arabic', () => {
+    it('draws the sidebar, the module crumb and the account menu labels in Arabic', () => {
+      mockUsePathname.mockReturnValue('/c/acme/selling')
+      const { container } = renderWithIntl(<TenantShell {...DEFAULT_PROPS}>body</TenantShell>, { locale: 'ar' })
+
+      const posLink = container.querySelector('a[href="/c/acme/pos"]')
+      expect(posLink).toHaveTextContent('نقطة البيع')
+      expect(container).not.toHaveTextContent('Point of Sale')
+      expect(container.querySelector('[aria-label="الحساب"], [aria-label="فتح القائمة"]')).not.toBeNull()
     })
   })
 
