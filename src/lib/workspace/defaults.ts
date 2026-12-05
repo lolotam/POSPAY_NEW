@@ -87,21 +87,21 @@ function getSellingBlocks(businessType?: string): WorkspaceBlock[] {
   if (isAutoService) {
     numberCards.push(
       { id: 'nc1', type: 'number_card', colSpan: 3, data: { label: "Today's Sales", metricKey: 'today_sales_count', color: 'green', href: '/sales', icon: 'Receipt' } },
-      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', prefix: 'Rs' } },
+      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', money: true } },
       { id: 'nc3', type: 'number_card', colSpan: 3, data: { label: 'Active Work Orders', metricKey: 'pending_work_orders', color: 'emerald', href: '/work-orders', icon: 'Wrench' } },
       { id: 'nc4', type: 'number_card', colSpan: 3, data: { label: "Today's Appointments", metricKey: 'today_appointments', color: 'amber', href: '/appointments', icon: 'Calendar' } },
     )
   } else if (isDealership) {
     numberCards.push(
       { id: 'nc1', type: 'number_card', colSpan: 3, data: { label: "Today's Sales", metricKey: 'today_sales_count', color: 'green', href: '/sales', icon: 'Receipt' } },
-      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: 'Vehicle Sales (Month)', metricKey: 'month_sales_total', color: 'blue', href: '/dealership/sales', icon: 'Car', prefix: 'Rs' } },
+      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: 'Vehicle Sales (Month)', metricKey: 'month_sales_total', color: 'blue', href: '/dealership/sales', icon: 'Car', money: true } },
       { id: 'nc3', type: 'number_card', colSpan: 3, data: { label: 'Active Work Orders', metricKey: 'pending_work_orders', color: 'emerald', href: '/work-orders', icon: 'Wrench' } },
       { id: 'nc4', type: 'number_card', colSpan: 3, data: { label: "Today's Appointments", metricKey: 'today_appointments', color: 'amber', href: '/appointments', icon: 'Calendar' } },
     )
   } else if (isRestaurant) {
     numberCards.push(
       { id: 'nc1', type: 'number_card', colSpan: 3, data: { label: "Today's Sales", metricKey: 'today_sales_count', color: 'green', href: '/sales', icon: 'Receipt' } },
-      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', prefix: 'Rs' } },
+      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', money: true } },
       { id: 'nc3', type: 'number_card', colSpan: 3, data: { label: 'Active Orders', metricKey: 'active_restaurant_orders', color: 'emerald', href: '/restaurant/orders', icon: 'ClipboardList' } },
       { id: 'nc4', type: 'number_card', colSpan: 3, data: { label: 'Reservations Today', metricKey: 'today_reservations', color: 'amber', href: '/restaurant/reservations', icon: 'CalendarCheck' } },
     )
@@ -109,8 +109,8 @@ function getSellingBlocks(businessType?: string): WorkspaceBlock[] {
     // retail / supermarket (default)
     numberCards.push(
       { id: 'nc1', type: 'number_card', colSpan: 3, data: { label: "Today's Sales", metricKey: 'today_sales_count', color: 'green', href: '/sales', icon: 'Receipt' } },
-      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', prefix: 'Rs' } },
-      { id: 'nc3', type: 'number_card', colSpan: 3, data: { label: 'Month Revenue', metricKey: 'month_sales_total', color: 'purple', href: '/sales', icon: 'TrendingUp', prefix: 'Rs' } },
+      { id: 'nc2', type: 'number_card', colSpan: 3, data: { label: "Today's Revenue", metricKey: 'today_sales_total', color: 'blue', href: '/sales', icon: 'DollarSign', money: true } },
+      { id: 'nc3', type: 'number_card', colSpan: 3, data: { label: 'Month Revenue', metricKey: 'month_sales_total', color: 'purple', href: '/sales', icon: 'TrendingUp', money: true } },
       { id: 'nc4', type: 'number_card', colSpan: 3, data: { label: 'Total Customers', metricKey: 'total_customers', color: 'amber', href: '/customers', icon: 'Users' } },
     )
   }

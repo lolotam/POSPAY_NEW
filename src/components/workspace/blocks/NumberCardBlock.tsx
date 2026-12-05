@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useCurrency } from '@/hooks/useCurrency'
 import type { NumberCardBlock as NumberCardBlockType, MetricValues } from '@/lib/workspace/types'
 import { getIcon } from '../icon-map'
 
@@ -18,6 +19,10 @@ const COLOR_CLASSES: Record<string, { bg: string; light: string }> = {
   slate: { bg: 'bg-gradient-to-br from-slate-500 to-slate-600', light: 'bg-slate-400/20' },
 }
 
+// Metrics whose value is an amount of money in the company currency. Cards saved before
+// `money` existed carry no flag (or the legacy 'Rs' prefix), so the metric decides too.
+const MONEY_METRIC_KEYS = new Set(['today_sales_total', 'month_sales_total', 'monthly_revenue'])
+
 interface NumberCardBlockProps {
   block: NumberCardBlockType
   metrics: MetricValues
@@ -25,11 +30,14 @@ interface NumberCardBlockProps {
 }
 
 export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProps) {
-  const { label, metricKey, color, href, icon, prefix } = block.data
+  const { label, metricKey, color, href, icon, prefix, money } = block.data
+  const { fCurrency } = useCurrency()
   const Icon = getIcon(icon)
   const colors = COLOR_CLASSES[color] || COLOR_CLASSES.blue
   const rawValue = metrics[metricKey]?.value
   const value = typeof rawValue === 'number' ? rawValue : undefined
+  const isMoney = Boolean(money) || prefix === 'Rs' || MONEY_METRIC_KEYS.has(metricKey)
+  const displayPrefix = isMoney ? undefined : prefix
 
   return (
     <Link
@@ -47,8 +55,8 @@ export function NumberCardBlock({ block, metrics, loading }: NumberCardBlockProp
           <div className="h-7 w-14 bg-white/20 rounded animate-pulse" />
         ) : (
           <p className="text-xl font-bold truncate">
-            {prefix && <span className="text-base font-semibold me-1">{prefix}</span>}
-            {value !== undefined ? value.toLocaleString() : '-'}
+            {displayPrefix && <span className="text-base font-semibold me-1">{displayPrefix}</span>}
+            {value !== undefined ? (isMoney ? fCurrency(value) : value.toLocaleString()) : '-'}
           </p>
         )}
         {/* eslint-disable-next-line custom-rules/no-raw-palette -- fixed widget colour: white on the fill the user picked */}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { DEFAULT_CURRENCY_CODE } from '@/lib/money'
 import { 
   formatCurrencyAuto, 
   formatCurrencyWithSymbol,
@@ -158,9 +159,9 @@ export function useCurrencyDisplay(
 /**
  * Hook for tenant-specific currency formatting
  * @param tenantId - Tenant ID to fetch currency from
- * @param fallbackCurrency - Fallback currency if tenant not found (defaults to 'LKR')
+ * @param fallbackCurrency - Fallback currency if tenant not found (defaults to DEFAULT_CURRENCY_CODE)
  */
-export function useTenantCurrency(tenantId?: string, fallbackCurrency: string = 'LKR') {
+export function useTenantCurrency(tenantId?: string, fallbackCurrency: string = DEFAULT_CURRENCY_CODE) {
   const [tenantCurrency, setTenantCurrency] = useState(fallbackCurrency)
   const [loading, setLoading] = useState(true)
 

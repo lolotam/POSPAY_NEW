@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { LabelPreview } from './LabelPreview'
 import { printLabels } from '@/lib/labels/label-print'
 import { toast } from '@/components/ui/toast'
-import { useTenantCurrency } from '@/hooks'
 import { useCompanyOptional } from '@/components/providers/CompanyContextProvider'
 import type { LabelTemplate, LabelItemData, PrintLabelConfig } from '@/lib/labels/types'
 
@@ -26,7 +25,7 @@ interface ItemWithQty {
 }
 
 export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabelsModalProps) {
-  const { currency } = useCurrency()
+  const { currency, currencySymbol } = useCurrency()
   const [templates, setTemplates] = useState<LabelTemplate[]>([])
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('')
   const [items, setItems] = useState<ItemWithQty[]>([])
@@ -38,7 +37,6 @@ export function PrintLabelsModal({ isOpen, onClose, selectedItemIds }: PrintLabe
     pageSize: 'Label',
   })
 
-  const { symbol: currencySymbol } = useTenantCurrency()
   const company = useCompanyOptional()
 
   // Fetch templates and label settings on open, reset state on close
