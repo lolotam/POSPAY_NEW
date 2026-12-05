@@ -126,6 +126,10 @@ in the table above; the other stages are unchanged.
   60-minute cap twice in P2.6 and damaged code in batch 1. Flash stays the default for small,
   single-file slices.
 - Tests (stage 5) are unchanged: gemini hydrogen 4 writes them when MiniMax wrote the code.
+- Owner decision, 2026-12-05: MiniMax 3.1 flash at medium effort is the implementer for all code
+  writing, stage 4 and stage 8 fix rounds alike, and it replaces M4 for multi-file work too
+  (`mcode-delegate`, `--model minimax/MiniMax-M3.1-Flash --effort medium`). gemini hydrogen 4 high
+  (agy) is used only as the fallback when a MiniMax run fails (quota, HTTP 429, timeout or error).
 - OpenCode is no longer the implementer route. Its Go plan hit its monthly limit on 2026-12-04, and
   `opencode run` no longer accepts `--variant`.
 
