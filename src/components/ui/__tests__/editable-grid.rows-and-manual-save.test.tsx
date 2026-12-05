@@ -277,8 +277,10 @@ describe('EditableGrid — rows, grouping, totals, and manual save', () => {
       const deleteButtons = screen.getAllByRole('button', { name: 'Delete row' })
       await user.click(deleteButtons[1])
       expect(onRowDelete).toHaveBeenCalledWith(rowA, 1)
+      await waitFor(() => {
+        expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
+      })
       expect(screen.getByText('Beta2')).toBeInTheDocument()
-      expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
     })
   })
 

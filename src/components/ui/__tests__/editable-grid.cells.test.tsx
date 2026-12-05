@@ -573,7 +573,9 @@ describe('EditableGrid — cell editors, parsing, precision and types', () => {
       const optionEl = await screen.findByRole('option', { name: /Oil Filter/ })
       await user.click(optionEl)
 
-      expect(input.value).toBe('Oil Filter')
+      await waitFor(() => {
+        expect(input.value).toBe('Oil Filter')
+      })
       expect(onRowChange).toHaveBeenCalledTimes(1)
       expect(onRowChange.mock.calls[0][3]).toBe('p1')
       expect(onRowChange.mock.calls[0][4]).toBe(opt1)

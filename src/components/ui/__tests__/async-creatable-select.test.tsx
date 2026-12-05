@@ -100,8 +100,8 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('handles initial load, 300ms debounce, stale request discard, empty, and rejected fetch', async () => {
-    jest.useFakeTimers()
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 
     const initialDeferred = createDeferred<AsyncSelectOption[]>()
     const firstSearchDeferred = createDeferred<AsyncSelectOption[]>()
@@ -203,7 +203,7 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   it('respects cacheTtl hit/expiry and clearAsyncSelectCache()', async () => {
     jest.useFakeTimers({ doNotFake: ['performance'] })
     jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 
     const fetchOptions = jest
       .fn()
@@ -282,8 +282,8 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
   })
 
   it('creates by click with raw text, hides create on exact match, and keeps create visible for Arabic tashkeel', async () => {
-    jest.useFakeTimers()
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    jest.useFakeTimers({ doNotFake: ['performance'] })
+    const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 
     const fetchOptions = jest.fn().mockImplementation(async (q: string) => {
       if (q.trim().toLowerCase() === 'acme corp') {
@@ -362,12 +362,14 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(input.value).toBe('')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
-  })
+    // Four typed queries with debounce flushes: exceeded jest's 5 s default when a parallel
+    // full-suite run starved the worker (seen 2/10 runs under double load). Scoped to this test.
+  }, 15000)
 
   it('hides create while non-empty query is pending and lets cache hit invalidate older in-flight request', async () => {
     jest.useFakeTimers({ doNotFake: ['performance'] })
     jest.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
-    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+    const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 
     const slowDeferred = createDeferred<AsyncSelectOption[]>()
     const initialOpt: AsyncSelectOption = { value: '1', label: 'Cached Alpha' }
@@ -670,8 +672,8 @@ describe('AsyncCreatableSelect on ui-sdk Combobox', () => {
 
   describe('keyboard (owner decision 2026-12-03, option A: ui-sdk standard behaviour)', () => {
     it('navigates with arrows and selects highlighted option or triggers create on Enter', async () => {
-      jest.useFakeTimers()
-      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      jest.useFakeTimers({ doNotFake: ['performance'] })
+      const user = userEvent.setup({ delay: null, advanceTimers: jest.advanceTimersByTime })
 
       const opt1: AsyncSelectOption = { value: 'o1', label: 'Option One' }
       const opt2: AsyncSelectOption = { value: 'o2', label: 'Option Two' }

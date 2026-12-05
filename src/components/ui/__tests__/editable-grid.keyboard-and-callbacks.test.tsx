@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { EditableGrid, type ColumnDef } from '@/components/ui/editable-grid'
 import type { LinkFieldOption } from '@/components/ui/link-field'
@@ -400,7 +400,9 @@ describe('EditableGrid — keyboard navigation and callbacks', () => {
       const optionEl = await screen.findByRole('option', { name: /Brake Pad/ })
       await user.click(optionEl)
 
-      expect(linkColumnOnChange).toHaveBeenCalledTimes(2)
+      await waitFor(() => {
+        expect(linkColumnOnChange).toHaveBeenCalledTimes(2)
+      })
       expect(linkColumnOnChange).toHaveBeenNthCalledWith(1, 'item-1', row0, 0, opt1)
       expect(linkColumnOnChange).toHaveBeenNthCalledWith(2, 'item-1', row0, 0, opt1)
 
