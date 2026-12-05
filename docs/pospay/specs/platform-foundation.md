@@ -269,6 +269,20 @@ Why this order: 1.10 and 1.11 fix live correctness risks (double sale, invoice r
 
 - **C9 Return in another branch.** (1) Allowed if the cashier may work in the original sale's branch too; stock goes back to the returning branch, money to its shift. (2) Returns only in the original branch.
 
+### Decisions (2026-12-05)
+
+| Choice | Decision | By |
+|---|---|---|
+| C1 | Option 1: `activities` table, default auto-created | owner |
+| C2 | Option 1: one role per person, scoped to places | owner |
+| C3 | Option 1: app checks + RLS backing on money tables | PM |
+| C4 | Option 1: optional and logged first, required for POS next release | PM |
+| C5 | Option 1: worker in `server.ts` + cron fallback | PM |
+| C6 | **Pending**: owner wants the PIN feature explained first | — |
+| C7 | **Pending**: same as C6; 1.12 may change | — |
+| C8 | Option 1: idempotency + outbox first, then activity → branch → scopes → PIN | PM |
+| C9 | Option 1: return in another branch allowed if the cashier may work in the original branch; stock and money go to the returning branch | owner |
+
 ## 7. Not in this stage
 
 Offline POS queue (uses the 1.10 key later), salon/laundry business types (stage 2 enum PR), plan limits on branch count (module control stage), removing `tenants.businessType`, per-branch tax or currency.
