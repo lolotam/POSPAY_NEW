@@ -28,10 +28,6 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-// Tables/columns that exist in migrations but are deferred to Stage C.
-const DEFERRED_DB_ONLY_TABLES = new Set(['rate_limit_attempts'])
-const DEFERRED_DB_ONLY_COLUMNS = new Set(['pos_closing_reconciliation.difference'])
-
 interface CatalogColumnRow {
   table_name: string
   column_name: string
@@ -95,8 +91,6 @@ describe('schema.ts column nullability parity (PGlite catalog)', () => {
       if (!isTable(exported)) continue
       const cfg = getTableConfig(exported as PgTable)
 
-      expect(DEFERRED_DB_ONLY_TABLES.has(cfg.name)).toBe(false)
-
       for (const col of cfg.columns) {
         const key = `${cfg.name}.${col.name}`
         schemaKeys.add(key)
@@ -119,8 +113,6 @@ describe('schema.ts column nullability parity (PGlite catalog)', () => {
     const unexpectedDbOnlyColumns: string[] = []
     for (const row of res.rows) {
       const key = `${row.table_name}.${row.column_name}`
-      if (DEFERRED_DB_ONLY_TABLES.has(row.table_name)) continue
-      if (DEFERRED_DB_ONLY_COLUMNS.has(key)) continue
       if (!schemaKeys.has(key)) {
         unexpectedDbOnlyColumns.push(key)
       }

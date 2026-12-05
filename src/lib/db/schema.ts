@@ -1,5 +1,5 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, bigint, real } from 'drizzle-orm/pg-core'
-import { relations, sql } from 'drizzle-orm'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, foreignKey, bigint, real, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { relations, sql, type SQL } from 'drizzle-orm'
 
 // ==================== ENUMS ====================
 
@@ -100,8 +100,19 @@ export const stockTransferStatusEnum = pgEnum('stock_transfer_status', [
 
 // Purchase order status enum (similar to estimates workflow)
 // Workflow: draft → submitted → confirmed → partially_received/fully_received → invoice_created → (cancelled)
+// Includes legacy enum values (pending_approval, approved, ordered, received) present in DB migrations
 export const purchaseOrderStatusEnum = pgEnum('purchase_order_status', [
-  'draft', 'submitted', 'confirmed', 'partially_received', 'fully_received', 'invoice_created', 'cancelled'
+  'draft',
+  'pending_approval',
+  'approved',
+  'ordered',
+  'partially_received',
+  'fully_received',
+  'received',
+  'cancelled',
+  'submitted',
+  'confirmed',
+  'invoice_created',
 ])
 
 // Sales order status enum
@@ -361,7 +372,13 @@ export const accountTenants = pgTable('account_tenants', {
   customRoleId: uuid('custom_role_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  foreignKey({
+    name: 'account_tenants_custom_role_id_fkey',
+    columns: [table.customRoleId],
+    foreignColumns: [customRoles.id],
+  }),
+])
 
 // Staff invitations (multi-company)
 export const staffInvites = pgTable('staff_invites', {
@@ -415,7 +432,7 @@ export const accountSubscriptionCredits = pgTable('account_subscription_credits'
 
 // Tenant Usage Tracking (auto-updated by database triggers)
 export const tenantUsage = pgTable('tenant_usage', {
-  tenantId: uuid('tenant_id').primaryKey().references(() => tenants.id),
+  tenantId: uuid('tenant_id').primaryKey(),
 
   // Core counts
   usersCount: integer('users_count').notNull().default(0),
@@ -447,9 +464,14 @@ export const tenantUsage = pgTable('tenant_usage', {
   fileStorageBytes: bigint('file_storage_bytes', { mode: 'number' }).notNull().default(0),
 
   // Timestamps
-  createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 }, (table) => [
+  foreignKey({
+    name: 'tenant_usage_tenant_id_fkey',
+    columns: [table.tenantId],
+    foreignColumns: [tenants.id],
+  }).onDelete('cascade'),
   index('idx_tenant_usage_updated_at').on(table.updatedAt),
 ])
 
@@ -491,7 +513,13 @@ export const paymentDeposits = pgTable('payment_deposits', {
   pendingCompanyId: uuid('pending_company_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  foreignKey({
+    name: 'payment_deposits_pending_company_id_pending_companies_id_fk',
+    columns: [table.pendingCompanyId],
+    foreignColumns: [pendingCompanies.id],
+  }),
+])
 
 // Pending companies (waiting for payment before creation)
 export const pendingCompanies = pgTable('pending_companies', {
@@ -1004,9 +1032,14 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   notes: text('notes'),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
-  cancelledBy: uuid('cancelled_by').references(() => users.id),
+  cancelledBy: uuid('cancelled_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'pos_opening_entries_cancelled_by_fkey',
+    columns: [table.cancelledBy],
+    foreignColumns: [users.id],
+  }).onDelete('set null'),
   index('idx_pos_opening_entries_profile').on(table.posProfileId),
   index('idx_pos_opening_entries_status').on(table.tenantId, table.status),
   index('idx_pos_opening_entries_tenant').on(table.tenantId),
@@ -1051,9 +1084,14 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   notes: text('notes'),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
-  cancelledBy: uuid('cancelled_by').references(() => users.id),
+  cancelledBy: uuid('cancelled_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'pos_closing_entries_cancelled_by_fkey',
+    columns: [table.cancelledBy],
+    foreignColumns: [users.id],
+  }).onDelete('set null'),
   index('idx_pos_closing_entries_opening').on(table.openingEntryId),
   index('idx_pos_closing_entries_tenant').on(table.tenantId),
   index('idx_pos_closing_entries_tenant_id').on(table.tenantId),
@@ -1068,7 +1106,9 @@ export const posClosingReconciliation = pgTable('pos_closing_reconciliation', {
   openingAmount: decimal('opening_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   expectedAmount: decimal('expected_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   actualAmount: decimal('actual_amount', { precision: 16, scale: 3 }).notNull().default('0'),
-  // Note: difference is calculated client-side as (actualAmount - expectedAmount)
+  difference: decimal('difference', { precision: 16, scale: 3 }).generatedAlwaysAs(
+    (): SQL => sql`actual_amount - expected_amount`
+  ),
 }, (table) => [
   index('idx_pos_closing_reconciliation_tenant_id').on(table.tenantId),
 ])
@@ -2123,7 +2163,7 @@ export const insuranceEstimates = pgTable('insurance_estimates', {
   insuranceRemarks: text('insurance_remarks'),
   reviewedAt: timestamp('reviewed_at'),
   workOrderId: uuid('work_order_id').references(() => workOrders.id),
-  workOrderIds: text('work_order_ids').array().default([]), // Track multiple partial conversions (AEW-3)
+  workOrderIds: uuid('work_order_ids').array().default([]), // Track multiple partial conversions (AEW-3)
   createdBy: uuid('created_by').references(() => users.id),
   submittedBy: uuid('submitted_by').references(() => users.id),
   submittedAt: timestamp('submitted_at'),
@@ -2238,7 +2278,7 @@ export const estimateTemplates = pgTable('estimate_templates', {
 export const insuranceEstimateAttachments = pgTable('insurance_estimate_attachments', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
-  estimateId: uuid('estimate_id').notNull().references(() => insuranceEstimates.id),
+  estimateId: uuid('estimate_id').notNull(),
   fileName: varchar('file_name', { length: 255 }).notNull(),
   fileType: varchar('file_type', { length: 100 }).notNull(), // e.g., 'image/jpeg', 'image/png'
   fileSize: integer('file_size').notNull(), // Size in bytes
@@ -2249,6 +2289,11 @@ export const insuranceEstimateAttachments = pgTable('insurance_estimate_attachme
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'insurance_estimate_attachments_estimate_id_insurance_estimates_',
+    columns: [table.estimateId],
+    foreignColumns: [insuranceEstimates.id],
+  }).onDelete('cascade'),
   index('insurance_estimate_attachments_estimate_id_idx').on(table.estimateId),
 ])
 
@@ -2284,12 +2329,17 @@ export const sales = pgTable('sales', {
   notes: text('notes'),
   voidReason: text('void_reason'),
   voidedAt: timestamp('voided_at'),
-  restaurantOrderId: uuid('restaurant_order_id'), // References restaurant_orders.id (no FK to avoid circular dep)
+  restaurantOrderId: uuid('restaurant_order_id'),
   salesOrderId: uuid('sales_order_id'), // References sales_orders.id (no FK to avoid circular dep, added after table defined)
   createdBy: uuid('created_by').references(() => users.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'sales_restaurant_order_id_fkey',
+    columns: [table.restaurantOrderId],
+    foreignColumns: [restaurantOrders.id],
+  }),
   index('idx_sales_cost_center_id').on(table.costCenterId),
   index('idx_sales_customer_id').on(table.customerId),
   index('idx_sales_opening_entry').on(table.posOpeningEntryId),
@@ -2371,7 +2421,7 @@ export const heldSales = pgTable('held_sales', {
   notes: text('notes'),
   heldBy: uuid('held_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-  expiresAt: timestamp('expires_at').notNull().$default(() => new Date(Date.now() + 24 * 60 * 60 * 1000)),
+  expiresAt: timestamp('expires_at').notNull().default(sql`now() + '24:00:00'::interval`),
 }, (table) => [
   index('idx_held_sales_expires_at').on(table.expiresAt),
   index('idx_held_sales_tenant_expires').on(table.tenantId, table.expiresAt),
@@ -2427,7 +2477,18 @@ export const restaurantTables = pgTable('restaurant_tables', {
   occupiedAt: timestamp('occupied_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow(),
-})
+}, (table) => [
+  foreignKey({
+    name: 'restaurant_tables_current_order_id_fkey',
+    columns: [table.currentOrderId],
+    foreignColumns: [restaurantOrders.id],
+  }),
+  foreignKey({
+    name: 'restaurant_tables_table_group_id_fkey',
+    columns: [table.tableGroupId],
+    foreignColumns: [tableGroups.id],
+  }),
+])
 
 export const modifierGroups = pgTable('modifier_groups', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2477,7 +2538,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   orderNo: varchar('order_no', { length: 50 }).notNull(),
-  tableId: uuid('table_id').references(() => restaurantTables.id),
+  tableId: uuid('table_id').references((): AnyPgColumn => restaurantTables.id),
   customerId: uuid('customer_id').references(() => customers.id),
   orderType: orderTypeEnum('order_type').notNull().default('dine_in'),
   status: varchar('status', { length: 50 }).notNull().default('open'),
@@ -2487,7 +2548,7 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   taxBreakdown: jsonb('tax_breakdown'),
   tipAmount: decimal('tip_amount', { precision: 14, scale: 3 }).notNull().default('0'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
-  saleId: uuid('sale_id').references(() => sales.id),
+  saleId: uuid('sale_id').references((): AnyPgColumn => sales.id),
   cancellationReason: text('cancellation_reason'),
   cancelledAt: timestamp('cancelled_at'),
   // Delivery fields
@@ -2834,6 +2895,11 @@ export const employeeProfiles = pgTable('employee_profiles', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'fk_employee_profiles_salary_structure',
+    columns: [table.salaryStructureId],
+    foreignColumns: [salaryStructures.id],
+  }),
   index('idx_employee_profiles_status').on(table.tenantId, table.employmentStatus),
   index('idx_employee_profiles_tenant').on(table.tenantId),
   uniqueIndex('idx_employee_profiles_tenant_user').on(table.tenantId, table.userId),
@@ -3651,6 +3717,21 @@ export const files = pgTable('files', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
+  foreignKey({
+    name: 'files_folder_id_fkey',
+    columns: [table.folderId],
+    foreignColumns: [table.id],
+  }).onDelete('set null'),
+  foreignKey({
+    name: 'files_latest_version_fk',
+    columns: [table.latestVersionId],
+    foreignColumns: [table.id],
+  }).onDelete('set null'),
+  foreignKey({
+    name: 'files_original_file_fk',
+    columns: [table.originalFileId],
+    foreignColumns: [table.id],
+  }).onDelete('set null'),
   index('idx_files_is_starred').on(table.isStarred).where(sql`${table.isStarred} = true`),
   index('idx_files_original_file_id').on(table.originalFileId),
   index('idx_files_processing_status').on(table.processingStatus),
@@ -6263,3 +6344,19 @@ export const rolePermissionOverridesRelations = relations(rolePermissionOverride
   tenant: one(tenants, { fields: [rolePermissionOverrides.tenantId], references: [tenants.id] }),
   customRole: one(customRoles, { fields: [rolePermissionOverrides.customRoleId], references: [customRoles.id] }),
 }))
+
+// ==================== RATE LIMITING ====================
+
+export const rateLimitAttempts = pgTable('rate_limit_attempts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull(),
+  category: text('category').notNull(),
+  attempts: integer('attempts').notNull().default(1),
+  firstAttemptAt: timestamp('first_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('idx_rate_limit_key_category').on(table.key, table.category),
+  index('idx_rate_limit_first_attempt').on(table.firstAttemptAt),
+])

@@ -30,9 +30,6 @@ const { PGlite } = (
   }
 )._load(require.resolve('@electric-sql/pglite'), null, false)
 
-// Tables that exist in migrations but are not yet declared in schema.ts (deferred to later stages).
-const DEFERRED_DB_ONLY_TABLES = new Set(['rate_limit_attempts'])
-
 type ObjectKind = 'unique_constraint' | 'unique_index' | 'index'
 type SortOrder = 'asc' | 'desc'
 type NullsOrder = 'first' | 'last'
@@ -376,10 +373,6 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
   it('declares every non-primary-key index and unique constraint with matching definition', async () => {
     const schemaByTable = collectSchemaDefinitionsByTable()
 
-    for (const deferredTable of DEFERRED_DB_ONLY_TABLES) {
-      expect(schemaByTable.has(deferredTable)).toBe(false)
-    }
-
     const idxRes = await pglite.query<DbCatalogRow>(`
       SELECT
         t.relname AS table_name,
@@ -488,8 +481,6 @@ describe('schema.ts index & unique constraint parity (PGlite catalog)', () => {
     const seenDbNamesByTable = new Map<string, Set<string>>()
 
     for (const { def: dbDef, indexdef } of dbObjects) {
-      if (DEFERRED_DB_ONLY_TABLES.has(dbDef.table)) continue
-
       if (!seenDbNamesByTable.has(dbDef.table)) {
         seenDbNamesByTable.set(dbDef.table, new Set())
       }

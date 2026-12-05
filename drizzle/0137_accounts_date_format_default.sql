@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ALTER COLUMN "date_format" SET DEFAULT 'DD/MM/YYYY';
