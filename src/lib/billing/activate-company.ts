@@ -1,22 +1,3 @@
-/**
- * Shared helper for activating a pending company into a real tenant.
- *
- * Called from:
- *  - Admin bank deposit approval (sys-control/payments/[id])
- *  - PayHere webhook on successful payment (payhere/notify)
- *
- * Creates in a single transaction (with FOR UPDATE lock on pending company):
- *  - tenants record (active, with correct plan + planExpiresAt)
- *  - RLS context
- *  - subscriptions record (active, with price locking + proper period dates)
- *  - accountTenants membership (owner)
- *  - users record (owner)
- *  - tenantUsage initialization
- *  - pendingCompanies status → approved
- *
- * Also sends: accountNotification + broadcastAccountChange
- */
-
 import { db } from '@/lib/db'
 import {
   tenants,
@@ -25,30 +6,13 @@ import {
   users,
   tenantUsage,
   pendingCompanies,
-  pricingTiers,
   accounts,
   accountNotifications,
 } from '@/lib/db/schema'
 import { eq, sql } from 'drizzle-orm'
 import { getCurrencyByCountry } from '@/lib/utils/countries'
-import { getNextPeriodDates } from '@/lib/billing/proration'
-import { getCurrentPlan, getCurrentPlanPrice } from '@/lib/billing/plan'
+import { getCurrentPlan, getCurrentPlanPrice, getNextPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
-
-// Valid plan enum values from schema
-const VALID_PLANS = ['trial', 'basic', 'standard', 'premium'] as const
-type PlanName = (typeof VALID_PLANS)[number]
-
-export function tierNameToPlan(tierName: string | null | undefined): PlanName {
-  if (!tierName) return 'standard'
-  const lower = tierName.toLowerCase()
-  if (VALID_PLANS.includes(lower as PlanName)) return lower as PlanName
-  // Map common tier names to plan values
-  if (lower === 'starter' || lower === 'free') return 'basic'
-  if (lower === 'professional' || lower === 'business') return 'standard'
-  if (lower === 'enterprise') return 'premium'
-  return 'standard'
-}
 
 export interface PendingCompanyData {
   id: string
@@ -62,8 +26,6 @@ export interface PendingCompanyData {
   country: string
   dateFormat: string
   timeFormat: string
-  tierId: string
-  billingCycle: string
   expiresAt?: Date | null
 }
 
@@ -92,7 +54,6 @@ export class ActivationError extends Error {
  */
 export async function activateCompanyFromPending(
   pending: PendingCompanyData,
-  _billingCycle: 'monthly' | 'yearly' = 'yearly',
   paidYearlyAmount?: string,
 ): Promise<ActivationResult> {
   const now = new Date()
@@ -139,16 +100,11 @@ export async function activateCompanyFromPending(
       )
     }
 
-    // Look up tier to determine plan name (retained until 2b removes pricing tiers)
-    const tier = await tx.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.id, pending.tierId),
-    })
     const currentPlan = await getCurrentPlan(tx)
     const yearlyAmount = paidYearlyAmount ?? (await getCurrentPlanPrice(tx)).amount
 
-    const planName = tierNameToPlan(tier?.name)
     const effectiveCycle = 'yearly' as const
-    const { periodStart, periodEnd } = getNextPeriodDates(now, effectiveCycle)
+    const { periodStart, periodEnd } = getNextPeriodDates(now)
 
     // Create tenant with correct plan and planExpiresAt
     const [tenant] = await tx.insert(tenants).values({
@@ -163,7 +119,7 @@ export async function activateCompanyFromPending(
       dateFormat: pending.dateFormat,
       timeFormat: pending.timeFormat,
       primaryOwnerId: pending.accountId,
-      plan: planName,
+      plan: 'standard',
       planExpiresAt: periodEnd,
       status: 'active',
     }).returning()
@@ -175,14 +131,12 @@ export async function activateCompanyFromPending(
     await tx.insert(subscriptions).values({
       tenantId: tenant.id,
       billingAccountId: pending.accountId,
-      tierId: pending.tierId,
       planId: currentPlan.id,
       status: 'active',
       currentPeriodStart: periodStart,
       currentPeriodEnd: periodEnd,
       billingCycle: effectiveCycle,
       lastPaymentAt: now,
-      subscribedPriceMonthly: null,
       subscribedPriceYearly: yearlyAmount,
       priceLockedAt: now,
     })
@@ -223,14 +177,13 @@ export async function activateCompanyFromPending(
       .where(eq(pendingCompanies.id, pending.id))
 
     // Send approval notification
-    const tierName = tier?.displayName || tier?.name || 'Paid'
     await tx.insert(accountNotifications).values({
       accountId: pending.accountId,
       type: 'subscription',
       title: 'Company Activated',
-      message: `Your company "${pending.name}" has been activated on the ${tierName} plan.`,
+      message: `Your company "${pending.name}" has been activated on the Standard plan.`,
       link: `/account`,
-      metadata: { tenantId: tenant.id, tierId: pending.tierId },
+      metadata: { tenantId: tenant.id },
     })
 
     return { tenantId: tenant.id, tenantSlug: tenant.slug, tenantName: tenant.name }

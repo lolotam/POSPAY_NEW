@@ -42,13 +42,7 @@ interface UsageData {
     status: string
     trialEndsAt: string | null
   } | null
-  tier: {
-    id: string
-    name: string
-    displayName: string
-  } | null
   limits: {
-    maxDatabaseBytes: number | null
     maxFileStorageBytes: number | null
   }
   canManage: boolean
@@ -677,8 +671,8 @@ function StorageCard({
             <AlertTriangle className={`w-5 h-5 flex-shrink-0 ${isCritical ? 'text-red-500 dark:text-red-400' : 'text-yellow-600 dark:text-yellow-400'}`} />
             <p className={`text-sm ${isCritical ? 'text-red-700 dark:text-red-400' : 'text-yellow-700 dark:text-yellow-400'}`}>
               {isCritical
-                ? 'Storage limit almost reached. Upgrade your plan to continue.'
-                : 'Approaching storage limit. Consider upgrading soon.'}
+                ? 'Your file storage limit is almost reached. Contact support to increase your file storage.'
+                : 'Approaching your file storage limit. Contact support to increase your file storage.'}
             </p>
           </div>
         )}
@@ -718,9 +712,7 @@ export default function UsagePage({
             updatedAt: usageData.usage.updatedAt,
           } : null,
           subscription: usageData.subscription,
-          tier: usageData.tier,
           limits: {
-            maxDatabaseBytes: usageData.limits?.maxStorageBytes || null,
             maxFileStorageBytes: usageData.limits?.maxFileStorageBytes || null,
           },
           canManage: usageData.canManage,
@@ -832,7 +824,7 @@ export default function UsagePage({
             </div>
             <div>
               <p className="font-semibold text-gray-900 dark:text-white text-lg">
-                {data.tier?.displayName || 'No Plan'}
+                Standard Plan
               </p>
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {data.subscription?.status === 'trial'
@@ -860,7 +852,7 @@ export default function UsagePage({
           title="Database Storage"
           description="Space used by your business data"
           used={breakdown?.database.totalBytes ?? data.usage?.databaseBytes ?? 0}
-          limit={data.limits.maxDatabaseBytes}
+          limit={null}
           gradient="bg-gradient-to-br from-purple-500 to-purple-600"
           iconBg="bg-purple-400/30"
         />
@@ -909,21 +901,21 @@ export default function UsagePage({
             <div className="w-1.5 h-8 bg-yellow-500 rounded-full" />
             <div>
               <p className="text-sm font-medium text-yellow-800 dark:text-yellow-400">80% — Warning</p>
-              <p className="text-xs text-yellow-600 dark:text-yellow-500">Consider upgrading soon</p>
+              <p className="text-xs text-yellow-600 dark:text-yellow-500">Warning on your dashboard</p>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3 bg-orange-50 dark:bg-orange-900/30 rounded-md">
             <div className="w-1.5 h-8 bg-red-500 rounded-full" />
             <div>
               <p className="text-sm font-medium text-orange-800 dark:text-orange-400">90% — Critical</p>
-              <p className="text-xs text-orange-600 dark:text-orange-500">Upgrade recommended</p>
+              <p className="text-xs text-orange-600 dark:text-orange-500">Contact support to increase your file storage</p>
             </div>
           </div>
           <div className="flex items-center gap-3 p-3 bg-red-50 dark:bg-red-900/30 rounded-md">
             <div className="w-1.5 h-8 bg-red-700 rounded-full" />
             <div>
               <p className="text-sm font-medium text-red-800 dark:text-red-400">100% — Blocked</p>
-              <p className="text-xs text-red-600 dark:text-red-500">New records blocked</p>
+              <p className="text-xs text-red-600 dark:text-red-500">File uploads blocked</p>
             </div>
           </div>
         </div>
@@ -943,9 +935,9 @@ export default function UsagePage({
             </p>
             <ul className="text-sm text-gray-600 dark:text-gray-400 mt-2 space-y-1 list-disc list-inside">
               <li>At <strong>80%</strong> usage, you&apos;ll see a warning banner on your dashboard.</li>
-              <li>At <strong>90%</strong>, we&apos;ll send an email alert and recommend upgrading.</li>
-              <li>At <strong>100% database</strong>, new records are blocked (existing sales still work).</li>
+              <li>At <strong>90%</strong>, we&apos;ll send an email alert.</li>
               <li>At <strong>100% file storage</strong>, file uploads are blocked immediately.</li>
+              <li>Database size is not capped: only file storage has a cap.</li>
             </ul>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-3 flex items-center gap-2">
               <RefreshCw className="w-4 h-4" />
@@ -956,8 +948,8 @@ export default function UsagePage({
         </div>
       </div>
 
-      {/* Upgrade CTA */}
-      {data.canManage && (data.limits.maxDatabaseBytes || data.limits.maxFileStorageBytes) && (
+      {/* File storage CTA */}
+      {data.canManage && data.limits.maxFileStorageBytes && (
         <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-3xl p-8 text-white relative overflow-hidden">
           <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full -translate-y-32 translate-x-32" />
           <div className="absolute bottom-0 left-0 w-48 h-48 bg-white/5 rounded-full translate-y-24 -translate-x-24" />
@@ -970,15 +962,15 @@ export default function UsagePage({
               <div>
                 <h3 className="font-bold text-xl">Need more storage?</h3>
                 <p className="text-gray-300 mt-1">
-                  Upgrade your plan to get more database and file storage.
+                  Contact support to raise your file storage limit.
                 </p>
               </div>
             </div>
             <Link
-              href="/account/plans"
+              href={`/account/subscription/${tenantId}`}
               className="inline-flex items-center gap-2 px-6 py-3 bg-white dark:bg-gray-100 text-gray-900 rounded-md font-semibold hover:bg-gray-100 dark:hover:bg-gray-200 transition-colors"
             >
-              View Plans
+              Manage Subscription
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

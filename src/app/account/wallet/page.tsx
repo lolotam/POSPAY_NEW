@@ -9,14 +9,9 @@ import {
   ArrowDownRight,
   Clock,
   Loader2,
-  Zap,
-  Banknote,
-  CreditCard,
-  AlertCircle,
   TrendingUp,
   Sparkles
 } from 'lucide-react'
-import Link from 'next/link'
 import { formatCurrencyWithSymbol } from '@/lib/utils/currency'
 
 interface Transaction {
@@ -100,7 +95,7 @@ export default function WalletPage() {
               {formatCurrencyWithSymbol(balance, currency)}
             </p>
             <p className="text-gray-400 text-sm mt-3">
-              Credits are used for subscriptions and services
+              Your wallet balance and its transaction history
             </p>
           </div>
           <div className="w-16 h-16 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-sm">
@@ -124,85 +119,6 @@ export default function WalletPage() {
         </div>
       </div>
 
-      {/* Add Credits Section */}
-      <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
-          <div className="w-10 h-10 bg-yellow-100 dark:bg-yellow-900/30 rounded-md flex items-center justify-center">
-            <Zap className="w-5 h-5 text-yellow-600 dark:text-yellow-400" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Add Credits</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Choose your preferred payment method</p>
-          </div>
-        </div>
-
-        <div className="p-6">
-          <div className="grid md:grid-cols-2 gap-6">
-            {/* Bank Deposit Option */}
-            <div className="group border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-6 hover:border-gray-900 dark:hover:border-gray-400 hover:shadow-lg transition-all cursor-pointer">
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 bg-blue-100 dark:bg-blue-900/30 rounded-2xl flex items-center justify-center flex-shrink-0 group-hover:bg-blue-500 group-hover:text-white transition-colors">
-                  <Banknote className="w-7 h-7 text-blue-600 dark:text-blue-400 group-hover:text-white transition-colors" />
-                </div>
-                <div className="flex-1">
-                  <h3 className="font-semibold text-gray-900 dark:text-white text-lg">Bank Deposit</h3>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                    Transfer funds to our bank account and submit your receipt for verification
-                  </p>
-                  <Link
-                    href="/account/payments?type=wallet"
-                    className="inline-flex items-center gap-2 mt-5 px-5 py-2.5 bg-gray-900 text-white rounded-md text-sm font-medium hover:bg-gray-800 transition-colors"
-                  >
-                    <Banknote className="w-4 h-4" />
-                    Make Bank Deposit
-                    <ArrowUpRight className="w-4 h-4" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            {/* Payment Gateway Option (Coming Soon) */}
-            <div className="border-2 border-gray-200 dark:border-gray-700 rounded-2xl p-6 bg-gray-50 dark:bg-gray-700 opacity-75">
-              <div className="flex items-start gap-4">
-                <div className="w-14 h-14 bg-gray-200 dark:bg-gray-600 rounded-2xl flex items-center justify-center flex-shrink-0">
-                  <CreditCard className="w-7 h-7 text-gray-400 dark:text-gray-500" />
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center gap-3">
-                    <h3 className="font-semibold text-gray-900 dark:text-white text-lg">Card Payment</h3>
-                    <span className="px-2.5 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-xs font-semibold rounded-full">
-                      Coming Soon
-                    </span>
-                  </div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                    Pay instantly with credit/debit card via secure payment gateway
-                  </p>
-                  <button
-                    disabled
-                    className="inline-flex items-center gap-2 mt-5 px-5 py-2.5 bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 rounded-md text-sm font-medium cursor-not-allowed"
-                  >
-                    <CreditCard className="w-4 h-4" />
-                    Pay with Card
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Info Note */}
-          <div className="mt-6 flex items-start gap-3 p-4 bg-blue-50 dark:bg-blue-900/30 rounded-md border border-blue-100 dark:border-blue-800">
-            <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-blue-800 dark:text-blue-300">
-              <p className="font-semibold">How it works</p>
-              <p className="mt-1">
-                Credits added to your wallet can be used to pay for subscriptions. When your subscription renews,
-                the amount will be deducted from your wallet balance. If your wallet doesn&apos;t have enough funds,
-                you&apos;ll need to add more credits.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
 
       {/* Transaction History */}
       <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
@@ -225,7 +141,7 @@ export default function WalletPage() {
             </div>
             <p className="text-gray-500 dark:text-gray-400 font-medium">No transactions yet</p>
             <p className="text-sm text-gray-400 dark:text-gray-500 mt-1">
-              Add credits to get started
+              Your wallet activity will appear here.
             </p>
           </div>
         ) : (

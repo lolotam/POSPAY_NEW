@@ -134,7 +134,6 @@ import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 
-let paidTierId = ''
 let accountCounter = 0
 
 async function createAccount(currency: string, walletBalance = '0'): Promise<string> {
@@ -191,11 +190,6 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
 
     testDb = drizzle(drizzleClient as never, { schema })
 
-    // The paid tier the pending-company path needs; the trial tier is seeded by 0037.
-    const paidTier = await testDb.query.pricingTiers.findFirst({
-      where: eq(schema.pricingTiers.name, 'starter'),
-    })
-    paidTierId = paidTier?.id ?? ''
   }, 240_000)
 
   afterAll(async () => {
@@ -345,7 +339,6 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
           currency: 'LKR',
           dateFormat: 'DD/MM/YYYY',
           timeFormat: '12h',
-          tierId: paidTierId,
         })
       )
 
@@ -369,7 +362,6 @@ describe('currency defaults on the account and company routes (PGlite)', () => {
           currency: 'AED',
           dateFormat: 'DD/MM/YYYY',
           timeFormat: '12h',
-          tierId: paidTierId,
         })
       )
 

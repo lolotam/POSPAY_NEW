@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { payhereTransactions, subscriptions, tenants, pendingCompanies, pricingTiers, accounts, creditTransactions } from '@/lib/db/schema'
+import { payhereTransactions, subscriptions, tenants, pendingCompanies, accounts, creditTransactions } from '@/lib/db/schema'
 import { eq, and, notInArray, gte, sql } from 'drizzle-orm'
 import { verifyNotificationHash, getPayhereStatusFromCode, isPayhereConfigured, isExactPaidAmount } from '@/lib/payhere'
-import { getNextPeriodDates } from '@/lib/billing/proration'
-import { isFreeSubscription } from '@/lib/billing/pricing'
 import { logError } from '@/lib/ai/error-logger'
 import { activateCompanyFromPending } from '@/lib/billing/activate-company'
+import { getNextPeriodDates } from '@/lib/billing/plan'
 import { broadcastAccountChange } from '@/lib/websocket/broadcast'
 import { planExpiresAtFor } from '@/lib/billing/plan-expiry'
 
@@ -224,33 +223,27 @@ async function recordChargeback(
 
 // Pending company activation has its own transaction (FOR UPDATE on the pending row and a status
 // re-check), so it is safe and idempotent to attempt on every success delivery, winner or retry
-async function activatePendingCompany(transaction: { pendingCompanyId: string | null; billingCycle: string | null }): Promise<void> {
+async function activatePendingCompany(transaction: { pendingCompanyId: string | null; billingCycle: string | null; amount: string }): Promise<void> {
   if (!transaction.pendingCompanyId) return
   const pending = await db.query.pendingCompanies.findFirst({
     where: eq(pendingCompanies.id, transaction.pendingCompanyId),
   })
   if (pending && pending.status === 'pending_payment') {
-    await activateCompanyFromPending(pending, (transaction.billingCycle || 'monthly') as 'monthly' | 'yearly')
+    // The amount that was paid is what the company is activated with, not the price
+    // the plan happens to have today.
+    await activateCompanyFromPending(pending, transaction.amount)
   }
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
-// A payment is a duplicate when its change is already in place: an upgrade whose target plan and
-// cycle the subscription is already on (not a trial, which a first payment legitimately converts),
-// or any payment that a newer successful payment for the same subscription has already superseded.
-// Checkout refuses an upgrade to the current plan, so (a) cannot match a first payment.
+// A payment is a duplicate when a newer successful payment for the same subscription has already
+// superseded it. There is one plan only, so there is no plan change to compare.
 function isDuplicatePayment(input: {
-  subscription: { status: string; tierId: string; billingCycle: string | null }
-  transaction: { newTierId: string | null; billingCycle: string | null }
   newerPaidSibling: boolean
 }): boolean {
-  const { subscription, transaction, newerPaidSibling } = input
-  if (newerPaidSibling) return true
-  if (!transaction.newTierId) return false
-  return subscription.status !== 'trial'
-    && subscription.tierId === transaction.newTierId
-    && (subscription.billingCycle || 'monthly') === (transaction.billingCycle || 'monthly')
+  const { newerPaidSibling } = input
+  return newerPaidSibling
 }
 
 // Column-to-column on created_at (both DB-clock) so app/DB clock skew cannot matter.
@@ -293,36 +286,6 @@ async function creditPaymentToWallet(
   logError('api/payhere/notify', new Error(reason.logMessage(creditStr)))
 }
 
-// Debits the wallet portion reserved at checkout, atomically (no lost updates / no overdraft).
-// Returns false only when the balance no longer covers it, which happens once the reservation
-// window (WALLET_RESERVATION_WINDOW_HOURS) has lapsed and the wallet was spent; nothing is written then.
-async function debitReservedWalletCredit(
-  tx: Tx,
-  transaction: { orderId: string; accountId: string; walletCreditApplied: string | null },
-  subscriptionId: string,
-  now: Date
-): Promise<boolean> {
-  const walletCredit = Number(transaction.walletCreditApplied || 0)
-  if (walletCredit <= 0) return true
-
-  const creditStr = walletCredit.toFixed(2)
-  const [debited] = await tx.update(accounts)
-    .set({ walletBalance: sql`${accounts.walletBalance} - ${creditStr}::numeric`, updatedAt: now })
-    .where(and(eq(accounts.id, transaction.accountId), gte(accounts.walletBalance, creditStr)))
-    .returning({ walletBalance: accounts.walletBalance })
-  if (!debited) return false
-
-  await tx.insert(creditTransactions).values({
-    accountId: transaction.accountId,
-    type: 'debit',
-    amount: creditStr,
-    description: `Partial wallet deduction for plan upgrade (order ${transaction.orderId})`,
-    balanceAfter: debited.walletBalance,
-    subscriptionId,
-  })
-  return true
-}
-
 // Applies subscription/tenant/wallet changes for a successful payment inside the caller's transaction.
 async function applySubscriptionPayment(tx: Tx, transaction: {
   id: string
@@ -331,15 +294,13 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   subscriptionId: string | null
   amount: string
   billingCycle: string | null
-  newTierId: string | null
   walletCreditApplied: string | null
 }): Promise<{ subscriptionId: string | null }> {
   if (!transaction.subscriptionId) return { subscriptionId: null }
 
-  const billingCycle = (transaction.billingCycle || 'monthly') as 'monthly' | 'yearly'
+  const billingCycle = 'yearly' as const
 
-  // Lock order is account, then subscription everywhere; the wallet debit below needs the account
-  // anyway and the checkout/upgrade paths lock it first, so taking it second could deadlock.
+  // Lock order is account, then subscription everywhere; the checkout path locks it first, so taking it second could deadlock.
   await tx.select({ id: accounts.id }).from(accounts)
     .where(eq(accounts.id, transaction.accountId))
     .for('update')
@@ -350,7 +311,7 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   if (!subscription) return { subscriptionId: null }
 
   const newerPaidSibling = await hasNewerPaidPayment(tx, transaction.id, subscription.id)
-  if (isDuplicatePayment({ subscription, transaction, newerPaidSibling })) {
+  if (isDuplicatePayment({ newerPaidSibling })) {
     await creditPaymentToWallet(tx, transaction, subscription.id, {
       description: `Duplicate payment credited to wallet (order ${transaction.orderId})`,
       logMessage: (creditStr) =>
@@ -363,67 +324,29 @@ async function applySubscriptionPayment(tx: Tx, transaction: {
   const updateData: Partial<typeof subscriptions.$inferInsert> = {
     status: 'active',
     billingCycle,
-    // AC2: a scheduled cycle switch is consumed here. A renewal applies it (checkout priced the
-    // transaction on the pending cycle) and an upgrade replaces the plan, so either way it is cleared.
-    pendingBillingCycle: null,
     lastPaymentAt: now,
+    // The amount that was paid is snapshotted, so a receipt can name what was charged
+    // even after the plan price changes.
+    subscribedPriceYearly: transaction.amount,
+    priceLockedAt: now,
     updatedAt: now,
   }
 
-  if (transaction.newTierId) {
-    // Upgrade: apply the new tier and lock its prices (same as the wallet-paid upgrade path)
-    const newTier = await tx.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.id, transaction.newTierId),
-    })
-    if (!newTier) throw new Error(`New tier ${transaction.newTierId} not found for order ${transaction.orderId}`)
-
-    // Evaluated against the plan the subscription is on now, before the new tier overwrites it
-    const currentTier = await tx.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.id, subscription.tierId),
-    })
-    const currentCycle = (subscription.billingCycle || 'monthly') as 'monthly' | 'yearly'
-    const wasFree = isFreeSubscription(subscription, currentTier, currentCycle)
-
-    updateData.tierId = newTier.id
-    updateData.subscribedPriceMonthly = newTier.priceMonthly
-    updateData.subscribedPriceYearly = newTier.priceYearly
-    updateData.priceLockedAt = now
-
-    if (wasFree) {
-      // Trial or free -> paid: nothing was paid for before, so start a fresh billing period
-      const { periodStart, periodEnd } = getNextPeriodDates(now, billingCycle)
-      updateData.currentPeriodStart = periodStart
-      updateData.currentPeriodEnd = periodEnd
-    }
-    // Paid -> paid (prorated): the customer already paid for the current period, keep its dates
-
-    // Without the reserved wallet portion the card amount alone does not cover the upgrade, so the
-    // plan is not granted and the card payment is returned to the wallet instead. The tenant stays
-    // as it was (a locked tenant must not be unlocked by an underpaid upgrade).
-    const debited = await debitReservedWalletCredit(tx, transaction, subscription.id, now)
-    if (!debited) {
-      await creditPaymentToWallet(tx, transaction, subscription.id, {
-        description: `Late upgrade payment credited to wallet; reserved wallet credit no longer available (order ${transaction.orderId})`,
-        logMessage: (creditStr) =>
-          `Reserved wallet credit ${transaction.walletCreditApplied} could not be debited for order ${transaction.orderId} (insufficient balance): ${creditStr} credited to wallet instead of applying the upgrade`,
-      })
-      return { subscriptionId: subscription.id }
-    }
-  } else {
-    // Renewal: start new billing period
-    const { periodStart, periodEnd } = getNextPeriodDates(now, billingCycle)
-    updateData.currentPeriodStart = periodStart
-    updateData.currentPeriodEnd = periodEnd
-  }
+  // Renewal: start a new yearly billing period
+  const { periodStart, periodEnd } = getNextPeriodDates(now)
+  updateData.currentPeriodStart = periodStart
+  updateData.currentPeriodEnd = periodEnd
 
   await tx.update(subscriptions)
     .set(updateData)
     .where(eq(subscriptions.id, subscription.id))
 
-  // Unlock tenant if locked, and move its plan expiry to the new period end
+  // Unlock tenant if locked, move it to the paid plan and move its plan expiry to
+  // the new period end
   await tx.update(tenants)
     .set({
       status: 'active',
+      plan: 'standard',
       lockedAt: null,
       lockedReason: null,
       deletionScheduledAt: null,

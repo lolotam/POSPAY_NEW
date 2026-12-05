@@ -128,6 +128,8 @@ import { getCurrentPlan, updatePlan } from '@/lib/billing/plan'
 import { POST as submitDeposit } from '@/app/api/account/payments/route'
 import { POST as payhereCheckoutPost } from '@/app/api/payhere/checkout/route'
 import { PUT as reviewDeposit } from '@/app/api/sys-control/payments/[id]/route'
+import { GET as listSysPayments } from '@/app/api/sys-control/payments/route'
+import { GET as getBilling } from '@/app/api/account/billing/route'
 import { PUT as putSysPlan } from '@/app/api/sys-control/plan/route'
 import { POST as createPendingCompany } from '@/app/api/account/pending-companies/route'
 import { POST as createCompany } from '@/app/api/account/companies/route'
@@ -138,9 +140,9 @@ const mockValidateAdminSession = validateAdminSession as jest.Mock
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_ID = '33333333-3333-4333-8333-333333333331'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const SUPER_ADMIN_ID = '55555555-5555-4555-8555-555555555555'
+let planId = ''
 const DEPOSIT_ID = '66666666-6666-4666-8666-666666666666'
 const PENDING_COMPANY_ID = '77777777-7777-4777-8777-777777777777'
 
@@ -203,15 +205,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       fullName: 'Super Admin',
     })
 
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_ID,
-      name: 'standard',
-      displayName: 'Standard',
-      priceMonthly: '20.000',
-      priceYearly: '200.000',
-      isActive: true,
-    })
-
     await testDb.insert(schema.tenants).values({
       id: TENANT_ID,
       name: 'Existing Store',
@@ -228,13 +221,18 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       isActive: true,
     })
 
+    const standardPlan = await testDb.query.subscriptionPlans.findFirst({
+      where: eq(schema.subscriptionPlans.code, 'standard'),
+    })
+    planId = standardPlan!.id
+
     await testDb.insert(schema.subscriptions).values({
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_ID,
+      planId,
       status: 'active',
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
       currentPeriodEnd: new Date('2026-12-31T00:00:00.000Z'),
     })
@@ -261,6 +259,8 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
 
     await testDb.delete(schema.accountNotifications)
     await testDb.delete(schema.payhereTransactions)
+    // A wallet top-up approval writes a ledger row that points at the deposit
+    await testDb.delete(schema.creditTransactions)
     await testDb.delete(schema.paymentDeposits)
     await testDb.delete(schema.pendingCompanies)
     await testDb.delete(schema.planPriceHistory)
@@ -276,15 +276,18 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       COMMIT;
     `)
     await testDb
+      .update(schema.accounts)
+      .set({ walletBalance: '0' })
+      .where(eq(schema.accounts.id, ACCOUNT_ID))
+    await testDb
       .update(schema.subscriptionPlans)
       .set({ priceYearly: '50.125', version: 1 })
       .where(eq(schema.subscriptionPlans.code, 'standard'))
     await testDb
       .update(schema.subscriptions)
       .set({
-        billingCycle: 'monthly',
-        planId: null,
-        subscribedPriceMonthly: '20.000',
+        billingCycle: 'yearly',
+        planId,
         subscribedPriceYearly: null,
       })
       .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
@@ -300,7 +303,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       country: 'KW',
       dateFormat: 'YYYY-MM-DD',
       timeFormat: '12h',
-      tierId: TIER_ID,
       billingCycle: 'yearly',
       status: 'pending_payment',
       expiresAt: new Date(Date.now() + 7 * 86_400_000),
@@ -377,7 +379,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     expect(tx2.billingCycle).toBe('yearly')
   })
 
-  it('approving a renewal deposit sets billing_cycle=yearly, plan_id=standard, subscribedPriceMonthly=null, and subscribed_price_yearly=deposit amount', async () => {
+  it('approving a renewal deposit sets billing_cycle=yearly, plan_id=standard, and subscribed_price_yearly=deposit amount', async () => {
     await updatePlan({ priceYearly: '62.125', changedBy: SUPER_ADMIN_ID, expectedVersion: 1 })
     const standardPlan = await getCurrentPlan()
 
@@ -406,8 +408,92 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     })
     expect(sub?.billingCycle).toBe('yearly')
     expect(sub?.planId).toBe(standardPlan.id)
-    expect(sub?.subscribedPriceMonthly).toBeNull()
     expect(sub?.subscribedPriceYearly).toBe('62.125')
+  })
+
+  it('renewal deposit approval also moves the tenant to the standard plan', async () => {
+    await updatePlan({ priceYearly: '62.125', changedBy: SUPER_ADMIN_ID, expectedVersion: 1 })
+
+    await testDb.insert(schema.paymentDeposits).values({
+      id: DEPOSIT_ID,
+      accountId: ACCOUNT_ID,
+      subscriptionId: SUBSCRIPTION_ID,
+      amount: '62.125',
+      currency: PLATFORM_BILLING_CURRENCY,
+      depositDate: '2026-12-01',
+      periodMonths: 12,
+      isWalletDeposit: false,
+      status: 'pending',
+    })
+
+    const res = await reviewDeposit(
+      buildJsonRequest(`http://localhost/api/sys-control/payments/${DEPOSIT_ID}`, 'PUT', {
+        status: 'approved',
+      }),
+      { params: Promise.resolve({ id: DEPOSIT_ID }) }
+    )
+    expect(res!.status).toBe(200)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.id, TENANT_ID),
+    })
+    expect(tenant?.plan).toBe('standard')
+  })
+
+  it('a company built from a paid credit snapshots the amount that was paid, not today\'s price', async () => {
+    const standardPlan = await getCurrentPlan()
+    const creditAccountId = 'aaaaaaa1-0000-4000-8000-000000000001'
+
+    // A fresh account that already used its free trial and holds a paid credit from a
+    // deleted company: the next company it creates is built from that credit.
+    await testDb.insert(schema.accounts).values({
+      id: creditAccountId,
+      email: 'credit-owner@example.com',
+      passwordHash: 'hash',
+      fullName: 'Credit Owner',
+      phone: '+96550000999',
+      trialUsedAt: new Date('2026-01-01T00:00:00.000Z'),
+    })
+    await testDb.insert(schema.accountSubscriptionCredits).values({
+      id: '99999999-9999-4999-8999-999999999999',
+      accountId: creditAccountId,
+      billingCycle: 'yearly',
+      type: 'paid',
+      remainingDays: 200,
+      originalEnd: new Date(Date.now() + 200 * 86_400_000),
+      // The amount the deleted company was paid for
+      paidPriceYearly: '50.125',
+    })
+
+    mockAuth.mockResolvedValue({ user: { accountId: creditAccountId } })
+
+    const res = await createCompany(
+      buildJsonRequest('http://localhost/api/account/companies', 'POST', {
+        name: 'Credit Company',
+        slug: 'credit-company',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+      })
+    )
+    expect(res.status).toBe(201)
+    const created = (await res.json()) as { id: string; isPending?: boolean }
+    expect(created.isPending).toBe(false)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'credit-company'),
+    })
+    expect(tenant?.plan).toBe('standard')
+
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
+    })
+    expect(sub?.status).toBe('active')
+    expect(sub?.planId).toBe(standardPlan.id)
+    // The price that was paid for is snapshotted: not the plan price of the day.
+    expect(sub?.subscribedPriceYearly).toBe('50.125')
+    expect(sub?.priceLockedAt).not.toBeNull()
   })
 
   it('POST /api/account/pending-companies stores billing_cycle=yearly even when monthly is requested', async () => {
@@ -419,8 +505,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
         country: 'KW',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '12h',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
+          billingCycle: 'monthly',
       })
     )
     expect(res.status).toBe(201)
@@ -441,8 +526,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
         country: 'KW',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '12h',
-        tierId: TIER_ID,
-        billingCycle: 'monthly',
+          billingCycle: 'monthly',
       })
     )
     expect(res.status).toBe(201)
@@ -578,7 +662,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
     expect(sub?.subscribedPriceYearly).toBe('50.125')
-    expect(sub?.subscribedPriceMonthly).toBeNull()
     expect(sub?.billingCycle).toBe('yearly')
   })
 
@@ -592,7 +675,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       country: 'KW',
       dateFormat: 'YYYY-MM-DD',
       timeFormat: '12h',
-      tierId: TIER_ID,
       billingCycle: 'yearly',
       status: 'pending_payment',
       expiresAt: new Date(Date.now() + 7 * 86_400_000),
@@ -628,7 +710,6 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
       where: eq(schema.subscriptions.tenantId, tenant!.id),
     })
     expect(sub?.subscribedPriceYearly).toBe('50.125')
-    expect(sub?.subscribedPriceMonthly).toBeNull()
     expect(sub?.billingCycle).toBe('yearly')
   })
 
@@ -651,8 +732,7 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
         country: 'KW',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '12h',
-        tierId: TIER_ID,
-        billingCycle: 'yearly',
+          billingCycle: 'yearly',
         status: 'pending_approval',
         expiresAt: new Date(Date.now() + 7 * 86_400_000),
       })
@@ -763,5 +843,240 @@ describe('D6 yearly plan charged amounts and billing_cycle (PGlite)', () => {
     expect(depositRes.status).toBe(200)
     const saved = (await depositRes.json()) as { amount: string }
     expect(saved.amount).toBe('99999999.999')
+  })
+
+
+  describe('GET /api/sys-control/payments expected amount (admin payments screen)', () => {
+    it('reports the current yearly plan price as the expected amount, exactly at 3 decimals', async () => {
+      await testDb.insert(schema.paymentDeposits).values({
+        id: DEPOSIT_ID,
+        accountId: ACCOUNT_ID,
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: '50.125',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 12,
+        isWalletDeposit: false,
+        status: 'pending',
+      })
+
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      expect(res.status).toBe(200)
+
+      const body = (await res.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+        planLabel: string
+      }>
+      const row = body.find((entry) => entry.id === DEPOSIT_ID)
+      expect(row?.expectedAmount).toBe('50.125')
+      expect(row?.amountMatches).toBe(true)
+      expect(row?.planLabel).toBe('Standard')
+    })
+
+    it('marks a deposit that differs from the plan price as a mismatch without any tolerance', async () => {
+      await testDb.insert(schema.paymentDeposits).values({
+        id: DEPOSIT_ID,
+        accountId: ACCOUNT_ID,
+        subscriptionId: SUBSCRIPTION_ID,
+        amount: '50.000',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 12,
+        isWalletDeposit: false,
+        status: 'pending',
+      })
+
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      const body = (await res.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+      }>
+      const row = body.find((entry) => entry.id === DEPOSIT_ID)
+      expect(row?.expectedAmount).toBe('50.125')
+      expect(row?.amountMatches).toBe(false)
+    })
+
+    it('has no expected amount for a wallet deposit', async () => {
+      await testDb.insert(schema.paymentDeposits).values({
+        id: DEPOSIT_ID,
+        accountId: ACCOUNT_ID,
+        amount: '25.000',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 0,
+        isWalletDeposit: true,
+        status: 'pending',
+      })
+
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      const body = (await res.json()) as Array<{
+        id: string
+        expectedAmount: string | null
+        amountMatches: boolean | null
+      }>
+      const row = body.find((entry) => entry.id === DEPOSIT_ID)
+      expect(row?.expectedAmount).toBeNull()
+      expect(row?.amountMatches).toBeNull()
+    })
+
+    it('labels a pending company deposit with the company name', async () => {
+      await testDb.insert(schema.pendingCompanies).values({
+        id: PENDING_COMPANY_ID,
+        accountId: ACCOUNT_ID,
+        name: 'Waiting Company',
+        slug: 'waiting-company',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+        billingCycle: 'yearly',
+        status: 'pending_payment',
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      })
+
+      await testDb.insert(schema.paymentDeposits).values({
+        id: DEPOSIT_ID,
+        accountId: ACCOUNT_ID,
+        pendingCompanyId: PENDING_COMPANY_ID,
+        amount: '50.125',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 12,
+        isWalletDeposit: false,
+        status: 'pending',
+      })
+
+      const res = await listSysPayments(
+        new NextRequest('http://localhost/api/sys-control/payments?status=pending')
+      )
+      const body = (await res.json()) as Array<{ id: string; planLabel: string }>
+      const row = body.find((entry) => entry.id === DEPOSIT_ID)
+      expect(row?.planLabel).toBe('Waiting Company')
+    })
+  })
+
+  describe('POST /api/account/payments pauses wallet top-ups (owner decision 2026-12-05)', () => {
+    it('refuses a wallet top-up with 400 WALLET_TOPUP_PAUSED and writes no row', async () => {
+      const res = await submitDeposit(
+        buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+          amount: 25,
+          depositDate: new Date().toISOString().slice(0, 10),
+          periodMonths: 0,
+          isWalletDeposit: true,
+        })
+      )
+      expect(res.status).toBe(400)
+      const body = (await res.json()) as { code?: string }
+      expect(body.code).toBe('WALLET_TOPUP_PAUSED')
+
+      const rows = await testDb.select().from(schema.paymentDeposits)
+      expect(rows).toHaveLength(0)
+    })
+
+    it('still accepts a subscription deposit and a pending-company deposit', async () => {
+      const subRes = await submitDeposit(
+        buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+          subscriptionId: SUBSCRIPTION_ID,
+          amount: 50.125,
+          depositDate: new Date().toISOString().slice(0, 10),
+          periodMonths: 12,
+        })
+      )
+      expect(subRes.status).toBe(200)
+
+      await testDb.insert(schema.pendingCompanies).values({
+        id: PENDING_COMPANY_ID,
+        accountId: ACCOUNT_ID,
+        name: 'Topup Pause Co',
+        slug: 'topup-pause-co',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+        billingCycle: 'yearly',
+        status: 'pending_payment',
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      })
+      const pendingRes = await submitDeposit(
+        buildJsonRequest('http://localhost/api/account/payments', 'POST', {
+          pendingCompanyId: PENDING_COMPANY_ID,
+          amount: 50.125,
+          depositDate: new Date().toISOString().slice(0, 10),
+          periodMonths: 12,
+        })
+      )
+      expect(pendingRes.status).toBe(200)
+
+      const rows = await testDb.select().from(schema.paymentDeposits)
+      expect(rows).toHaveLength(2)
+      expect(rows.every((row) => row.isWalletDeposit === false)).toBe(true)
+    })
+
+    it('lets an admin approve a wallet top-up that was submitted before the pause', async () => {
+      await testDb.insert(schema.paymentDeposits).values({
+        id: DEPOSIT_ID,
+        accountId: ACCOUNT_ID,
+        amount: '25.000',
+        currency: PLATFORM_BILLING_CURRENCY,
+        depositDate: '2026-12-01',
+        periodMonths: 0,
+        isWalletDeposit: true,
+        status: 'pending',
+      })
+
+      const res = await reviewDeposit(
+        buildJsonRequest(`http://localhost/api/sys-control/payments/${DEPOSIT_ID}`, 'PUT', {
+          status: 'approved',
+        }),
+        { params: Promise.resolve({ id: DEPOSIT_ID }) }
+      )
+      expect(res!.status).toBe(200)
+
+      const account = await testDb.query.accounts.findFirst({
+        where: eq(schema.accounts.id, ACCOUNT_ID),
+      })
+      expect(Number(account?.walletBalance)).toBe(25)
+    })
+  })
+
+  describe('GET /api/account/billing shows the current price and skips free subscriptions', () => {
+    it('prices every company at the current yearly plan price, not at the paid snapshot', async () => {
+      await testDb
+        .update(schema.subscriptions)
+        .set({ subscribedPriceYearly: '40.000', priceLockedAt: new Date() })
+        .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
+
+      const res = await getBilling()
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        lineItems: Array<{ tenantId: string; priceYearly: number; isFree: boolean }>
+      }
+      const item = body.lineItems.find((entry) => entry.tenantId === TENANT_ID)
+      expect(item?.priceYearly).toBe(50.125)
+      expect(item?.isFree).toBe(false)
+    })
+
+    it('leaves a free subscription out of the totals', async () => {
+      // The subscription runs 'active' but carries no paid snapshot: nothing was paid for it.
+      const res = await getBilling()
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        lineItems: Array<{ tenantId: string; isFree: boolean }>
+        summary: { subtotal: number; total: number }
+      }
+      const item = body.lineItems.find((entry) => entry.tenantId === TENANT_ID)
+      expect(item?.isFree).toBe(true)
+      expect(body.summary.subtotal).toBe(0)
+      expect(body.summary.total).toBe(0)
+    })
   })
 })

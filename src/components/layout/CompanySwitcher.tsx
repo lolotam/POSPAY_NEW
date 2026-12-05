@@ -27,7 +27,6 @@ interface Company {
   isOwner: boolean
   subscription: {
     status: string
-    tierName: string
   } | null
 }
 

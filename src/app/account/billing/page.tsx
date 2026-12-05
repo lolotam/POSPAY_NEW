@@ -30,9 +30,9 @@ interface BillingData {
   lineItems: Array<{
     tenantId: string
     tenantName: string
-    tierName: string
-    priceMonthly: number
-    tierCurrency: string
+    planName: string
+    priceYearly: number
+    planCurrency: string
     status: string
     trialEndsAt: string | null
     dbUsed?: number
@@ -116,23 +116,23 @@ export default function BillingPage() {
           </p>
         </div>
         <Link
-          href="/account/plans"
+          href="/account/companies/new"
           className="inline-flex items-center gap-2 px-4 py-2 bg-gray-900 dark:bg-gray-700 text-white text-sm font-medium rounded-md hover:bg-gray-800 dark:hover:bg-gray-600 transition-colors"
         >
           <Sparkles className="w-4 h-4" />
-          Upgrade Plan
+          Add Company
         </Link>
       </div>
 
       {/* Summary Cards */}
       <div className="grid gap-4 md:grid-cols-3">
-        {/* Monthly Subtotal */}
+        {/* Yearly Subtotal */}
         <div className="bg-white dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-lg hover:border-gray-300 dark:hover:border-gray-600 transition-all">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 bg-blue-100 dark:bg-blue-900/30 rounded-md flex items-center justify-center">
               <CreditCard className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             </div>
-            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Monthly Subtotal</span>
+            <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Yearly Subtotal</span>
           </div>
           <p className="text-3xl font-bold text-gray-900 dark:text-white">
             {formatCurrencyWithSymbol(billing.summary.subtotal, billing.summary.currency)}
@@ -163,18 +163,18 @@ export default function BillingPage() {
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
             {billing.summary.discountPercent > 0
-              ? `Saving ${formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency)}/month`
+              ? `Saving ${formatCurrencyWithSymbol(billing.summary.discount, billing.summary.currency)}/year`
               : 'Add more companies to unlock discounts'}
           </p>
         </div>
 
-        {/* Monthly Total */}
+        {/* Yearly Total */}
         <div className="bg-gradient-to-br from-gray-900 to-gray-800 rounded-2xl p-6 text-white hover:shadow-lg transition-all">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 bg-white/10 rounded-md flex items-center justify-center">
               <Receipt className="w-5 h-5 text-white" />
             </div>
-            <span className="text-sm font-medium text-gray-300">Monthly Total</span>
+            <span className="text-sm font-medium text-gray-300">Yearly Total</span>
           </div>
           <p className="text-3xl font-bold">
             {formatCurrencyWithSymbol(billing.summary.total, billing.summary.currency)}
@@ -252,7 +252,7 @@ export default function BillingPage() {
                     <div>
                       <div className="font-medium text-gray-900 dark:text-white">{item.tenantName}</div>
                       <div className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                        {item.tierName}
+                        {item.planName}
                         {item.status === 'trial' && (
                           <span className="inline-flex items-center px-2 py-0.5 text-xs font-medium bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 rounded-full">
                             Free Plan
@@ -263,9 +263,9 @@ export default function BillingPage() {
                   </div>
                   <div className="text-right">
                     <div className="font-semibold text-gray-900 dark:text-white">
-                      {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceMonthly, item.tierCurrency)}
+                      {item.status === 'trial' ? 'Free' : formatCurrencyWithSymbol(item.priceYearly, item.planCurrency)}
                     </div>
-                    <div className="text-sm text-gray-500 dark:text-gray-400">/month</div>
+                    <div className="text-sm text-gray-500 dark:text-gray-400">/year</div>
                   </div>
                 </div>
                 {/* Mini storage bars */}

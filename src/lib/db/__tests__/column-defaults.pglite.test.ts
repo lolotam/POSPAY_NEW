@@ -24,7 +24,7 @@ import {
   paymentDeposits,
   paymentRequests,
   payhereTransactions,
-  pricingTiers,
+  subscriptionPlans,
   tenants,
 } from '@/lib/db/schema'
 
@@ -95,7 +95,7 @@ describe('GCC currency and time-zone column defaults (PGlite catalog)', () => {
   })
 
   it.each([
-    { table: 'pricing_tiers', column: 'currency' },
+    { table: 'subscription_plans', column: 'currency' },
     { table: 'payment_deposits', column: 'currency' },
     { table: 'credit_transactions', column: 'currency' },
     { table: 'payhere_transactions', column: 'currency' },
@@ -106,7 +106,7 @@ describe('GCC currency and time-zone column defaults (PGlite catalog)', () => {
   })
 
   it('the four platform-billing tables default to KWD in the schema', () => {
-    expect(pricingTiers.currency.default).toBe('KWD')
+    expect(subscriptionPlans.currency.default).toBe('KWD')
     expect(paymentDeposits.currency.default).toBe('KWD')
     expect(creditTransactions.currency.default).toBe('KWD')
     expect(payhereTransactions.currency.default).toBe('KWD')

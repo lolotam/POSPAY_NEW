@@ -62,14 +62,6 @@ describe('Account PaymentsPage', () => {
               id: 'sub-1',
               status: 'active',
               tenant: { id: 't-1', name: 'Acme Co', slug: 'acme' },
-              tier: {
-                id: 'tier-1',
-                name: 'standard',
-                displayName: 'Standard',
-                priceMonthly: '20.000',
-                priceYearly: '200.000',
-                currency: 'KWD',
-              },
             },
           ],
         } as Response
@@ -91,15 +83,7 @@ describe('Account PaymentsPage', () => {
             businessType: 'retail',
             status: 'pending_payment',
             expiresAt: '2026-12-31T00:00:00.000Z',
-            billingCycle: 'monthly',
-            tier: {
-              id: 'tier-1',
-              name: 'standard',
-              displayName: 'Standard',
-              priceMonthly: 20,
-              priceYearly: 200,
-              currency: 'KWD',
-            },
+            billingCycle: 'yearly',
           }),
         } as Response
       }

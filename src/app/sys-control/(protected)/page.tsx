@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { accounts, tenants, subscriptions, paymentDeposits, pricingTiers, tenantUsage, payhereTransactions, systemSettings } from '@/lib/db/schema'
+import { accounts, tenants, subscriptions, paymentDeposits, tenantUsage, payhereTransactions, systemSettings } from '@/lib/db/schema'
 import { count, eq, sql, and, gte, gt } from 'drizzle-orm'
 import Link from 'next/link'
 import {
@@ -16,6 +16,7 @@ import { StatCard } from '@/components/pospay/StatCard'
 import { cn } from '@/lib/utils'
 import { requireAdminPage } from '@/lib/admin/page-guard'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
+import { getCurrentPlan } from '@/lib/billing/plan'
 
 export const dynamic = 'force-dynamic'
 
@@ -119,19 +120,17 @@ export default async function AdminDashboard() {
   const seasonalOffer = seasonalOfferSetting?.value as { enabled?: boolean; title?: string; discountPercent?: number; validUntil?: string } | null
   const isSeasonalOfferActive = !!(seasonalOffer?.enabled && (!seasonalOffer.validUntil || new Date(seasonalOffer.validUntil) > now))
 
-  // Revenue stats: MRR from active subscriptions
-  const mrrResult = await safeQuery(() => db
-    .select({
-      totalMrr: sql<number>`COALESCE(SUM(CAST(${pricingTiers.priceMonthly} AS NUMERIC)), 0)`,
-    })
+  // Revenue stats: the yearly plan price of every active subscription
+  const planPriceYearly = Number((await safeQuery(() => getCurrentPlan(), null))?.priceYearly || 0)
+  const activePaidCount = await safeQuery(() => db
+    .select({ count: count() })
     .from(subscriptions)
-    .innerJoin(pricingTiers, eq(subscriptions.tierId, pricingTiers.id))
     .where(eq(subscriptions.status, 'active')),
-    [{ totalMrr: 0 }]
+    [{ count: 0 }]
   )
 
-  const mrr = Number(mrrResult[0]?.totalMrr || 0)
-  const arr = mrr * 12
+  const arr = planPriceYearly * Number(activePaidCount[0]?.count || 0)
+  const mrr = arr / 12
 
   // Revenue this month from approved bank deposits
   const monthlyBankRevenueResult = await safeQuery(() => db
@@ -177,47 +176,41 @@ export default async function AdminDashboard() {
 
   const pendingTotal = Number(pendingTotalResult[0]?.total || 0)
 
-  // Subscriber count by tier
-  const tierBreakdown = await safeQuery(() => db
+  // Subscriber count by status (one plan only)
+  const statusBreakdown = await safeQuery(() => db
     .select({
-      tierName: pricingTiers.displayName,
+      status: subscriptions.status,
       count: count(),
     })
     .from(subscriptions)
-    .innerJoin(pricingTiers, eq(subscriptions.tierId, pricingTiers.id))
     .where(sql`${subscriptions.status} IN ('active', 'trial')`)
-    .groupBy(pricingTiers.displayName),
+    .groupBy(subscriptions.status),
     []
   )
 
-  // Storage overview: companies near limit (>80% usage)
+  // Storage overview: companies near the file storage cap (>80% usage)
+  const planFileStorageCapBytes = Number((await safeQuery(() => getCurrentPlan(), null))?.fileStorageCapBytes || 0)
+
   const storageAtRisk = await safeQuery(() => db
     .select({
       tenantName: tenants.name,
       tenantSlug: tenants.slug,
-      storageBytes: tenantUsage.storageBytes,
       fileStorageBytes: tenantUsage.fileStorageBytes,
-      maxDb: pricingTiers.maxDatabaseBytes,
-      maxFiles: pricingTiers.maxFileStorageBytes,
-      tierName: pricingTiers.displayName,
+      fileStorageCapOverrideBytes: tenants.fileStorageCapOverrideBytes,
     })
     .from(tenantUsage)
     .innerJoin(tenants, eq(tenantUsage.tenantId, tenants.id))
     .innerJoin(subscriptions, eq(subscriptions.tenantId, tenants.id))
-    .innerJoin(pricingTiers, eq(subscriptions.tierId, pricingTiers.id))
-    .where(
-      and(
-        eq(subscriptions.status, 'active'),
-        gt(pricingTiers.maxDatabaseBytes, 0)
-      )
-    ),
+    .where(eq(subscriptions.status, 'active')),
     []
   )
 
   const atRiskCompanies = storageAtRisk.filter((r) => {
-    const dbPercent = r.maxDb ? (Number(r.storageBytes) / Number(r.maxDb)) * 100 : 0
-    const filePercent = r.maxFiles ? (Number(r.fileStorageBytes) / Number(r.maxFiles)) * 100 : 0
-    return dbPercent >= 80 || filePercent >= 80
+    const effectiveCap = r.fileStorageCapOverrideBytes ?? planFileStorageCapBytes
+    const filePercent = effectiveCap > 0
+      ? (Number(r.fileStorageBytes) / effectiveCap) * 100
+      : 0
+    return filePercent >= 80
   })
 
   // Get recent pending payments
@@ -418,18 +411,18 @@ export default async function AdminDashboard() {
         />
       </div>
 
-      {/* Subscribers by Tier */}
-      {tierBreakdown.length > 0 && (
+      {/* Subscribers by Status */}
+      {statusBreakdown.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Subscribers by Tier</CardTitle>
+            <CardTitle>Subscribers by Status</CardTitle>
           </CardHeader>
           <CardBody>
             <div className="flex flex-wrap gap-[8px]">
-              {tierBreakdown.map((tier) => (
-                <div key={tier.tierName} className="flex items-center gap-[8px] rounded-pp-md bg-pp-surface-2 px-[12px] py-[8px]">
-                  <span className="text-pp-sm text-pp-fg-soft">{tier.tierName}</span>
-                  <span className="text-pp-md font-semibold tabular-nums text-pp-fg">{tier.count}</span>
+              {statusBreakdown.map((row) => (
+                <div key={row.status} className="flex items-center gap-[8px] rounded-pp-md bg-pp-surface-2 px-[12px] py-[8px]">
+                  <span className="text-pp-sm text-pp-fg-soft">{row.status}</span>
+                  <span className="text-pp-md font-semibold tabular-nums text-pp-fg">{row.count}</span>
                 </div>
               ))}
             </div>
@@ -449,21 +442,17 @@ export default async function AdminDashboard() {
           <CardBody>
             <div className="flex flex-col gap-[8px]">
               {atRiskCompanies.map((company) => {
-                const dbPercent = company.maxDb ? Math.round((Number(company.storageBytes) / Number(company.maxDb)) * 100) : 0
-                const filePercent = company.maxFiles ? Math.round((Number(company.fileStorageBytes) / Number(company.maxFiles)) * 100) : 0
+                const effectiveCap = company.fileStorageCapOverrideBytes ?? planFileStorageCapBytes
+                const filePercent = effectiveCap > 0
+                  ? Math.round((Number(company.fileStorageBytes) / effectiveCap) * 100)
+                  : 0
                 return (
                   <div key={company.tenantSlug} className="flex flex-wrap items-center justify-between gap-[8px] rounded-pp-md bg-pp-surface px-[12px] py-[8px]">
                     <div className="min-w-0">
                       <p className="text-pp-sm font-medium text-pp-fg">{company.tenantName}</p>
-                      <p className="text-pp-xs text-pp-fg-muted">{company.tierName}</p>
+                      <p className="text-pp-xs text-pp-fg-muted">Standard plan</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-[8px]">
-                      {dbPercent >= 80 && (
-                        <Badge tone={dbPercent >= 95 ? 'danger' : 'warning'}>
-                          <Database aria-hidden="true" className="size-[12px]" />
-                          DB {dbPercent}%
-                        </Badge>
-                      )}
                       {filePercent >= 80 && (
                         <Badge tone={filePercent >= 95 ? 'danger' : 'warning'}>
                           <HardDrive aria-hidden="true" className="size-[12px]" />

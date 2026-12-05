@@ -974,6 +974,13 @@
       "when": 1796482339731,
       "tag": "0138_tenant_login_and_app_user_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796510093500,
+      "tag": "0139_d6_remove_tiers",
+      "breakpoints": true
     }
   ]
 }

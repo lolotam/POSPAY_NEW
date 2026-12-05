@@ -25,7 +25,7 @@ type PgQueryConfig = {
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_ID = '33333333-3333-4333-8333-333333333331'
+const PLAN_ID = '33333333-3333-4333-8333-333333333331'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const SUPER_ADMIN_ID = '55555555-5555-4555-8555-555555555555'
 const DEPOSIT_ID = '66666666-6666-4666-8666-666666666666'
@@ -191,12 +191,11 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       phone: '+96550000002',
     })
 
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_ID,
-      name: 'standard',
-      displayName: 'Standard',
-      priceMonthly: '20.00',
-      priceYearly: '200.00',
+    await testDb.delete(schema.subscriptionPlans)
+    await testDb.insert(schema.subscriptionPlans).values({
+      id: PLAN_ID,
+      code: 'standard',
+      priceYearly: '200.000',
     })
 
     await testDb.insert(schema.superAdmins).values({
@@ -247,9 +246,9 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_ID,
+      planId: PLAN_ID,
       status: 'active',
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       currentPeriodStart: new Date(),
       currentPeriodEnd,
     })
@@ -315,7 +314,7 @@ describe('AC11: payment deposit bounds on POST /api/account/payments and PUT /ap
     const res = await submitDeposit(
       buildPostRequest({
         subscriptionId: SUBSCRIPTION_ID,
-        amount: 50,
+        amount: 200,
         bankReference: 'REF-AC11-12M',
         depositDate: new Date().toISOString().slice(0, 10),
         periodMonths: 12,

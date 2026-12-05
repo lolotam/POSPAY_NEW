@@ -93,8 +93,7 @@ const mockRequireQuota = requireQuota as jest.Mock
 const TENANT_A_ID = '11111111-1111-4111-8111-11111111111a'
 const TENANT_B_ID = '22222222-2222-4222-8222-22222222222b'
 const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
-const TIER_A_ID = '44444444-4444-4444-8444-44444444444a'
-const TIER_B_ID = '55555555-5555-4555-8555-55555555555b'
+const PLAN_ID = '44444444-4444-4444-8444-44444444444a'
 
 function buildManagerSession(tenantId: string, role: string = 'manager') {
   return {
@@ -173,18 +172,12 @@ describe('Explicit tenant scoping in routes (PGlite)', () => {
       phone: '+15550000001',
     })
 
-    await testDb.insert(schema.pricingTiers).values([
-      {
-        id: TIER_A_ID,
-        name: 'test-tier-a',
-        displayName: 'Starter Tier A',
-      },
-      {
-        id: TIER_B_ID,
-        name: 'test-tier-b',
-        displayName: 'Enterprise Tier B',
-      },
-    ])
+    await testDb.delete(schema.subscriptionPlans)
+    await testDb.insert(schema.subscriptionPlans).values({
+      id: PLAN_ID,
+      code: 'standard',
+      priceYearly: '50.000',
+    })
 
     await testDb.insert(schema.tenants).values([
       {
@@ -342,7 +335,7 @@ describe('Explicit tenant scoping in routes (PGlite)', () => {
       await testDb.insert(schema.subscriptions).values({
         tenantId: TENANT_B_ID,
         billingAccountId: ACCOUNT_ID,
-        tierId: TIER_B_ID,
+        planId: PLAN_ID,
         status: 'past_due',
         cancelAtPeriodEnd: true,
       })
@@ -350,7 +343,7 @@ describe('Explicit tenant scoping in routes (PGlite)', () => {
       await testDb.insert(schema.subscriptions).values({
         tenantId: TENANT_A_ID,
         billingAccountId: ACCOUNT_ID,
-        tierId: TIER_A_ID,
+        planId: PLAN_ID,
         status: 'active',
         cancelAtPeriodEnd: false,
       })
@@ -362,7 +355,7 @@ describe('Explicit tenant scoping in routes (PGlite)', () => {
 
       const body = await response.json()
       expect(body.status).toBe('active')
-      expect(body.tierName).toBe('Starter Tier A')
+      expect(body.planName).toBe('Standard')
       expect(body.cancelAtPeriodEnd).toBe(false)
     })
   })

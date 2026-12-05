@@ -65,20 +65,13 @@ jest.mock('@/lib/websocket/broadcast', () => ({
   logAndBroadcast: jest.fn(),
 }))
 
-jest.mock('@/lib/billing/activate-company', () => ({
-  activateCompanyFromPending: jest.fn(),
-}))
-
 import { POST as payhereNotifyPost } from '@/app/api/payhere/notify/route'
 import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 import { logError } from '@/lib/ai/error-logger'
-import { activateCompanyFromPending } from '@/lib/billing/activate-company'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_BASIC_ID = '33333333-3333-4333-8333-333333333331'
-const TIER_PRO_ID = '33333333-3333-4333-8333-333333333332'
-const TIER_FREE_ID = '33333333-3333-4333-8333-333333333330'
+let planId = ''
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 
 function computeMd5Sig(
@@ -194,29 +187,10 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       walletBalance: '100.00',
     })
 
-    await testDb.insert(schema.pricingTiers).values([
-      {
-        id: TIER_FREE_ID,
-        name: 'free-test',
-        displayName: 'Free',
-        priceMonthly: '0.00',
-        priceYearly: '0.00',
-      },
-      {
-        id: TIER_BASIC_ID,
-        name: 'basic',
-        displayName: 'Basic',
-        priceMonthly: '20.00',
-        priceYearly: '200.00',
-      },
-      {
-        id: TIER_PRO_ID,
-        name: 'pro',
-        displayName: 'Pro',
-        priceMonthly: '40.00',
-        priceYearly: '400.00',
-      },
-    ])
+    const standardPlan = await testDb.query.subscriptionPlans.findFirst({
+      where: eq(schema.subscriptionPlans.code, 'standard'),
+    })
+    planId = standardPlan!.id
 
     await testDb.insert(schema.tenants).values({
       id: TENANT_ID,
@@ -251,68 +225,6 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.tenants.id, TENANT_ID))
   })
 
-  it('duplicate upgrade credits card amount to wallet and leaves subscription unchanged', async () => {
-    const periodStart = new Date('2026-01-01T00:00:00.000Z')
-    const periodEnd = new Date('2026-02-01T00:00:00.000Z')
-
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_PRO_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: periodStart,
-      currentPeriodEnd: periodEnd,
-    })
-
-    const subBefore = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-
-    const orderId = 'ORD-DUP-UPGRADE-1'
-    await testDb.insert(schema.payhereTransactions).values({
-      accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
-      orderId,
-      amount: '30.00',
-      currency: 'LKR',
-      status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '10.00',
-    })
-
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
-    expect(res.status).toBe(200)
-
-    const txRow = await testDb.query.payhereTransactions.findFirst({
-      where: eq(schema.payhereTransactions.orderId, orderId),
-    })
-    expect(txRow?.status).toBe('success')
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(130)
-
-    const credits = await testDb
-      .select()
-      .from(schema.creditTransactions)
-      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
-    expect(credits).toHaveLength(1)
-    expect(credits[0].type).toBe('credit')
-    expect(credits[0].amount).toBe('30.000')
-    expect(credits[0].description).toContain(orderId)
-
-    const sub = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
-    expect(sub?.status).toBe('active')
-    expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
-    expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
-  })
 
   it('newer paid sibling credits renewal amount to wallet and keeps subscription dates unchanged', async () => {
     const periodStart = new Date('2026-01-01T00:00:00.000Z')
@@ -322,7 +234,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: periodStart,
@@ -345,7 +257,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         amount: '30.00',
         currency: 'LKR',
         status: 'pending',
-        billingCycle: 'monthly',
+        billingCycle: 'yearly',
         newTierId: null,
         createdAt: olderTime,
       },
@@ -356,7 +268,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         amount: '30.00',
         currency: 'LKR',
         status: 'success',
-        billingCycle: 'monthly',
+        billingCycle: 'yearly',
         newTierId: null,
         createdAt: newerTime,
       },
@@ -385,44 +297,53 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
   })
 
-  it('trial upgrade activates subscription with fresh period and does not credit wallet', async () => {
+
+
+
+  it('paying a trial subscription by card activates it with the paid snapshot', async () => {
     await testDb.insert(schema.subscriptions).values({
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_PRO_ID,
+      planId,
       status: 'trial',
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       currentPeriodStart: null,
       currentPeriodEnd: null,
     })
 
-    const orderId = 'ORD-TRIAL-UPGRADE-1'
+    const orderId = 'ORD-TRIAL-CARD-PAY-1'
     await testDb.insert(schema.payhereTransactions).values({
       accountId: ACCOUNT_ID,
       subscriptionId: SUBSCRIPTION_ID,
       orderId,
-      amount: '30.00',
-      currency: 'LKR',
+      amount: '50.000',
+      currency: 'KWD',
       status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      billingCycle: 'yearly',
+      newTierId: null,
       walletCreditApplied: '0.00',
     })
 
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
+    const res = await payhereNotifyPost(
+      buildWebhookRequest({ orderId, amount: '50.000', currency: 'KWD' })
+    )
     expect(res.status).toBe(200)
 
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
     expect(sub?.status).toBe('active')
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
     expect(sub?.currentPeriodStart).not.toBeNull()
     expect(sub?.currentPeriodEnd).not.toBeNull()
 
-    // The company login checks the tenant's plan expiry, so it follows the new period end
+    // The amount that was paid is snapshotted, so the receipt can name it later.
+    expect(sub?.subscribedPriceYearly).toBe('50.000')
+    expect(sub?.priceLockedAt).not.toBeNull()
+
+    // The company moves to the paid plan.
     const tenant = await testDb.query.tenants.findFirst({ where: eq(schema.tenants.id, TENANT_ID) })
+    expect(tenant?.plan).toBe('standard')
     expect(tenant?.planExpiresAt?.getTime()).toBe(sub?.currentPeriodEnd?.getTime())
 
     const credits = await testDb
@@ -430,102 +351,61 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .from(schema.creditTransactions)
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(0)
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(100)
   })
 
-  it('normal paid upgrade changes tier and debits applied wallet credit', async () => {
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
-      currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
+  it('activates a pending company with the amount that was paid, not the price of the day', async () => {
+    const pendingId = '88888888-8888-4888-8888-888888888888'
+    await testDb.insert(schema.pendingCompanies).values({
+      id: pendingId,
+      accountId: ACCOUNT_ID,
+      name: 'Pending Card Company',
+      slug: 'pending-card-company',
+      businessType: 'retail',
+      country: 'KW',
+      dateFormat: 'YYYY-MM-DD',
+      timeFormat: '12h',
+      billingCycle: 'yearly',
+      status: 'pending_payment',
+      expiresAt: new Date(Date.now() + 7 * 86_400_000),
     })
 
-    const orderId = 'ORD-NORMAL-UPGRADE-1'
+    const orderId = 'ORD-PENDING-CARD-PAY-1'
     await testDb.insert(schema.payhereTransactions).values({
       accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
+      pendingCompanyId: pendingId,
       orderId,
-      amount: '30.00',
-      currency: 'LKR',
+      amount: '50.000',
+      currency: 'KWD',
       status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '10.00',
+      billingCycle: 'yearly',
+      newTierId: null,
+      walletCreditApplied: '0.00',
     })
 
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
+    // The plan price moves on after the payment was created.
+    await testDb
+      .update(schema.subscriptionPlans)
+      .set({ priceYearly: '75.375' })
+      .where(eq(schema.subscriptionPlans.code, 'standard'))
+
+    const res = await payhereNotifyPost(
+      buildWebhookRequest({ orderId, amount: '50.000', currency: 'KWD' })
+    )
     expect(res.status).toBe(200)
 
+    // The real activation ran: the company exists.
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'pending-card-company'),
+    })
+    expect(tenant).toBeDefined()
+
+    // The amount that was paid is snapshotted, not the price of the day.
     const sub = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
     })
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(90)
-
-    const credits = await testDb
-      .select()
-      .from(schema.creditTransactions)
-      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
-    expect(credits).toHaveLength(1)
-    expect(credits[0].type).toBe('debit')
-    expect(credits[0].amount).toBe('10.000')
-  })
-
-  it('second delivery of duplicate upgrade notification is idempotent', async () => {
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_PRO_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
-      currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
-    })
-
-    const orderId = 'ORD-IDEMPOTENT-1'
-    await testDb.insert(schema.payhereTransactions).values({
-      accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
-      orderId,
-      amount: '30.00',
-      currency: 'LKR',
-      status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '10.00',
-    })
-
-    const firstRes = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
-    const secondRes = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
-
-    expect(firstRes.status).toBe(200)
-    expect(secondRes.status).toBe(200)
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(130)
-
-    const credits = await testDb
-      .select()
-      .from(schema.creditTransactions)
-      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
-    expect(credits).toHaveLength(1)
-    expect(credits[0].type).toBe('credit')
+    expect(sub?.status).toBe('active')
+    expect(sub?.subscribedPriceYearly).toBe('50.000')
+    expect(sub?.priceLockedAt).not.toBeNull()
   })
 
   it('bad signature returns 403 and leaves transaction pending and wallet unchanged', async () => {
@@ -533,7 +413,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
     })
@@ -547,7 +427,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'pending',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '10.00',
     })
 
@@ -567,85 +447,6 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(Number(account?.walletBalance)).toBe(100)
   })
 
-  it('late upgrade whose reserved wallet credit was spent credits card amount to wallet and keeps plan and tenant lock', async () => {
-    await testDb
-      .update(schema.accounts)
-      .set({ walletBalance: '5.00' })
-      .where(eq(schema.accounts.id, ACCOUNT_ID))
-
-    await testDb
-      .update(schema.tenants)
-      .set({
-        status: 'locked',
-        lockedAt: new Date('2026-01-15T00:00:00.000Z'),
-        lockedReason: 'subscription_expired',
-      })
-      .where(eq(schema.tenants.id, TENANT_ID))
-
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
-      currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
-    })
-
-    const subBefore = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-
-    const orderId = 'ORD-LATE-UPGRADE-1'
-    await testDb.insert(schema.payhereTransactions).values({
-      accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
-      orderId,
-      amount: '30.00',
-      currency: 'LKR',
-      status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '10.00',
-    })
-
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '30.00' }))
-    expect(res.status).toBe(200)
-
-    const txRow = await testDb.query.payhereTransactions.findFirst({
-      where: eq(schema.payhereTransactions.orderId, orderId),
-    })
-    expect(txRow?.status).toBe('success')
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(35)
-
-    const credits = await testDb
-      .select()
-      .from(schema.creditTransactions)
-      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
-    expect(credits).toHaveLength(1)
-    expect(credits[0].type).toBe('credit')
-    expect(credits[0].amount).toBe('30.000')
-    expect(credits[0].description).toContain(orderId)
-
-    const sub = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-    expect(sub?.tierId).toBe(TIER_BASIC_ID)
-    expect(sub?.status).toBe('active')
-    expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
-    expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
-
-    const tenant = await testDb.query.tenants.findFirst({
-      where: eq(schema.tenants.id, TENANT_ID),
-    })
-    expect(tenant?.status).toBe('locked')
-    expect(tenant?.lockedReason).toBe('subscription_expired')
-  })
 
   // PGlite runs queries on one connection, so this proves at-most-once processing through the atomic status transition, not row-lock behaviour under real concurrency.
   it('two concurrent deliveries of the same successful notify apply the payment once', async () => {
@@ -653,7 +454,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
@@ -669,7 +470,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'pending',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '0.00',
     })
 
@@ -689,7 +490,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
+    expect(sub?.planId).toBe(planId)
 
     const account = await testDb.query.accounts.findFirst({
       where: eq(schema.accounts.id, ACCOUNT_ID),
@@ -702,129 +503,12 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(0)
   })
-  const DAY_MS = 24 * 60 * 60 * 1000
-
-  test.each([
-    {
-      scenario: 'free first company running to 2099',
-      periodEnd: new Date('2099-12-31T00:00:00.000Z'),
-      billingCycle: 'monthly',
-      amount: '40.00',
-    },
-    {
-      scenario: 'free subscription from unused credit with a finite period',
-      periodEnd: new Date(Date.now() + 25 * DAY_MS),
-      billingCycle: 'monthly',
-      amount: '40.00',
-    },
-    {
-      scenario: 'free first company upgrading to a yearly plan',
-      periodEnd: new Date('2099-12-31T00:00:00.000Z'),
-      billingCycle: 'yearly',
-      amount: '400.00',
-    },
-  ])('$scenario: card payment restarts the period from now and touches no wallet funds', async ({ periodEnd, billingCycle, amount }) => {
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_FREE_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: new Date(Date.now() - 5 * DAY_MS),
-      currentPeriodEnd: periodEnd,
-    })
-
-    const orderId = `ORD-FREE-UPGRADE-${billingCycle}-${periodEnd.getFullYear()}`
-    await testDb.insert(schema.payhereTransactions).values({
-      accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
-      orderId,
-      amount,
-      currency: 'LKR',
-      status: 'pending',
-      billingCycle,
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '0.00',
-    })
-
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount }))
-    expect(res.status).toBe(200)
-
-    const sub = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-    expect(sub?.status).toBe('active')
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
-    expect(sub?.billingCycle).toBe(billingCycle)
-
-    const start = sub?.currentPeriodStart as Date
-    const end = sub?.currentPeriodEnd as Date
-    // The timestamp columns carry no zone, so a read back can be shifted by the local UTC offset
-    // (up to 14h); one day of tolerance still separates "now" from the old 2099 / 5-days-ago start.
-    expect(Math.abs(start.getTime() - Date.now())).toBeLessThan(DAY_MS)
-    const expectedEnd = new Date(start)
-    if (billingCycle === 'yearly') expectedEnd.setFullYear(expectedEnd.getFullYear() + 1)
-    else expectedEnd.setMonth(expectedEnd.getMonth() + 1)
-    expect(end.getTime()).toBe(expectedEnd.getTime())
-
-    const account = await testDb.query.accounts.findFirst({
-      where: eq(schema.accounts.id, ACCOUNT_ID),
-    })
-    expect(Number(account?.walletBalance)).toBe(100)
-    const credits = await testDb
-      .select()
-      .from(schema.creditTransactions)
-      .where(eq(schema.creditTransactions.accountId, ACCOUNT_ID))
-    expect(credits).toHaveLength(0)
-  })
-
-  it('paid to paid upgrade keeps the existing billing period dates', async () => {
-    await testDb.insert(schema.subscriptions).values({
-      id: SUBSCRIPTION_ID,
-      tenantId: TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
-      status: 'active',
-      billingCycle: 'monthly',
-      currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
-      currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
-    })
-
-    const subBefore = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-
-    const orderId = 'ORD-PAID-TO-PAID-DATES-1'
-    await testDb.insert(schema.payhereTransactions).values({
-      accountId: ACCOUNT_ID,
-      subscriptionId: SUBSCRIPTION_ID,
-      orderId,
-      amount: '20.00',
-      currency: 'LKR',
-      status: 'pending',
-      billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
-      walletCreditApplied: '0.00',
-    })
-
-    const res = await payhereNotifyPost(buildWebhookRequest({ orderId, amount: '20.00' }))
-    expect(res.status).toBe(200)
-
-    const sub = await testDb.query.subscriptions.findFirst({
-      where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
-    })
-    expect(sub?.tierId).toBe(TIER_PRO_ID)
-    expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
-    expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
-  })
-
   it('unconfigured PayHere refuses a webhook signed with the empty secret (PB2)', async () => {
     await testDb.insert(schema.subscriptions).values({
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
     })
@@ -838,7 +522,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'pending',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '10.00',
     })
 
@@ -863,7 +547,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(sub?.tierId).toBe(TIER_BASIC_ID)
+    expect(sub?.planId).toBe(planId)
     expect(sub?.status).toBe('active')
 
     const account = await testDb.query.accounts.findFirst({
@@ -880,7 +564,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: periodStart,
@@ -900,7 +584,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'pending',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '0.00',
     })
 
@@ -915,7 +599,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(sub?.tierId).toBe(TIER_BASIC_ID)
+    expect(sub?.planId).toBe(planId)
     expect(sub?.status).toBe('active')
     expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
     expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
@@ -940,7 +624,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: periodStart,
@@ -960,7 +644,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'pending',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '0.00',
     })
 
@@ -975,7 +659,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(sub?.tierId).toBe(TIER_BASIC_ID)
+    expect(sub?.planId).toBe(planId)
     expect(sub?.status).toBe('active')
     expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
     expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
@@ -989,7 +673,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: periodStart,
@@ -1040,7 +724,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const subAfterChargeback = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(subAfterChargeback?.tierId).toBe(subAfterSuccess?.tierId)
+    expect(subAfterChargeback?.planId).toBe(subAfterSuccess?.planId)
     expect(subAfterChargeback?.status).toBe(subAfterSuccess?.status)
     expect(subAfterChargeback?.currentPeriodStart?.toISOString()).toBe(
       subAfterSuccess?.currentPeriodStart?.toISOString()
@@ -1086,7 +770,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(creditsAfterReplay).toHaveLength(creditsAfterSuccess.length)
   })
 
-  it('retries activateCompanyFromPending on duplicate success notify only when pending company is pending_payment', async () => {
+  it('retries the activation on a duplicate success notify only when the pending company is pending_payment', async () => {
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
 
     const [pendingCompany] = await testDb
@@ -1099,8 +783,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         country: 'LK',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '24h',
-        tierId: TIER_BASIC_ID,
-        billingCycle: 'monthly',
+        billingCycle: 'yearly',
         status: 'pending_payment',
         expiresAt,
       })
@@ -1120,9 +803,11 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     await payhereNotifyPost(
       buildWebhookRequest({ orderId: orderIdPending, amount: '20.00', currency: 'LKR', statusCode: '2' })
     )
-    expect(activateCompanyFromPending).toHaveBeenCalledTimes(1)
-
-    ;(activateCompanyFromPending as jest.Mock).mockClear()
+    // The retry activated the company.
+    const activated = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'pending-retry-co'),
+    })
+    expect(activated).toBeDefined()
 
     const [approvedCompany] = await testDb
       .insert(schema.pendingCompanies)
@@ -1134,8 +819,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         country: 'LK',
         dateFormat: 'YYYY-MM-DD',
         timeFormat: '24h',
-        tierId: TIER_BASIC_ID,
-        billingCycle: 'monthly',
+        billingCycle: 'yearly',
         status: 'approved',
         expiresAt,
       })
@@ -1155,7 +839,11 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     await payhereNotifyPost(
       buildWebhookRequest({ orderId: orderIdApproved, amount: '20.00', currency: 'LKR', statusCode: '2' })
     )
-    expect(activateCompanyFromPending).not.toHaveBeenCalled()
+    // A company that is already approved is never activated again.
+    const notActivated = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'already-approved-co'),
+    })
+    expect(notActivated).toBeUndefined()
   })
 
   it('leaves already charged_back payment unchanged when receiving success notify', async () => {
@@ -1166,7 +854,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
       billingCycle: 'monthly',
       currentPeriodStart: periodStart,
@@ -1186,7 +874,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       currency: 'LKR',
       status: 'charged_back',
       billingCycle: 'monthly',
-      newTierId: TIER_PRO_ID,
+      newTierId: null,
       walletCreditApplied: '0.00',
     })
 
@@ -1200,7 +888,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     const sub = await testDb.query.subscriptions.findFirst({
       where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
     })
-    expect(sub?.tierId).toBe(TIER_BASIC_ID)
+    expect(sub?.planId).toBe(planId)
     expect(sub?.status).toBe('active')
     expect(sub?.currentPeriodStart?.toISOString()).toBe(subBefore?.currentPeriodStart?.toISOString())
     expect(sub?.currentPeriodEnd?.toISOString()).toBe(subBefore?.currentPeriodEnd?.toISOString())
@@ -1279,9 +967,9 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
     expect(Number(account?.walletBalance)).toBe(100)
   })
 
-  // AC2 (owner decision 2026-12-02): switch at renewal
-  describe('AC2 scheduled billing cycle renewal', () => {
-    it('renewal success notification applies transaction billingCycle and clears pendingBillingCycle', async () => {
+  // D6 (owner decision 2026-12-05): one yearly plan, one yearly cycle
+  describe('yearly renewal', () => {
+    it('renewal success notification keeps the yearly cycle and starts a fresh yearly period', async () => {
       const periodStart = new Date('2026-01-01T00:00:00.000Z')
       const periodEnd = new Date('2027-01-01T00:00:00.000Z')
 
@@ -1289,15 +977,14 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         id: SUBSCRIPTION_ID,
         tenantId: TENANT_ID,
         billingAccountId: ACCOUNT_ID,
-        tierId: TIER_BASIC_ID,
+        planId,
         status: 'active',
         billingCycle: 'yearly',
-        pendingBillingCycle: 'monthly',
         currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
       })
 
-      const orderId = 'ORD-AC2-RENEWAL-SWITCH-1'
+      const orderId = 'ORD-YEARLY-RENEWAL-1'
       await testDb.insert(schema.payhereTransactions).values({
         accountId: ACCOUNT_ID,
         subscriptionId: SUBSCRIPTION_ID,
@@ -1305,7 +992,7 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
         amount: '20.00',
         currency: 'LKR',
         status: 'pending',
-        billingCycle: 'monthly',
+        billingCycle: 'yearly',
         newTierId: null,
         walletCreditApplied: '0.00',
       })
@@ -1323,8 +1010,16 @@ describe('POST /api/payhere/notify duplicate payment handling (PGlite)', () => {
       const sub = await testDb.query.subscriptions.findFirst({
         where: eq(schema.subscriptions.id, SUBSCRIPTION_ID),
       })
-      expect(sub?.billingCycle).toBe('monthly')
-      expect(sub?.pendingBillingCycle).toBeNull()
+      expect(sub?.billingCycle).toBe('yearly')
+      expect(sub?.planId).toBe(planId)
+
+      // The renewal starts a fresh yearly period from now
+      const start = sub!.currentPeriodStart as Date
+      const end = sub!.currentPeriodEnd as Date
+      expect(Math.abs(start.getTime() - Date.now())).toBeLessThan(24 * 60 * 60 * 1000)
+      const expectedEnd = new Date(start)
+      expectedEnd.setFullYear(expectedEnd.getFullYear() + 1)
+      expect(end.getTime()).toBe(expectedEnd.getTime())
     })
   })
 })

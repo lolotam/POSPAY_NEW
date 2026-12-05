@@ -89,8 +89,8 @@ import { PAYHERE_CONFIG } from '@/lib/payhere/config'
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_BASIC_ID = '33333333-3333-4333-8333-333333333331'
 const TIER_PRO_ID = '33333333-3333-4333-8333-333333333332'
+let planId = ''
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const TRIAL_TENANT_ID = '22222222-2222-4222-8222-222222222223'
 const TRIAL_SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444445'
@@ -177,14 +177,6 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       phone: '+94770000001',
     })
 
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_BASIC_ID,
-      name: 'basic',
-      displayName: 'Basic',
-      priceMonthly: '20.00',
-      priceYearly: '200.00',
-    })
-
     await testDb.insert(schema.tenants).values({
       id: TENANT_ID,
       name: 'PayHere Checkout Test Store',
@@ -193,13 +185,18 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       primaryOwnerId: ACCOUNT_ID,
     })
 
+    const standardPlan = await testDb.query.subscriptionPlans.findFirst({
+      where: eq(schema.subscriptionPlans.code, 'standard'),
+    })
+    planId = standardPlan!.id
+
     await testDb.insert(schema.subscriptions).values({
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
+      planId,
       status: 'active',
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       currentPeriodStart: new Date('2026-01-01T00:00:00.000Z'),
       currentPeriodEnd: new Date('2026-02-01T00:00:00.000Z'),
     })
@@ -278,206 +275,28 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
     expect(rows.every((r) => r.status === 'pending')).toBe(true)
   })
 
-  it('trial subscription upgrade is charged the full new-tier price by card and reserves no wallet credit', async () => {
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_PRO_ID,
-      name: 'pro',
-      displayName: 'Pro',
-      priceMonthly: '40.00',
-      priceYearly: '400.00',
-      isActive: true,
-    })
+  it('an upgrade request is refused with 400: there is one yearly plan only', async () => {
+    const res = await payhereCheckoutPost(
+      buildCheckoutRequest({ subscriptionId: SUBSCRIPTION_ID, billingCycle: 'yearly', newTierId: TIER_PRO_ID })
+    )
+    expect(res.status).toBe(400)
 
-    await testDb.insert(schema.tenants).values({
-      id: TRIAL_TENANT_ID,
-      name: 'PayHere Trial Upgrade Store',
-      slug: 'payhere-trial-upgrade-store',
-      email: 'trial-store@example.com',
-      primaryOwnerId: ACCOUNT_ID,
-    })
+    const body = (await res.json()) as { error?: string }
+    expect(body.error).toMatch(/upgrade/i)
 
-    await testDb.insert(schema.subscriptions).values({
-      id: TRIAL_SUBSCRIPTION_ID,
-      tenantId: TRIAL_TENANT_ID,
-      billingAccountId: ACCOUNT_ID,
-      tierId: TIER_BASIC_ID,
-      status: 'trial',
-      billingCycle: 'monthly',
-    })
-
-    await testDb
-      .update(schema.accounts)
-      .set({ walletBalance: '50.00' })
-      .where(eq(schema.accounts.id, ACCOUNT_ID))
-
-    const originalMerchantId = PAYHERE_CONFIG.merchantId
-    const originalMerchantSecret = PAYHERE_CONFIG.merchantSecret
-
-    try {
-      PAYHERE_CONFIG.merchantId = MERCHANT_ID
-      PAYHERE_CONFIG.merchantSecret = MERCHANT_SECRET
-
-      const res = await payhereCheckoutPost(
-        buildCheckoutRequest({
-          subscriptionId: TRIAL_SUBSCRIPTION_ID,
-          billingCycle: 'monthly',
-          newTierId: TIER_PRO_ID,
-        })
-      )
-      expect(res.status).toBe(200)
-
-      const body = (await res.json()) as {
-        orderId: string
-        params: { amount: string; currency: string; hash: string }
-      }
-
-      // The wire string keeps the provider's two decimals, while the stored row keeps three.
-      expect(body.params.amount).toBe('40.00')
-      expect(body.params.currency).toBe(PLATFORM_BILLING_CURRENCY)
-      // The hash signs the two-decimal wire amount, not the three-decimal stored one.
-      expect(body.params.hash).toBe(
-        computePayhereCheckoutHash(body.orderId, '40.00', PLATFORM_BILLING_CURRENCY),
-      )
-      expect(body.params.hash).not.toBe(
-        computePayhereCheckoutHash(body.orderId, '40.000', PLATFORM_BILLING_CURRENCY),
-      )
-
-      const rows = await testDb
-        .select()
-        .from(schema.payhereTransactions)
-        .where(eq(schema.payhereTransactions.subscriptionId, TRIAL_SUBSCRIPTION_ID))
-      expect(rows).toHaveLength(1)
-      expect(rows[0].status).toBe('pending')
-      expect(rows[0].amount).toBe('40.000')
-      expect(rows[0].walletCreditApplied).toBe('0.000')
-      expect(rows[0].newTierId).toBe(TIER_PRO_ID)
-    } finally {
-      PAYHERE_CONFIG.merchantId = originalMerchantId
-      PAYHERE_CONFIG.merchantSecret = originalMerchantSecret
-      await testDb
-        .update(schema.accounts)
-        .set({ walletBalance: '0.00' })
-        .where(eq(schema.accounts.id, ACCOUNT_ID))
-    }
-  })
-  describe('free (zero-price) subscription upgrade', () => {
-    const FREE_TIER_ID = '33333333-3333-4333-8333-333333333330'
-    const FAR_FUTURE_END = new Date('2099-12-31T00:00:00.000Z')
-    const DAY_MS = 24 * 60 * 60 * 1000
-
-    async function seedFreeSubscription(periodEnd: Date): Promise<string> {
-      await testDb.insert(schema.pricingTiers).values({
-        id: FREE_TIER_ID,
-        name: 'free-test',
-        displayName: 'Free',
-        priceMonthly: '0.00',
-        priceYearly: '0.00',
-      }).onConflictDoNothing()
-      await testDb.insert(schema.pricingTiers).values({
-        id: TIER_PRO_ID,
-        name: 'pro',
-        displayName: 'Pro',
-        priceMonthly: '40.00',
-        priceYearly: '400.00',
-        isActive: true,
-      }).onConflictDoNothing()
-
-      const tenantId = randomUUID()
-      const subscriptionId = randomUUID()
-      await testDb.insert(schema.tenants).values({
-        id: tenantId,
-        name: `Free Store ${tenantId}`,
-        slug: `free-store-${tenantId}`,
-        email: `free-${tenantId}@example.com`,
-        primaryOwnerId: ACCOUNT_ID,
-      })
-      await testDb.insert(schema.subscriptions).values({
-        id: subscriptionId,
-        tenantId,
-        billingAccountId: ACCOUNT_ID,
-        tierId: FREE_TIER_ID,
-        status: 'active',
-        billingCycle: 'monthly',
-        currentPeriodStart: new Date(Date.now() - 5 * DAY_MS),
-        currentPeriodEnd: periodEnd,
-      })
-      return subscriptionId
-    }
-
-    test.each([
-      { scenario: 'free first company running to 2099', periodEnd: FAR_FUTURE_END },
-      { scenario: 'free subscription from unused credit with a finite period', periodEnd: new Date(Date.now() + 25 * DAY_MS) },
-    ])('$scenario: charged the full new-tier price by card and reserves no wallet credit', async ({ periodEnd }) => {
-      const subscriptionId = await seedFreeSubscription(periodEnd)
-      await testDb
-        .update(schema.accounts)
-        .set({ walletBalance: '100.00' })
-        .where(eq(schema.accounts.id, ACCOUNT_ID))
-
-      try {
-        const res = await payhereCheckoutPost(
-          buildCheckoutRequest({ subscriptionId, billingCycle: 'monthly', newTierId: TIER_PRO_ID })
-        )
-        expect(res.status).toBe(200)
-
-        const rows = await testDb
-          .select()
-          .from(schema.payhereTransactions)
-          .where(eq(schema.payhereTransactions.subscriptionId, subscriptionId))
-        expect(rows).toHaveLength(1)
-        expect(rows[0].amount).toBe('40.000')
-        expect(rows[0].walletCreditApplied).toBe('0.000')
-        expect(rows[0].newTierId).toBe(TIER_PRO_ID)
-      } finally {
-        await testDb
-          .update(schema.accounts)
-          .set({ walletBalance: '0.00' })
-          .where(eq(schema.accounts.id, ACCOUNT_ID))
-      }
-    })
-
-    it('paid subscription upgrade is still prorated and may use wallet credit', async () => {
-      const subscriptionId = await seedFreeSubscription(new Date(Date.now() + 25 * DAY_MS))
-      await testDb
-        .update(schema.subscriptions)
-        .set({ tierId: TIER_BASIC_ID })
-        .where(eq(schema.subscriptions.id, subscriptionId))
-      await testDb
-        .update(schema.accounts)
-        .set({ walletBalance: '5.00' })
-        .where(eq(schema.accounts.id, ACCOUNT_ID))
-
-      try {
-        const res = await payhereCheckoutPost(
-          buildCheckoutRequest({ subscriptionId, billingCycle: 'monthly', newTierId: TIER_PRO_ID })
-        )
-        expect(res.status).toBe(200)
-
-        const rows = await testDb
-          .select()
-          .from(schema.payhereTransactions)
-          .where(eq(schema.payhereTransactions.subscriptionId, subscriptionId))
-        expect(rows).toHaveLength(1)
-        expect(rows[0].walletCreditApplied).toBe('5.000')
-        // Basic -> Pro difference is 20.00 per cycle, prorated over a 30-day period: well under the full 40.00
-        const cardAmount = Number(rows[0].amount)
-        expect(cardAmount).toBeGreaterThan(0)
-        expect(cardAmount + 5).toBeLessThan(20)
-      } finally {
-        await testDb
-          .update(schema.accounts)
-          .set({ walletBalance: '0.00' })
-          .where(eq(schema.accounts.id, ACCOUNT_ID))
-      }
-    })
+    const rows = await testDb
+      .select()
+      .from(schema.payhereTransactions)
+      .where(eq(schema.payhereTransactions.subscriptionId, SUBSCRIPTION_ID))
+    expect(rows).toHaveLength(0)
   })
 
   // D6 (owner decision 2026-12-05): one yearly plan; a scheduled monthly switch no longer applies
   describe('renewal is yearly at the current plan price', () => {
-    it('renewal checkout is yearly at the plan price even with a scheduled monthly switch', async () => {
+    it('renewal checkout is yearly at the plan price', async () => {
       await testDb
         .update(schema.subscriptions)
-        .set({ billingCycle: 'yearly', pendingBillingCycle: 'monthly' })
+        .set({ billingCycle: 'yearly' })
         .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
 
       try {
@@ -497,7 +316,7 @@ describe('POST /api/payhere/checkout pending reservation guard (PGlite)', () => 
       } finally {
         await testDb
           .update(schema.subscriptions)
-          .set({ billingCycle: 'monthly', pendingBillingCycle: null })
+          .set({ billingCycle: 'yearly' })
           .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
       }
     })

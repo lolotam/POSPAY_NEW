@@ -15,7 +15,7 @@ const mockTenantsFindFirst = jest.fn()
 const mockAccountTenantsFindFirst = jest.fn()
 const mockSubscriptionsFindFirst = jest.fn()
 const mockTenantUsageFindFirst = jest.fn()
-const mockPricingTiersFindFirst = jest.fn()
+const mockGetFileStorageCapBytes = jest.fn()
 
 jest.mock('@/lib/auth', () => ({
   auth: () => mockAuth(),
@@ -32,9 +32,12 @@ jest.mock('@/lib/db', () => ({
       accountTenants: { findFirst: (...args: unknown[]) => mockAccountTenantsFindFirst(...args) },
       subscriptions: { findFirst: (...args: unknown[]) => mockSubscriptionsFindFirst(...args) },
       tenantUsage: { findFirst: (...args: unknown[]) => mockTenantUsageFindFirst(...args) },
-      pricingTiers: { findFirst: (...args: unknown[]) => mockPricingTiersFindFirst(...args) },
     },
   },
+}))
+
+jest.mock('@/lib/billing/plan', () => ({
+  getFileStorageCapBytes: (...args: unknown[]) => mockGetFileStorageCapBytes(...args),
 }))
 
 import LockedPage from '@/app/c/[slug]/locked/page'
@@ -58,16 +61,12 @@ describe('LockedPage', () => {
     mockAuth.mockResolvedValue({ user: { id: 'u-1', accountId: 'acc-1' } })
     mockTenantsFindFirst.mockResolvedValue(LOCKED_TENANT)
     mockAccountTenantsFindFirst.mockResolvedValue({ id: 'mem-1', isActive: true })
-    mockSubscriptionsFindFirst.mockResolvedValue({ id: 'sub-1', tierId: 'tier-1' })
+    mockSubscriptionsFindFirst.mockResolvedValue({ id: 'sub-1', planId: 'plan-1' })
     mockTenantUsageFindFirst.mockResolvedValue({
       storageBytes: 150 * 1024 * 1024,
       fileStorageBytes: 512 * 1024,
     })
-    mockPricingTiersFindFirst.mockResolvedValue({
-      id: 'tier-1',
-      maxDatabaseBytes: 100 * 1024 * 1024,
-      maxFileStorageBytes: 1024 * 1024,
-    })
+    mockGetFileStorageCapBytes.mockResolvedValue(1024 * 1024)
   })
 
   afterEach(() => {
@@ -109,26 +108,25 @@ describe('LockedPage', () => {
     expect(mockRedirect).toHaveBeenCalledWith('/account?error=no_access')
   })
 
-  it('renders locked reason, storage usage, and action links for a locked tenant', async () => {
+  it('renders locked reason, file storage usage, and action links for a locked tenant', async () => {
     render(await LockedPage({ params: Promise.resolve({ slug: 'acme' }) }))
 
     expect(screen.getByRole('heading', { level: 1, name: 'Storage limit exceeded' })).toBeInTheDocument()
     expect(
-      screen.getByText('Your company has exceeded its storage limits. Upgrade to a higher plan to get more storage.'),
+      screen.getByText('Your company has exceeded its file storage limit. Contact support to raise the limit.'),
     ).toBeInTheDocument()
     // Locked companies are kept, never deleted (one-month trial billing change).
     expect(screen.queryByText(/permanently deleted/)).not.toBeInTheDocument()
 
     expect(screen.getByText('Storage Usage')).toBeInTheDocument()
-    expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '150 MB / 100 MB')).toBeInTheDocument()
     expect(screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === '512 KB / 1 MB')).toBeInTheDocument()
 
-    expect(screen.getByRole('link', { name: 'Upgrade Now' })).toHaveAttribute('href', '/account/subscription/tenant-1')
+    expect(screen.getByRole('link', { name: 'Subscribe Now' })).toHaveAttribute('href', '/account/subscription/tenant-1')
     expect(screen.getByRole('link', { name: 'Go to Account Dashboard' })).toHaveAttribute('href', '/account')
     expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent?.trim() === 'Acme Corp (acme)')).toBeInTheDocument()
   })
 
-  it('renders trial_expired and fallback locked messages when tier is absent', async () => {
+  it('renders trial_expired and fallback locked messages when the subscription is absent', async () => {
     mockTenantsFindFirst.mockResolvedValueOnce({
       ...LOCKED_TENANT,
       lockedReason: 'trial_expired',
@@ -140,7 +138,6 @@ describe('LockedPage', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'Your free trial has ended' })).toBeInTheDocument()
     expect(screen.queryByText(/Data will be permanently deleted/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Storage Usage')).not.toBeInTheDocument()
     unmount()
 
     mockTenantsFindFirst.mockResolvedValueOnce({

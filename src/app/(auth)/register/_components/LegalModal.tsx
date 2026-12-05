@@ -95,7 +95,7 @@ function TermsContent() {
         <h3 className="text-base font-semibold text-white mt-6 mb-2">3. Free Trial</h3>
         <ul className="list-disc pl-5 space-y-1.5">
           <li>Your first company (business) per account gets a <span className="text-white font-medium">one-month free trial</span> with all features included; one free trial per account</li>
-          <li>The free trial includes 80 MB database storage and 100 MB file storage</li>
+          <li>File storage is capped: the same file storage cap that applies to the plan applies during the trial, and it can be raised through support</li>
           <li>No credit card is required to start</li>
           <li>When the trial ends the company is locked until payment or reactivation by the platform administrator; its data is kept</li>
           <li>All features, unlimited users, and unlimited locations are included on every plan</li>
@@ -118,7 +118,7 @@ function TermsContent() {
           <li>Payments are processed securely through PayHere (payhere.lk), supporting major credit and debit cards</li>
           <li>Bank transfer payments are accepted with receipt verification and admin approval</li>
           <li>Annual subscriptions are billed upfront for the full year</li>
-          <li>Charges are prorated when upgrading or downgrading</li>
+          <li>Each company is paid for separately, per year</li>
         </ul>
       </section>
 
@@ -163,9 +163,9 @@ function TermsContent() {
       <section>
         <h3 className="text-base font-semibold text-white mt-6 mb-2">10. Storage Limits</h3>
         <ul className="list-disc pl-5 space-y-1.5">
-          <li>Each plan has defined database and file storage limits</li>
-          <li>At 100% capacity, write operations are paused while read access continues</li>
-          <li>Upgrade your plan at any time to increase storage — no data is lost</li>
+          <li>File storage has a defined limit; database size is not capped</li>
+          <li>At 100% of the file storage cap, file uploads are paused while everything else keeps working</li>
+          <li>Need more file storage? Contact support and we will arrange it — no data is lost</li>
         </ul>
       </section>
 

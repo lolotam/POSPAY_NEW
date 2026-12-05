@@ -25,7 +25,7 @@ type PgQueryConfig = {
 
 const ACCOUNT_ID = '11111111-1111-4111-8111-111111111111'
 const TENANT_ID = '22222222-2222-4222-8222-222222222222'
-const TIER_ID = '33333333-3333-4333-8333-333333333331'
+const PLAN_ID = '33333333-3333-4333-8333-333333333331'
 const SUBSCRIPTION_ID = '44444444-4444-4444-8444-444444444444'
 const TEST_PASSWORD = 'test-password-123'
 const DAY_MS = 86_400_000
@@ -130,7 +130,15 @@ jest.mock('pg', () => ({
   })),
 }))
 
-import { DELETE as companiesDelete } from '@/app/api/account/companies/route'
+import { DELETE as companiesDelete, POST as companiesCreate } from '@/app/api/account/companies/route'
+
+function buildCreateRequest(body: Record<string, unknown>): NextRequest {
+  return new NextRequest('http://localhost/api/account/companies', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
 
 function buildDeleteRequest(tenantId: string, password: string): NextRequest {
   return new NextRequest('http://localhost/api/account/companies', {
@@ -188,12 +196,11 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       phone: '+96550000001',
     })
 
-    await testDb.insert(schema.pricingTiers).values({
-      id: TIER_ID,
-      name: 'standard',
-      displayName: 'Standard',
-      priceMonthly: '20.00',
-      priceYearly: '200.00',
+    await testDb.delete(schema.subscriptionPlans)
+    await testDb.insert(schema.subscriptionPlans).values({
+      id: PLAN_ID,
+      code: 'standard',
+      priceYearly: '200.000',
     })
   }, 240_000)
 
@@ -252,9 +259,12 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       id: SUBSCRIPTION_ID,
       tenantId: TENANT_ID,
       billingAccountId: ACCOUNT_ID,
-      tierId: TIER_ID,
+      planId: PLAN_ID,
       status: 'active',
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
+      // A paid company carries the amount that was paid for.
+      subscribedPriceYearly: '200.000',
+      priceLockedAt: new Date(),
       currentPeriodStart: new Date(),
       currentPeriodEnd: periodEnd,
     })
@@ -280,7 +290,6 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
     expect(creditsAfterFirst).toHaveLength(1)
     expect(creditsAfterFirst[0].type).toBe('paid')
     expect(creditsAfterFirst[0].remainingDays).toBe(expectedRemainingDays)
-    expect(creditsAfterFirst[0].tierId).toBe(TIER_ID)
 
     const tenantAfterFirst = await testDb.query.tenants.findFirst({
       where: eq(schema.tenants.id, TENANT_ID),
@@ -295,6 +304,29 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       .from(schema.accountSubscriptionCredits)
       .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
     expect(creditsAfterSecond).toHaveLength(1)
+  })
+
+  it('AC4: an active subscription that carries no paid snapshot leaves a trial credit', async () => {
+    const { periodEnd } = await seedOwnedCompanyWithActiveSubscription()
+
+    // Nothing was paid for this company, so it carries over as trial time.
+    await testDb
+      .update(schema.subscriptions)
+      .set({ subscribedPriceYearly: null, priceLockedAt: null })
+      .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
+
+    const res = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(res.status).toBe(200)
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(credits).toHaveLength(1)
+    expect(credits[0].type).toBe('trial')
+    expect(credits[0].remainingDays).toBe(
+      Math.max(0, Math.ceil((periodEnd.getTime() - Date.now()) / DAY_MS))
+    )
   })
 
   it('AC4: rolls back credit when delete transaction fails and leaves tenant intact', async () => {
@@ -334,6 +366,57 @@ describe('DELETE /api/account/companies (AC4: credit written inside the delete t
       .from(schema.accountSubscriptionCredits)
       .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
     expect(credits).toHaveLength(0)
+  })
+
+  it('keeps the paid amount on the credit, and a company rebuilt from it snapshots that amount', async () => {
+    await seedOwnedCompanyWithActiveSubscription()
+
+    // The company was paid for at 50.125 a year.
+    await testDb
+      .update(schema.subscriptions)
+      .set({ subscribedPriceYearly: '50.125' })
+      .where(eq(schema.subscriptions.id, SUBSCRIPTION_ID))
+
+    // The plan price moves on before the company is deleted.
+    await testDb
+      .update(schema.subscriptionPlans)
+      .set({ priceYearly: '60.375' })
+      .where(eq(schema.subscriptionPlans.id, PLAN_ID))
+
+    const delRes = await companiesDelete(buildDeleteRequest(TENANT_ID, TEST_PASSWORD))
+    expect(delRes.status).toBe(200)
+
+    const credits = await testDb
+      .select()
+      .from(schema.accountSubscriptionCredits)
+      .where(eq(schema.accountSubscriptionCredits.accountId, ACCOUNT_ID))
+    expect(credits).toHaveLength(1)
+    expect(credits[0].type).toBe('paid')
+    // The credit keeps the amount that was paid, not the plan price of the day.
+    expect(credits[0].paidPriceYearly).toBe('50.125')
+
+    const createRes = await companiesCreate(
+      buildCreateRequest({
+        name: 'Rebuilt Company',
+        slug: 'rebuilt-company',
+        businessType: 'retail',
+        country: 'KW',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '12h',
+      })
+    )
+    expect(createRes.status).toBe(201)
+
+    const tenant = await testDb.query.tenants.findFirst({
+      where: eq(schema.tenants.slug, 'rebuilt-company'),
+    })
+    expect(tenant).toBeDefined()
+
+    const sub = await testDb.query.subscriptions.findFirst({
+      where: eq(schema.subscriptions.tenantId, tenant!.id),
+    })
+    expect(sub?.status).toBe('active')
+    expect(sub?.subscribedPriceYearly).toBe('50.125')
   })
 
   it('keeps the wallet ledger, deposits and card payments of a deleted company, detached from it', async () => {

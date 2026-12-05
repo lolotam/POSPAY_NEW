@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
 import {
-  accounts, tenants, accountTenants, subscriptions, pricingTiers, users, tenantUsage, accountSubscriptionCredits,
+  accounts, tenants, accountTenants, subscriptions, users, tenantUsage, accountSubscriptionCredits,
   pendingCompanies,
 } from '@/lib/db/schema'
 import { eq, and, sql, gt, isNull, desc } from 'drizzle-orm'
@@ -18,7 +18,6 @@ import { createCompanySchema, deleteCompanySchema } from '@/lib/validation/schem
 import { RESERVED_SLUGS } from '@/lib/utils/reserved-slugs'
 import { computeDeletionCredit, isUsableCredit } from '@/lib/billing/deletion-credit'
 import { isFreeSubscription } from '@/lib/billing/pricing'
-import { tierNameToPlan } from '@/lib/billing/activate-company'
 import { hasUsableCredit } from '@/lib/billing/usable-credit'
 import { getCurrentPlan } from '@/lib/billing/plan'
 
@@ -71,15 +70,27 @@ export async function GET() {
       memberships = await db
         .select({
           membership: accountTenants,
-          tenant: tenants,
+          tenant: {
+            id: tenants.id,
+            name: tenants.name,
+            slug: tenants.slug,
+            businessType: tenants.businessType,
+            logoUrl: tenants.logoUrl,
+            status: tenants.status,
+            phone: tenants.phone,
+            address: tenants.address,
+            email: tenants.email,
+            currency: tenants.currency,
+            createdAt: tenants.createdAt,
+            setupCompletedAt: tenants.setupCompletedAt,
+            fileStorageCapOverrideBytes: tenants.fileStorageCapOverrideBytes,
+          },
           subscription: subscriptions,
-          tier: pricingTiers,
           usage: tenantUsage,
         })
         .from(accountTenants)
         .innerJoin(tenants, eq(accountTenants.tenantId, tenants.id))
         .leftJoin(subscriptions, eq(subscriptions.tenantId, tenants.id))
-        .leftJoin(pricingTiers, eq(pricingTiers.id, subscriptions.tierId))
         .leftJoin(tenantUsage, eq(tenantUsage.tenantId, tenants.id))
         .where(
           and(
@@ -123,7 +134,6 @@ export async function GET() {
         subscription: null,
         usage: null,
         limits: {
-          maxDatabaseBytes: null,
           maxFileStorageBytes: null,
         },
       }))
@@ -131,8 +141,12 @@ export async function GET() {
       return NextResponse.json(companies)
     }
 
+    // The file storage cap: the tenant override if set, otherwise the standard plan's default
+    const planFileStorageCapBytes = (await getCurrentPlan()).fileStorageCapBytes
+
     // Map memberships to company objects with storage data
     const companies = memberships.map((m) => {
+      const fileStorageCapBytes = m.tenant.fileStorageCapOverrideBytes ?? planFileStorageCapBytes
       return {
         id: m.tenant.id,
         name: m.tenant.name,
@@ -150,7 +164,6 @@ export async function GET() {
         setupCompletedAt: m.tenant.setupCompletedAt,
         subscription: m.subscription ? {
           status: m.subscription.status,
-          tierName: m.tier?.displayName || m.tier?.name || null,
           trialEndsAt: m.subscription.trialEndsAt,
           currentPeriodEnd: m.subscription.currentPeriodEnd,
         } : null,
@@ -160,10 +173,9 @@ export async function GET() {
           fileStorageBytes: m.usage.fileStorageBytes || 0,
           updatedAt: m.usage.updatedAt,
         } : null,
-        // Storage limits from pricing tier columns (in bytes)
+        // Storage limit: the tenant's file storage cap (in bytes)
         limits: {
-          maxDatabaseBytes: m.tier?.maxDatabaseBytes || null,
-          maxFileStorageBytes: m.tier?.maxFileStorageBytes || null,
+          maxFileStorageBytes: fileStorageCapBytes,
         },
       }
     })
@@ -201,7 +213,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, createCompanySchema)
     if (!parsed.success) return parsed.response
-    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, tierId, aiEnabled } = parsed.data
+    const { name, slug, businessType, email, phone, address, country, dateFormat, timeFormat, aiEnabled } = parsed.data
 
     // Validate country
     const countryData = getCountryByCode(country)
@@ -248,28 +260,13 @@ export async function POST(request: NextRequest) {
 
     const hasExistingCompanies = existingMemberships.length > 0
 
-    // Flow B: User already has companies, or has used its free trial, holds no usable
-    // credit and chose a paid plan → require payment (create pending company). A usable
-    // credit is always spent first (Flow A), whatever tier the form sent.
+    // Flow B: User already has companies, or has used its free trial and holds no
+    // usable credit → require payment (create pending company). A usable credit is always
+    // spent first (Flow A).
     const accountHasUsableCredit = !hasExistingCompanies && account.trialUsedAt
       ? await hasUsableCredit(accountId, new Date())
       : false
-    if (hasExistingCompanies || (account.trialUsedAt && tierId && !accountHasUsableCredit)) {
-      if (!tierId) {
-        return NextResponse.json({ error: 'Pricing tier is required for additional companies' }, { status: 400 })
-      }
-
-      // Validate tier exists and is not trial/free
-      const tier = await db.query.pricingTiers.findFirst({
-        where: and(eq(pricingTiers.id, tierId), eq(pricingTiers.isActive, true)),
-      })
-      if (!tier) {
-        return NextResponse.json({ error: 'Invalid pricing tier' }, { status: 400 })
-      }
-      if (tier.name === 'trial' || tier.name === 'free') {
-        return NextResponse.json({ error: 'Cannot select trial or free tier for additional companies' }, { status: 400 })
-      }
-
+    if (hasExistingCompanies || (account.trialUsedAt && !accountHasUsableCredit)) {
       // Create pending company
       const expiresAt = new Date()
       expiresAt.setDate(expiresAt.getDate() + 7)
@@ -285,7 +282,6 @@ export async function POST(request: NextRequest) {
         country,
         dateFormat,
         timeFormat,
-        tierId,
         billingCycle: 'yearly',
         status: 'pending_payment',
         expiresAt,
@@ -307,14 +303,6 @@ export async function POST(request: NextRequest) {
     // pending-company activation path always agree.
     const currency = getCurrencyByCountry(country)
     const now = new Date()
-
-    // Pre-fetch trial tier outside transaction (read-only, immutable)
-    const trialTier = await db.query.pricingTiers.findFirst({
-      where: eq(pricingTiers.name, 'trial'),
-    })
-    if (!trialTier) {
-      return NextResponse.json({ error: 'System configuration error: trial tier not found. Please contact support.' }, { status: 500 })
-    }
 
     const result = await db.transaction(async (tx) => {
       // AC3: lock the account row first. FOR UPDATE on account_tenants locks nothing
@@ -371,18 +359,16 @@ export async function POST(request: NextRequest) {
       const unusedCredit = unspentCredits.find((credit) => isUsableCredit(credit, now))
 
       // Determine subscription parameters based on credit or default free plan
-      let subscriptionTierId: string
       let subscriptionStatus: 'trial' | 'active'
-      let subscriptionBillingCycle: string
+      let subscriptionBillingCycle = 'yearly'
       let periodEnd: Date
-      let tenantPlan: 'trial' | 'basic' | 'standard' | 'premium'
+      let tenantPlan: 'trial' | 'standard'
       let trialEndsAt: Date | null = null
       let periodStart = now
       let consumesTrial = false
 
       if (unusedCredit) {
-        subscriptionTierId = unusedCredit.tierId
-        subscriptionBillingCycle = unusedCredit.billingCycle
+        subscriptionBillingCycle = 'yearly'
         periodEnd = new Date()
         periodEnd.setDate(periodEnd.getDate() + unusedCredit.remainingDays)
         // The credit ends where the deleted plan ended: remainingDays is rounded up to whole
@@ -402,12 +388,8 @@ export async function POST(request: NextRequest) {
         consumesTrial = true
 
         if (unusedCredit.type === 'paid') {
-          const creditTier = await tx.query.pricingTiers.findFirst({
-            where: eq(pricingTiers.id, unusedCredit.tierId),
-          })
           subscriptionStatus = 'active'
-          // Tier names (starter, professional, ...) are not plan enum values: map them
-          tenantPlan = tierNameToPlan(creditTier?.name)
+          tenantPlan = 'standard'
         } else {
           // Time left on a deleted company's free trial: the new company carries on the
           // same trial clock and locks when it runs out.
@@ -426,8 +408,6 @@ export async function POST(request: NextRequest) {
         trialEndsAt = periodEnd
         subscriptionStatus = 'trial'
         tenantPlan = 'trial'
-        subscriptionBillingCycle = 'monthly'
-        subscriptionTierId = trialTier.id
       }
 
       // Create tenant
@@ -460,13 +440,19 @@ export async function POST(request: NextRequest) {
       await tx.insert(subscriptions).values({
         tenantId: tenant.id,
         billingAccountId: accountId,
-        tierId: subscriptionTierId,
         planId: currentPlan.id,
         status: subscriptionStatus,
         trialEndsAt,
         currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
         billingCycle: subscriptionBillingCycle,
+        // A paid credit carries a year that was paid for, so the price is snapshotted:
+        // it is the amount the deleted company was paid for, never today's plan price.
+        // A free trial carries none.
+        subscribedPriceYearly: subscriptionStatus === 'active'
+          ? (unusedCredit?.paidPriceYearly ?? null)
+          : null,
+        priceLockedAt: subscriptionStatus === 'active' ? now : null,
       })
 
       if (consumesTrial && !lockedAccount?.trialUsedAt) {
@@ -614,25 +600,19 @@ export async function DELETE(request: NextRequest) {
       // AC4: read the subscription and write the credit in the same transaction as the deletes,
       // so a failed delete rolls the credit back and the credit is computed from the locked row.
       const subRes = await adminClient.query(
-        `SELECT s.id, s.status, s.tier_id, s.billing_cycle,
-                s.subscribed_price_monthly, s.subscribed_price_yearly,
-                t.price_monthly AS tier_price_monthly, t.price_yearly AS tier_price_yearly,
+        `SELECT s.id, s.status, s.billing_cycle,
+                s.subscribed_price_yearly,
                 s.trial_ends_at AT TIME ZONE 'UTC' AS trial_ends_at,
                 s.current_period_end AT TIME ZONE 'UTC' AS current_period_end
          FROM subscriptions s
-         LEFT JOIN pricing_tiers t ON t.id = s.tier_id
          WHERE s.tenant_id = $1 FOR UPDATE OF s`,
         [tenantId]
       )
       const subscriptionRow = subRes.rows[0] as {
         id: string
         status: string
-        tier_id: string | null
         billing_cycle: string | null
-        subscribed_price_monthly: string | null
         subscribed_price_yearly: string | null
-        tier_price_monthly: string | null
-        tier_price_yearly: string | null
         trial_ends_at: Date | null
         current_period_end: Date | null
       } | undefined
@@ -640,30 +620,32 @@ export async function DELETE(request: NextRequest) {
       if (subscriptionRow) {
         const credit = computeDeletionCredit({
           status: subscriptionRow.status,
-          tierId: subscriptionRow.tier_id,
-          billingCycle: subscriptionRow.billing_cycle,
           trialEndsAt: subscriptionRow.trial_ends_at,
           currentPeriodEnd: subscriptionRow.current_period_end,
-          isFree: isFreeSubscription(
-            {
-              status: subscriptionRow.status,
-              subscribedPriceMonthly: subscriptionRow.subscribed_price_monthly,
-              subscribedPriceYearly: subscriptionRow.subscribed_price_yearly,
-            },
-            subscriptionRow.tier_price_monthly === null && subscriptionRow.tier_price_yearly === null
-              ? null
-              : { priceMonthly: subscriptionRow.tier_price_monthly, priceYearly: subscriptionRow.tier_price_yearly },
-            subscriptionRow.billing_cycle === 'yearly' ? 'yearly' : 'monthly',
-          ),
+          // Free means nothing was paid for this subscription: the paid snapshot decides
+          // it, not the status alone.
+          isFree: isFreeSubscription({
+            status: subscriptionRow.status,
+            subscribedPriceYearly: subscriptionRow.subscribed_price_yearly,
+          }),
         }, new Date())
 
         if (credit) {
           // originalEnd goes in as an ISO string: node-pg would serialise a Date in server-local
           // time, which a timestamp-without-tz column would store shifted off UTC.
           await adminClient.query(
-            `INSERT INTO account_subscription_credits (account_id, tier_id, billing_cycle, type, remaining_days, original_end)
+            `INSERT INTO account_subscription_credits (account_id, billing_cycle, type, remaining_days, original_end, paid_price_yearly)
              VALUES ($1, $2, $3, $4, $5, $6)`,
-            [accountId, credit.tierId, credit.billingCycle, credit.type, credit.remainingDays, credit.originalEnd.toISOString()]
+            [
+              accountId,
+              'yearly',
+              credit.type,
+              credit.remainingDays,
+              credit.originalEnd.toISOString(),
+              // The amount that was paid for the deleted company: a company rebuilt from
+              // this credit keeps that price, not the plan price of the day.
+              credit.type === 'paid' ? subscriptionRow.subscribed_price_yearly : null,
+            ]
           )
         }
       }

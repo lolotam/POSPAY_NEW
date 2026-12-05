@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
 
     const parsed = await validateBody(request, validateCouponSchema)
     if (!parsed.success) return parsed.response
-    const { code, tierId, billingCycle } = parsed.data
+    const { code } = parsed.data
 
     // Lookup coupon by code (case-insensitive)
     const coupon = await db.query.couponCodes.findFirst({
@@ -51,27 +51,6 @@ export async function POST(request: NextRequest) {
     // Check max uses
     if (coupon.maxUses !== null && coupon.usedCount >= coupon.maxUses) {
       return NextResponse.json({ valid: false, message: 'This coupon has reached its usage limit' })
-    }
-
-    // Check applicable tiers
-    if (tierId && coupon.applicableTiers) {
-      const tiers = coupon.applicableTiers as string[]
-      if (Array.isArray(tiers) && tiers.length > 0 && !tiers.includes(tierId)) {
-        return NextResponse.json({ valid: false, message: 'This coupon is not applicable to the selected plan' })
-      }
-    }
-
-    // Check minimum billing cycle
-    if (coupon.minBillingCycle && billingCycle) {
-      const cycleOrder: Record<string, number> = { monthly: 1, annual: 2 }
-      const requiredOrder = cycleOrder[coupon.minBillingCycle] || 0
-      const providedOrder = cycleOrder[billingCycle] || 0
-      if (providedOrder < requiredOrder) {
-        return NextResponse.json({
-          valid: false,
-          message: `This coupon requires a minimum billing cycle of ${coupon.minBillingCycle}`,
-        })
-      }
     }
 
     return NextResponse.json({

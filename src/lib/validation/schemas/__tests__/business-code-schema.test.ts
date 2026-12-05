@@ -5,8 +5,6 @@ import {
   createPendingCompanySchema,
 } from '@/lib/validation/schemas/account'
 
-const VALID_TIER_ID = '11111111-1111-4111-8111-111111111111'
-
 function validCompanyPayload(slug: string) {
   return {
     name: 'Test Shop',
@@ -21,7 +19,6 @@ function validCompanyPayload(slug: string) {
 function validPendingCompanyPayload(slug: string) {
   return {
     ...validCompanyPayload(slug),
-    tierId: VALID_TIER_ID,
   }
 }
 

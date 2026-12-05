@@ -58,8 +58,6 @@ export const createCompanySchema = z.object({
   currency: supportedCurrencySchema.optional(),
   dateFormat: z.string().min(1, 'Date format is required').max(50),
   timeFormat: z.string().min(1, 'Time format is required').max(50),
-  tierId: uuidSchema.optional(),
-  billingCycle: z.enum(['monthly', 'yearly']).optional(),
   aiEnabled: z.boolean().optional(),
 })
 
@@ -85,8 +83,6 @@ export const createPendingCompanySchema = z.object({
   currency: supportedCurrencySchema.optional(),
   dateFormat: z.string().min(1, 'Date format is required').max(50),
   timeFormat: z.string().min(1, 'Time format is required').max(50),
-  tierId: uuidSchema,
-  billingCycle: z.enum(['monthly', 'yearly']).optional(),
 })
 
 // DELETE /api/account/pending-companies
@@ -172,15 +168,6 @@ export const deleteSessionsSchema = z.object({
 // PUT /api/account/subscriptions/[tenantId]
 export const updateSubscriptionSchema = z.object({
   cancelAtPeriodEnd: z.boolean(),
-  // tierId is explicitly rejected by the route (must use /upgrade endpoint)
-  tierId: uuidSchema.optional(),
-})
-
-// POST /api/account/subscriptions/[tenantId]/upgrade
-export const upgradeSubscriptionSchema = z.object({
-  newTierId: uuidSchema,
-  billingCycle: z.enum(['monthly', 'yearly']).default('monthly'),
-  action: z.enum(['preview', 'execute']).default('preview'),
 })
 
 // ==================== Account Messages (conversation replies) ====================

@@ -1,58 +1,34 @@
 /**
- * Grandfather pricing helpers.
- * When a subscriber's locked-in price differs from the current tier price,
- * the subscriber is "grandfathered" — they keep their old price.
+ * Free-subscription helpers.
  *
- * The prices are platform billing money, so they live in the platform billing
- * currency (owner decision 1.1) and are compared at its decimals.
+ * A subscription is free when nothing was paid for it: it is a trial, or it carries no
+ * paid snapshot at all, or the snapshot is zero. There is one plan only, so the paid
+ * snapshot - the yearly amount that was charged - decides the rest.
+ *
+ * The snapshot is what makes the difference on a subscription that reads 'active':
+ * an admin-reactivated trial runs 'active' but was never paid for, so the time it
+ * still has left carries over as trial time and never as a paid credit.
  */
 
-import { compareMoney, isZeroMoney } from '@/lib/money'
+import { compareMoney } from '@/lib/money'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 
-export function getSubscriptionPrice(
-  subscription: { subscribedPriceMonthly?: string | null; subscribedPriceYearly?: string | null },
-  tier: { priceMonthly: string | null; priceYearly: string | null },
-  billingCycle: 'monthly' | 'yearly'
-): number {
-  if (billingCycle === 'yearly') {
-    return subscription.subscribedPriceYearly
-      ? Number(subscription.subscribedPriceYearly)
-      : Number(tier.priceYearly)
-  }
-  return subscription.subscribedPriceMonthly
-    ? Number(subscription.subscribedPriceMonthly)
-    : Number(tier.priceMonthly)
+export interface FreeSubscriptionInput {
+  status: string
+  /** The yearly amount that was paid for the current period, if any. */
+  subscribedPriceYearly?: string | null
 }
 
-/**
- * A subscription is "free" when it is a trial or when its current plan price is zero.
- * A new first company runs as a one-month 'trial' on the zero-price trial tier. A company on
- * that tier can also be 'active' (older free companies, or one an admin reactivated), so the
- * price, not only the status, is what tells it apart from a paid plan.
- * Free -> paid upgrades are charged in full by card with a fresh billing period (no proration).
- * A missing tier counts as free only through the trial status.
- */
-export function isFreeSubscription(
-  subscription: {
-    status: string
-    subscribedPriceMonthly?: string | null
-    subscribedPriceYearly?: string | null
-  },
-  tier: { priceMonthly: string | null; priceYearly: string | null } | null | undefined,
-  billingCycle: 'monthly' | 'yearly'
-): boolean {
+export function isFreeSubscription(subscription: FreeSubscriptionInput): boolean {
   if (subscription.status === 'trial') return true
-  if (!tier) return false
-  // The price is money: zero is decided at the currency's decimals.
-  return isZeroMoney(getSubscriptionPrice(subscription, tier, billingCycle), PLATFORM_BILLING_CURRENCY)
-}
 
-export function isGrandfathered(
-  subscription: { subscribedPriceMonthly?: string | null },
-  tier: { priceMonthly: string | null }
-): boolean {
-  if (!subscription.subscribedPriceMonthly) return false
-  // The prices are money: they are compared at the currency's decimals.
-  return compareMoney(subscription.subscribedPriceMonthly, tier.priceMonthly ?? '0', PLATFORM_BILLING_CURRENCY) !== 0
+  const paidSnapshot = subscription.subscribedPriceYearly
+  if (paidSnapshot === null || paidSnapshot === undefined) return true
+
+  try {
+    return compareMoney(paidSnapshot, '0', PLATFORM_BILLING_CURRENCY) === 0
+  } catch {
+    // A snapshot that cannot be read as an amount proves nothing was paid for.
+    return true
+  }
 }

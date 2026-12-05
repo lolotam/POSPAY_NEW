@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { tenantUsage, accountTenants, subscriptions, pricingTiers, tenants } from '@/lib/db/schema'
+import { tenantUsage, accountTenants, subscriptions, tenants } from '@/lib/db/schema'
 import { eq, and, inArray } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
+import { getCurrentPlan } from '@/lib/billing/plan'
 
 // GET /api/account/usage - Get usage summary for all user's companies
 export async function GET() {
@@ -45,15 +46,16 @@ export async function GET() {
       where: inArray(tenantUsage.tenantId, tenantIds),
     })
 
-    // Get all subscriptions with tiers
+    // Get all subscriptions
     const subscriptionList = await db
       .select({
         subscription: subscriptions,
-        tier: pricingTiers,
       })
       .from(subscriptions)
-      .leftJoin(pricingTiers, eq(pricingTiers.id, subscriptions.tierId))
       .where(inArray(subscriptions.tenantId, tenantIds))
+
+    // The single plan's file storage cap
+    const planFileStorageCapBytes = (await getCurrentPlan()).fileStorageCapBytes
 
     // Build lookup maps
     const usageMap = new Map(usageList.map(u => [u.tenantId, u]))
@@ -96,7 +98,6 @@ export async function GET() {
         isOwner: membership?.isOwner,
         subscription: sub ? {
           status: sub.subscription.status,
-          tierName: sub.tier?.displayName || sub.tier?.name,
           trialEndsAt: sub.subscription.trialEndsAt,
           currentPeriodEnd: sub.subscription.currentPeriodEnd,
         } : null,
@@ -111,10 +112,9 @@ export async function GET() {
           fileStorageBytes: usage.fileStorageBytes,
           updatedAt: usage.updatedAt,
         } : null,
-        limits: sub?.tier ? {
-          maxUsers: sub.tier.maxUsers,
-          maxSalesMonthly: sub.tier.maxSalesMonthly,
-        } : null,
+        limits: {
+          maxFileStorageBytes: tenant.fileStorageCapOverrideBytes ?? planFileStorageCapBytes,
+        },
       }
     })
 

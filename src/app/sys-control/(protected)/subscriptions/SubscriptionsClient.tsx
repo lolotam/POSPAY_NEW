@@ -23,9 +23,6 @@ interface Subscription {
   currentPeriodEnd: string | null
   trialEndsAt: string | null
   billingCycle: string | null
-  overrideDatabaseBytes: number | null
-  overrideFileStorageBytes: number | null
-  subscribedPriceMonthly: string | null
   subscribedPriceYearly: string | null
   priceLockedAt: string | null
   createdAt: string
@@ -36,14 +33,15 @@ interface Subscription {
     businessType: string
     lockedReason: string | null
     deletionScheduledAt: string | null
+    fileStorageCapOverrideBytes: number | null
   } | null
-  tier: {
+  plan?: {
     id: string
     name: string
     displayName: string
-    priceMonthly: string
-    maxDatabaseBytes: number | null
-    maxFileStorageBytes: number | null
+    priceYearly: string
+    currency: string
+    fileStorageCapBytes: number
   } | null
   billingAccount: {
     id: string
@@ -68,11 +66,6 @@ function formatBytes(bytes: number): string {
 function bytesToGB(bytes: number): string {
   if (!bytes) return ''
   return (bytes / (1024 * 1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')
-}
-
-function gbToBytes(gb: string): number | null {
-  if (!gb) return null
-  return Math.round(parseFloat(gb) * 1024 * 1024 * 1024)
 }
 
 const SUBSCRIPTION_FILTER_TABS: PageTabItem[] = [
@@ -136,7 +129,7 @@ export default function SubscriptionsPage() {
   const [periodDate, setPeriodDate] = useState('')
   const [periodReason, setPeriodReason] = useState('')
   const [savingPeriod, setSavingPeriod] = useState(false)
-  const [overrideData, setOverrideData] = useState({ dbGB: '', fileGB: '' })
+  const [overrideData, setOverrideData] = useState({ fileGB: '' })
   const [savingOverride, setSavingOverride] = useState(false)
 
   const fetchSubscriptions = useCallback(async () => {
@@ -218,8 +211,9 @@ export default function SubscriptionsPage() {
   const openOverrideModal = (sub: Subscription) => {
     setOverrideModal(sub)
     setOverrideData({
-      dbGB: sub.overrideDatabaseBytes ? bytesToGB(sub.overrideDatabaseBytes) : '',
-      fileGB: sub.overrideFileStorageBytes ? bytesToGB(sub.overrideFileStorageBytes) : '',
+      fileGB: sub.tenant?.fileStorageCapOverrideBytes != null
+        ? bytesToGB(sub.tenant.fileStorageCapOverrideBytes)
+        : '',
     })
   }
 
@@ -227,13 +221,12 @@ export default function SubscriptionsPage() {
     if (!overrideModal) return
     setSavingOverride(true)
     try {
-      const res = await fetch(`/api/sys-control/subscriptions/${overrideModal.id}`, {
+      const trimmed = overrideData.fileGB.trim()
+      const fileStorageCapGb = trimmed === '' ? null : Number(trimmed)
+      const res = await fetch(`/api/sys-control/companies/${overrideModal.tenantId}/storage-cap`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          overrideDatabaseBytes: gbToBytes(overrideData.dbGB),
-          overrideFileStorageBytes: gbToBytes(overrideData.fileGB),
-        }),
+        body: JSON.stringify({ fileStorageCapGb }),
       })
 
       if (res.ok) {
@@ -369,13 +362,15 @@ export default function SubscriptionsPage() {
             </thead>
             <tbody className="divide-y divide-pp-border">
               {subscriptions.map((sub) => {
-                const dbLimit = sub.overrideDatabaseBytes || sub.tier?.maxDatabaseBytes || null
-                const fileLimit = sub.overrideFileStorageBytes || sub.tier?.maxFileStorageBytes || null
+                const fileLimit = sub.tenant?.fileStorageCapOverrideBytes ?? sub.plan?.fileStorageCapBytes ?? null
                 const dbUsed = sub.usage?.storageBytes || 0
                 const fileUsed = sub.usage?.fileStorageBytes || 0
-                const dbPercent = dbLimit ? (dbUsed / dbLimit) * 100 : 0
                 const filePercent = fileLimit ? (fileUsed / fileLimit) * 100 : 0
-                const isNearLimit = dbPercent >= 80 || filePercent >= 80
+                const isNearLimit = filePercent >= 80
+                // The current plan price is what is due now; the snapshot is what was paid for.
+                const currentPriceYearly = sub.plan?.priceYearly || null
+                const paidSnapshot = sub.subscribedPriceYearly || null
+                const currency = sub.plan?.currency || PLATFORM_BILLING_CURRENCY
 
                 return (
                   <tr
@@ -411,36 +406,36 @@ export default function SubscriptionsPage() {
                       </div>
                     </td>
                     <td className={tableCellClass}>
-                      <p className="text-pp-fg">{sub.tier?.displayName || sub.tier?.name || 'N/A'}</p>
+                      <p className="text-pp-fg">{sub.plan?.displayName || 'Standard'}</p>
                       <p className="text-pp-xs text-pp-fg-muted tabular-nums">
-                        {sub.subscribedPriceMonthly
-                          ? `${formatCurrencyWithSymbol(Number(sub.subscribedPriceMonthly), PLATFORM_BILLING_CURRENCY)}/mo`
-                          : sub.tier?.priceMonthly ? `${formatCurrencyWithSymbol(Number(sub.tier.priceMonthly), PLATFORM_BILLING_CURRENCY)}/mo` : ''}
+                        {sub.status === 'trial'
+                          ? 'Free trial'
+                          : currentPriceYearly
+                            ? `${formatCurrencyWithSymbol(currentPriceYearly, currency)}/yr`
+                            : ''}
                       </p>
-                      {sub.subscribedPriceMonthly && sub.tier?.priceMonthly && Number(sub.subscribedPriceMonthly) !== Number(sub.tier.priceMonthly) && (
-                        <Badge tone="warning" className="mt-1">Grandfathered</Badge>
+                      {paidSnapshot && (
+                        <p className="text-pp-xs text-pp-fg-muted tabular-nums">
+                          Paid: {formatCurrencyWithSymbol(paidSnapshot, currency)}
+                        </p>
                       )}
                     </td>
                     <td className={tableCellClass}>
-                      <div className="min-w-[120px]">
-                        <div className="mb-1 flex items-center gap-1 text-pp-xs text-pp-fg-muted">
+                      <div className="min-w-[100px]">
+                        <div className="flex items-center gap-1 text-pp-xs text-pp-fg-muted">
                           <Database className="size-[12px]" aria-hidden="true" />
-                          {formatBytes(dbUsed)} / {dbLimit ? formatBytes(dbLimit) : '∞'}
+                          {formatBytes(dbUsed)}
                         </div>
-                        <StorageMiniBar used={dbUsed} limit={dbLimit} />
-                        {sub.overrideDatabaseBytes && (
-                          <p className="mt-0.5 text-pp-2xs text-pp-info">Override active</p>
-                        )}
                       </div>
                     </td>
                     <td className={tableCellClass}>
                       <div className="min-w-[120px]">
                         <div className="mb-1 flex items-center gap-1 text-pp-xs text-pp-fg-muted">
                           <HardDrive className="size-[12px]" aria-hidden="true" />
-                          {formatBytes(fileUsed)} / {fileLimit ? formatBytes(fileLimit) : '∞'}
+                          {formatBytes(fileUsed)} / {fileLimit !== null ? formatBytes(fileLimit) : '∞'}
                         </div>
                         <StorageMiniBar used={fileUsed} limit={fileLimit} />
-                        {sub.overrideFileStorageBytes && (
+                        {sub.tenant?.fileStorageCapOverrideBytes != null && (
                           <p className="mt-0.5 text-pp-2xs text-pp-info">Override active</p>
                         )}
                       </div>
@@ -553,33 +548,17 @@ export default function SubscriptionsPage() {
           <div className="space-y-4">
             <div>
               <p className="text-pp-sm text-pp-fg-soft">
-                Override storage limits for <strong>{overrideModal.tenant?.name}</strong>.
-                Leave blank to use the plan defaults.
+                Override file storage limit for <strong>{overrideModal.tenant?.name}</strong>.
+                Leave blank to use the plan default.
               </p>
-              {overrideModal.tier && (
+              {overrideModal.plan && (
                 <p className="mt-2 text-pp-xs text-pp-fg-muted">
-                  Plan defaults: DB {overrideModal.tier.maxDatabaseBytes ? formatBytes(overrideModal.tier.maxDatabaseBytes) : 'Unlimited'} / Files {overrideModal.tier.maxFileStorageBytes ? formatBytes(overrideModal.tier.maxFileStorageBytes) : 'Unlimited'}
+                  Plan default: Files {formatBytes(overrideModal.plan.fileStorageCapBytes)}
                 </p>
               )}
             </div>
 
             <div className="space-y-4">
-              <div>
-                <label htmlFor="override-db-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
-                  <Database className="me-1 inline size-[16px]" aria-hidden="true" />
-                  Database Storage Override (GB)
-                </label>
-                <Input
-                  id="override-db-gb"
-                  name="overrideDatabaseGB"
-                  type="number"
-                  step="0.1"
-                  value={overrideData.dbGB}
-                  onChange={(e) => setOverrideData({ ...overrideData, dbGB: e.target.value })}
-                  placeholder="Leave blank for plan default"
-                  className="min-h-[44px] xl:min-h-0"
-                />
-              </div>
               <div>
                 <label htmlFor="override-file-gb" className="mb-1 block text-pp-sm font-medium text-pp-fg-soft">
                   <HardDrive className="me-1 inline size-[16px]" aria-hidden="true" />
@@ -591,7 +570,7 @@ export default function SubscriptionsPage() {
                   type="number"
                   step="0.1"
                   value={overrideData.fileGB}
-                  onChange={(e) => setOverrideData({ ...overrideData, fileGB: e.target.value })}
+                  onChange={(e) => setOverrideData({ fileGB: e.target.value })}
                   placeholder="Leave blank for plan default"
                   className="min-h-[44px] xl:min-h-0"
                 />

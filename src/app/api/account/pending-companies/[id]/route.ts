@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { pendingCompanies, pricingTiers } from '@/lib/db/schema'
+import { pendingCompanies } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { validateParams } from '@/lib/validation/helpers'
@@ -26,10 +25,8 @@ export async function GET(
     const pending = await db
       .select({
         pendingCompany: pendingCompanies,
-        tier: pricingTiers,
       })
       .from(pendingCompanies)
-      .innerJoin(pricingTiers, eq(pendingCompanies.tierId, pricingTiers.id))
       .where(
         and(
           eq(pendingCompanies.id, id),
@@ -59,14 +56,6 @@ export async function GET(
       expiresAt: p.pendingCompany.expiresAt,
       rejectionReason: p.pendingCompany.rejectionReason,
       createdAt: p.pendingCompany.createdAt,
-      tier: {
-        id: p.tier.id,
-        name: p.tier.name,
-        displayName: p.tier.displayName,
-        priceMonthly: Number(p.tier.priceMonthly),
-        priceYearly: Number(p.tier.priceYearly),
-        currency: p.tier.currency || PLATFORM_BILLING_CURRENCY,
-      },
       billingCycle: p.pendingCompany.billingCycle,
     })
   } catch (error) {

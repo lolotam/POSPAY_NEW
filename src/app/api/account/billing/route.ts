@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server'
 import { PLATFORM_BILLING_CURRENCY } from '@/lib/money/currencies'
 import { accountAuth as auth } from '@/lib/auth/account-auth'
 import { db } from '@/lib/db'
-import { accounts, tenants, subscriptions, pricingTiers, billingInvoices } from '@/lib/db/schema'
+import { accounts, tenants, subscriptions, billingInvoices } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
 import { logError } from '@/lib/ai/error-logger'
 import { getVolumeDiscountPercentAsync, getVolumeDiscountTiers } from '@/lib/billing/settings'
-import { getSubscriptionPrice, isGrandfathered } from '@/lib/billing/pricing'
+import { getCurrentPlanPrice } from '@/lib/billing/plan'
+import { isFreeSubscription } from '@/lib/billing/pricing'
 
 // GET /api/account/billing - Get billing summary with volume discount
 export async function GET() {
@@ -27,11 +28,9 @@ export async function GET() {
       .select({
         tenant: tenants,
         subscription: subscriptions,
-        tier: pricingTiers,
       })
       .from(subscriptions)
       .innerJoin(tenants, eq(subscriptions.tenantId, tenants.id))
-      .innerJoin(pricingTiers, eq(subscriptions.tierId, pricingTiers.id))
       .where(
         and(
           eq(subscriptions.billingAccountId, session.user.accountId),
@@ -47,28 +46,33 @@ export async function GET() {
     const companyCount = activeCompanies.length
     const discountPercent = await getVolumeDiscountPercentAsync(companyCount)
 
+    // One yearly plan only: every company is billed the current yearly price.
+    // The paid snapshot is history: it says what was paid for, not what is due now.
+    const planPrice = await getCurrentPlanPrice()
+    const yearlyPrice = Number(planPrice.amount)
+
     const lineItems = activeCompanies.map(c => {
-      const billingCycle = (c.subscription.billingCycle || 'monthly') as 'monthly' | 'yearly'
-      const effectivePrice = getSubscriptionPrice(c.subscription, c.tier, billingCycle)
-      const grandfathered = isGrandfathered(c.subscription, c.tier)
+      const isFree = isFreeSubscription({
+        status: c.subscription.status,
+        subscribedPriceYearly: c.subscription.subscribedPriceYearly,
+      })
 
       return {
         tenantId: c.tenant.id,
         tenantName: c.tenant.name,
-        tierName: c.tier.displayName,
-        priceMonthly: billingCycle === 'yearly' ? effectivePrice / 12 : effectivePrice,
-        tierCurrency: c.tier.currency || PLATFORM_BILLING_CURRENCY,
+        planName: 'Standard',
+        priceYearly: yearlyPrice,
+        planCurrency: planPrice.currency || PLATFORM_BILLING_CURRENCY,
         status: c.subscription.status,
+        isFree,
         trialEndsAt: c.subscription.trialEndsAt,
-        grandfathered,
-        currentTierPrice: c.tier.priceMonthly ? parseFloat(c.tier.priceMonthly) : null,
       }
     })
 
-    // Calculate subtotal (exclude trials)
+    // Calculate subtotal (free subscriptions are not billed)
     const subtotal = lineItems
-      .filter(item => item.status === 'active')
-      .reduce((sum, item) => sum + item.priceMonthly, 0)
+      .filter(item => !item.isFree)
+      .reduce((sum, item) => sum + item.priceYearly, 0)
 
     const discount = subtotal * (discountPercent / 100)
     const total = subtotal - discount

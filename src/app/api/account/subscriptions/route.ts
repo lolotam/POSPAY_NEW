@@ -18,7 +18,6 @@ export async function GET() {
       where: eq(subscriptions.billingAccountId, session.user.accountId),
       with: {
         tenant: true,
-        tier: true,
       },
     })
 

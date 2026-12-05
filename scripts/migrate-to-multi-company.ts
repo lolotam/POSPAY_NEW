@@ -10,7 +10,7 @@
  * 2. Links `users.accountId` to matching accounts
  * 3. Creates `accountTenants` records from existing users
  * 4. Sets `tenants.primaryOwnerId` from owner users
- * 5. Seeds `pricingTiers` with default tiers
+ * 5. Creates subscriptions on the standard plan for existing tenants
  */
 
 import 'dotenv/config'
@@ -20,7 +20,7 @@ import {
   users,
   tenants,
   accountTenants,
-  pricingTiers,
+  subscriptionPlans,
   subscriptions
 } from '../src/lib/db/schema'
 import { eq, sql, desc } from 'drizzle-orm'
@@ -28,69 +28,8 @@ import { eq, sql, desc } from 'drizzle-orm'
 async function migrateToMultiCompany() {
   console.log('Starting multi-company migration...\n')
 
-  // Step 1: Seed pricing tiers
-  console.log('Step 1: Seeding pricing tiers...')
-  const existingTiers = await db.select().from(pricingTiers)
-
-  if (existingTiers.length === 0) {
-    await db.insert(pricingTiers).values([
-      {
-        name: 'trial',
-        displayName: 'Free Trial',
-        priceMonthly: '0.00',
-        priceYearly: '0.00',
-        maxUsers: 2,
-        maxSalesMonthly: 100,
-        features: {
-          basicPOS: true,
-          inventory: true,
-          reports: false,
-          multiLocation: false,
-        },
-        sortOrder: 0,
-      },
-      {
-        name: 'starter',
-        displayName: 'Starter',
-        priceMonthly: '19.00',
-        priceYearly: '190.00',
-        maxUsers: 5,
-        maxSalesMonthly: 1000,
-        features: {
-          basicPOS: true,
-          inventory: true,
-          reports: true,
-          multiLocation: false,
-          workOrders: true,
-        },
-        sortOrder: 1,
-      },
-      {
-        name: 'pro',
-        displayName: 'Professional',
-        priceMonthly: '49.00',
-        priceYearly: '490.00',
-        maxUsers: null, // Unlimited
-        maxSalesMonthly: null, // Unlimited
-        features: {
-          basicPOS: true,
-          inventory: true,
-          reports: true,
-          multiLocation: true,
-          workOrders: true,
-          insuranceEstimates: true,
-          advancedReports: true,
-        },
-        sortOrder: 2,
-      },
-    ])
-    console.log('  Created 3 pricing tiers: Trial, Starter, Pro')
-  } else {
-    console.log('  Pricing tiers already exist, skipping...')
-  }
-
-  // Step 2: Get all existing users grouped by email
-  console.log('\nStep 2: Creating accounts from users...')
+  // Step 1: Get all existing users grouped by email
+  console.log('Step 1: Creating accounts from users...')
 
   // Get unique emails with the most recent user data
   const uniqueEmails = await db.execute(sql`
@@ -133,7 +72,7 @@ async function migrateToMultiCompany() {
   console.log(`  Created ${accountsCreated} new accounts`)
 
   // Step 3: Link users to accounts
-  console.log('\nStep 3: Linking users to accounts...')
+  console.log('\nStep 2: Linking users to accounts...')
 
   const allUsers = await db.select().from(users)
   let usersLinked = 0
@@ -151,7 +90,7 @@ async function migrateToMultiCompany() {
   console.log(`  Linked ${usersLinked} users to accounts`)
 
   // Step 4: Create accountTenants records
-  console.log('\nStep 4: Creating account-tenant memberships...')
+  console.log('\nStep 3: Creating account-tenant memberships...')
 
   const usersWithAccounts = await db.select().from(users).where(sql`account_id IS NOT NULL`)
   let membershipsCreated = 0
@@ -178,7 +117,7 @@ async function migrateToMultiCompany() {
   console.log(`  Created ${membershipsCreated} account-tenant memberships`)
 
   // Step 5: Set tenant primaryOwnerId
-  console.log('\nStep 5: Setting tenant primary owners...')
+  console.log('\nStep 4: Setting tenant primary owners...')
 
   const allTenants = await db.select().from(tenants)
   let ownersSet = 0
@@ -203,13 +142,13 @@ async function migrateToMultiCompany() {
   console.log(`  Set primary owner for ${ownersSet} tenants`)
 
   // Step 6: Create subscriptions for existing tenants
-  console.log('\nStep 6: Creating subscriptions for existing tenants...')
+  console.log('\nStep 5: Creating subscriptions for existing tenants...')
 
-  const trialTier = await db.query.pricingTiers.findFirst({
-    where: eq(pricingTiers.name, 'trial')
+  const standardPlan = await db.query.subscriptionPlans.findFirst({
+    where: eq(subscriptionPlans.code, 'standard')
   })
 
-  if (trialTier) {
+  if (standardPlan) {
     let subscriptionsCreated = 0
 
     for (const tenant of allTenants) {
@@ -225,9 +164,10 @@ async function migrateToMultiCompany() {
         await db.insert(subscriptions).values({
           tenantId: tenant.id,
           billingAccountId: tenant.primaryOwnerId,
-          tierId: trialTier.id,
+          planId: standardPlan.id,
           status: 'trial',
           trialEndsAt: trialEnds,
+          billingCycle: 'yearly',
         })
         subscriptionsCreated++
       }

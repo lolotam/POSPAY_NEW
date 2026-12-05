@@ -245,12 +245,12 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(account?.trialUsedAt).not.toBeNull()
   })
 
-  it('refuses a second free trial and creates nothing', async () => {
+  it('does not grant a second free trial and routes to pending payment instead', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
 
     const res = await createFirstCompany('trial-second')
-    expect(res.status).toBe(403)
-    expect((await res.json()).code).toBe('TRIAL_ALREADY_USED')
+    expect(res.status).toBe(201)
+    expect((await res.json()).isPending).toBe(true)
 
     const { tenant } = await loadCompany('trial-second')
     expect(tenant).toBeUndefined()
@@ -258,12 +258,10 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
 
   it('carries a deleted trial into the new company with its original end, and marks the trial used', async () => {
     sessionAccountId = await createAccount()
-    const trialTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'trial') })
     const originalEnd = new Date(Date.now() + 3 * DAY_MS)
     await testDb.insert(schema.accountSubscriptionCredits).values({
       accountId: sessionAccountId,
-      tierId: trialTier!.id,
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       type: 'trial',
       // Rounded up on delete; the original end, not this count, decides the new trial's end.
       remainingDays: 10,
@@ -286,27 +284,24 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(account?.trialUsedAt).not.toBeNull()
   })
 
-  it('refuses a new trial from a trial credit whose original end has passed', async () => {
+  it('does not grant a new trial from a trial credit whose original end has passed', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
-    const trialTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'trial') })
     await testDb.insert(schema.accountSubscriptionCredits).values({
       accountId: sessionAccountId,
-      tierId: trialTier!.id,
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       type: 'trial',
       remainingDays: 26,
       originalEnd: new Date(Date.now() - 30 * DAY_MS),
     })
 
     const res = await createFirstCompany('trial-stale-credit')
-    expect(res.status).toBe(403)
-    expect((await res.json()).code).toBe('TRIAL_ALREADY_USED')
+    expect(res.status).toBe(201)
+    expect((await res.json()).isPending).toBe(true)
     expect((await loadCompany('trial-stale-credit')).tenant).toBeUndefined()
   })
 
-  it('sends an account that used its trial and chose a paid plan to the paid path', async () => {
+  it('sends an account that used its trial to the paid path', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
-    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
 
     const res = await createCompany(
       buildJsonRequest('http://localhost/api/account/companies', 'POST', {
@@ -316,8 +311,6 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
         country: 'KW',
         dateFormat: 'DD/MM/YYYY',
         timeFormat: '12h',
-        tierId: paidTier!.id,
-        billingCycle: 'monthly',
       })
     )
     expect(res.status).toBeLessThan(300)
@@ -487,13 +480,11 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
     expect(state.tenant?.planExpiresAt?.getTime()).toBe(state.subscription?.currentPeriodEnd?.getTime())
   })
 
-  it('spends a usable credit before asking a trial-used account to pay, whatever tier the form sent', async () => {
+  it('spends a usable credit before asking a trial-used account to pay', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
-    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
     await testDb.insert(schema.accountSubscriptionCredits).values({
       accountId: sessionAccountId,
-      tierId: paidTier!.id,
-      billingCycle: 'monthly',
+      billingCycle: 'yearly',
       type: 'paid',
       remainingDays: 12,
       originalEnd: new Date(Date.now() + 12 * DAY_MS),
@@ -510,8 +501,6 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
         country: 'KW',
         dateFormat: 'DD/MM/YYYY',
         timeFormat: '12h',
-        tierId: paidTier!.id,
-        billingCycle: 'monthly',
       })
     )
     expect(res.status).toBe(201)
@@ -529,14 +518,13 @@ describe('one-month free trial that locks and is never deleted (PGlite)', () => 
 
   it('uses an older credit that still carries time when the newest one has expired', async () => {
     sessionAccountId = await createAccount(new Date('2026-11-01T00:00:00Z'))
-    const paidTier = await testDb.query.pricingTiers.findFirst({ where: eq(schema.pricingTiers.name, 'starter') })
     await testDb.insert(schema.accountSubscriptionCredits).values({
-      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'yearly', type: 'paid',
+      accountId: sessionAccountId, billingCycle: 'yearly', type: 'paid',
       remainingDays: 200, originalEnd: new Date(Date.now() + 200 * DAY_MS),
       createdAt: new Date(Date.now() - 10 * DAY_MS),
     })
     await testDb.insert(schema.accountSubscriptionCredits).values({
-      accountId: sessionAccountId, tierId: paidTier!.id, billingCycle: 'monthly', type: 'paid',
+      accountId: sessionAccountId, billingCycle: 'yearly', type: 'paid',
       remainingDays: 3, originalEnd: new Date(Date.now() - DAY_MS),
     })
 

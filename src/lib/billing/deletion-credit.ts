@@ -6,17 +6,13 @@ const MS_PER_DAY = 1000 * 60 * 60 * 24
 
 export interface DeletionCreditSubscription {
   status: string
-  tierId: string | null
-  billingCycle: string | null
   trialEndsAt: Date | null
   currentPeriodEnd: Date | null
-  /** True when the plan costs nothing (see isFreeSubscription): a free plan carries over as trial time. */
+  /** True when the subscription costs nothing (see isFreeSubscription): a free plan carries over as trial time. */
   isFree?: boolean
 }
 
 export interface DeletionCredit {
-  tierId: string
-  billingCycle: string
   type: 'trial' | 'paid'
   remainingDays: number
   originalEnd: Date
@@ -24,8 +20,8 @@ export interface DeletionCredit {
 
 /**
  * Returns the credit a deleted company's subscription leaves behind, or null
- * when there is nothing to carry over (inactive status, no end date, no tier,
- * or no full day remaining).
+ * when there is nothing to carry over (inactive status, no end date, or no
+ * full day remaining).
  */
 export function computeDeletionCredit(
   subscription: DeletionCreditSubscription,
@@ -42,7 +38,7 @@ export function computeDeletionCredit(
     subscription.currentPeriodEnd
   ) {
     endDate = new Date(subscription.currentPeriodEnd)
-    // An admin-reactivated trial runs 'active' on the zero-price tier: that time was never
+    // An admin-reactivated trial runs 'active' on a free subscription: that time was never
     // paid for, so it carries over as trial time, never as a paid credit.
     type = subscription.isFree ? 'trial' : 'paid'
   } else {
@@ -50,11 +46,9 @@ export function computeDeletionCredit(
   }
 
   const remainingDays = Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / MS_PER_DAY))
-  if (remainingDays <= 0 || !subscription.tierId) return null
+  if (remainingDays <= 0) return null
 
   return {
-    tierId: subscription.tierId,
-    billingCycle: subscription.billingCycle || 'monthly',
     type,
     remainingDays,
     originalEnd: endDate,

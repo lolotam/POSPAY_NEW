@@ -33,7 +33,6 @@ interface Site {
   createdAt: string
   subscription: {
     status: string
-    tierName: string
     trialEndsAt: string | null
     currentPeriodEnd: string | null
   } | null
@@ -348,7 +347,7 @@ export default function SitesPage() {
                         className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded ${statusColors.bg} ${statusColors.text}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${statusColors.dot}`}></span>
-                        {site.subscription.status === 'trial' ? 'Free Plan' : site.subscription.tierName}
+                        {site.subscription.status === 'trial' ? 'Free trial' : 'Standard plan'}
                       </span>
                     )}
                   </div>

@@ -5,8 +5,6 @@ import { z } from 'zod'
 // POST /api/public/coupons/validate
 export const validateCouponSchema = z.object({
   code: z.string().trim().min(1, 'Coupon code is required').max(100),
-  tierId: z.string().max(100).optional(),
-  billingCycle: z.string().max(50).optional(),
 })
 
 // ==================== CONTACT FORM ====================
@@ -54,6 +52,9 @@ export const clientErrorsSchema = z.object({
 export const payhereCheckoutSchema = z.object({
   subscriptionId: z.string().uuid().optional(),
   pendingCompanyId: z.string().uuid().optional(),
-  billingCycle: z.enum(['monthly', 'yearly']).default('monthly'),
+  // There is one yearly plan only: a billing cycle is never chosen by the client.
+  // newTierId is still accepted here so the route can refuse an upgrade request
+  // with a clear 400 instead of a schema error.
+  billingCycle: z.enum(['monthly', 'yearly']).optional(),
   newTierId: z.string().uuid().optional(),
 })

@@ -70,8 +70,6 @@ interface Coupon {
   description: string | null
   discountType: string
   discountValue: string
-  applicableTiers: string[] | null
-  minBillingCycle: string | null
   maxUses: number | null
   usedCount: number
   maxUsesPerAccount: number
@@ -91,8 +89,6 @@ interface CouponFormData {
   maxUsesPerAccount: string
   validFrom: string
   validUntil: string
-  applicableTiers: string[]
-  minBillingCycle: string
 }
 
 type TabId = 'general' | 'billing' | 'discounts' | 'contact' | 'promotions'
@@ -122,8 +118,6 @@ const emptyCouponForm: CouponFormData = {
   maxUsesPerAccount: '1',
   validFrom: '',
   validUntil: '',
-  applicableTiers: [],
-  minBillingCycle: '',
 }
 
 export default function SettingsPage() {
@@ -184,7 +178,6 @@ export default function SettingsPage() {
   const [couponSaving, setCouponSaving] = useState(false)
   const [deletingCouponId, setDeletingCouponId] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
-  const [pricingTiers, setPricingTiers] = useState<{ id: string; name: string }[]>([])
 
   // Contact info
   const [contactInfo, setContactInfo] = useState<ContactInfo>({
@@ -284,29 +277,16 @@ export default function SettingsPage() {
     }
   }, [])
 
-  const fetchPricingTiers = useCallback(async () => {
-    try {
-      const res = await fetch('/api/sys-control/pricing-tiers')
-      if (res.ok) {
-        const data = await res.json()
-        setPricingTiers(data.map((t: { id: string; name: string }) => ({ id: t.id, name: t.name })))
-      }
-    } catch (error) {
-      console.error('Failed to fetch pricing tiers:', error)
-    }
-  }, [])
-
   useEffect(() => {
     fetchSettings()
   }, [fetchSettings])
 
-  // Fetch coupons & tiers when Discounts tab is active
+  // Fetch coupons when Discounts tab is active
   useEffect(() => {
     if (activeTab === 'discounts') {
       fetchCoupons()
-      fetchPricingTiers()
     }
-  }, [activeTab, fetchCoupons, fetchPricingTiers])
+  }, [activeTab, fetchCoupons])
 
   const saveSetting = async (key: string, value: unknown, description: string) => {
     setSaving(key)
@@ -356,8 +336,6 @@ export default function SettingsPage() {
           maxUsesPerAccount: couponForm.maxUsesPerAccount ? parseInt(couponForm.maxUsesPerAccount) : 1,
           validFrom: couponForm.validFrom || null,
           validUntil: couponForm.validUntil || null,
-          applicableTiers: couponForm.applicableTiers.length > 0 ? couponForm.applicableTiers : null,
-          minBillingCycle: couponForm.minBillingCycle || null,
         }),
       })
 
@@ -419,14 +397,6 @@ export default function SettingsPage() {
     setTimeout(() => setCopiedCode(null), 2000)
   }
 
-  const handleTierCheckbox = (tierId: string, checked: boolean) => {
-    setCouponForm(prev => ({
-      ...prev,
-      applicableTiers: checked
-        ? [...prev.applicableTiers, tierId]
-        : prev.applicableTiers.filter(id => id !== tierId),
-    }))
-  }
 
   // ==================== LOADING STATE ====================
 
@@ -1026,49 +996,7 @@ export default function SettingsPage() {
                   className={NATIVE_FIELD_CLASS}
                 />
               </div>
-              <div className="min-w-0">
-                <label htmlFor="coupon-min-billing-cycle" className="mb-[4px] block text-pp-sm font-medium text-pp-fg">
-                  Min Billing Cycle
-                </label>
-                <select
-                  id="coupon-min-billing-cycle"
-                  value={couponForm.minBillingCycle}
-                  onChange={(e) => setCouponForm({ ...couponForm, minBillingCycle: e.target.value })}
-                  className={NATIVE_SELECT_CLASS}
-                >
-                  <option value="">Any</option>
-                  <option value="monthly">Monthly</option>
-                  <option value="annual">Annual</option>
-                </select>
-              </div>
             </div>
-
-            {/* Applicable Tiers checkboxes */}
-            {pricingTiers.length > 0 && (
-              <div>
-                <p className="mb-[8px] text-pp-sm font-medium text-pp-fg">
-                  Applicable Tiers (leave empty for all)
-                </p>
-                <div className="flex flex-wrap gap-[12px]">
-                  {pricingTiers.map(tier => (
-                    <label
-                      key={tier.id}
-                      htmlFor={`coupon-tier-${tier.id}`}
-                      className="flex min-h-[44px] items-center gap-[8px] text-pp-sm text-pp-fg xl:min-h-0"
-                    >
-                      <input
-                        id={`coupon-tier-${tier.id}`}
-                        type="checkbox"
-                        checked={couponForm.applicableTiers.includes(tier.id)}
-                        onChange={(e) => handleTierCheckbox(tier.id, e.target.checked)}
-                        className={CHECKBOX_CLASS}
-                      />
-                      {tier.name}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <div className="flex flex-wrap gap-[12px]">
               <Button

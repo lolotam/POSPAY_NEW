@@ -4,6 +4,7 @@ import { subscriptions, tenantUsage } from '@/lib/db/schema'
 import { eq, desc } from 'drizzle-orm'
 import { validateAdminSession } from '@/lib/admin'
 import { logError } from '@/lib/ai/error-logger'
+import { getCurrentPlan } from '@/lib/billing/plan'
 
 export async function GET(request: NextRequest) {
   try {
@@ -24,11 +25,20 @@ export async function GET(request: NextRequest) {
       where: whereClause,
       with: {
         tenant: true,
-        tier: true,
         billingAccount: { columns: { id: true, email: true, fullName: true } },
       },
       orderBy: [desc(subscriptions.createdAt)],
     })
+
+    const currentPlan = await getCurrentPlan()
+    const planSummary = {
+      id: currentPlan.id,
+      name: 'standard',
+      displayName: 'Standard',
+      priceYearly: currentPlan.priceYearly,
+      currency: currentPlan.currency,
+      fileStorageCapBytes: currentPlan.fileStorageCapBytes,
+    }
 
     // Optionally include usage data for each subscription
     if (includeUsage) {
@@ -39,6 +49,7 @@ export async function GET(request: NextRequest) {
           })
           return {
             ...sub,
+            plan: planSummary,
             usage: usage ? {
               storageBytes: Number(usage.storageBytes),
               fileStorageBytes: Number(usage.fileStorageBytes),
@@ -49,7 +60,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(subsWithUsage)
     }
 
-    return NextResponse.json(allSubscriptions)
+    return NextResponse.json(allSubscriptions.map((sub) => ({ ...sub, plan: planSummary })))
   } catch (error) {
     logError('api/sys-control/subscriptions', error)
     return NextResponse.json({ error: 'Failed to fetch subscriptions' }, { status: 500 })
