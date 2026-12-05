@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_CURRENCY_CODE, roundMoney } from '@/lib/money'
 import {
   paginatedSearchSchema,
   paginationSchema,
@@ -172,7 +173,33 @@ export const vehicleImportsListSchema = paginatedSearchSchema.extend({
   vehicleInventoryId: z.string().uuid().optional(),
 })
 
-const decimalOrNumberInput = z.union([z.number().finite(), z.string().trim().min(1)])
+function isExactNumber(value: number): boolean {
+  try {
+    roundMoney(value, DEFAULT_CURRENCY_CODE)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const decimalOrNumberInput = z.union([
+  z
+    .string()
+    .trim()
+    .min(1, 'Value cannot be empty')
+    .max(32, 'Decimal value is too long')
+    .regex(/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/, 'Amount must be a decimal number'),
+  z
+    .number()
+    .finite()
+    .refine(isExactNumber, 'Amount must be a number that can be read exactly'),
+])
+
+const cifCurrencySchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{3}$/, 'CIF currency must be a 3-letter currency code')
 
 // POST /api/vehicle-imports
 export const createVehicleImportSchema = z.object({
@@ -183,7 +210,7 @@ export const createVehicleImportSchema = z.object({
   freightCost: decimalOrNumberInput.nullish(),
   insuranceCost: decimalOrNumberInput.nullish(),
   cifValue: decimalOrNumberInput.nullish(),
-  cifCurrency: z.string().max(10).default('USD'),
+  cifCurrency: cifCurrencySchema.default('USD'),
   exchangeRate: decimalOrNumberInput.nullish(),
   cifValueLocal: decimalOrNumberInput.nullish(),
   customsImportDuty: decimalOrNumberInput.nullish(),
@@ -218,7 +245,7 @@ export const updateVehicleImportSchema = z.object({
   freightCost: decimalOrNumberInput.nullish(),
   insuranceCost: decimalOrNumberInput.nullish(),
   cifValue: decimalOrNumberInput.nullish(),
-  cifCurrency: z.string().max(10).nullish(),
+  cifCurrency: cifCurrencySchema.nullish(),
   exchangeRate: decimalOrNumberInput.nullish(),
   cifValueLocal: decimalOrNumberInput.nullish(),
   customsImportDuty: decimalOrNumberInput.nullish(),
@@ -249,6 +276,7 @@ export const calculateImportTaxSchema = z.object({
   fobValue: decimalOrNumberInput.optional(),
   freightCost: decimalOrNumberInput.optional(),
   insuranceCost: decimalOrNumberInput.optional(),
+  cifCurrency: cifCurrencySchema.optional(),
   exchangeRate: decimalOrNumberInput.optional(),
   customsDutyRate: decimalOrNumberInput.optional(),
   customsImportDutyRate: decimalOrNumberInput.optional(),

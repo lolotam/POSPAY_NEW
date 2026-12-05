@@ -15,8 +15,11 @@ customs duty            = round(CIF (company currency) × customs duty rate / 10
 total landed cost       = CIF (company currency) + customs duty + additional costs
 ```
 
-- `exchange rate` converts the CIF currency into the company currency; when the CIF currency is the
-  company currency the rate is 1.
+- Source amounts (`fob_value`, `freight_cost`, `insurance_cost`, `cif_value`) are validated and
+  summed at `cif_currency`'s decimals; converted amounts (`cif_value_local`, `customs_import_duty`,
+  `total_taxes`, `additional_costs`, `total_landed_cost`) use the company currency's decimals.
+- `exchange rate` converts the CIF currency into the company currency (`numeric(12,6)`: up to 6
+  whole digits and 6 decimal places); when the CIF currency is the company currency the rate must be `1`.
 - `customs duty rate` is a percentage chosen per import, prefilled with `5.00`, from 0 to 100,
   at most 2 decimals.
 - Rounding is half-up once per line, as everywhere else in the money module.
@@ -28,8 +31,14 @@ total landed cost       = CIF (company currency) + customs duty + additional cos
 - `customs_import_duty` and `customs_import_duty_rate` hold the GCC duty and its rate.
 - The Sri Lankan columns (`surcharge`, `surcharge_rate`, `excise_duty`, `excise_duty_rate`, `luxury_tax`,
   `luxury_tax_rate`, `vat_amount`, `vat_rate`, `pal_charge`, `cess_fee`) stay in the table so no data is
-  dropped. New calculations do not write them. Dropping them is a later decision.
+  dropped. New calculations and recalculations explicitly write `NULL` to these columns, clearing any
+  pre-existing Sri Lankan values. Dropping the columns is a later decision.
+- Any row that still has a non-null value in one of the Sri Lankan columns is a historical LKR record:
+  the list and detail views label and format its local figures in `LKR`, and recalculating it requires
+  a fresh exchange rate (defaulting the customs duty rate to `5.00%` instead of reusing the Sri Lankan rate).
 - `total_taxes` = the customs duty. `total_landed_cost` as above.
+- Derived totals (`cif_value`, `cif_value_local`, `customs_import_duty`, `total_taxes`, `total_landed_cost`)
+  are computed server-side from the final input values on create, update, and calculate-tax.
 
 ## Code
 

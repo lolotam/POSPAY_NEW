@@ -3,7 +3,7 @@ import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { DOCUMENT_SERIES, nextDocumentNumber } from '@/lib/db/document-number'
 import { vehicleImports } from '@/lib/db/schema'
-import { eq, and, or, ilike, desc, sql } from 'drizzle-orm'
+import { eq, and, or, ilike, desc, sql, type SQL } from 'drizzle-orm'
 import { escapeLikePattern } from '@/lib/utils/sql'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -11,15 +11,13 @@ import { requireQuota } from '@/lib/db/storage-quota'
 import { requirePermission } from '@/lib/auth/roles'
 import { validateSearchParams, validateBody } from '@/lib/validation/helpers'
 import { vehicleImportsListSchema, createVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
-import { MoneyRangeError, MoneyScaleError, toDbAmount, type MoneyInput } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
+import { ImportTaxValidationError } from '@/lib/dealership/import-tax-calculator'
 import {
-  ImportTaxValidationError,
-  validateImportDutyRate,
-  validateImportExchangeRate,
-  validateImportMoney,
-} from '@/lib/dealership/import-tax-calculator'
-import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
+  deriveVehicleImportAmounts,
+  verifyVehicleImportReferences,
+} from '@/lib/dealership/vehicle-imports-server'
 
 // GET all vehicle imports for the tenant (with pagination)
 export async function GET(request: NextRequest) {
@@ -35,18 +33,17 @@ export async function GET(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
-      // Build where clause (tenantId filter handled by RLS)
-      const conditions = []
+      // Build where clause with explicit tenant scope alongside RLS
+      const conditions: SQL[] = [eq(vehicleImports.tenantId, session.user.tenantId)]
       if (search) {
         const escaped = escapeLikePattern(search)
-        conditions.push(
-          or(
-            ilike(vehicleImports.importNo, `%${escaped}%`),
-            ilike(vehicleImports.billOfLadingNo, `%${escaped}%`),
-            ilike(vehicleImports.customsDeclarationNo, `%${escaped}%`),
-            ilike(vehicleImports.lcNo, `%${escaped}%`)
-          )
+        const searchCondition = or(
+          ilike(vehicleImports.importNo, `%${escaped}%`),
+          ilike(vehicleImports.billOfLadingNo, `%${escaped}%`),
+          ilike(vehicleImports.customsDeclarationNo, `%${escaped}%`),
+          ilike(vehicleImports.lcNo, `%${escaped}%`)
         )
+        if (searchCondition) conditions.push(searchCondition)
       }
       if (status) {
         conditions.push(eq(vehicleImports.status, status))
@@ -113,26 +110,25 @@ export async function POST(request: NextRequest) {
 
     // Execute with RLS tenant context
     return await withTenant(session.user.tenantId, async (db) => {
-      const currency = await getTenantCurrency(db, session.user.tenantId)
-      const toOptionalDbMoney = (value: MoneyInput | null | undefined, label: string) =>
-        value != null
-          ? toDbAmount(validateImportMoney(value, currency, label), currency, { integerDigits: 13 })
-          : null
+      await verifyVehicleImportReferences(db, session.user.tenantId, {
+        vehicleInventoryId: body.vehicleInventoryId,
+        supplierId: body.supplierId,
+        purchaseOrderId: body.purchaseOrderId,
+      })
 
-      const fobValue = toOptionalDbMoney(body.fobValue, 'FOB value')
-      const freightCost = toOptionalDbMoney(body.freightCost, 'Freight cost')
-      const insuranceCost = toOptionalDbMoney(body.insuranceCost, 'Insurance cost')
-      const cifValue = toOptionalDbMoney(body.cifValue, 'CIF value')
-      const exchangeRate = body.exchangeRate != null ? validateImportExchangeRate(body.exchangeRate) : null
-      const cifValueLocal = toOptionalDbMoney(body.cifValueLocal, 'CIF value (local)')
-      const customsImportDuty = toOptionalDbMoney(body.customsImportDuty, 'Customs import duty')
-      const customsImportDutyRate =
-        body.customsImportDutyRate != null
-          ? validateImportDutyRate(body.customsImportDutyRate)
-          : DEFAULT_CUSTOMS_DUTY_RATE
-      const totalTaxes = toOptionalDbMoney(body.totalTaxes, 'Total taxes')
-      const totalLandedCost = toOptionalDbMoney(body.totalLandedCost, 'Total landed cost')
-      const additionalCosts = toOptionalDbMoney(body.additionalCosts, 'Additional costs')
+      const currency = await getTenantCurrency(db, session.user.tenantId)
+      const cifCurrency = body.cifCurrency.toUpperCase()
+      const derived = deriveVehicleImportAmounts({
+        fobValue: { value: body.fobValue },
+        freightCost: { value: body.freightCost },
+        insuranceCost: { value: body.insuranceCost },
+        additionalCosts: { value: body.additionalCosts },
+        exchangeRate: body.exchangeRate,
+        customsDutyRate: body.customsImportDutyRate,
+        cifCurrency,
+        companyCurrency: currency,
+        defaultDutyRate: true,
+      })
 
       // Auto-generate import number: IM-YYYYMMDD-NNN
       const today = new Date()
@@ -146,17 +142,17 @@ export async function POST(request: NextRequest) {
         vehicleInventoryId: body.vehicleInventoryId || null,
         supplierId: body.supplierId || null,
         purchaseOrderId: body.purchaseOrderId || null,
-        fobValue,
-        freightCost,
-        insuranceCost,
-        cifValue,
-        cifCurrency: body.cifCurrency,
-        exchangeRate,
-        cifValueLocal,
-        customsImportDuty,
-        customsImportDutyRate,
-        totalTaxes,
-        totalLandedCost,
+        fobValue: derived.fobValue,
+        freightCost: derived.freightCost,
+        insuranceCost: derived.insuranceCost,
+        cifValue: derived.cifValue,
+        cifCurrency,
+        exchangeRate: derived.exchangeRate,
+        cifValueLocal: derived.cifValueLocal,
+        customsImportDuty: derived.customsImportDuty,
+        customsImportDutyRate: derived.customsImportDutyRate,
+        totalTaxes: derived.totalTaxes,
+        totalLandedCost: derived.totalLandedCost,
         hsCode: body.hsCode || null,
         engineCapacityCc: body.engineCapacityCc ?? null,
         enginePowerKw: body.enginePowerKw != null ? body.enginePowerKw.toString() : null,
@@ -171,7 +167,7 @@ export async function POST(request: NextRequest) {
         registrationNo: body.registrationNo || null,
         status: body.status,
         notes: body.notes || null,
-        additionalCosts,
+        additionalCosts: derived.additionalCosts,
         additionalCostsBreakdown: body.additionalCostsBreakdown,
         documents: body.documents,
         createdBy: session.user.id,

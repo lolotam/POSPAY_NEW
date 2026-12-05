@@ -15,8 +15,12 @@ import { PageLoading } from '@/components/ui/loading-spinner'
 import { toast } from '@/components/ui/toast'
 import { DocumentCommentsAndActivity } from '@/components/ui/document-comments'
 import { compareMoney, formatMoney } from '@/lib/money'
+import {
+  isLegacySriLankanImport,
+  type LegacySriLankanTaxColumns,
+} from '@/lib/dealership/import-tax-calculator'
 
-interface VehicleImport {
+interface VehicleImport extends LegacySriLankanTaxColumns {
   id: string
   importNo: string
   vehicleInventoryId: string | null
@@ -265,6 +269,8 @@ function OverviewTab({
   companyCurrency: string
 }) {
   const cifCurrency = data.cifCurrency || 'USD'
+  const isLegacy = isLegacySriLankanImport(data)
+  const localCurrency = isLegacy ? 'LKR' : companyCurrency
   const cifValueLocal = data.cifValueLocal || '0'
   const customsDuty = data.customsImportDuty || '0'
   const additionalCosts = data.additionalCosts || '0'
@@ -274,6 +280,17 @@ function OverviewTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {isLegacy && (
+        <div className="lg:col-span-2 p-4 bg-pp-warning-soft border border-pp-warning/40 rounded flex items-start gap-3">
+          <AlertCircle size={18} className="text-pp-warning shrink-0 mt-0.5" />
+          <div className="text-sm text-pp-fg">
+            <p className="font-semibold">Legacy Sri Lankan calculation (LKR)</p>
+            <p className="text-pp-fg-soft mt-0.5">
+              These stored local figures are historical LKR amounts from before the GCC customs update. Recalculate with a new exchange rate to convert them into {companyCurrency}.
+            </p>
+          </div>
+        </div>
+      )}
       {/* Left Column */}
       <div className="space-y-6">
         {/* CIF Breakdown */}
@@ -297,17 +314,17 @@ function OverviewTab({
             </div>
             <div className="flex justify-between items-center">
               <span className="text-sm text-pp-fg-muted">
-                Exchange rate (to {companyCurrency})
+                Exchange rate (to {localCurrency})
               </span>
               <span className="text-sm text-pp-fg-soft tabular-nums">
-                1 {cifCurrency} = {companyCurrency} <bdi dir="ltr">{data.exchangeRate || '0'}</bdi>
+                1 {cifCurrency} = {localCurrency} <bdi dir="ltr">{data.exchangeRate || '0'}</bdi>
               </span>
             </div>
             <div className="p-3 bg-pp-info-soft rounded border border-pp-info/30">
               <div className="flex justify-between items-center">
-                <span className="text-sm font-medium text-pp-fg-soft">CIF Value ({companyCurrency})</span>
+                <span className="text-sm font-medium text-pp-fg-soft">CIF Value ({localCurrency})</span>
                 <span className="text-lg font-bold text-pp-info tabular-nums">
-                  <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi>
+                  <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi>
                 </span>
               </div>
             </div>
@@ -363,9 +380,9 @@ function OverviewTab({
             {hasCalculation ? (
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-pp-fg-soft">CIF ({companyCurrency})</span>
+                  <span className="text-pp-fg-soft">CIF ({localCurrency})</span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi>
+                    <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi>
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
@@ -378,13 +395,13 @@ function OverviewTab({
                     )}
                   </span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(customsDuty, companyCurrency)}</bdi>
+                    <bdi dir="ltr">{formatMoney(customsDuty, localCurrency)}</bdi>
                   </span>
                 </div>
                 <div className="flex justify-between items-center text-sm">
                   <span className="text-pp-fg-soft">Additional Costs</span>
                   <span className="text-pp-fg font-medium tabular-nums">
-                    <bdi dir="ltr">{formatMoney(additionalCosts, companyCurrency)}</bdi>
+                    <bdi dir="ltr">{formatMoney(additionalCosts, localCurrency)}</bdi>
                   </span>
                 </div>
 
@@ -392,7 +409,7 @@ function OverviewTab({
                 <div className="flex justify-between items-center font-semibold text-sm">
                   <span className="text-pp-fg-soft">Total Taxes</span>
                   <span className="text-pp-danger tabular-nums">
-                    <bdi dir="ltr">{formatMoney(totalTaxes, companyCurrency)}</bdi>
+                    <bdi dir="ltr">{formatMoney(totalTaxes, localCurrency)}</bdi>
                   </span>
                 </div>
               </div>
@@ -412,11 +429,11 @@ function OverviewTab({
           <div className="text-center">
             <p className="text-sm font-medium text-pp-fg-muted uppercase tracking-wider">Total Landed Cost</p>
             <p className="text-3xl font-bold text-pp-success mt-2 tabular-nums">
-              <bdi dir="ltr">{formatMoney(totalLandedCost, companyCurrency)}</bdi>
+              <bdi dir="ltr">{formatMoney(totalLandedCost, localCurrency)}</bdi>
             </p>
             {data.cifValueLocal != null && hasCalculation && (
               <p className="text-xs text-pp-fg-muted mt-2" dir="ltr">
-                CIF <bdi dir="ltr">{formatMoney(cifValueLocal, companyCurrency)}</bdi> + Customs Duty <bdi dir="ltr">{formatMoney(customsDuty, companyCurrency)}</bdi> + Additional Costs <bdi dir="ltr">{formatMoney(additionalCosts, companyCurrency)}</bdi>
+                CIF <bdi dir="ltr">{formatMoney(cifValueLocal, localCurrency)}</bdi> + Customs Duty <bdi dir="ltr">{formatMoney(customsDuty, localCurrency)}</bdi> + Additional Costs <bdi dir="ltr">{formatMoney(additionalCosts, localCurrency)}</bdi>
               </p>
             )}
           </div>

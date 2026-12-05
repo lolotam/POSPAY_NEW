@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authWithCompany } from '@/lib/auth'
 import { withTenant } from '@/lib/db'
 import { vehicleImports } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
-import { calculateImportTax, ImportTaxValidationError } from '@/lib/dealership/import-tax-calculator'
+import { and, eq } from 'drizzle-orm'
+import {
+  calculateImportTax,
+  ImportTaxValidationError,
+  isLegacySriLankanImport,
+  normalizeDbImportMoney,
+} from '@/lib/dealership/import-tax-calculator'
 import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
@@ -34,30 +39,63 @@ export async function POST(
     const body = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const [record] = await db.select().from(vehicleImports).where(eq(vehicleImports.id, id))
+      const [record] = await db
+        .select()
+        .from(vehicleImports)
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
       if (!record) {
         return NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
 
       const currency = await getTenantCurrency(db, session.user.tenantId)
+      const isLegacy = isLegacySriLankanImport(record)
+      const cifCurrency = (body.cifCurrency ?? record.cifCurrency ?? 'USD').toUpperCase()
 
-      // Use values from body (form) or fall back to existing record values
-      const fobValue = body.fobValue ?? record.fobValue ?? undefined
-      const freightCost = body.freightCost ?? record.freightCost ?? '0'
-      const insuranceCost = body.insuranceCost ?? record.insuranceCost ?? '0'
-      const exchangeRate = body.exchangeRate ?? record.exchangeRate ?? ''
+      // Use values from body (form) or fall back to existing record values;
+      // legacy Sri Lankan rows must supply a fresh exchange rate and default to 5.00% duty.
+      const fobValue =
+        body.fobValue !== undefined
+          ? body.fobValue
+          : record.fobValue != null
+            ? normalizeDbImportMoney(record.fobValue, cifCurrency, 'FOB value')
+            : undefined
+      const freightCost =
+        body.freightCost !== undefined
+          ? body.freightCost
+          : record.freightCost != null
+            ? normalizeDbImportMoney(record.freightCost, cifCurrency, 'Freight cost')
+            : '0'
+      const insuranceCost =
+        body.insuranceCost !== undefined
+          ? body.insuranceCost
+          : record.insuranceCost != null
+            ? normalizeDbImportMoney(record.insuranceCost, cifCurrency, 'Insurance cost')
+            : '0'
+      const exchangeRate = isLegacy
+        ? body.exchangeRate
+        : body.exchangeRate ?? record.exchangeRate ?? ''
+      if (isLegacy && (exchangeRate === undefined || exchangeRate === '')) {
+        throw new ImportTaxValidationError(
+          'A new exchange rate is required to recalculate a legacy import record',
+        )
+      }
       const customsDutyRate =
         body.customsDutyRate ??
         body.customsImportDutyRate ??
-        record.customsImportDutyRate ??
-        DEFAULT_CUSTOMS_DUTY_RATE
-      const additionalCosts = body.additionalCosts ?? record.additionalCosts ?? '0'
+        (isLegacy ? DEFAULT_CUSTOMS_DUTY_RATE : record.customsImportDutyRate ?? DEFAULT_CUSTOMS_DUTY_RATE)
+      const additionalCosts =
+        body.additionalCosts !== undefined
+          ? body.additionalCosts
+          : !isLegacy && record.additionalCosts != null
+            ? normalizeDbImportMoney(record.additionalCosts, currency, 'Additional costs')
+            : '0'
 
       const breakdown = calculateImportTax({
         fobValue: fobValue as string | number,
         freightCost,
         insuranceCost,
-        exchangeRate,
+        cifCurrency,
+        exchangeRate: exchangeRate as string | number,
         customsDutyRate,
         additionalCosts,
         currency,
@@ -65,10 +103,11 @@ export async function POST(
 
       // Save calculated values back to the import record and null out legacy Sri Lankan columns
       const [updated] = await db.update(vehicleImports).set({
-        fobValue: toDbAmount(breakdown.fobValue, currency, { integerDigits: 13 }),
-        freightCost: toDbAmount(breakdown.freightCost, currency, { integerDigits: 13 }),
-        insuranceCost: toDbAmount(breakdown.insuranceCost, currency, { integerDigits: 13 }),
-        cifValue: toDbAmount(breakdown.cifValueOriginal, currency, { integerDigits: 13 }),
+        fobValue: toDbAmount(breakdown.fobValue, cifCurrency, { integerDigits: 13 }),
+        freightCost: toDbAmount(breakdown.freightCost, cifCurrency, { integerDigits: 13 }),
+        insuranceCost: toDbAmount(breakdown.insuranceCost, cifCurrency, { integerDigits: 13 }),
+        cifValue: toDbAmount(breakdown.cifValueOriginal, cifCurrency, { integerDigits: 13 }),
+        cifCurrency,
         exchangeRate: breakdown.exchangeRate,
         cifValueLocal: toDbAmount(breakdown.cifValueLocal, currency, { integerDigits: 13 }),
         customsImportDuty: toDbAmount(breakdown.customsDuty, currency, { integerDigits: 13 }),
@@ -87,7 +126,7 @@ export async function POST(
         additionalCosts: toDbAmount(breakdown.additionalCosts, currency, { integerDigits: 13 }),
         totalLandedCost: toDbAmount(breakdown.totalLandedCost, currency, { integerDigits: 13 }),
         updatedAt: new Date(),
-      }).where(eq(vehicleImports.id, id)).returning()
+      }).where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId))).returning()
 
       logAndBroadcast(session.user.tenantId, 'vehicle-import', 'updated', id, {
         userId: session.user.id,

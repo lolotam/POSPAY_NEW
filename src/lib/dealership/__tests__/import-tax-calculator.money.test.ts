@@ -260,8 +260,74 @@ describe('calculateImportTax GCC customs correctness', () => {
       label: 'additional costs with 3 decimals in SAR',
       input: { fobValue: '100', additionalCosts: '5.005', exchangeRate: '1', currency: 'SAR' },
     },
+    {
+      label: 'exchange rate with more than 6 decimals (1.0000004)',
+      input: { fobValue: '10000.00', cifCurrency: 'USD', exchangeRate: '1.0000004', currency: 'KWD' },
+    },
+    {
+      label: 'exchange rate exceeding numeric(12,6) whole digits (1000000)',
+      input: { fobValue: '100.00', cifCurrency: 'USD', exchangeRate: '1000000', currency: 'KWD' },
+    },
+    {
+      label: 'same-currency import with exchange rate != 1',
+      input: { fobValue: '1000.000', cifCurrency: 'KWD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'USD source FOB with 3 decimals in a KWD company',
+      input: { fobValue: '100.125', cifCurrency: 'USD', exchangeRate: '0.307', currency: 'KWD' },
+    },
+    {
+      label: 'SAR additional costs with 3 decimals when KWD source has 3 decimals',
+      input: {
+        fobValue: '100.125',
+        cifCurrency: 'KWD',
+        exchangeRate: '12.25',
+        additionalCosts: '50.125',
+        currency: 'SAR',
+      },
+    },
+    {
+      label: 'unbounded exponential string (1e999999999) without RangeError',
+      input: { fobValue: '1e999999999', exchangeRate: '1', currency: 'KWD' },
+    },
+    {
+      label: 'inexact 16-significant-digit JS number',
+      input: { fobValue: 9999999999999.998, exchangeRate: '1', currency: 'KWD' },
+    },
   ])('refuses $label with ImportTaxValidationError', ({ input }) => {
     expect(() => calculateImportTax(input)).toThrow(ImportTaxValidationError)
+  })
+
+  it('handles source currency with different decimals from company currency', () => {
+    const usdToKwd = calculateImportTax({
+      fobValue: '100.12',
+      freightCost: '10.03',
+      insuranceCost: '5.05',
+      cifCurrency: 'USD',
+      exchangeRate: '0.307',
+      additionalCosts: '25.125',
+      currency: 'KWD',
+    })
+    expect(usdToKwd.cifValueOriginal).toBe('115.20')
+    // 115.20 * 0.307 = 35.3664 -> 35.366 KWD
+    expect(usdToKwd.cifValueLocal).toBe('35.366')
+    // 35.366 * 5% = 1.7683 -> 1.768 KWD
+    expect(usdToKwd.customsDuty).toBe('1.768')
+    expect(usdToKwd.totalLandedCost).toBe('62.259')
+
+    const kwdToSar = calculateImportTax({
+      fobValue: '100.125',
+      cifCurrency: 'KWD',
+      exchangeRate: '12.25',
+      additionalCosts: '50.12',
+      currency: 'SAR',
+    })
+    expect(kwdToSar.cifValueOriginal).toBe('100.125')
+    // 100.125 * 12.25 = 1226.53125 -> 1226.53 SAR
+    expect(kwdToSar.cifValueLocal).toBe('1226.53')
+    // 1226.53 * 5% = 61.3265 -> 61.33 SAR
+    expect(kwdToSar.customsDuty).toBe('61.33')
+    expect(kwdToSar.totalLandedCost).toBe('1337.98')
   })
 
   it('formats summary in the company currency independent of host locale', () => {

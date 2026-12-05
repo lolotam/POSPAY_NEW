@@ -3,20 +3,23 @@ import { authWithCompany } from '@/lib/auth'
 import { requirePermission } from '@/lib/auth/roles'
 import { withTenant } from '@/lib/db'
 import { vehicleImports } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { logAndBroadcast } from '@/lib/websocket/broadcast'
 import { logError } from '@/lib/ai/error-logger'
 import { validateBody, validateParams } from '@/lib/validation/helpers'
 import { updateVehicleImportSchema } from '@/lib/validation/schemas/vehicles'
 import { idParamSchema } from '@/lib/validation/schemas/common'
-import { MoneyRangeError, MoneyScaleError, toDbAmount } from '@/lib/money'
+import { MoneyRangeError, MoneyScaleError } from '@/lib/money'
 import { getTenantCurrency } from '@/lib/utils/tenant-currency'
 import {
   ImportTaxValidationError,
-  validateImportDutyRate,
-  validateImportExchangeRate,
-  validateImportMoney,
+  isLegacySriLankanImport,
 } from '@/lib/dealership/import-tax-calculator'
+import { DEFAULT_CUSTOMS_DUTY_RATE } from '@/lib/dealership/tax-rates'
+import {
+  deriveVehicleImportAmounts,
+  verifyVehicleImportReferences,
+} from '@/lib/dealership/vehicle-imports-server'
 
 export async function GET(
   request: NextRequest,
@@ -32,7 +35,10 @@ export async function GET(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const [record] = await db.select().from(vehicleImports).where(eq(vehicleImports.id, id))
+      const [record] = await db
+        .select()
+        .from(vehicleImports)
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
       if (!record) {
         return NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
@@ -63,17 +69,27 @@ export async function PUT(
     const body = parsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
+      const [record] = await db
+        .select()
+        .from(vehicleImports)
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
+      if (!record) {
+        return NextResponse.json({ error: 'Not found' }, { status: 404 })
+      }
+
+      await verifyVehicleImportReferences(db, session.user.tenantId, {
+        vehicleInventoryId: body.vehicleInventoryId,
+        supplierId: body.supplierId,
+        purchaseOrderId: body.purchaseOrderId,
+      })
+
       const currency = await getTenantCurrency(db, session.user.tenantId)
       const updateData: Record<string, unknown> = { updatedAt: new Date() }
 
-      // Map all updatable fields by type
+      // Map non-money updatable fields by type
       const stringFields = [
         'status', 'hsCode', 'importCountry', 'billOfLadingNo', 'lcNo',
         'customsDeclarationNo', 'portOfEntry', 'registrationNo', 'notes', 'cifCurrency',
-      ] as const
-      const moneyFields = [
-        'fobValue', 'freightCost', 'insuranceCost', 'cifValue',
-        'cifValueLocal', 'customsImportDuty', 'totalTaxes', 'totalLandedCost', 'additionalCosts',
       ] as const
       const intFields = ['engineCapacityCc', 'yearOfManufacture'] as const
       const dateFields = ['arrivalDate', 'clearanceDate'] as const
@@ -82,23 +98,6 @@ export async function PUT(
 
       for (const f of stringFields) {
         if (body[f] !== undefined) updateData[f] = body[f] || null
-      }
-      for (const f of moneyFields) {
-        if (body[f] === null) {
-          updateData[f] = null
-        } else if (body[f] !== undefined) {
-          updateData[f] = toDbAmount(validateImportMoney(body[f]!, currency, f), currency, { integerDigits: 13 })
-        }
-      }
-      if (body.exchangeRate === null) {
-        updateData.exchangeRate = null
-      } else if (body.exchangeRate !== undefined) {
-        updateData.exchangeRate = validateImportExchangeRate(body.exchangeRate)
-      }
-      if (body.customsImportDutyRate === null) {
-        updateData.customsImportDutyRate = null
-      } else if (body.customsImportDutyRate !== undefined) {
-        updateData.customsImportDutyRate = validateImportDutyRate(body.customsImportDutyRate)
       }
       if (body.enginePowerKw !== undefined) {
         updateData.enginePowerKw = body.enginePowerKw != null ? body.enginePowerKw.toString() : null
@@ -116,28 +115,112 @@ export async function PUT(
         if (body[f] !== undefined) updateData[f] = body[f]
       }
 
-      // Clear legacy Sri Lankan tax columns whenever a GCC calculation result is written
-      if (
-        body.cifValueLocal != null ||
-        body.customsImportDuty != null ||
-        body.totalTaxes != null ||
-        body.totalLandedCost != null
-      ) {
-        updateData.surcharge = null
-        updateData.surchargeRate = null
-        updateData.exciseDuty = null
-        updateData.exciseDutyRate = null
-        updateData.luxuryTax = null
-        updateData.luxuryTaxRate = null
-        updateData.vatAmount = null
-        updateData.vatRate = null
-        updateData.palCharge = null
-        updateData.cessFee = null
+      const calculationTouched =
+        body.fobValue !== undefined ||
+        body.freightCost !== undefined ||
+        body.insuranceCost !== undefined ||
+        body.cifCurrency !== undefined ||
+        body.exchangeRate !== undefined ||
+        body.customsImportDutyRate !== undefined ||
+        body.additionalCosts !== undefined ||
+        body.cifValue !== undefined ||
+        body.cifValueLocal !== undefined ||
+        body.customsImportDuty !== undefined ||
+        body.totalTaxes !== undefined ||
+        body.totalLandedCost !== undefined
+
+      if (calculationTouched) {
+        const isLegacy = isLegacySriLankanImport(record)
+        const cifCurrency = (
+          body.cifCurrency !== undefined
+            ? body.cifCurrency ?? 'USD'
+            : record.cifCurrency ?? 'USD'
+        ).toUpperCase()
+
+        const finalFob =
+          body.fobValue !== undefined
+            ? { value: body.fobValue, fromDb: false }
+            : { value: record.fobValue, fromDb: true }
+        const finalFreight =
+          body.freightCost !== undefined
+            ? { value: body.freightCost, fromDb: false }
+            : { value: record.freightCost, fromDb: true }
+        const finalInsurance =
+          body.insuranceCost !== undefined
+            ? { value: body.insuranceCost, fromDb: false }
+            : { value: record.insuranceCost, fromDb: true }
+        const finalAdditional =
+          body.additionalCosts !== undefined
+            ? { value: body.additionalCosts, fromDb: false }
+            : isLegacy
+              ? { value: null, fromDb: false }
+              : { value: record.additionalCosts, fromDb: true }
+
+        if (isLegacy && body.exchangeRate === undefined && finalFob.value != null) {
+          throw new ImportTaxValidationError(
+            'A new exchange rate is required when updating calculation inputs on a legacy import record',
+          )
+        }
+
+        const finalExchangeRate = isLegacy
+          ? body.exchangeRate
+          : body.exchangeRate !== undefined
+            ? body.exchangeRate
+            : record.exchangeRate
+
+        const finalDutyRate =
+          body.customsImportDutyRate !== undefined
+            ? body.customsImportDutyRate
+            : isLegacy
+              ? DEFAULT_CUSTOMS_DUTY_RATE
+              : record.customsImportDutyRate
+
+        const derived = deriveVehicleImportAmounts({
+          fobValue: finalFob,
+          freightCost: finalFreight,
+          insuranceCost: finalInsurance,
+          additionalCosts: finalAdditional,
+          exchangeRate: finalExchangeRate,
+          customsDutyRate: finalDutyRate,
+          cifCurrency,
+          companyCurrency: currency,
+        })
+
+        updateData.fobValue = derived.fobValue
+        updateData.freightCost = derived.freightCost
+        updateData.insuranceCost = derived.insuranceCost
+        updateData.cifValue = derived.cifValue
+        updateData.exchangeRate = derived.exchangeRate
+        updateData.cifValueLocal = derived.cifValueLocal
+        updateData.customsImportDuty = derived.customsImportDuty
+        updateData.customsImportDutyRate = derived.customsImportDutyRate
+        updateData.totalTaxes = derived.totalTaxes
+        updateData.additionalCosts = derived.additionalCosts
+        updateData.totalLandedCost = derived.totalLandedCost
+
+        // Clear legacy Sri Lankan tax columns whenever a GCC calculation result is written
+        if (
+          derived.cifValueLocal != null ||
+          derived.customsImportDuty != null ||
+          derived.totalTaxes != null ||
+          derived.totalLandedCost != null
+        ) {
+          updateData.surcharge = null
+          updateData.surchargeRate = null
+          updateData.exciseDuty = null
+          updateData.exciseDutyRate = null
+          updateData.luxuryTax = null
+          updateData.luxuryTaxRate = null
+          updateData.vatAmount = null
+          updateData.vatRate = null
+          updateData.palCharge = null
+          updateData.cessFee = null
+        }
       }
 
       const [updated] = await db.update(vehicleImports)
         .set(updateData)
-        .where(eq(vehicleImports.id, id))
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
         .returning()
 
       if (!updated) {
@@ -181,7 +264,10 @@ export async function DELETE(
     const { id } = paramsParsed.data
 
     return await withTenant(session.user.tenantId, async (db) => {
-      const [record] = await db.select().from(vehicleImports).where(eq(vehicleImports.id, id))
+      const [record] = await db
+        .select()
+        .from(vehicleImports)
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
       if (!record) {
         return NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
@@ -189,7 +275,9 @@ export async function DELETE(
         return NextResponse.json({ error: 'Cannot delete cleared or registered imports' }, { status: 400 })
       }
 
-      await db.delete(vehicleImports).where(eq(vehicleImports.id, id))
+      await db
+        .delete(vehicleImports)
+        .where(and(eq(vehicleImports.id, id), eq(vehicleImports.tenantId, session.user.tenantId)))
 
       logAndBroadcast(session.user.tenantId, 'vehicle-import', 'deleted', id, {
         userId: session.user.id,

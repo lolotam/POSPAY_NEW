@@ -198,16 +198,25 @@ afterEach(() => {
 })
 
 describe('NewImportPage save after calculate', () => {
-  it('prefills customs duty rate at 5.00 and sets KWD 0.001 step on amount inputs', () => {
+  it('prefills customs duty rate at 5.00 and sets source-currency step on CIF inputs vs company-currency step on additional costs', async () => {
+    const user = userEvent.setup({ delay: null })
     render(<NewImportPage />)
 
     const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
     const dutyRateInput = within(screen.getByText('Customs Duty Rate (%)').parentElement as HTMLElement).getByRole('spinbutton')
     const additionalInput = within(screen.getByText('Additional Costs (KWD)').parentElement as HTMLElement).getByRole('spinbutton')
+    const cifCurrencySelect = within(screen.getByText('CIF Currency').parentElement as HTMLElement).getByRole('combobox')
 
-    expect(fobInput).toHaveAttribute('step', '0.001')
+    expect(fobInput).toHaveAttribute('step', '0.01')
     expect(additionalInput).toHaveAttribute('step', '0.001')
     expect(dutyRateInput).toHaveValue(5)
+
+    await user.selectOptions(cifCurrencySelect, 'KWD')
+    expect(fobInput).toHaveAttribute('step', '0.001')
+
+    const rateInput = within(screen.getByText('Exchange rate (to KWD) *').parentElement as HTMLElement).getByRole('spinbutton')
+    expect(rateInput).toHaveValue(1)
+    expect(rateInput).toBeDisabled()
   })
 
   it('updates the existing import via PUT instead of creating a second record when Save Import follows Calculate Taxes (B-t1)', async () => {
@@ -507,5 +516,68 @@ describe('NewImportPage save after calculate', () => {
 
     const parsed = updateVehicleImportSchema.safeParse(putBody)
     expect(parsed.success).toBe(true)
+  })
+
+  it('invalidates preview and sends updated FOB, duty rate, and additional costs without stale breakdown when edited after Calculate', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<NewImportPage />)
+
+    await fillRequiredCifFields(user, '25000', '0.3')
+
+    await user.click(screen.getByRole('button', { name: /Calculate Taxes/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Total Landed Cost')).toBeInTheDocument()
+    })
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    const dutyRateInput = within(screen.getByText('Customs Duty Rate (%)').parentElement as HTMLElement).getByRole('spinbutton')
+    const additionalInput = within(screen.getByText('Additional Costs (KWD)').parentElement as HTMLElement).getByRole('spinbutton')
+
+    await user.clear(fobInput)
+    await user.type(fobInput, '30000')
+    expect(screen.queryByText('Total Landed Cost')).not.toBeInTheDocument()
+
+    await user.clear(dutyRateInput)
+    await user.type(dutyRateInput, '12.5')
+    await user.type(additionalInput, '250.500')
+
+    await user.click(screen.getByRole('button', { name: /Save Import/i }))
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(`/c/acme/dealership/imports/${CREATED_IMPORT_ID}`)
+    })
+
+    const updatePuts = recordedRequests.filter(
+      (r) => r.url === `/api/vehicle-imports/${CREATED_IMPORT_ID}` && r.method === 'PUT',
+    )
+    expect(updatePuts).toHaveLength(1)
+
+    const putBody = updatePuts[0].body as Record<string, unknown>
+    expect(putBody.fobValue).toBe('30000')
+    expect(putBody.customsImportDutyRate).toBe('12.5')
+    expect(putBody.additionalCosts).toBe('250.5')
+    expect(putBody).not.toHaveProperty('customsImportDuty')
+    expect(putBody).not.toHaveProperty('totalTaxes')
+    expect(putBody).not.toHaveProperty('totalLandedCost')
+  })
+
+  it('rejects 3-decimal USD FOB in a KWD company and previews 2-decimal USD consistently', async () => {
+    const user = userEvent.setup({ delay: null })
+    render(<NewImportPage />)
+
+    await fillRequiredCifFields(user, '100.125', '0.3')
+
+    expect(screen.getByText('Enter a valid USD amount (up to 2 decimals)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Calculate Taxes/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeDisabled()
+
+    const fobInput = within(screen.getByText('FOB Value *').parentElement as HTMLElement).getByRole('spinbutton')
+    await user.clear(fobInput)
+    await user.type(fobInput, '100.12')
+
+    expect(screen.queryByText('Enter a valid USD amount (up to 2 decimals)')).not.toBeInTheDocument()
+    expect(screen.getByText('USD 100.12')).toBeInTheDocument()
+    expect(screen.getByText('KWD 30.036')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Calculate Taxes/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Save Import/i })).toBeEnabled()
   })
 })
