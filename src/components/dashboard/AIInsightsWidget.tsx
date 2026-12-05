@@ -120,7 +120,7 @@ export function AIInsightsWidget() {
           size="icon"
           onClick={() => fetchInsights(true)}
           disabled={refreshing}
-          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:ring-pp-ring rounded-pp-md"
+          className="h-auto w-auto min-h-[44px] min-w-[44px] xl:h-8 xl:w-8 xl:min-h-0 xl:min-w-0 text-pp-fg-muted hover:bg-pp-surface-2 hover:text-pp-fg dark:hover:bg-pp-surface-2 dark:hover:text-pp-fg focus-visible:ring-pp-ring focus-visible:ring-offset-pp-surface rounded-pp-md"
           title="Refresh insights"
           aria-label="Refresh insights"
         >
@@ -149,21 +149,21 @@ export function AIInsightsWidget() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-medium text-pp-fg">
+                    <span className="min-w-0 text-sm font-medium text-pp-fg wrap-anywhere">
                       {insight.title}
                     </span>
                     {TrendIcon && (
                       <TrendIcon
                         size={14}
-                        className={
+                        className={`shrink-0 ${
                           insight.trend === 'up' ? 'text-pp-success' :
                           insight.trend === 'down' ? 'text-pp-danger' :
                           'text-pp-fg-muted'
-                        }
+                        }`}
                       />
                     )}
                   </div>
-                  <p className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed">
+                  <p className="text-xs text-pp-fg-muted mt-0.5 leading-relaxed wrap-anywhere">
                     {insight.description}
                   </p>
                 </div>

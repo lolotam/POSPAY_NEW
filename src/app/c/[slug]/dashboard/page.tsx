@@ -92,7 +92,7 @@ function ExpiringItemsWidget() {
         </div>
         <a
           href={`/c/${slug}/items?filter=expiring`}
-          className="inline-flex items-center min-h-[44px] xl:min-h-0 text-xs text-pp-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring rounded-pp-sm"
+          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] xl:min-h-0 xl:min-w-0 text-xs text-pp-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pp-ring rounded-pp-sm"
         >
           View all
         </a>
@@ -122,7 +122,7 @@ function ExpiringItemsWidget() {
                     {item.name}
                   </div>
                   {item.sku && (
-                    <div className="text-xs text-pp-fg-muted truncate">
+                    <div className="text-xs text-pp-fg-muted wrap-anywhere">
                       <bdi dir="ltr">{item.sku}</bdi>
                     </div>
                   )}
@@ -165,7 +165,7 @@ export default function DashboardPage() {
       <ErrorBoundary>
         <WorkspaceRenderer workspaceKey="dashboard" />
       </ErrorBoundary>
-      <div className={businessType === 'supermarket' ? 'grid grid-cols-1 lg:grid-cols-2 gap-3 min-w-0' : 'grid grid-cols-1 gap-3 min-w-0'}>
+      <div className={`grid grid-cols-1 gap-3 min-w-0 ${businessType === 'supermarket' ? 'lg:grid-cols-2' : ''}`}>
         <AIInsightsWidget />
         {businessType === 'supermarket' && <ExpiringItemsWidget />}
       </div>

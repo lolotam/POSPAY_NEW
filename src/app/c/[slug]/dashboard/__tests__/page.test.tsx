@@ -95,28 +95,28 @@ const EXPIRING_ITEMS_RESPONSE = {
     {
       id: 'item-1',
       name: 'Fresh Milk 1L',
-      expiryDate: '2026-12-03T12:00:00Z',
+      expiryDate: '2026-12-03T12:00:00',
       sku: 'SKU-OVERDUE',
       currentStock: '12',
     },
     {
       id: 'item-2',
       name: 'Greek Yogurt',
-      expiryDate: '2026-12-05T12:00:00Z',
+      expiryDate: '2026-12-05T12:00:00',
       sku: null,
       currentStock: '5',
     },
     {
       id: 'item-3',
       name: 'Orange Juice',
-      expiryDate: '2026-12-06T12:00:00Z',
+      expiryDate: '2026-12-06T12:00:00',
       sku: 'SKU-ONE',
       currentStock: '8',
     },
     {
       id: 'item-4',
       name: 'Cheddar Cheese',
-      expiryDate: '2026-12-10T12:00:00Z',
+      expiryDate: '2026-12-10T12:00:00',
       sku: 'SKU-FIVE',
       currentStock: '15',
     },
@@ -173,7 +173,7 @@ describe('DashboardPage', () => {
 
   beforeEach(() => {
     jest.useFakeTimers({
-      now: new Date('2026-12-05T12:00:00Z'),
+      now: new Date('2026-12-05T12:00:00'),
       doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
     })
     if (typeof performance.getEntriesByType !== 'function') {
@@ -268,6 +268,8 @@ describe('DashboardPage', () => {
 
     expect(await screen.findByText('Fresh Milk 1L')).toBeInTheDocument()
     expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
+    // Let the AI insights widget settle so its fetch does not resolve after the test ends
+    expect(await screen.findByText('Daily Margin Check')).toBeInTheDocument()
 
     // Count badge & View all link
     expect(screen.getByText('4')).toBeInTheDocument()
@@ -353,7 +355,7 @@ describe('DashboardPage', () => {
               {
                 id: 'item-1',
                 name: 'Fresh Milk 1L',
-                expiryDate: '2026-12-06T12:00:00Z',
+                expiryDate: '2026-12-06T12:00:00',
                 sku: 'SKU-1',
                 currentStock: '4',
               },
@@ -369,7 +371,7 @@ describe('DashboardPage', () => {
             {
               id: 'item-2',
               name: 'Restocked Butter',
-              expiryDate: '2026-12-07T12:00:00Z',
+              expiryDate: '2026-12-07T12:00:00',
               sku: 'SKU-2',
               currentStock: '9',
             },
