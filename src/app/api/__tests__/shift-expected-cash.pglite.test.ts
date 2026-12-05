@@ -798,7 +798,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     )
   })
 
-  it('refuses a POS-shaped return request with negative subtotal and total (follow-up)', async () => {
+  it('counts a POS-shaped cash return once in the drawer', async () => {
     await seedOpeningEntry([
       { paymentMethod: 'cash', openingAmount: '10.000' },
       { paymentMethod: 'card', openingAmount: '0.000' },
@@ -814,8 +814,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     )
     expect(originalSale.status).toBe(200)
 
-    // Follow-up: src/app/c/[slug]/pos/page.tsx completeSale sends negative subtotal/total in return mode,
-    // which createSaleSchema (.min(0)) currently rejects with 400 'Validation failed'.
+    // The POS sends a negative subtotal and total in return mode; a linked return is accepted.
     const posReturn = await submitSale(
       buildPosStyleReturnPayload({
         returnAgainst: originalSale.id!,
@@ -824,8 +823,12 @@ describe('POS shift expected cash scenario (PGlite)', () => {
         total: 5,
       })
     )
-    expect(posReturn.status).toBe(400)
-    expect(posReturn.error).toBe('Validation failed')
+    expect(posReturn.status).toBe(200)
+
+    // 10.000 opening + 5.000 sale - 5.000 refund, subtracted once
+    const screenRes = await fetchShiftScreen(OPENING_ENTRY_ID)
+    expect(screenRes.status).toBe(200)
+    expect(screenRes.body.paymentMethodBreakdown.expectedAmounts.cash).toBe(10)
   })
 
   it('refuses 400 when an opening method actual amount is missing, and closes 200 with bank_transfer sale without opening balance without storing a row for it', async () => {
@@ -969,7 +972,7 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     expect(closeRes.body.reconciliation?.[0].expectedAmount).toBe('14.000')
   })
 
-  it('subtracts refunds table cash/card rows when a return is posted with no refundMethod', async () => {
+  it('subtracts a return with both a payment row and a refunds row once', async () => {
     await seedOpeningEntry([
       { paymentMethod: 'cash', openingAmount: '10.000' },
     ])
@@ -987,7 +990,8 @@ describe('POS shift expected cash scenario (PGlite)', () => {
     )
     expect(originalSale.status).toBe(200)
 
-    // Linked return with NO refundMethod -> sales route writes refunds row (method: 'cash') and NO payments row
+    // Linked return with no refundMethod: the sales route treats it as cash and writes
+    // both a -3.000 cash payment row and a refunds row; F3 counts the payment row only.
     const returnRes = await submitSale(
       buildLinkedReturnPayload({
         returnAgainst: originalSale.id!,
@@ -1001,7 +1005,12 @@ describe('POS shift expected cash scenario (PGlite)', () => {
       .select()
       .from(schema.payments)
       .where(eq(schema.payments.saleId, returnRes.id!))
-    expect(returnPayments).toHaveLength(0)
+    expect(returnPayments.map((p) => [p.method, p.amount])).toEqual([['cash', '-3.000']])
+    const returnRefunds = await testDb
+      .select()
+      .from(schema.refunds)
+      .where(eq(schema.refunds.saleId, returnRes.id!))
+    expect(returnRefunds).toHaveLength(1)
 
     const screenRes = await fetchShiftScreen(OPENING_ENTRY_ID)
     expect(screenRes.status).toBe(200)
