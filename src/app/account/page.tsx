@@ -101,7 +101,7 @@ const faqs: FAQ[] = [
   },
   {
     question: 'What happens when my subscription ends?',
-    answer: 'Your first company is completely free forever with full access to all features. Additional companies require a paid plan. If a paid subscription expires, your company will be locked — upgrade within 7 days to keep your data.',
+    answer: 'Your first company gets a one-month free trial with full access to all features; after it, the company is locked until you subscribe. Additional companies require a paid plan. If a paid subscription expires, your company will be locked — upgrade within 7 days to keep your data.',
   },
   {
     question: 'What happens if my company gets locked?',
@@ -838,7 +838,7 @@ export default function AccountDashboard() {
         <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-3xl p-8 text-white text-center">
           <div className="flex items-center justify-center gap-3 mb-3">
             <Zap className="w-6 h-6" />
-            <h3 className="text-xl font-semibold">Free Forever</h3>
+            <h3 className="text-xl font-semibold">First Month Free</h3>
           </div>
           <p className="text-blue-100 max-w-md mx-auto">
             Every new business gets full access to all features. No credit card required to start.

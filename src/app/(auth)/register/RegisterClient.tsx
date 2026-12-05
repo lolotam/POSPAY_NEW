@@ -121,7 +121,7 @@ export default function RegisterClient() {
               journey <span className="bg-gradient-to-r from-amber-300 to-emerald-300 bg-clip-text text-transparent">today.</span>
             </h2>
             <p className="text-lg text-emerald-200 mb-10 max-w-md">
-              Create your free account and add your first business in minutes.
+              Create your account and add your first business in minutes. Your first month is free.
             </p>
 
             {/* App mockup preview */}
@@ -155,7 +155,7 @@ export default function RegisterClient() {
             <ShieldCheck size={20} className="text-emerald-300 flex-shrink-0" />
             <div>
               <p className="text-sm text-emerald-200">Trusted by businesses everywhere</p>
-              <p className="text-base font-bold text-white">Your First Company is Free Forever</p>
+              <p className="text-base font-bold text-white">First Month Free, Then Subscribe</p>
             </div>
           </div>
         </div>

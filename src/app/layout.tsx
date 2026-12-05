@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     default: 'PosPay System - AI-Powered POS & Business Management',
     template: '%s | PosPay System',
   },
-  description: 'AI-powered cloud POS and ERP for retail, restaurants, supermarkets, and auto service. Unlimited users, unlimited transactions. Free to start.',
+  description: 'AI-powered cloud POS and ERP for retail, restaurants, supermarkets, and auto service. Unlimited users, unlimited transactions. Try it free for one month.',
   keywords: ['POS system', 'point of sale', 'ERP software', 'retail management', 'restaurant POS', 'supermarket POS', 'auto service management', 'inventory management', 'AI business', 'cloud POS', 'free POS'],
   authors: [{ name: 'PosPay System' }],
   creator: 'PosPay System',
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
     url: 'https://pospay.systems',
     siteName: 'PosPay System',
     title: 'PosPay System - AI-Powered POS & Business Management',
-    description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions. All features on every plan. Free to start.',
+    description: 'AI-powered cloud POS and ERP. Unlimited users, unlimited transactions. All features on every plan. Try it free for one month.',
     images: [{ url: '/og/home', width: 1200, height: 630, alt: 'PosPay System - AI-Powered POS & Business Management' }],
   },
   twitter: {
