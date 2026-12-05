@@ -23,33 +23,47 @@ interface LogoProps {
   className?: string
 }
 
+/** The brand files in public/brand (owner, 2026-12-05). */
+const MARK = { width: 414, height: 512, src: '/brand/logo-mark.png' }
+const MARK_SIMPLE = { width: 400, height: 512, src: '/brand/logo-mark-simple.png' }
+const MARK_CREAM = '/brand/logo-mark-cream.png'
+
 /**
- * The PosPay mark: an ink tile holding a receipt, with a vermilion tear line.
- * Fixed brand colours, so the mark reads the same on light, dark and ink backgrounds.
+ * The PosPay mark: the patterned P.
+ *
+ * On a light surface the transparent P sits on the page; below 40px the
+ * simpler cut keeps its stripes readable. Its navy stripes would vanish on a
+ * dark surface, so the dark theme (or `onDark`) shows the P on its cream tile.
+ * The box is `size` square either way, so layouts do not shift between themes.
  */
 function LogoMark({ size = 32 }: { size?: number }) {
+  const light = size >= 40 ? MARK : MARK_SIMPLE
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
+    <span
+      data-slot="logo-mark"
       aria-hidden="true"
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
     >
-      <rect width="64" height="64" rx="16" fill="#182033" />
-      <rect x="0.5" y="0.5" width="63" height="63" rx="15.5" stroke="#ffffff" strokeOpacity="0.14" />
-      {/* Receipt */}
-      <path
-        d="M20 14h24a2 2 0 0 1 2 2v34l-4-3-4 3-4-3-4 3-4-3-4 3-4-3V16a2 2 0 0 1 2-2z"
-        fill="#ffffff"
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={light.src}
+        alt=""
+        width={Math.round((size * light.width) / light.height)}
+        height={size}
+        className="h-full w-auto object-contain dark:hidden"
+        draggable={false}
       />
-      {/* Lines on the receipt */}
-      <rect x="24" y="21" width="16" height="3" rx="1.5" fill="#182033" opacity="0.85" />
-      <rect x="24" y="28" width="11" height="3" rx="1.5" fill="#182033" opacity="0.45" />
-      {/* Vermilion total */}
-      <rect x="24" y="36" width="16" height="4" rx="2" fill="#d64020" />
-    </svg>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={MARK_CREAM}
+        alt=""
+        width={size}
+        height={size}
+        className="hidden size-full rounded-[22%] object-contain dark:block"
+        draggable={false}
+      />
+    </span>
   )
 }
 

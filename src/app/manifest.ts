@@ -4,14 +4,16 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'PosPay System',
     short_name: 'PosPay',
-    description: 'Cloud-based Point of Sale System',
+    description: 'Point of sale and business management for shops, restaurants and services in the Gulf',
     start_url: '/account',
     display: 'standalone',
-    background_color: '#ffffff',
+    background_color: '#f7f8fa',
     theme_color: '#182033',
     icons: [
-      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/android-chrome-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/android-chrome-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/maskable-icon-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+      { src: '/maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   }
 }

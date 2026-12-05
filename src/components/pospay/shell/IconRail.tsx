@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Avatar, AvatarFallback } from '@ui-sdk/react/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import type { LucideIcon } from 'lucide-react'
+import { Logo } from '@/components/ui/logo'
 import { cn } from '@/lib/utils'
 
 export interface RailEntry {
@@ -58,14 +59,7 @@ export function IconRail({
   logoLabel = 'Dashboard',
   className,
 }: IconRailProps) {
-  const mark = (
-    <span
-      aria-hidden="true"
-      className="flex size-[32px] shrink-0 items-center justify-center rounded-pp-md bg-pp-accent text-pp-md font-semibold text-pp-accent-fg"
-    >
-      P
-    </span>
-  )
+  const mark = <Logo size={32} />
 
   return (
     <div

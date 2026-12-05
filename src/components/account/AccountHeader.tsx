@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { Logo } from '@/components/ui/logo'
 import Link from 'next/link'
 import { useSession, signOut } from 'next-auth/react'
 import {
@@ -13,7 +14,6 @@ import {
   Settings,
   Moon,
   Sun,
-  Building2,
 } from 'lucide-react'
 import { broadcastAuthEvent } from '@/lib/auth/events'
 import { useTheme } from '@/components/providers/ThemeProvider'
@@ -42,11 +42,9 @@ export function AccountHeader({ onMobileMenuToggle, mobileMenuOpen }: AccountHea
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
 
-          <Link href="/account" className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-gray-900 rounded flex items-center justify-center">
-              <Building2 className="w-5 h-5 text-white" />
-            </div>
-            <span className="hidden sm:block font-semibold text-gray-900 dark:text-white">Smart POS</span>
+          <Link href="/account" className="flex items-center gap-2" aria-label="PosPay">
+            <Logo size={32} className="sm:hidden" />
+            <Logo variant="full" size={32} className="hidden sm:inline-flex" />
           </Link>
         </div>
 
