@@ -317,7 +317,7 @@ async function expectNothingWritten() {
   expect(await testDb.select().from(schema.customerCreditTransactions)).toHaveLength(0)
 }
 
-describe('POS returns API reproduction (PGlite)', () => {
+describe('POS returns through POST /api/sales (PGlite)', () => {
   beforeAll(async () => {
     pglite = new PGlite()
 
@@ -463,7 +463,7 @@ describe('POS returns API reproduction (PGlite)', () => {
   })
 
   it.each(['cash', 'card', 'credit'] as const)(
-    'P1: processes a linked POS-shaped return via %s',
+    'processes a linked POS-shaped return via %s',
     async (refundMethod) => {
       const originalSale = await createOriginalSale(KWD_STORE)
 
@@ -592,7 +592,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     }
   )
 
-  it('P2: refuses an unlinked POS-shaped return with negative totals and writes nothing', async () => {
+  it('refuses an unlinked POS-shaped return with negative totals and writes nothing', async () => {
     const response = await postSalesRoute(
       posReturnBody({
         store: KWD_STORE,
@@ -618,7 +618,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(stock.currentStock).toBe('3.000')
   })
 
-  it('P3a: rejects a normal sale with negative subtotal and total and writes nothing', async () => {
+  it('rejects a normal sale with negative subtotal and total and writes nothing', async () => {
     const response = await postSalesRoute({
       customerId: CUSTOMER_ID,
       warehouseId: WAREHOUSE_ID,
@@ -708,7 +708,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     }
   })
 
-  it('P3b: rejects a normal sale with a negative header tax breakdown amount and writes nothing', async () => {
+  it('rejects a normal sale with a negative header tax breakdown amount and writes nothing', async () => {
     const response = await postSalesRoute({
       customerId: CUSTOMER_ID,
       warehouseId: WAREHOUSE_ID,
@@ -737,7 +737,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     await expectNothingWritten()
   })
 
-  it('P3c: rejects a normal sale whose total is 0.001 above its lines', async () => {
+  it('rejects a normal sale whose total is 0.001 above its lines', async () => {
     const response = await postSalesRoute({
       customerId: CUSTOMER_ID,
       warehouseId: WAREHOUSE_ID,
@@ -763,7 +763,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     await expectNothingWritten()
   })
 
-  it('T4: allows returning the second unit and refuses a third return attempt', async () => {
+  it('allows returning the second unit and refuses a third return attempt', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
     const makeReturn = () =>
       postSalesRoute(
@@ -801,7 +801,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(stock.currentStock).toBe('5.000')
   })
 
-  it('T5: derives linked return total and refund from the original sale even if client totals are wrong', async () => {
+  it('derives linked return total and refund from the original sale even if client totals are wrong', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
     const body = {
       ...posReturnBody({
@@ -914,7 +914,7 @@ describe('POS returns API reproduction (PGlite)', () => {
         refundMethod: 'credit',
       }),
     },
-  ])('T2: refuses unlinked return ($label) and leaves balances and stock untouched', async ({ body }) => {
+  ])('refuses unlinked return ($label) and leaves balances and stock untouched', async ({ body }) => {
     const response = await postSalesRoute(body())
 
     expect(response.status).toBe(400)
@@ -932,7 +932,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(stock.currentStock).toBe('3.000')
   })
 
-  it('T3: defaults linked return without refundMethod to cash across refunds, negative payment row, and GL', async () => {
+  it('defaults linked return without refundMethod to cash across refunds, negative payment row, and GL', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
     const response = await postSalesRoute({
       customerId: CUSTOMER_ID,
@@ -991,7 +991,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(cashRow?.credit).toBe('1.235')
   })
 
-  it('T4: refuses a credit refund without a customer and leaves returnable quantity untouched', async () => {
+  it('refuses a credit refund without a customer and leaves returnable quantity untouched', async () => {
     const [anonSale] = await testDb
       .insert(schema.sales)
       .values({
@@ -1088,7 +1088,7 @@ describe('POS returns API reproduction (PGlite)', () => {
       label: 'giftCardId',
       overrides: { amountPaid: 0, creditAmount: 0, giftCardId: '66666666-6666-4666-8666-666666666666' },
     },
-  ])('T5: refuses a linked return carrying $label and writes nothing', async ({ overrides }) => {
+  ])('refuses a linked return carrying $label and writes nothing', async ({ overrides }) => {
     const originalSale = await createOriginalSale(KWD_STORE)
     const response = await postSalesRoute({
       ...posReturnBody({
@@ -1118,7 +1118,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(await testDb.select().from(schema.stockMovements)).toHaveLength(0)
   })
 
-  it('T6: derives tax-inclusive refund total and GL from an original sale with 10% exclusive tax', async () => {
+  it('derives tax-inclusive refund total and GL from an original sale with 10% exclusive tax', async () => {
     const [template] = await testDb
       .insert(schema.taxTemplates)
       .values({ tenantId: TENANT_ID, name: 'Standard 10%' })
@@ -1233,7 +1233,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     )
   })
 
-  it('T7: skips pre-transaction stock check on returns even when currentStock is 0 with reservations', async () => {
+  it('skips pre-transaction stock check on returns even when currentStock is 0 with reservations', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
     await testDb
       .update(schema.warehouseStock)
@@ -1287,7 +1287,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(stock.currentStock).toBe('1.000')
   })
 
-  it('U1: refuses linked return for a different customer on credit and cash, then allows original customer', async () => {
+  it('refuses linked return for a different customer on credit and cash, then allows original customer', async () => {
     const originalSale = await createOriginalSale(KWD_STORE)
     const wrongCustomerStore: StoreFixture = { ...KWD_STORE, customerId: SECOND_CUSTOMER_ID }
 
@@ -1390,7 +1390,7 @@ describe('POS returns API reproduction (PGlite)', () => {
     expect(customerBFinal.balance).toBe('2.000')
   })
 
-  it('U2: allows walk-in original sale (no customer) to be refunded as credit to a selected customer', async () => {
+  it('allows walk-in original sale (no customer) to be refunded as credit to a selected customer', async () => {
     const [walkInSale] = await testDb
       .insert(schema.sales)
       .values({
