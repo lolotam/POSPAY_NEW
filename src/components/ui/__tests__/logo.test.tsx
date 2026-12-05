@@ -59,4 +59,9 @@ describe('Logo', () => {
     expect(wordmark()).toHaveClass('text-pp-fg')
     expect(screen.getByText('Sub')).toHaveClass('text-pp-fg-muted')
   })
+
+  it('puts the icon variant on its dark mark when onDark is set', () => {
+    const { container } = render(<Logo size={28} onDark />)
+    expect(container.firstElementChild).toHaveClass('dark')
+  })
 })

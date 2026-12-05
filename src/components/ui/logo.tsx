@@ -76,7 +76,7 @@ export function Logo({
 }: LogoProps) {
   if (variant === 'icon') {
     return (
-      <span className={className}>
+      <span className={cn(onDark && 'dark', className)}>
         <LogoMark size={size} />
       </span>
     )
