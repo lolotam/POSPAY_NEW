@@ -1,5 +1,5 @@
-import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, uniqueIndex, bigint, real } from 'drizzle-orm/pg-core'
-import { relations } from 'drizzle-orm'
+import { pgTable, uuid, varchar, text, timestamp, decimal, integer, boolean, jsonb, date, time, pgEnum, index, uniqueIndex, unique, bigint, real } from 'drizzle-orm/pg-core'
+import { relations, sql } from 'drizzle-orm'
 
 // ==================== ENUMS ====================
 
@@ -230,13 +230,15 @@ export const accounts = pgTable('accounts', {
   lastActiveAt: timestamp('last_active_at').defaultNow(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  uniqueIndex('accounts_google_id_unique').on(table.googleId).where(sql`${table.googleId} IS NOT NULL`),
+])
 
 // Active login sessions for session management & revocation
 export const accountSessions = pgTable('account_sessions', {
   id: uuid('id').primaryKey().defaultRandom(),
   accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
-  sessionToken: varchar('session_token', { length: 255 }).notNull().unique(),
+  sessionToken: varchar('session_token', { length: 255 }).notNull().unique('account_sessions_session_token_key'),
   scope: varchar('scope', { length: 20 }).notNull().default('company'), // 'account' | 'company'
   tenantId: uuid('tenant_id').references(() => tenants.id, { onDelete: 'cascade' }),
   tenantSlug: varchar('tenant_slug', { length: 100 }),
@@ -249,7 +251,11 @@ export const accountSessions = pgTable('account_sessions', {
   revokedReason: varchar('revoked_reason', { length: 100 }),
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_account_sessions_account_id').on(table.accountId),
+  index('idx_account_sessions_active').on(table.accountId, table.isRevoked, table.expiresAt),
+  index('idx_account_sessions_token').on(table.sessionToken),
+])
 
 // Pricing tiers for subscriptions
 export const pricingTiers = pgTable('pricing_tiers', {
@@ -267,7 +273,9 @@ export const pricingTiers = pgTable('pricing_tiers', {
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  unique('pricing_tiers_name_unique').on(table.name),
+])
 
 // ==================== MULTI-TENANT CORE ====================
 
@@ -308,7 +316,10 @@ export const tenants = pgTable('tenants', {
   lastWarningSentAt: timestamp('last_warning_sent_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_tenants_deletion_scheduled').on(table.deletionScheduledAt).where(sql`${table.deletionScheduledAt} IS NOT NULL`),
+  index('idx_tenants_locked_at').on(table.lockedAt).where(sql`${table.lockedAt} IS NOT NULL`),
+])
 
 // Subscription Plans
 export const subscriptionPlans = pgTable('subscription_plans', {
@@ -438,7 +449,9 @@ export const tenantUsage = pgTable('tenant_usage', {
   // Timestamps
   createdAt: timestamp('created_at').defaultNow(),
   updatedAt: timestamp('updated_at').defaultNow(),
-})
+}, (table) => [
+  index('idx_tenant_usage_updated_at').on(table.updatedAt),
+])
 
 // Billing invoices (consolidated)
 export const billingInvoices = pgTable('billing_invoices', {
@@ -559,7 +572,11 @@ export const conversations = pgTable('conversations', {
   closedBy: varchar('closed_by', { length: 50 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_conversations_account_id').on(table.accountId),
+  index('idx_conversations_last_message').on(table.lastMessageAt.desc().nullsFirst()),
+  index('idx_conversations_status').on(table.status),
+])
 
 export const messages = pgTable('messages', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -572,7 +589,10 @@ export const messages = pgTable('messages', {
   isSystemMessage: boolean('is_system_message').notNull().default(false),
   readAt: timestamp('read_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_messages_conversation_id').on(table.conversationId),
+  index('idx_messages_created_at').on(table.createdAt),
+])
 
 export const conversationsRelations = relations(conversations, ({ one, many }) => ({
   account: one(accounts, { fields: [conversations.accountId], references: [accounts.id] }),
@@ -598,7 +618,11 @@ export const staffChatConversations = pgTable('staff_chat_conversations', {
   createdBy: uuid('created_by').notNull().references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_staff_chat_conv_last_msg').on(table.lastMessageAt.desc().nullsFirst()),
+  index('idx_staff_chat_conv_tenant').on(table.tenantId),
+  index('idx_staff_chat_conv_type').on(table.type),
+])
 
 export const staffChatParticipants = pgTable('staff_chat_participants', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -611,7 +635,12 @@ export const staffChatParticipants = pgTable('staff_chat_participants', {
   role: varchar('role', { length: 20 }).notNull().default('member'),
   joinedAt: timestamp('joined_at').defaultNow().notNull(),
   leftAt: timestamp('left_at'),
-})
+}, (table) => [
+  index('idx_staff_chat_part_conv').on(table.conversationId),
+  index('idx_staff_chat_part_tenant').on(table.tenantId),
+  index('idx_staff_chat_part_user').on(table.userId),
+  unique('staff_chat_participants_conversation_id_user_id_key').on(table.conversationId, table.userId),
+])
 
 export const staffChatMessages = pgTable('staff_chat_messages', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -625,7 +654,12 @@ export const staffChatMessages = pgTable('staff_chat_messages', {
   editedAt: timestamp('edited_at'),
   deletedAt: timestamp('deleted_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_staff_chat_msg_conv').on(table.conversationId),
+  index('idx_staff_chat_msg_created').on(table.createdAt.desc().nullsFirst()),
+  index('idx_staff_chat_msg_sender').on(table.senderId),
+  index('idx_staff_chat_msg_tenant').on(table.tenantId),
+])
 
 export const staffChatConversationsRelations = relations(staffChatConversations, ({ one, many }) => ({
   tenant: one(tenants, { fields: [staffChatConversations.tenantId], references: [tenants.id] }),
@@ -651,7 +685,10 @@ export const storageAlerts = pgTable('storage_alerts', {
   alertType: varchar('alert_type', { length: 20 }).notNull(), // 'db_80','db_90','db_100','file_80','file_90','file_100'
   sentAt: timestamp('sent_at').defaultNow().notNull(),
   acknowledgedAt: timestamp('acknowledged_at'),
-})
+}, (table) => [
+  index('idx_storage_alerts_tenant').on(table.tenantId),
+  index('idx_storage_alerts_type').on(table.tenantId, table.alertType),
+])
 
 // ==================== ADMIN SECURITY ====================
 
@@ -704,7 +741,7 @@ export const systemSettings = pgTable('system_settings', {
 
 export const couponCodes = pgTable('coupon_codes', {
   id: uuid('id').primaryKey().defaultRandom(),
-  code: varchar('code', { length: 50 }).notNull().unique(),
+  code: varchar('code', { length: 50 }).notNull().unique('coupon_codes_code_key'),
   description: text('description'),
   discountType: varchar('discount_type', { length: 20 }).notNull().default('percentage'), // 'percentage' | 'fixed_amount'
   discountValue: decimal('discount_value', { precision: 14, scale: 3 }).notNull().default('0'),
@@ -758,7 +795,9 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   dealerId: uuid('dealer_id').references(() => dealers.id), // References dealers table - for dealer portal users
   customRoleId: uuid('custom_role_id').references(() => customRoles.id),
-})
+}, (table) => [
+  index('idx_users_tenant_id').on(table.tenantId),
+])
 
 // ==================== WAREHOUSES ====================
 
@@ -775,7 +814,9 @@ export const warehouses = pgTable('warehouses', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_warehouses_tenant_id').on(table.tenantId),
+])
 
 // User-to-warehouse assignment (many-to-many)
 export const userWarehouses = pgTable('user_warehouses', {
@@ -800,7 +841,9 @@ export const warehouseStock = pgTable('warehouse_stock', {
   binLocation: varchar('bin_location', { length: 50 }), // Shelf A-3, Rack B-2
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   // Unique constraint on (warehouseId, itemId) handled at DB level
-})
+}, (table) => [
+  uniqueIndex('idx_warehouse_stock_unique').on(table.warehouseId, table.itemId, table.tenantId),
+])
 
 // Inter-warehouse stock transfers
 export const stockTransfers = pgTable('stock_transfers', {
@@ -827,7 +870,10 @@ export const stockTransfers = pgTable('stock_transfers', {
   approvalNotes: text('approval_notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_stock_transfers_rejected_at').on(table.rejectedAt).where(sql`${table.rejectedAt} IS NOT NULL`),
+  index('idx_stock_transfers_status').on(table.status),
+])
 
 // Items in a stock transfer
 export const stockTransferItems = pgTable('stock_transfer_items', {
@@ -896,7 +942,10 @@ export const posProfiles = pgTable('pos_profiles', {
   status: varchar('status', { length: 20 }).notNull().default('active'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_pos_profiles_status').on(table.tenantId, table.status),
+  index('idx_pos_profiles_tenant').on(table.tenantId),
+])
 
 // POS Profile Payment Methods (enabled payment methods per profile)
 export const posProfilePaymentMethods = pgTable('pos_profile_payment_methods', {
@@ -908,7 +957,9 @@ export const posProfilePaymentMethods = pgTable('pos_profile_payment_methods', {
   allowInReturns: boolean('allow_in_returns').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
   accountId: uuid('account_id').references(() => chartOfAccounts.id),
-})
+}, (table) => [
+  index('idx_pos_profile_payment_methods_tenant_id').on(table.tenantId),
+])
 
 // POS Profile Users (who can use this profile)
 export const posProfileUsers = pgTable('pos_profile_users', {
@@ -918,7 +969,13 @@ export const posProfileUsers = pgTable('pos_profile_users', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   isDefault: boolean('is_default').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_pos_profile_users_profile').on(table.posProfileId),
+  index('idx_pos_profile_users_tenant').on(table.tenantId),
+  index('idx_pos_profile_users_tenant_id').on(table.tenantId),
+  index('idx_pos_profile_users_user').on(table.userId),
+  unique('pos_profile_users_pos_profile_id_user_id_key').on(table.posProfileId, table.userId),
+])
 
 // POS Profile Item Groups (filter items by category)
 export const posProfileItemGroups = pgTable('pos_profile_item_groups', {
@@ -926,7 +983,10 @@ export const posProfileItemGroups = pgTable('pos_profile_item_groups', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   posProfileId: uuid('pos_profile_id').notNull().references(() => posProfiles.id, { onDelete: 'cascade' }),
   categoryId: uuid('category_id').notNull().references(() => categories.id, { onDelete: 'cascade' }),
-})
+}, (table) => [
+  index('idx_pos_profile_item_groups_tenant_id').on(table.tenantId),
+  unique('pos_profile_item_groups_pos_profile_id_category_id_key').on(table.posProfileId, table.categoryId),
+])
 
 // POS Opening Entry (shift start)
 export const posOpeningEntries = pgTable('pos_opening_entries', {
@@ -946,7 +1006,13 @@ export const posOpeningEntries = pgTable('pos_opening_entries', {
   cancelledAt: timestamp('cancelled_at'),
   cancelledBy: uuid('cancelled_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_pos_opening_entries_profile').on(table.posProfileId),
+  index('idx_pos_opening_entries_status').on(table.tenantId, table.status),
+  index('idx_pos_opening_entries_tenant').on(table.tenantId),
+  index('idx_pos_opening_entries_tenant_id').on(table.tenantId),
+  index('idx_pos_opening_entries_user').on(table.userId),
+])
 
 // Opening Entry Payment Balances (cash in drawer at start)
 export const posOpeningBalances = pgTable('pos_opening_balances', {
@@ -955,7 +1021,9 @@ export const posOpeningBalances = pgTable('pos_opening_balances', {
   openingEntryId: uuid('opening_entry_id').notNull().references(() => posOpeningEntries.id, { onDelete: 'cascade' }),
   paymentMethod: varchar('payment_method', { length: 30 }).notNull(),
   openingAmount: decimal('opening_amount', { precision: 16, scale: 3 }).notNull().default('0'),
-})
+}, (table) => [
+  index('idx_pos_opening_balances_tenant_id').on(table.tenantId),
+])
 
 // POS Closing Entry (shift end)
 export const posClosingEntries = pgTable('pos_closing_entries', {
@@ -985,7 +1053,11 @@ export const posClosingEntries = pgTable('pos_closing_entries', {
   cancelledAt: timestamp('cancelled_at'),
   cancelledBy: uuid('cancelled_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_pos_closing_entries_opening').on(table.openingEntryId),
+  index('idx_pos_closing_entries_tenant').on(table.tenantId),
+  index('idx_pos_closing_entries_tenant_id').on(table.tenantId),
+])
 
 // Closing Entry Payment Reconciliation
 export const posClosingReconciliation = pgTable('pos_closing_reconciliation', {
@@ -997,7 +1069,9 @@ export const posClosingReconciliation = pgTable('pos_closing_reconciliation', {
   expectedAmount: decimal('expected_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   actualAmount: decimal('actual_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   // Note: difference is calculated client-side as (actualAmount - expectedAmount)
-})
+}, (table) => [
+  index('idx_pos_closing_reconciliation_tenant_id').on(table.tenantId),
+])
 
 // Loyalty Program Configuration
 export const loyaltyPrograms = pgTable('loyalty_programs', {
@@ -1017,7 +1091,10 @@ export const loyaltyPrograms = pgTable('loyalty_programs', {
   status: varchar('status', { length: 20 }).notNull().default('active'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_loyalty_programs_tenant').on(table.tenantId),
+  index('idx_loyalty_programs_tenant_id').on(table.tenantId),
+])
 
 // ==================== CUSTOMERS ====================
 
@@ -1088,7 +1165,12 @@ export const customers = pgTable('customers', {
   // Timestamps
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  uniqueIndex('customers_tenant_email_unique').on(table.tenantId, table.email).where(sql`${table.email} IS NOT NULL AND ${table.email} != ''`),
+  uniqueIndex('customers_tenant_phone_unique').on(table.tenantId, table.phone).where(sql`${table.phone} IS NOT NULL AND ${table.phone} != ''`),
+  index('idx_customers_tenant').on(table.tenantId),
+  index('idx_customers_tenant_id').on(table.tenantId),
+])
 
 // Customer credit transactions
 export const customerCreditTransactions = pgTable('customer_credit_transactions', {
@@ -1145,7 +1227,9 @@ export const vehicleTypeDiagramViews = pgTable('vehicle_type_diagram_views', {
   imageWidth: integer('image_width'), // original image width for aspect ratio
   imageHeight: integer('image_height'), // original image height for aspect ratio
   sortOrder: integer('sort_order').notNull().default(0),
-})
+}, (table) => [
+  index('idx_vehicle_type_diagram_views_tenant_id').on(table.tenantId),
+])
 
 export const vehicles = pgTable('vehicles', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1162,7 +1246,12 @@ export const vehicles = pgTable('vehicles', {
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_vehicles_customer_id').on(table.customerId),
+  index('idx_vehicles_tenant_id').on(table.tenantId),
+  uniqueIndex('vehicles_tenant_license_plate_unique').on(table.tenantId, table.licensePlate).where(sql`${table.licensePlate} IS NOT NULL AND ${table.licensePlate} != ''`),
+  uniqueIndex('vehicles_tenant_vin_unique').on(table.tenantId, table.vin).where(sql`${table.vin} IS NOT NULL AND ${table.vin} != ''`),
+])
 
 // Vehicle Ownership History - tracks when vehicles change owners
 export const vehicleOwnershipHistory = pgTable('vehicle_ownership_history', {
@@ -1229,6 +1318,11 @@ export const vehicleInventory = pgTable('vehicle_inventory', {
   enginePowerKw: decimal('engine_power_kw', { precision: 8, scale: 2 }),
 }, (table) => [
   uniqueIndex('vehicle_inventory_tenant_vin').on(table.tenantId, table.vin),
+  index('idx_vehicle_inventory_make').on(table.makeId),
+  index('idx_vehicle_inventory_model').on(table.modelId),
+  index('idx_vehicle_inventory_sale').on(table.saleId),
+  index('idx_vehicle_inventory_status').on(table.tenantId, table.status),
+  index('idx_vehicle_inventory_tenant').on(table.tenantId),
 ])
 
 export const testDrives = pgTable('test_drives', {
@@ -1250,7 +1344,14 @@ export const testDrives = pgTable('test_drives', {
   cancelledAt: timestamp('cancelled_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_test_drives_customer').on(table.customerId),
+  index('idx_test_drives_date').on(table.scheduledDate),
+  index('idx_test_drives_salesperson').on(table.salespersonId),
+  index('idx_test_drives_status').on(table.tenantId, table.status),
+  index('idx_test_drives_tenant').on(table.tenantId),
+  index('idx_test_drives_vehicle').on(table.vehicleInventoryId),
+])
 
 export const tradeInVehicles = pgTable('trade_in_vehicles', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1271,7 +1372,11 @@ export const tradeInVehicles = pgTable('trade_in_vehicles', {
   appraisedBy: uuid('appraised_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_trade_in_vehicles_sale').on(table.saleId),
+  index('idx_trade_in_vehicles_status').on(table.tenantId, table.status),
+  index('idx_trade_in_vehicles_tenant').on(table.tenantId),
+])
 
 export const financingOptions = pgTable('financing_options', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1289,7 +1394,9 @@ export const financingOptions = pgTable('financing_options', {
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_financing_options_tenant').on(table.tenantId),
+])
 
 export const vehicleSaleDetails = pgTable('vehicle_sale_details', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1316,6 +1423,9 @@ export const vehicleSaleDetails = pgTable('vehicle_sale_details', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('vehicle_sale_details_sale_unique').on(table.saleId),
+  index('idx_vehicle_sale_details_salesperson').on(table.salespersonId),
+  index('idx_vehicle_sale_details_tenant').on(table.tenantId),
+  index('idx_vehicle_sale_details_vehicle').on(table.vehicleInventoryId),
 ])
 
 export const vehicleWarranties = pgTable('vehicle_warranties', {
@@ -1335,7 +1445,12 @@ export const vehicleWarranties = pgTable('vehicle_warranties', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_vehicle_warranties_sale').on(table.saleId),
+  index('idx_vehicle_warranties_status').on(table.tenantId, table.status),
+  index('idx_vehicle_warranties_tenant').on(table.tenantId),
+  index('idx_vehicle_warranties_vehicle').on(table.vehicleInventoryId),
+])
 
 // Dealers in the dealer network
 export const dealers = pgTable('dealers', {
@@ -1546,7 +1661,11 @@ export const vehicleDocuments = pgTable('vehicle_documents', {
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('vehicle_documents_tenant_dealer').on(table.tenantId, table.dealerId),
+  index('vehicle_documents_tenant_expiry').on(table.tenantId, table.expiryDate),
+  index('vehicle_documents_tenant_vehicle').on(table.tenantId, table.vehicleInventoryId),
+])
 
 // ==================== INVENTORY ====================
 
@@ -1557,7 +1676,10 @@ export const categories = pgTable('categories', {
   parentId: uuid('parent_id'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  uniqueIndex('categories_tenant_name_unique').on(table.tenantId, table.name).where(sql`${table.name} IS NOT NULL AND ${table.name} != ''`),
+  index('idx_categories_tenant_id').on(table.tenantId),
+])
 
 // Part condition enum for auto parts
 export const partConditionEnum = pgEnum('part_condition', ['new', 'refurbished', 'used'])
@@ -1634,7 +1756,15 @@ export const items = pgTable('items', {
   // Timestamps
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_items_is_active').on(table.isActive),
+  index('idx_items_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  index('idx_items_tenant_active').on(table.tenantId, table.isActive),
+  index('idx_items_tenant_id').on(table.tenantId),
+  index('idx_items_track_serial_numbers').on(table.tenantId).where(sql`${table.trackSerialNumbers} = true`),
+  uniqueIndex('items_tenant_barcode_unique').on(table.tenantId, table.barcode).where(sql`${table.barcode} IS NOT NULL AND ${table.barcode} != ''`),
+  uniqueIndex('items_tenant_sku_unique').on(table.tenantId, table.sku).where(sql`${table.sku} IS NOT NULL AND ${table.sku} != ''`),
+])
 
 export const stockMovements = pgTable('stock_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1649,7 +1779,9 @@ export const stockMovements = pgTable('stock_movements', {
   createdBy: uuid('created_by').references(() => users.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_stock_movements_cost_center_id').on(table.costCenterId),
+])
 
 export const partCompatibility = pgTable('part_compatibility', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1682,7 +1814,10 @@ export const serviceTypes = pgTable('service_types', {
   defaultRate: decimal('default_rate', { precision: 14, scale: 3 }),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_service_types_tenant_id').on(table.tenantId),
+  uniqueIndex('service_types_tenant_name_unique').on(table.tenantId, table.name).where(sql`${table.name} IS NOT NULL AND ${table.name} != ''`),
+])
 
 export const laborGuides = pgTable('labor_guides', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1726,7 +1861,13 @@ export const workOrders = pgTable('work_orders', {
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_work_orders_cost_center_id').on(table.costCenterId),
+  index('idx_work_orders_customer_id').on(table.customerId),
+  index('idx_work_orders_status').on(table.status),
+  index('idx_work_orders_tenant_id').on(table.tenantId),
+  index('idx_work_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+])
 
 export const workOrderServices = pgTable('work_order_services', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -1805,7 +1946,9 @@ export const inspectionCategories = pgTable('inspection_categories', {
   templateId: uuid('template_id').notNull().references(() => inspectionTemplates.id, { onDelete: 'cascade' }),
   name: varchar('name', { length: 255 }).notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
-})
+}, (table) => [
+  index('idx_inspection_categories_tenant_id').on(table.tenantId),
+])
 
 // Inspection Checklist Items
 export const inspectionChecklistItems = pgTable('inspection_checklist_items', {
@@ -1817,7 +1960,9 @@ export const inspectionChecklistItems = pgTable('inspection_checklist_items', {
   options: jsonb('options').default('[]'), // for select type
   isRequired: boolean('is_required').notNull().default(false),
   sortOrder: integer('sort_order').notNull().default(0),
-})
+}, (table) => [
+  index('idx_inspection_checklist_items_tenant_id').on(table.tenantId),
+])
 
 // Vehicle Inspections (inspection records linked to work orders)
 export const vehicleInspections = pgTable('vehicle_inspections', {
@@ -1848,7 +1993,9 @@ export const inspectionResponses = pgTable('inspection_responses', {
   response: checklistResponseEnum('response'), // ok, concern, fail, na
   value: text('value'), // for text/number types
   notes: text('notes'),
-})
+}, (table) => [
+  index('idx_inspection_responses_tenant_id').on(table.tenantId),
+])
 
 // Inspection Damage Marks (damage markings on diagram)
 export const inspectionDamageMarks = pgTable('inspection_damage_marks', {
@@ -1863,7 +2010,9 @@ export const inspectionDamageMarks = pgTable('inspection_damage_marks', {
   description: text('description'),
   isPreExisting: boolean('is_pre_existing').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_inspection_damage_marks_tenant_id').on(table.tenantId),
+])
 
 // Inspection Photos
 export const inspectionPhotos = pgTable('inspection_photos', {
@@ -1876,7 +2025,9 @@ export const inspectionPhotos = pgTable('inspection_photos', {
   caption: text('caption'),
   fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_inspection_photos_tenant_id').on(table.tenantId),
+])
 
 // ==================== APPOINTMENTS ====================
 
@@ -1905,7 +2056,11 @@ export const appointments = pgTable('appointments', {
   parentAppointmentId: uuid('parent_appointment_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_appointments_status').on(table.status),
+  index('idx_appointments_tenant_date').on(table.tenantId, table.scheduledDate),
+  index('idx_appointments_tenant_id').on(table.tenantId),
+])
 
 // ==================== INSURANCE ESTIMATES (Auto Service) ====================
 
@@ -1976,7 +2131,13 @@ export const insuranceEstimates = pgTable('insurance_estimates', {
   holdStock: boolean('hold_stock').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_insurance_estimates_status').on(table.status),
+  index('idx_insurance_estimates_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  index('idx_insurance_estimates_tenant_id').on(table.tenantId),
+  index('idx_insurance_estimates_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_insurance_estimates_work_order_ids').using('gin', table.workOrderIds),
+])
 
 export const insuranceEstimateItems = pgTable('insurance_estimate_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2017,7 +2178,9 @@ export const insuranceEstimateRevisions = pgTable('insurance_estimate_revisions'
   changeReason: text('change_reason'),
   changedBy: uuid('changed_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('insurance_estimate_revisions_estimate_id_idx').on(table.estimateId),
+])
 
 // X4: Activity Logs
 export const activityLogs = pgTable('activity_logs', {
@@ -2033,7 +2196,13 @@ export const activityLogs = pgTable('activity_logs', {
   ipAddress: varchar('ip_address', { length: 45 }),
   userAgent: text('user_agent'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('activity_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
+  index('activity_logs_entity_idx').on(table.entityType, table.entityId),
+  index('activity_logs_tenant_id_idx').on(table.tenantId),
+  index('idx_activity_logs_tenant_created').on(table.tenantId, table.createdAt),
+  index('idx_activity_logs_user_id').on(table.userId),
+])
 
 // X5: Document comments — threaded comments on any document type
 export const documentComments = pgTable('document_comments', {
@@ -2045,7 +2214,11 @@ export const documentComments = pgTable('document_comments', {
   content: text('content').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_document_comments_document').on(table.documentType, table.documentId),
+  index('idx_document_comments_tenant').on(table.tenantId),
+  index('idx_document_comments_user').on(table.userId),
+])
 
 // E25: Estimate templates
 export const estimateTemplates = pgTable('estimate_templates', {
@@ -2074,7 +2247,9 @@ export const insuranceEstimateAttachments = pgTable('insurance_estimate_attachme
   description: text('description'),
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('insurance_estimate_attachments_estimate_id_idx').on(table.estimateId),
+])
 
 // ==================== SALES ====================
 
@@ -2113,7 +2288,17 @@ export const sales = pgTable('sales', {
   createdBy: uuid('created_by').references(() => users.id),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_sales_cost_center_id').on(table.costCenterId),
+  index('idx_sales_customer_id').on(table.customerId),
+  index('idx_sales_opening_entry').on(table.posOpeningEntryId),
+  index('idx_sales_restaurant_order_id').on(table.restaurantOrderId),
+  index('idx_sales_sales_order').on(table.salesOrderId),
+  index('idx_sales_status').on(table.status),
+  index('idx_sales_tenant_customer').on(table.tenantId, table.customerId, table.createdAt),
+  index('idx_sales_tenant_id').on(table.tenantId),
+  index('idx_sales_tenant_status_created').on(table.tenantId, table.status, table.createdAt),
+])
 
 export const saleItems = pgTable('sale_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2160,7 +2345,13 @@ export const refunds = pgTable('refunds', {
   processedBy: uuid('processed_by').references(() => users.id),
   reason: text('reason'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_refunds_created_at').on(table.createdAt),
+  index('idx_refunds_original_sale').on(table.originalSaleId),
+  index('idx_refunds_sale').on(table.saleId),
+  index('idx_refunds_tenant').on(table.tenantId),
+  index('idx_refunds_tenant_id').on(table.tenantId),
+])
 
 // Held/Parked Sales for POS
 export const heldSales = pgTable('held_sales', {
@@ -2180,7 +2371,10 @@ export const heldSales = pgTable('held_sales', {
   heldBy: uuid('held_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   expiresAt: timestamp('expires_at').notNull().$default(() => new Date(Date.now() + 24 * 60 * 60 * 1000)),
-})
+}, (table) => [
+  index('idx_held_sales_expires_at').on(table.expiresAt),
+  index('idx_held_sales_tenant_expires').on(table.tenantId, table.expiresAt),
+])
 
 // ==================== RESTAURANT ====================
 
@@ -2195,7 +2389,10 @@ export const tableGroups = pgTable('table_groups', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   disbandedAt: timestamp('disbanded_at'),
-})
+}, (table) => [
+  index('idx_table_groups_status').on(table.tenantId, table.status),
+  index('idx_table_groups_tenant').on(table.tenantId),
+])
 
 export const tableGroupMembers = pgTable('table_group_members', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2203,7 +2400,11 @@ export const tableGroupMembers = pgTable('table_group_members', {
   tableGroupId: uuid('table_group_id').notNull().references(() => tableGroups.id, { onDelete: 'cascade' }),
   tableId: uuid('table_id').notNull().references(() => restaurantTables.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_table_group_members_table').on(table.tableId),
+  index('idx_table_group_members_tenant').on(table.tenantId),
+  unique('table_group_members_table_group_id_table_id_key').on(table.tableGroupId, table.tableId),
+])
 
 export const restaurantTables = pgTable('restaurant_tables', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2264,7 +2465,12 @@ export const modifierGroupItems = pgTable('modifier_group_items', {
   modifierGroupId: uuid('modifier_group_id').notNull().references(() => modifierGroups.id, { onDelete: 'cascade' }),
   itemId: uuid('item_id').notNull().references(() => items.id, { onDelete: 'cascade' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_modifier_group_items_group').on(table.modifierGroupId),
+  index('idx_modifier_group_items_item').on(table.itemId),
+  index('idx_modifier_group_items_tenant').on(table.tenantId),
+  unique('modifier_group_items_modifier_group_id_item_id_key').on(table.modifierGroupId, table.itemId),
+])
 
 export const restaurantOrders = pgTable('restaurant_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2297,7 +2503,10 @@ export const restaurantOrders = pgTable('restaurant_orders', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_restaurant_orders_status').on(table.status),
+  index('idx_restaurant_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+])
 
 export const restaurantOrderItems = pgTable('restaurant_order_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2345,7 +2554,10 @@ export const recipes = pgTable('recipes', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('recipes_tenant_idx').on(table.tenantId),
+  uniqueIndex('recipes_tenant_item_idx').on(table.tenantId, table.itemId).where(sql`${table.itemId} IS NOT NULL`),
+])
 
 export const recipeIngredients = pgTable('recipe_ingredients', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2359,7 +2571,9 @@ export const recipeIngredients = pgTable('recipe_ingredients', {
   sortOrder: integer('sort_order').default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('recipe_ingredients_recipe_idx').on(table.recipeId),
+])
 
 export const wasteLog = pgTable('waste_log', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2372,7 +2586,11 @@ export const wasteLog = pgTable('waste_log', {
   costAmount: decimal('cost_amount', { precision: 14, scale: 3 }),
   recordedBy: uuid('recorded_by').references(() => users.id),
   recordedAt: timestamp('recorded_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('waste_log_item_idx').on(table.itemId),
+  index('waste_log_recorded_at_idx').on(table.recordedAt),
+  index('waste_log_tenant_idx').on(table.tenantId),
+])
 
 export const reservations = pgTable('reservations', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2401,7 +2619,11 @@ export const reservations = pgTable('reservations', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow(),
-})
+}, (table) => [
+  index('idx_reservations_confirmation').on(table.confirmationCode).where(sql`${table.confirmationCode} IS NOT NULL`),
+  index('idx_reservations_date').on(table.tenantId, table.reservationDate),
+  index('idx_reservations_status').on(table.tenantId, table.status),
+])
 
 // ==================== LAYAWAY ====================
 
@@ -2426,7 +2648,10 @@ export const layaways = pgTable('layaways', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_layaways_status').on(table.status),
+  index('idx_layaways_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+])
 
 export const layawayItems = pgTable('layaway_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2469,7 +2694,9 @@ export const giftCards = pgTable('gift_cards', {
   createdBy: uuid('created_by').references(() => users.id),
   purchaseSaleId: uuid('purchase_sale_id').references(() => sales.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_gift_cards_status').on(table.status),
+])
 
 export const giftCardTransactions = pgTable('gift_card_transactions', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2605,7 +2832,12 @@ export const employeeProfiles = pgTable('employee_profiles', {
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_employee_profiles_status').on(table.tenantId, table.employmentStatus),
+  index('idx_employee_profiles_tenant').on(table.tenantId),
+  uniqueIndex('idx_employee_profiles_tenant_user').on(table.tenantId, table.userId),
+  index('idx_employee_profiles_user').on(table.userId),
+])
 
 // Salary components (ERPNext-style configurable earning/deduction types)
 export const salaryComponents = pgTable('salary_components', {
@@ -2632,7 +2864,10 @@ export const salaryComponents = pgTable('salary_components', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_salary_components_tenant').on(table.tenantId),
+  index('idx_salary_components_type').on(table.tenantId, table.componentType),
+])
 
 // Salary structures (templates grouping components)
 export const salaryStructures = pgTable('salary_structures', {
@@ -2643,7 +2878,9 @@ export const salaryStructures = pgTable('salary_structures', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_salary_structures_tenant').on(table.tenantId),
+])
 
 // Salary structure components (structure <-> component join)
 export const salaryStructureComponents = pgTable('salary_structure_components', {
@@ -2655,7 +2892,9 @@ export const salaryStructureComponents = pgTable('salary_structure_components', 
   overrideAmount: decimal('override_amount', { precision: 14, scale: 3 }),
   sortOrder: integer('sort_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
-})
+}, (table) => [
+  index('idx_salary_structure_components_structure').on(table.structureId),
+])
 
 // Salary slips (monthly payroll document per employee)
 export const salarySlips = pgTable('salary_slips', {
@@ -2706,7 +2945,12 @@ export const salarySlips = pgTable('salary_slips', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_salary_slips_employee').on(table.employeeProfileId),
+  index('idx_salary_slips_payroll_run').on(table.payrollRunId),
+  index('idx_salary_slips_period').on(table.tenantId, table.payrollYear, table.payrollMonth),
+  index('idx_salary_slips_tenant').on(table.tenantId),
+])
 
 // Salary slip components (line items in a slip)
 export const salarySlipComponents = pgTable('salary_slip_components', {
@@ -2725,7 +2969,9 @@ export const salarySlipComponents = pgTable('salary_slip_components', {
   doNotIncludeInTotal: boolean('do_not_include_in_total').notNull().default(false),
   isPayableByEmployer: boolean('is_payable_by_employer').notNull().default(false),
   sortOrder: integer('sort_order').notNull().default(0),
-})
+}, (table) => [
+  index('idx_salary_slip_components_slip').on(table.salarySlipId),
+])
 
 // Payroll runs (bulk processing batch)
 export const payrollRuns = pgTable('payroll_runs', {
@@ -2758,7 +3004,10 @@ export const payrollRuns = pgTable('payroll_runs', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payroll_runs_period').on(table.tenantId, table.payrollYear, table.payrollMonth),
+  index('idx_payroll_runs_tenant').on(table.tenantId),
+])
 
 // Employee advances
 export const employeeAdvances = pgTable('employee_advances', {
@@ -2803,7 +3052,11 @@ export const employeeAdvances = pgTable('employee_advances', {
   createdBy: uuid('created_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_employee_advances_employee').on(table.employeeProfileId),
+  index('idx_employee_advances_status').on(table.tenantId, table.status),
+  index('idx_employee_advances_tenant').on(table.tenantId),
+])
 
 // Advance recovery records (tracks each salary slip deduction)
 export const advanceRecoveryRecords = pgTable('advance_recovery_records', {
@@ -2814,7 +3067,10 @@ export const advanceRecoveryRecords = pgTable('advance_recovery_records', {
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   balanceAfter: decimal('balance_after', { precision: 14, scale: 3 }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_advance_recovery_records_advance').on(table.advanceId),
+  index('idx_advance_recovery_records_slip').on(table.salarySlipId),
+])
 
 // Module access (admin-configurable module visibility per role)
 export const moduleAccess = pgTable('module_access', {
@@ -2825,7 +3081,10 @@ export const moduleAccess = pgTable('module_access', {
   isEnabled: boolean('is_enabled').notNull().default(true),
   updatedBy: uuid('updated_by'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_module_access_tenant').on(table.tenantId),
+  unique('module_access_tenant_id_module_key_role_key').on(table.tenantId, table.moduleKey, table.role),
+])
 
 // ==================== CUSTOM ROLES & PERMISSION OVERRIDES ====================
 
@@ -2843,7 +3102,8 @@ export const customRoles = pgTable('custom_roles', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex('idx_custom_roles_tenant_slug').on(table.tenantId, table.slug),
+  unique('custom_roles_tenant_id_slug_key').on(table.tenantId, table.slug),
+  index('idx_custom_roles_tenant').on(table.tenantId),
 ])
 
 // Per-tenant permission overrides for built-in roles or custom roles
@@ -2856,7 +3116,11 @@ export const rolePermissionOverrides = pgTable('role_permission_overrides', {
   isGranted: boolean('is_granted').notNull(),
   updatedBy: uuid('updated_by'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  uniqueIndex('idx_rpo_builtin').on(table.tenantId, table.role, table.permissionKey).where(sql`${table.role} IS NOT NULL`),
+  uniqueIndex('idx_rpo_custom').on(table.tenantId, table.customRoleId, table.permissionKey).where(sql`${table.customRoleId} IS NOT NULL`),
+  index('idx_rpo_tenant').on(table.tenantId),
+])
 
 // ==================== DAY END SESSIONS ====================
 
@@ -2893,7 +3157,11 @@ export const suppliers = pgTable('suppliers', {
   taxInclusive: boolean('tax_inclusive').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_suppliers_is_active').on(table.isActive),
+  index('idx_suppliers_tenant_id').on(table.tenantId),
+  uniqueIndex('suppliers_tenant_name_unique').on(table.tenantId, table.name).where(sql`${table.name} IS NOT NULL AND ${table.name} != ''`),
+])
 
 export const purchases = pgTable('purchases', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2927,7 +3195,13 @@ export const purchases = pgTable('purchases', {
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_purchases_cost_center_id').on(table.costCenterId),
+  index('idx_purchases_status').on(table.status),
+  index('idx_purchases_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  index('idx_purchases_tenant_id').on(table.tenantId),
+  index('idx_purchases_tenant_status').on(table.tenantId, table.status, table.createdAt),
+])
 
 export const purchaseItems = pgTable('purchase_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -2971,7 +3245,12 @@ export const purchaseOrders = pgTable('purchase_orders', {
   approvedAt: timestamp('approved_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_purchase_orders_status').on(table.status),
+  index('idx_purchase_orders_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  index('idx_purchase_orders_tenant_id').on(table.tenantId),
+  index('idx_purchase_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+])
 
 export const purchaseOrderItems = pgTable('purchase_order_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3018,7 +3297,14 @@ export const supplierBalanceAudit = pgTable('supplier_balance_audit', {
   notes: text('notes'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_supplier_balance_audit_created').on(table.createdAt),
+  index('idx_supplier_balance_audit_reference').on(table.referenceType, table.referenceId),
+  index('idx_supplier_balance_audit_supplier').on(table.supplierId),
+  index('idx_supplier_balance_audit_tenant').on(table.tenantId),
+  index('idx_supplier_balance_audit_tenant_id').on(table.tenantId),
+  index('idx_supplier_balance_audit_type').on(table.type),
+])
 
 // ==================== ITEM SUPPLIER COSTS ====================
 
@@ -3034,7 +3320,11 @@ export const itemSupplierCosts = pgTable('item_supplier_costs', {
   supplierPartNumber: varchar('supplier_part_number', { length: 100 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('item_supplier_costs_tenant_item_idx').on(table.tenantId, table.itemId),
+  uniqueIndex('item_supplier_costs_tenant_item_supplier_idx').on(table.tenantId, table.itemId, table.supplierId),
+  index('item_supplier_costs_tenant_supplier_idx').on(table.tenantId, table.supplierId),
+])
 
 // ==================== ITEM COST HISTORY ====================
 
@@ -3055,7 +3345,10 @@ export const itemCostHistory = pgTable('item_cost_history', {
   notes: text('notes'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('item_cost_history_tenant_item_created_idx').on(table.tenantId, table.itemId, table.createdAt.desc().nullsFirst()),
+  index('item_cost_history_tenant_item_idx').on(table.tenantId, table.itemId),
+])
 
 // ==================== PURCHASE RECEIPTS (GRN) ====================
 
@@ -3116,7 +3409,9 @@ export const stockTakes = pgTable('stock_takes', {
   cancelledAt: timestamp('cancelled_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_stock_takes_status').on(table.status),
+])
 
 export const stockTakeItems = pgTable('stock_take_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3155,7 +3450,9 @@ export const itemBatches = pgTable('item_batches', {
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_item_batches_status').on(table.status),
+])
 
 // ==================== SERIAL NUMBER TRACKING ====================
 
@@ -3173,7 +3470,14 @@ export const itemSerialNumbers = pgTable('item_serial_numbers', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_serial_numbers_number').on(table.tenantId, table.serialNumber),
+  index('idx_serial_numbers_status').on(table.tenantId, table.status),
+  index('idx_serial_numbers_tenant_item').on(table.tenantId, table.itemId),
+  index('idx_serial_numbers_warehouse').on(table.tenantId, table.warehouseId).where(sql`${table.warehouseId} IS NOT NULL`),
+  index('idx_serial_numbers_warranty').on(table.tenantId, table.warrantyEndDate).where(sql`${table.warrantyEndDate} IS NOT NULL`),
+  unique('item_serial_numbers_tenant_id_item_id_serial_number_key').on(table.tenantId, table.itemId, table.serialNumber),
+])
 
 export const serialNumberMovements = pgTable('serial_number_movements', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3188,7 +3492,11 @@ export const serialNumberMovements = pgTable('serial_number_movements', {
   changedBy: uuid('changed_by').references(() => users.id),
   notes: text('notes'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_serial_movements_reference').on(table.referenceType, table.referenceId).where(sql`${table.referenceId} IS NOT NULL`),
+  index('idx_serial_movements_serial').on(table.serialNumberId),
+  index('idx_serial_movements_tenant').on(table.tenantId),
+])
 
 // ==================== PURCHASE REQUISITIONS ====================
 
@@ -3214,7 +3522,10 @@ export const purchaseRequisitions = pgTable('purchase_requisitions', {
   cancelledAt: timestamp('cancelled_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_purchase_requisitions_status').on(table.tenantId, table.status),
+  index('idx_purchase_requisitions_tenant').on(table.tenantId),
+])
 
 export const purchaseRequisitionItems = pgTable('purchase_requisition_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3229,7 +3540,9 @@ export const purchaseRequisitionItems = pgTable('purchase_requisition_items', {
   preferredSupplierId: uuid('preferred_supplier_id').references(() => suppliers.id),
   warehouseId: uuid('warehouse_id').references(() => warehouses.id),
   notes: text('notes'),
-})
+}, (table) => [
+  index('idx_purchase_requisition_items_requisition').on(table.requisitionId),
+])
 
 // ==================== SUPPLIER QUOTATIONS ====================
 
@@ -3256,7 +3569,11 @@ export const supplierQuotations = pgTable('supplier_quotations', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_supplier_quotations_status').on(table.tenantId, table.status),
+  index('idx_supplier_quotations_supplier').on(table.supplierId),
+  index('idx_supplier_quotations_tenant').on(table.tenantId),
+])
 
 export const supplierQuotationItems = pgTable('supplier_quotation_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -3274,7 +3591,9 @@ export const supplierQuotationItems = pgTable('supplier_quotation_items', {
   total: decimal('total', { precision: 14, scale: 3 }).notNull().default('0'),
   deliveryDays: integer('delivery_days'),
   notes: text('notes'),
-})
+}, (table) => [
+  index('idx_supplier_quotation_items_quotation').on(table.quotationId),
+])
 
 // ==================== SETTINGS ====================
 
@@ -3330,7 +3649,17 @@ export const files = pgTable('files', {
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_files_is_starred').on(table.isStarred).where(sql`${table.isStarred} = true`),
+  index('idx_files_original_file_id').on(table.originalFileId),
+  index('idx_files_processing_status').on(table.processingStatus),
+  index('idx_files_search_content').using('gin', sql`to_tsvector('english', coalesce(${table.searchContent}, ''))`),
+  index('idx_files_tags').using('gin', table.tags),
+  index('idx_files_tenant_attached').on(table.tenantId, table.attachedToType, table.attachedToId),
+  index('idx_files_tenant_folder').on(table.tenantId, table.folderId),
+  index('idx_files_tenant_hash').on(table.tenantId, table.contentHash).where(sql`${table.contentHash} IS NOT NULL`),
+  index('idx_files_tenant_id').on(table.tenantId),
+])
 
 // ==================== FILE SYSTEM ENHANCEMENTS ====================
 
@@ -3346,7 +3675,11 @@ export const fileVersions = pgTable('file_versions', {
   changeDescription: text('change_description'),
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  unique('file_versions_file_version_unique').on(table.fileId, table.versionNumber),
+  index('idx_file_versions_file_id').on(table.fileId),
+  index('idx_file_versions_tenant_id').on(table.tenantId),
+])
 
 // User-created collections for organizing files
 export const collections = pgTable('collections', {
@@ -3361,7 +3694,10 @@ export const collections = pgTable('collections', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_collections_created_by').on(table.createdBy),
+  index('idx_collections_tenant_id').on(table.tenantId),
+])
 
 // Junction table: collections <-> files
 export const collectionFiles = pgTable('collection_files', {
@@ -3370,7 +3706,11 @@ export const collectionFiles = pgTable('collection_files', {
   fileId: uuid('file_id').notNull().references(() => files.id, { onDelete: 'cascade' }),
   addedBy: uuid('added_by').references(() => users.id),
   addedAt: timestamp('added_at').defaultNow().notNull(),
-})
+}, (table) => [
+  unique('collection_files_unique').on(table.collectionId, table.fileId),
+  index('idx_collection_files_collection_id').on(table.collectionId),
+  index('idx_collection_files_file_id').on(table.fileId),
+])
 
 // File audit log - tracks access and modifications
 export const fileAuditLogs = pgTable('file_audit_logs', {
@@ -3384,14 +3724,20 @@ export const fileAuditLogs = pgTable('file_audit_logs', {
   userAgent: text('user_agent'),
   details: jsonb('details'), // Additional context
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_file_audit_logs_action').on(table.action),
+  index('idx_file_audit_logs_created_at').on(table.createdAt.desc().nullsFirst()),
+  index('idx_file_audit_logs_file_id').on(table.fileId),
+  index('idx_file_audit_logs_tenant_id').on(table.tenantId),
+  index('idx_file_audit_logs_user_id').on(table.userId),
+])
 
 // ==================== NOTIFICATION SYSTEM ====================
 
 // SMS Settings (per tenant)
 export const smsSettings = pgTable('sms_settings', {
   id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }).unique(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }).unique('sms_settings_tenant_id_key'),
 
   provider: varchar('provider', { length: 50 }).notNull().default('none'), // 'none', 'websms_lk', 'twilio', 'generic_http'
   isEnabled: boolean('is_enabled').notNull().default(false),
@@ -3423,12 +3769,14 @@ export const smsSettings = pgTable('sms_settings', {
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_sms_settings_tenant_id').on(table.tenantId),
+])
 
 // Email Settings (per tenant)
 export const emailSettings = pgTable('email_settings', {
   id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }).unique(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id, { onDelete: 'cascade' }).unique('email_settings_tenant_id_key'),
 
   provider: varchar('provider', { length: 50 }).notNull().default('none'), // 'none', 'smtp', 'sendgrid', 'resend'
   isEnabled: boolean('is_enabled').notNull().default(false),
@@ -3455,7 +3803,9 @@ export const emailSettings = pgTable('email_settings', {
 
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_email_settings_tenant_id').on(table.tenantId),
+])
 
 // Notification Templates
 export const notificationTemplates = pgTable('notification_templates', {
@@ -3480,7 +3830,11 @@ export const notificationTemplates = pgTable('notification_templates', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_notification_templates_tenant').on(table.tenantId),
+  index('idx_notification_templates_tenant_id').on(table.tenantId),
+  index('idx_notification_templates_trigger').on(table.tenantId, table.triggerEvent).where(sql`${table.isAutoTrigger} = true`),
+])
 
 // Notification Logs (message history)
 export const notificationLogs = pgTable('notification_logs', {
@@ -3521,7 +3875,13 @@ export const notificationLogs = pgTable('notification_logs', {
   sentAt: timestamp('sent_at'),
   deliveredAt: timestamp('delivered_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_notification_logs_channel').on(table.tenantId, table.channel),
+  index('idx_notification_logs_recipient').on(table.tenantId, table.recipientContact),
+  index('idx_notification_logs_status').on(table.tenantId, table.status),
+  index('idx_notification_logs_tenant_date').on(table.tenantId, table.createdAt.desc().nullsFirst()),
+  index('idx_notification_logs_tenant_id').on(table.tenantId),
+])
 
 // Usage Tracking (monthly aggregates)
 export const notificationUsage = pgTable('notification_usage', {
@@ -3532,7 +3892,11 @@ export const notificationUsage = pgTable('notification_usage', {
   sentCount: integer('sent_count').notNull().default(0),
   failedCount: integer('failed_count').notNull().default(0),
   totalCost: decimal('total_cost', { precision: 14, scale: 3 }).default('0'),
-})
+}, (table) => [
+  index('idx_notification_usage_tenant_id').on(table.tenantId),
+  index('idx_notification_usage_tenant_period').on(table.tenantId, table.periodMonth),
+  unique('notification_usage_tenant_id_channel_period_month_key').on(table.tenantId, table.channel, table.periodMonth),
+])
 
 // ==================== WORKSPACE CONFIGS ====================
 
@@ -3546,6 +3910,7 @@ export const workspaceConfigs = pgTable('workspace_configs', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
   uniqueIndex('workspace_configs_tenant_user_key').on(table.tenantId, table.userId, table.workspaceKey),
+  index('idx_workspace_configs_tenant_id').on(table.tenantId),
 ])
 
 // ==================== RELATIONS ====================
@@ -4529,7 +4894,14 @@ export const salesOrders = pgTable('sales_orders', {
   confirmedBy: uuid('confirmed_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_sales_orders_customer').on(table.customerId),
+  index('idx_sales_orders_status').on(table.tenantId, table.status),
+  index('idx_sales_orders_tax_template_id').on(table.taxTemplateId).where(sql`${table.taxTemplateId} IS NOT NULL`),
+  index('idx_sales_orders_tenant').on(table.tenantId),
+  index('idx_sales_orders_tenant_status').on(table.tenantId, table.status, table.createdAt),
+  index('idx_sales_orders_warehouse').on(table.warehouseId),
+])
 
 export const salesOrderItems = pgTable('sales_order_items', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -4548,7 +4920,10 @@ export const salesOrderItems = pgTable('sales_order_items', {
   taxTemplateId: uuid('tax_template_id'),
   taxBreakdown: jsonb('tax_breakdown'),
   total: decimal('total', { precision: 14, scale: 3 }).notNull(),
-})
+}, (table) => [
+  index('idx_sales_order_items_order').on(table.salesOrderId),
+  index('idx_sales_order_items_tenant').on(table.tenantId),
+])
 
 // Sales Orders relations
 export const salesOrdersRelations = relations(salesOrders, ({ one, many }) => ({
@@ -4576,7 +4951,7 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   accountId: uuid('account_id').notNull().references(() => accounts.id),
   subscriptionId: uuid('subscription_id').references(() => subscriptions.id),
   pendingCompanyId: uuid('pending_company_id').references(() => pendingCompanies.id),
-  orderId: varchar('order_id', { length: 100 }).notNull().unique(),
+  orderId: varchar('order_id', { length: 100 }).notNull().unique('payhere_transactions_order_id_key'),
   payherePaymentId: varchar('payhere_payment_id', { length: 100 }),
   amount: decimal('amount', { precision: 14, scale: 3 }).notNull(),
   currency: varchar('currency', { length: 3 }).notNull().default('LKR'),
@@ -4595,7 +4970,12 @@ export const payhereTransactions = pgTable('payhere_transactions', {
   paidAt: timestamp('paid_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payhere_transactions_account').on(table.accountId),
+  index('idx_payhere_transactions_order_id').on(table.orderId),
+  index('idx_payhere_transactions_status').on(table.status),
+  index('idx_payhere_transactions_subscription').on(table.subscriptionId),
+])
 
 // PayHere transactions relations
 export const payhereTransactionsRelations = relations(payhereTransactions, ({ one }) => ({
@@ -4613,7 +4993,12 @@ export const lockoutEvents = pgTable('lockout_events', {
   details: jsonb('details').default('{}'),
   notificationSent: boolean('notification_sent').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_lockout_events_created').on(table.createdAt),
+  index('idx_lockout_events_tenant').on(table.tenantId),
+  index('idx_lockout_events_tenant_id').on(table.tenantId),
+  index('idx_lockout_events_type').on(table.eventType),
+])
 
 // Lockout events relations
 export const lockoutEventsRelations = relations(lockoutEvents, ({ one }) => ({
@@ -4628,7 +5013,10 @@ export const exchangeRateCache = pgTable('exchange_rate_cache', {
   source: varchar('source', { length: 50 }),
   fetchedAt: timestamp('fetched_at').defaultNow().notNull(),
   expiresAt: timestamp('expires_at').notNull(),
-})
+}, (table) => [
+  index('idx_exchange_rate_cache_base').on(table.baseCurrency),
+  index('idx_exchange_rate_cache_expires').on(table.expiresAt),
+])
 
 // ==================== ACCOUNTING MODULE TABLES ====================
 
@@ -4666,7 +5054,9 @@ export const chartOfAccounts = pgTable('chart_of_accounts', {
   description: text('description'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_chart_of_accounts_tenant').on(table.tenantId, table.accountNumber),
+])
 
 export const chartOfAccountsRelations = relations(chartOfAccounts, ({ one, many }) => ({
   tenant: one(tenants, { fields: [chartOfAccounts.tenantId], references: [tenants.id] }),
@@ -4696,7 +5086,14 @@ export const glEntries = pgTable('gl_entries', {
   isOpening: boolean('is_opening').notNull().default(false),
   fiscalYearId: uuid('fiscal_year_id').references(() => fiscalYears.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_gl_entries_against_voucher').on(table.againstVoucherType, table.againstVoucherId),
+  index('idx_gl_entries_cost_center_id').on(table.costCenterId),
+  index('idx_gl_entries_party').on(table.tenantId, table.partyType, table.partyId),
+  index('idx_gl_entries_tenant_account').on(table.tenantId, table.accountId),
+  index('idx_gl_entries_tenant_date').on(table.tenantId, table.postingDate),
+  index('idx_gl_entries_tenant_voucher').on(table.tenantId, table.voucherType, table.voucherId),
+])
 
 export const glEntriesRelations = relations(glEntries, ({ one }) => ({
   tenant: one(tenants, { fields: [glEntries.tenantId], references: [tenants.id] }),
@@ -4707,7 +5104,7 @@ export const glEntriesRelations = relations(glEntries, ({ one }) => ({
 // Accounting Settings (per tenant)
 export const accountingSettings = pgTable('accounting_settings', {
   id: uuid('id').primaryKey().defaultRandom(),
-  tenantId: uuid('tenant_id').notNull().references(() => tenants.id).unique(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id).unique('accounting_settings_tenant_id_key'),
   defaultReceivableAccountId: uuid('default_receivable_account_id').references(() => chartOfAccounts.id),
   defaultPayableAccountId: uuid('default_payable_account_id').references(() => chartOfAccounts.id),
   defaultIncomeAccountId: uuid('default_income_account_id').references(() => chartOfAccounts.id),
@@ -4793,7 +5190,11 @@ export const journalEntries = pgTable('journal_entries', {
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_journal_entries_status').on(table.status),
+  index('idx_journal_entries_tenant').on(table.tenantId, table.createdAt.desc().nullsFirst()),
+  index('idx_journal_entries_tenant_status').on(table.tenantId, table.status),
+])
 
 export const journalEntriesRelations = relations(journalEntries, ({ one, many }) => ({
   tenant: one(tenants, { fields: [journalEntries.tenantId], references: [tenants.id] }),
@@ -4813,7 +5214,9 @@ export const journalEntryItems = pgTable('journal_entry_items', {
   partyId: uuid('party_id'),
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   remarks: text('remarks'),
-})
+}, (table) => [
+  index('idx_journal_entry_items_tenant_id').on(table.tenantId),
+])
 
 export const journalEntryItemsRelations = relations(journalEntryItems, ({ one }) => ({
   tenant: one(tenants, { fields: [journalEntryItems.tenantId], references: [tenants.id] }),
@@ -4896,7 +5299,9 @@ export const bankAccounts = pgTable('bank_accounts', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_bank_accounts_tenant').on(table.tenantId),
+])
 
 export const bankAccountsRelations = relations(bankAccounts, ({ one, many }) => ({
   tenant: one(tenants, { fields: [bankAccounts.tenantId], references: [tenants.id] }),
@@ -4918,7 +5323,12 @@ export const bankTransactions = pgTable('bank_transactions', {
   matchedVoucherId: uuid('matched_voucher_id'),
   importBatch: varchar('import_batch', { length: 100 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_bank_transactions_bank_account').on(table.bankAccountId),
+  index('idx_bank_transactions_date').on(table.tenantId, table.transactionDate),
+  index('idx_bank_transactions_status').on(table.tenantId, table.status),
+  index('idx_bank_transactions_tenant').on(table.tenantId),
+])
 
 export const bankTransactionsRelations = relations(bankTransactions, ({ one }) => ({
   tenant: one(tenants, { fields: [bankTransactions.tenantId], references: [tenants.id] }),
@@ -4936,7 +5346,10 @@ export const budgets = pgTable('budgets', {
   status: budgetStatusEnum('status').notNull().default('draft'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_budgets_fiscal_year').on(table.fiscalYearId),
+  index('idx_budgets_tenant').on(table.tenantId),
+])
 
 export const budgetsRelations = relations(budgets, ({ one, many }) => ({
   tenant: one(tenants, { fields: [budgets.tenantId], references: [tenants.id] }),
@@ -4953,7 +5366,10 @@ export const budgetItems = pgTable('budget_items', {
   monthlyAmount: decimal('monthly_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   annualAmount: decimal('annual_amount', { precision: 16, scale: 3 }).notNull().default('0'),
   controlAction: budgetControlActionEnum('control_action').notNull().default('warn'),
-})
+}, (table) => [
+  index('idx_budget_items_budget').on(table.budgetId),
+  index('idx_budget_items_tenant_id').on(table.tenantId),
+])
 
 export const budgetItemsRelations = relations(budgetItems, ({ one }) => ({
   tenant: one(tenants, { fields: [budgetItems.tenantId], references: [tenants.id] }),
@@ -4968,7 +5384,9 @@ export const taxTemplates = pgTable('tax_templates', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_tax_templates_tenant').on(table.tenantId),
+])
 
 export const taxTemplatesRelations = relations(taxTemplates, ({ one, many }) => ({
   tenant: one(tenants, { fields: [taxTemplates.tenantId], references: [tenants.id] }),
@@ -4983,7 +5401,10 @@ export const taxTemplateItems = pgTable('tax_template_items', {
   rate: decimal('rate', { precision: 5, scale: 2 }).notNull(),
   accountId: uuid('account_id').references(() => chartOfAccounts.id),
   includedInPrice: boolean('included_in_price').notNull().default(false),
-})
+}, (table) => [
+  index('idx_tax_template_items_template').on(table.taxTemplateId),
+  index('idx_tax_template_items_tenant_id').on(table.tenantId),
+])
 
 export const taxTemplateItemsRelations = relations(taxTemplateItems, ({ one }) => ({
   tenant: one(tenants, { fields: [taxTemplateItems.tenantId], references: [tenants.id] }),
@@ -5004,7 +5425,10 @@ export const periodClosingVouchers = pgTable('period_closing_vouchers', {
   submittedAt: timestamp('submitted_at'),
   submittedBy: uuid('submitted_by'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_period_closing_fiscal_year').on(table.fiscalYearId),
+  index('idx_period_closing_tenant').on(table.tenantId),
+])
 
 export const periodClosingVouchersRelations = relations(periodClosingVouchers, ({ one }) => ({
   tenant: one(tenants, { fields: [periodClosingVouchers.tenantId], references: [tenants.id] }),
@@ -5038,7 +5462,10 @@ export const modesOfPayment = pgTable('modes_of_payment', {
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_modes_of_payment_tenant').on(table.tenantId),
+  uniqueIndex('idx_modes_of_payment_tenant_method_key').on(table.tenantId, table.methodKey).where(sql`${table.methodKey} IS NOT NULL`),
+])
 
 export const modesOfPaymentRelations = relations(modesOfPayment, ({ one }) => ({
   tenant: one(tenants, { fields: [modesOfPayment.tenantId], references: [tenants.id] }),
@@ -5059,7 +5486,9 @@ export const paymentTerms = pgTable('payment_terms', {
   description: text('description'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_terms_tenant').on(table.tenantId),
+])
 
 export const paymentTermsRelations = relations(paymentTerms, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentTerms.tenantId], references: [tenants.id] }),
@@ -5071,7 +5500,9 @@ export const paymentTermsTemplates = pgTable('payment_terms_templates', {
   name: varchar('name', { length: 100 }).notNull(),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_terms_templates_tenant').on(table.tenantId),
+])
 
 export const paymentTermsTemplatesRelations = relations(paymentTermsTemplates, ({ one, many }) => ({
   tenant: one(tenants, { fields: [paymentTermsTemplates.tenantId], references: [tenants.id] }),
@@ -5084,7 +5515,9 @@ export const paymentTermsTemplateItems = pgTable('payment_terms_template_items',
   templateId: uuid('template_id').notNull().references(() => paymentTermsTemplates.id, { onDelete: 'cascade' }),
   paymentTermId: uuid('payment_term_id').notNull().references(() => paymentTerms.id),
   sortOrder: integer('sort_order').notNull().default(0),
-})
+}, (table) => [
+  index('idx_payment_terms_template_items_tenant_id').on(table.tenantId),
+])
 
 export const paymentTermsTemplateItemsRelations = relations(paymentTermsTemplateItems, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentTermsTemplateItems.tenantId], references: [tenants.id] }),
@@ -5108,7 +5541,10 @@ export const paymentSchedules = pgTable('payment_schedules', {
   discountDate: date('discount_date'),
   status: paymentScheduleStatusEnum('status').notNull().default('unpaid'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_schedules_invoice').on(table.invoiceType, table.invoiceId),
+  index('idx_payment_schedules_tenant').on(table.tenantId),
+])
 
 export const paymentSchedulesRelations = relations(paymentSchedules, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentSchedules.tenantId], references: [tenants.id] }),
@@ -5157,7 +5593,13 @@ export const paymentEntries = pgTable('payment_entries', {
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_entries_party').on(table.partyType, table.partyId),
+  index('idx_payment_entries_posting_date').on(table.postingDate),
+  index('idx_payment_entries_status').on(table.status),
+  index('idx_payment_entries_tenant').on(table.tenantId),
+  index('idx_payment_entries_tenant_status').on(table.tenantId, table.status),
+])
 
 export const paymentEntriesRelations = relations(paymentEntries, ({ one, many }) => ({
   tenant: one(tenants, { fields: [paymentEntries.tenantId], references: [tenants.id] }),
@@ -5182,7 +5624,9 @@ export const paymentEntryReferences = pgTable('payment_entry_references', {
   allocatedAmount: decimal('allocated_amount', { precision: 16, scale: 3 }).notNull(),
   paymentScheduleId: uuid('payment_schedule_id').references(() => paymentSchedules.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_entry_references_tenant_id').on(table.tenantId),
+])
 
 export const paymentEntryReferencesRelations = relations(paymentEntryReferences, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentEntryReferences.tenantId], references: [tenants.id] }),
@@ -5199,7 +5643,9 @@ export const paymentEntryDeductions = pgTable('payment_entry_deductions', {
   costCenterId: uuid('cost_center_id').references(() => costCenters.id),
   amount: decimal('amount', { precision: 16, scale: 3 }).notNull(),
   description: text('description'),
-})
+}, (table) => [
+  index('idx_payment_entry_deductions_tenant_id').on(table.tenantId),
+])
 
 export const paymentEntryDeductionsRelations = relations(paymentEntryDeductions, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentEntryDeductions.tenantId], references: [tenants.id] }),
@@ -5224,7 +5670,12 @@ export const paymentLedger = pgTable('payment_ledger', {
   amount: decimal('amount', { precision: 16, scale: 3 }).notNull(), // positive = increases outstanding, negative = reduces
   dueDate: date('due_date'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_ledger_against').on(table.againstVoucherType, table.againstVoucherId),
+  index('idx_payment_ledger_party').on(table.partyType, table.partyId),
+  index('idx_payment_ledger_tenant').on(table.tenantId),
+  index('idx_payment_ledger_voucher').on(table.voucherType, table.voucherId),
+])
 
 export const paymentLedgerRelations = relations(paymentLedger, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentLedger.tenantId], references: [tenants.id] }),
@@ -5254,7 +5705,9 @@ export const paymentRequests = pgTable('payment_requests', {
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_payment_requests_tenant').on(table.tenantId),
+])
 
 export const paymentRequestsRelations = relations(paymentRequests, ({ one }) => ({
   tenant: one(tenants, { fields: [paymentRequests.tenantId], references: [tenants.id] }),
@@ -5274,7 +5727,9 @@ export const dunningTypes = pgTable('dunning_types', {
   bodyText: text('body_text'),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_dunning_types_tenant').on(table.tenantId),
+])
 
 export const dunningTypesRelations = relations(dunningTypes, ({ one }) => ({
   tenant: one(tenants, { fields: [dunningTypes.tenantId], references: [tenants.id] }),
@@ -5296,7 +5751,10 @@ export const dunnings = pgTable('dunnings', {
   resolvedAt: timestamp('resolved_at'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_dunnings_customer').on(table.customerId),
+  index('idx_dunnings_tenant').on(table.tenantId),
+])
 
 export const dunningsRelations = relations(dunnings, ({ one }) => ({
   tenant: one(tenants, { fields: [dunnings.tenantId], references: [tenants.id] }),
@@ -5317,7 +5775,9 @@ export const cancellationReasons = pgTable('cancellation_reasons', {
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_cancellation_reasons_tenant_doctype').on(table.tenantId, table.documentType),
+])
 
 // ==================== EMAIL VERIFICATION ====================
 
@@ -5331,7 +5791,10 @@ export const emailVerificationOtps = pgTable('email_verification_otps', {
   expiresAt: timestamp('expires_at').notNull(),
   verifiedAt: timestamp('verified_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_email_verification_otps_email_type').on(table.email, table.type),
+  index('idx_email_verification_otps_expires_at').on(table.expiresAt),
+])
 
 // ==================== AI INTELLIGENCE ====================
 
@@ -5368,7 +5831,18 @@ export const aiErrorLogs = pgTable('ai_error_logs', {
   lastOccurredAt: timestamp('last_occurred_at'), // when this error last occurred
   userAgent: text('user_agent'), // browser/client info
   browserInfo: jsonb('browser_info'), // structured browser data for frontend errors
-})
+}, (table) => [
+  index('ai_error_logs_created_at_idx').on(table.createdAt.desc().nullsFirst()),
+  index('ai_error_logs_group_hash_idx').on(table.groupHash),
+  index('ai_error_logs_level_idx').on(table.level),
+  index('ai_error_logs_tenant_idx').on(table.tenantId),
+  index('idx_ai_error_logs_created_at').on(table.createdAt),
+  index('idx_ai_error_logs_error_source').on(table.errorSource),
+  index('idx_ai_error_logs_fingerprint').on(table.errorFingerprint),
+  index('idx_ai_error_logs_reported_by').on(table.reportedByUserId),
+  index('idx_ai_error_logs_resolution').on(table.resolutionStatus),
+  index('idx_ai_error_logs_tenant_id').on(table.tenantId),
+])
 
 export const aiErrorLogsRelations = relations(aiErrorLogs, ({ one }) => ({
   tenant: one(tenants, { fields: [aiErrorLogs.tenantId], references: [tenants.id] }),
@@ -5389,7 +5863,13 @@ export const aiAlerts = pgTable('ai_alerts', {
   readAt: timestamp('read_at'),
   dismissedAt: timestamp('dismissed_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('ai_alerts_created_at_idx').on(table.createdAt.desc().nullsFirst()),
+  index('ai_alerts_tenant_idx').on(table.tenantId),
+  index('ai_alerts_type_idx').on(table.type),
+  index('ai_alerts_unread_idx').on(table.tenantId, table.readAt).where(sql`${table.readAt} IS NULL`),
+  index('idx_ai_alerts_tenant_id').on(table.tenantId),
+])
 
 export const aiAlertsRelations = relations(aiAlerts, ({ one }) => ({
   tenant: one(tenants, { fields: [aiAlerts.tenantId], references: [tenants.id] }),
@@ -5406,7 +5886,11 @@ export const aiChatMessages = pgTable('ai_chat_messages', {
   toolsUsed: jsonb('tools_used'), // string[] of tool names used
   metadata: jsonb('metadata'), // { page, businessType, etc. }
   createdAt: timestamp('created_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_ai_chat_messages_tenant').on(table.tenantId),
+  index('idx_ai_chat_messages_user').on(table.userId),
+  index('idx_ai_chat_messages_user_created').on(table.userId, table.createdAt.desc().nullsFirst()),
+])
 
 export const aiChatMessagesRelations = relations(aiChatMessages, ({ one }) => ({
   tenant: one(tenants, { fields: [aiChatMessages.tenantId], references: [tenants.id] }),
@@ -5432,7 +5916,11 @@ export const letterHeads = pgTable('letter_heads', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_letter_heads_is_active').on(table.tenantId, table.isActive).where(sql`${table.isActive} = true`),
+  index('idx_letter_heads_is_default').on(table.tenantId, table.isDefault).where(sql`${table.isDefault} = true`),
+  index('idx_letter_heads_tenant').on(table.tenantId),
+])
 
 export const letterHeadsRelations = relations(letterHeads, ({ one }) => ({
   tenant: one(tenants, { fields: [letterHeads.tenantId], references: [tenants.id] }),
@@ -5460,7 +5948,13 @@ export const printTemplates = pgTable('print_templates', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_print_templates_document_type').on(table.tenantId, table.documentType),
+  index('idx_print_templates_is_active').on(table.tenantId, table.isActive).where(sql`${table.isActive} = true`),
+  index('idx_print_templates_is_default').on(table.tenantId, table.isDefault).where(sql`${table.isDefault} = true`),
+  index('idx_print_templates_letter_head').on(table.letterHeadId),
+  index('idx_print_templates_tenant').on(table.tenantId),
+])
 
 export const printTemplatesRelations = relations(printTemplates, ({ one }) => ({
   tenant: one(tenants, { fields: [printTemplates.tenantId], references: [tenants.id] }),
@@ -5484,7 +5978,11 @@ export const labelTemplates = pgTable('label_templates', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+}, (table) => [
+  index('idx_label_templates_tenant').on(table.tenantId),
+  index('idx_label_templates_tenant_active').on(table.tenantId, table.isActive),
+  index('idx_label_templates_tenant_default').on(table.tenantId, table.isDefault),
+])
 
 export const labelTemplatesRelations = relations(labelTemplates, ({ one }) => ({
   tenant: one(tenants, { fields: [labelTemplates.tenantId], references: [tenants.id] }),
@@ -5522,7 +6020,9 @@ export const setupProgress = pgTable('setup_progress', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex('setup_progress_tenant_step').on(table.tenantId, table.stepIndex),
+  unique('setup_progress_tenant_id_step_index_key').on(table.tenantId, table.stepIndex),
+  index('idx_setup_progress_step_index').on(table.stepIndex),
+  index('idx_setup_progress_tenant_id').on(table.tenantId),
 ])
 
 export const setupProgressRelations = relations(setupProgress, ({ one }) => ({
