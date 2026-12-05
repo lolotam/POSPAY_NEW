@@ -5,6 +5,7 @@ import { accounts, subscriptions, payhereTransactions, pricingTiers, pendingComp
 import { eq, and } from 'drizzle-orm'
 import { calculateProration, getPriceForCycle } from '@/lib/billing/proration'
 import { getSubscriptionPrice, isFreeSubscription } from '@/lib/billing/pricing'
+import { getCurrentPlanPrice } from '@/lib/billing/plan'
 import {
   getFreeWalletAmount,
   hasPendingCheckout,
@@ -92,8 +93,9 @@ export async function POST(request: NextRequest) {
       if (!tier) {
         return NextResponse.json({ error: 'Pricing tier not found' }, { status: 404 })
       }
-      billingCycle = pending.billingCycle === 'yearly' ? 'yearly' : 'monthly'
-      price = getPriceForCycle(Number(tier.priceMonthly), Number(tier.priceYearly), billingCycle)
+      billingCycle = 'yearly'
+      const planPrice = await getCurrentPlanPrice()
+      price = Number(planPrice.amount)
       planName = tier.displayName
     } else {
       // Existing subscription: verify ownership
@@ -106,12 +108,9 @@ export async function POST(request: NextRequest) {
       }
 
       if (!newTierId) {
-        // AC2: a scheduled cycle switch (yearly -> monthly) is applied by this renewal, whatever the client sent
-        if (sub.pendingBillingCycle === 'monthly' || sub.pendingBillingCycle === 'yearly') {
-          billingCycle = sub.pendingBillingCycle
-        }
-        // Renewal of the current plan at the locked-in (grandfathered) price
-        price = getSubscriptionPrice(sub, sub.tier, billingCycle)
+        billingCycle = 'yearly'
+        const planPrice = await getCurrentPlanPrice()
+        price = Number(planPrice.amount)
         planName = sub.tier.displayName
       } else {
         // Upgrade: same pricing rules as /api/account/subscriptions/[tenantId]/upgrade

@@ -11,7 +11,6 @@ const DRIZZLE_DIR = path.join(REPO_ROOT, 'drizzle')
 const RLS_EXEMPT_TABLES = [
   'account_sessions',
   'account_tenants',
-  'subscription_payments',
   'subscriptions',
   'tenant_usage',
 ]

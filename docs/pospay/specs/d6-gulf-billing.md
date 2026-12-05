@@ -83,8 +83,10 @@ landing. **No landing change is needed for D6.**
 | D6-5 | **PayHere is removed in the same release.** `payhere_transactions` stays as a read-only table. |
 | D6-6 | **Liability cap = the fees the customer paid in the last 12 months.** A lawyer reviews the final wording. |
 
-Storage (owner, 2026-12-05): one fair-use cap set by the super admin, raisable
-per company; extra storage becomes a paid add-on later.
+Storage (owner, 2026-12-05): one fair-use cap on **file storage only**
+(database size is not capped), default **5 GB** per company. The super admin
+sets the default and can override it per company; extra storage becomes a paid
+add-on later.
 
 There are no paying subscribers yet: the product is still in development.
 
@@ -234,7 +236,8 @@ Unique on `(scope, tenant_id, connector, mode)`.
 
 - **`subscription_plans`.** A single row, `code = 'standard'`, with
   `price_yearly` (numeric(14,3), KWD, default **50.000**), `currency`,
-  `storage_cap_bytes` (the fair-use cap), and `updated_by` / `updated_at`.
+  `file_storage_cap_bytes` (the fair-use cap, default 5 GB), and
+  `updated_by` / `updated_at`.
   There is no monthly price column: billing is yearly only.
 - **`plan_price_history`.** Each change records the old price, the new
   price, who made it and when. This is the admin audit trail; there is no
@@ -243,8 +246,9 @@ Unique on `(scope, tenant_id, connector, mode)`.
   and the billing cycle is always yearly. `subscribed_price_yearly` stays as
   the snapshot of what was charged for the current year, for receipts. It is
   never shown as the current price.
-- **Storage.** One fair-use cap on the plan. A per-company override,
-  `tenants.storage_cap_override_bytes` (null means the plan cap), is set by
+- **Storage.** One fair-use cap on file storage, on the plan; database size
+  is not capped. A per-company override,
+  `tenants.file_storage_cap_override_bytes` (null means the plan cap), is set by
   the super admin from the company page. Extra storage becomes a paid add-on
   later (5.3). The user and sales limits of today's tiers are dropped:
   "includes all services".
@@ -329,7 +333,7 @@ come from the PM when each PR starts.
 | PR | Scope | Migration |
 |---|---|---|
 | 1 | **KWD switch and LKR conversion.** `PLATFORM_BILLING_CURRENCY = 'KWD'`; Gulf rows in `FALLBACK_RATES`; the hard-coded `'LKR'` in sections 2.3 and 2.4 replaced by the constant; the section 6 migration; LegalModal wording for D6-6 (lawyer review pending). | Yes; the owner signs off on the rate constant |
-| 2 | **One yearly subscription.** `subscription_plans` (50 KWD a year) and `plan_price_history`; `getCurrentPlanPrice()` used by every place in 5.2, with the no-hard-coded-price test; the super-admin price and storage-cap page plus the per-company cap override; add-on tables left empty; tiers, the monthly cycle, the tier picker, the upgrade route and proration removed. | Yes |
+| 2 | **One yearly subscription** (split 2026-12-05 into 2a, additive: plan table, price function, storage cap, admin page; and 2b, removal of tiers and the old pages). `subscription_plans` (50 KWD a year) and `plan_price_history`; `getCurrentPlanPrice()` used by every place in 5.2, with the no-hard-coded-price test; the super-admin price and storage-cap page plus the per-company cap override; add-on tables left empty; tiers, the monthly cycle, the tier picker, the upgrade route and proration removed. | Yes |
 | 3 | **Connector core and the first platform adapter.** The `PaymentConnector` interface, `secret-box`, `payment_connections` (platform rows), `payment_events`, webhook routes, the super-admin connectors page, and owner checkout through visible connectors. The races R1 to R3 are fixed here. Tap is the first adapter. | Yes |
 | 4 | **The other two platform adapters and PayHere removal.** MyFatoorah and UPayments adapters; saved-card renewal; PayHere routes, lib and settings deleted; `payhere_transactions` made read-only. | Small (grants only) |
 | 5 | **Tenant connectors.** Tenant rows in `payment_connections` with RLS; company settings page (owner only); isolation tests. | Yes |
@@ -354,4 +358,5 @@ Tests per PR:
 
 1. The LKR to KWD rate constant, when PR 1 is ready.
 2. Lawyer-reviewed wording for the liability cap.
-3. The default fair-use storage cap value.
+3. ~~The default fair-use storage cap value.~~ Decided 2026-12-05: 5 GB of
+   file storage per company; database size is not capped.

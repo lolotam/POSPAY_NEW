@@ -186,3 +186,36 @@ export const sysR2CleanupSchema = z.object({
   // Digest returned by the dry run (GET); binds the deletion to exactly the plan that was reviewed
   digest: z.string().regex(/^[0-9a-f]{64}$/, 'digest must be the 64-character hex digest from the dry run'),
 })
+
+// ==================== PLAN ====================
+
+const planPriceYearlySchema = z
+  .union([
+    z.string().trim().regex(/^\d+(\.\d{1,3})?$/, 'Price must be a positive number with at most 3 decimals'),
+    z.number().finite('Price must be a finite number').refine(
+      (val) => /^\d+(\.\d{1,3})?$/.test(String(val)),
+      'Price must be a positive number with at most 3 decimals'
+    ),
+  ])
+  .transform((val) => (typeof val === 'number' ? String(val) : val))
+  .refine((val) => Number(val) > 0, 'Price must be greater than zero')
+
+// PUT /api/sys-control/plan
+export const sysUpdatePlanSchema = z.object({
+  priceYearly: planPriceYearlySchema.optional(),
+  fileStorageCapGb: z.number().finite('File storage cap must be a finite number').min(0, 'File storage cap cannot be negative').optional(),
+}).refine(
+  (data) => data.priceYearly !== undefined || data.fileStorageCapGb !== undefined,
+  { message: 'Provide priceYearly or fileStorageCapGb' }
+)
+
+// ==================== COMPANY STORAGE CAP ====================
+
+// PUT /api/sys-control/companies/[id]/storage-cap
+export const sysUpdateCompanyStorageCapSchema = z.object({
+  fileStorageCapGb: z
+    .number()
+    .finite('File storage cap must be a finite number')
+    .min(0, 'File storage cap cannot be negative')
+    .nullable(),
+})

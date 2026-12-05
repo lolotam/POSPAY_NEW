@@ -96,7 +96,6 @@ describe('Drizzle migrations from empty database (PGlite)', () => {
       // these are account/billing tables read outside tenant context (DEBUGGING_PLAN F7); a new tenant table missing RLS must fail this test.
       'account_sessions',
       'account_tenants',
-      'subscription_payments',
       'subscriptions',
       'tenant_usage',
     ])
