@@ -3,6 +3,7 @@ import { Inter } from "next/font/google"
 import { ThemeProvider } from "@/components/providers/ThemeProvider"
 import { ErrorCaptureProvider } from "@/components/providers/ErrorCaptureProvider"
 import { ProductThemeScope } from "@/components/providers/ProductThemeScope"
+import { AnalyticsConsent } from "@/components/consent/AnalyticsConsent"
 import {
   POSPAY_PHASE2_ENABLED,
   RESERVED_SUBDOMAINS,
@@ -90,17 +91,6 @@ export default function RootLayout({
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
-          <>
-            <script async src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}`} />
-            <script dangerouslySetInnerHTML={{ __html: `
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              gtag('js', new Date());
-              gtag('config', '${process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID}');
-            `}} />
-          </>
-        )}
       </head>
       <body suppressHydrationWarning>
         <ThemeProvider>
@@ -108,6 +98,9 @@ export default function RootLayout({
             <ProductThemeScope />
             {children}
           </ErrorCaptureProvider>
+          {process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && (
+            <AnalyticsConsent measurementId={process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
+          )}
         </ThemeProvider>
       </body>
     </html>

@@ -37,7 +37,8 @@ export function LandingShell({
         <LandingNav />
         <main>{children}</main>
         <LandingFooter year={year} />
-        <CookieConsent locale={locale} />
+        {/* With analytics configured, the root consent banner replaces this notice so only one shows. */}
+        {!process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID && <CookieConsent locale={locale} />}
       </div>
     </MotionConfig>
   )
